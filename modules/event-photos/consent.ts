@@ -8,6 +8,8 @@ import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { accountIsKnownMinor, attendeeChildStatus, contactIsKnownMinor } from "@/modules/event-photos/age";
 import { eventPhotosEnabled, photoHelpEmail } from "@/modules/event-photos/access";
 import { eventPhotoNotFound, EventPhotoRequestError } from "@/modules/event-photos/errors";
+import { lockEventPhotos } from "@/modules/event-photos/lock";
+import { isHolderByOwnAddress } from "@/modules/event-photos/own-address";
 import type { PhotoPermissionAnswer } from "@/modules/event-photos/domain";
 import { CHILD_PHOTO_PERMISSION_VERSION } from "@/modules/event-photos/wording";
 
@@ -16,10 +18,6 @@ import { CHILD_PHOTO_PERMISSION_VERSION } from "@/modules/event-photos/wording";
  * contact is the family: a club, group or general-link registration is filled in by a director or contact person, who is
  * not each child's parent, so nothing is asked there and those children stay a No. Never taken from another form.
  */
-
-export function lockEventPhotos(tx: Prisma.TransactionClient, eventId: string) {
-  return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`event-photos:${eventId}`}, 0))`;
-}
 
 const activeStatuses = ["SUBMITTED", "CONFIRMED", "WAITLISTED"] as const;
 
@@ -104,16 +102,17 @@ async function childrenOf(registrations: FamilyRegistration[]) {
     const contact = contactOf(registration);
     const email = normalized(contact.email);
     const contactNames = [contact, registration.accountHolderPerson].map((name) => normalized(publicAttendeeName({}, name)));
+    const isHolder = (attendee: FamilyRegistration["attendees"][number]) =>
+      attendee.personId === registration.accountHolderPersonId
+      || isHolderByOwnAddress(attendee, email, [contact, registration.accountHolderPerson]);
     const contactIsMinor =
       (await contactIsKnownMinor(email, registration.accountHolderPersonId))
-      || registration.attendees.some((attendee) =>
-        attendee.personId === registration.accountHolderPersonId && attendeeChildStatus(attendee, startDate) === "CHILD");
+      || registration.attendees.some((attendee) => isHolder(attendee) && attendeeChildStatus(attendee, startDate) === "CHILD");
     return registration.attendees
       .filter((attendee) => !attendee.person.anonymizedAt)
       .map((attendee) => {
         const name = publicAttendeeName(attendee.profileSnapshot, attendee.person);
-        const isContact = attendee.personId === registration.accountHolderPersonId
-          || (email !== "" && attendee.person.normalizedEmail === email)
+        const isContact = isHolder(attendee)
           || contactNames.includes(normalized(name));
         const mayAllow = !contactIsMinor && !isContact && attendeeChildStatus(attendee, startDate) !== "ADULT";
         return { attendeeId: attendee.id, personId: attendee.personId, registrationId: registration.id, name, mayAllow };
@@ -156,7 +155,7 @@ async function hidePhotosAfterWithdrawal(tx: Prisma.TransactionClient, eventId: 
   }, tx);
 }
 
-/** Yes answers whose registration is no longer active, or whose seat now holds someone else (or nobody). */
+/** Yes answers whose registration is no longer active, whose seat now holds someone else (or nobody), or whose child was anonymized. */
 function endedYesAnswers(client: Prisma.TransactionClient, eventId: string) {
   return client.$queryRaw<Array<{ registrationId: string; attendeeId: string; personId: string; wordingVersion: number }>>`
     SELECT latest."registrationId", latest."attendeeId", latest."personId", latest."wordingVersion"
@@ -170,11 +169,12 @@ function endedYesAnswers(client: Prisma.TransactionClient, eventId: string) {
       ON attendee."id" = latest."attendeeId" AND attendee."personId" = latest."personId"
     LEFT JOIN "Registration" registration
       ON registration."id" = attendee."registrationId" AND registration."status"::text IN ('SUBMITTED', 'CONFIRMED', 'WAITLISTED')
-    WHERE latest."granted" AND registration."id" IS NULL`;
+    LEFT JOIN "Person" child ON child."id" = latest."personId"
+    WHERE latest."granted" AND (registration."id" IS NULL OR child."anonymizedAt" IS NOT NULL)`;
 }
 
 /**
- * A cancellation or substitution withdraws that child's yes. Registrations change in many places, so this is applied
+ * A cancellation, substitution or anonymization withdraws that child's yes. These happen in many places, so this is applied
  * before event photos or their permissions are read, rather than at each of those places. Writing the No row makes it
  * happen once, so photos staff approve again stay approved.
  */
@@ -184,19 +184,19 @@ export async function withdrawEndedPhotoPermissions(eventId: string) {
     await lockEventPhotos(tx, eventId);
     const ended = await endedYesAnswers(tx, eventId);
     if (ended.length === 0) return;
-    for (const answer of ended) {
-      const row = await tx.eventPhotoConsent.create({
-        data: { eventId, ...answer, granted: false, registrationEnded: true, answeredAt: new Date() },
-      });
-      await writeAuditLog({
-        eventId,
-        action: "EVENT_PHOTO_CONSENT_CHANGED",
-        entityType: "EventPhotoConsent",
-        entityId: row.id,
-        summary: "A photo permission ended with a cancellation or substitution.",
-        metadata: { registrationId: answer.registrationId, attendeeId: answer.attendeeId, granted: false, source: "REGISTRATION_ENDED" },
-      }, tx);
-    }
+    // In one statement each, so cancelling a large registration list cannot run the transaction out of time.
+    const answeredAt = new Date();
+    await tx.eventPhotoConsent.createMany({
+      data: ended.map((answer) => ({ eventId, ...answer, granted: false, registrationEnded: true, answeredAt })),
+    });
+    await writeAuditLog({
+      eventId,
+      action: "EVENT_PHOTO_CONSENT_CHANGED",
+      entityType: "Event",
+      entityId: eventId,
+      summary: `${ended.length} photo permission(s) ended with a cancellation, substitution or anonymization.`,
+      metadata: { attendeeIds: ended.map((answer) => answer.attendeeId), granted: false, source: "REGISTRATION_ENDED" },
+    }, tx);
     await hidePhotosAfterWithdrawal(tx, eventId, [...new Set(ended.map((answer) => answer.registrationId))]);
   });
 }
@@ -220,7 +220,8 @@ export async function getPhotoPermissionView(eventId: string, registrationIds: s
 /**
  * Records changed answers as new history rows. A No is always accepted for a child with a recorded yes. A withdrawn
  * yes hides, in the same transaction, approved photos that show other people's children, and this family's own photos,
- * until staff approve them again.
+ * until staff approve them again. A yes that has to be refused does not stop the other answers: they are saved first
+ * and the refusal is reported after.
  */
 export async function answerPhotoPermission(input: {
   eventId: string;
@@ -239,19 +240,14 @@ export async function answerPhotoPermission(input: {
   // Answers already on record for these registrations, whatever their status now.
   const recorded = await latestAnswers(getPrisma(), { eventId: input.eventId, registrationId: { in: input.registrationIds } });
   const entries = Object.entries(input.answers);
-  for (const [attendeeId, answer] of entries) {
-    const child = children.get(attendeeId);
-    if (!child && !recorded.has(attendeeId)) throw eventPhotoNotFound();
-    if (answer.granted && !child?.mayAllow && child?.answer !== true) {
-      throw new EventPhotoRequestError("UNDER_18", "Only an adult can give this permission. Ask a parent or guardian.");
-    }
-  }
+  if (entries.some(([attendeeId]) => !children.has(attendeeId) && !recorded.has(attendeeId))) throw eventPhotoNotFound();
   const accountId = "account" in input.actor ? input.actor.account.id : null;
-  if ("account" in input.actor && entries.some(([, answer]) => answer.granted) && (await accountIsKnownMinor(input.actor.account))) {
-    throw new EventPhotoRequestError("UNDER_18", "Only an adult can give this permission. Ask a parent or guardian.");
-  }
+  const accountIsMinor = "account" in input.actor && entries.some(([, answer]) => answer.granted)
+    && (await accountIsKnownMinor(input.actor.account));
+  const adultsOnly = () => new EventPhotoRequestError("UNDER_18", "Only an adult can give this permission. Ask a parent or guardian.");
 
-  await getPrisma().$transaction(async (tx) => {
+  const refusal = await getPrisma().$transaction(async (tx) => {
+    let refused: EventPhotoRequestError | null = null;
     await lockEventPhotos(tx, input.eventId);
     const latest = await latestAnswers(tx, { eventId: input.eventId, attendeeId: { in: entries.map(([attendeeId]) => attendeeId) } });
     const withdrawnRegistrationIds = new Set<string>();
@@ -261,16 +257,23 @@ export async function answerPhotoPermission(input: {
       const own = previous && (!child || previous.personId === child.personId) ? previous : null;
       const current = own?.granted ?? null;
       // A No for someone who is not listed only ever takes back a recorded yes.
-      if (current === granted || (!child && current !== true)) continue;
+      if (current === granted) continue;
+      if (granted && (accountIsMinor || !child?.mayAllow)) {
+        refused = adultsOnly();
+        continue;
+      }
+      if (!child && current !== true) continue;
       // A yes must have been ticked on a page showing the answer that is still current.
       if (granted && (own?.id ?? null) !== previousAnswerId) {
-        throw new EventPhotoRequestError("PERMISSIONS_CHANGED", "This answer changed since the page was opened. Check it and save again.");
+        refused = new EventPhotoRequestError("PERMISSIONS_CHANGED", "This answer changed since the page was opened. Check it and save again.");
+        continue;
       }
       const registrationId = child?.registrationId ?? previous!.registrationId;
       // Where the event asks for sign-in before changes, a private link alone cannot turn a No back into a Yes.
       const editPolicy = registrations.find((registration) => registration.id === registrationId)?.event.attendeeEditPolicy;
       if (!accountId && granted && current === false && editPolicy === "VERIFY_EVERY_EDIT") {
-        throw new EventPhotoRequestError("NOT_ALLOWED_NOW", "Sign in to your account to give this permission again.");
+        refused = new EventPhotoRequestError("NOT_ALLOWED_NOW", "Sign in to your account to give this permission again.");
+        continue;
       }
       const row = await tx.eventPhotoConsent.create({
         data: {
@@ -302,7 +305,9 @@ export async function answerPhotoPermission(input: {
       if (current === true && !granted) withdrawnRegistrationIds.add(registrationId);
     }
     if (withdrawnRegistrationIds.size > 0) await hidePhotosAfterWithdrawal(tx, input.eventId, [...withdrawnRegistrationIds]);
+    return refused;
   });
+  if (refusal) throw refusal;
 }
 
 /** The children whose parent currently says yes, for the staff member checking a photo. */

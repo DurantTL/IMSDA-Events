@@ -48,6 +48,7 @@ import { PATCH as staffAction } from "@/app/api/events/[eventId]/photos/route";
 import { GET as staffFile } from "@/app/api/events/[eventId]/photos/[photoId]/file/route";
 import { AccessDeniedError } from "@/modules/access/authorization";
 import { attendeeChildStatus } from "@/modules/event-photos/age";
+import { isHolderByOwnAddress } from "@/modules/event-photos/own-address";
 import { changedPhotoAnswers, eventPhotoUploadFieldsSchema, photoPermissionAnswersSchema } from "@/modules/event-photos/domain";
 import { CHILD_PHOTO_PERMISSION_VERSION, childPhotoPermissionText, OWN_CHILDREN_PERMISSION_TEXT } from "@/modules/event-photos/wording";
 import { defaultModuleKeys, eventModuleDefinition } from "@/modules/event-modules/catalog";
@@ -127,6 +128,25 @@ describe("photo permission answers (#314)", () => {
   it("refuses an answer that does not say what the page showed", () => {
     expect(photoPermissionAnswersSchema.safeParse({ wordingVersion: 1, answers: { child: true } }).success).toBe(false);
     expect(photoPermissionAnswersSchema.safeParse({ wordingVersion: 1, answers: { child: { granted: true } } }).success).toBe(false);
+  });
+});
+
+describe("an address on an attendee's row (#314)", () => {
+  const holder = [{ firstName: "Samuel", lastName: "Sample" }];
+  const attendee = (firstName: string, lastName: string, email = "family@example.test") => ({
+    profileSnapshot: {}, formResponses: { email }, person: { firstName, lastName, normalizedEmail: null },
+  });
+  const own = (row: ReturnType<typeof attendee>) => isHolderByOwnAddress(row, "family@example.test", holder);
+
+  it("is their own when the names say they are the holder", () => {
+    expect(own(attendee("Samuel", "Sample"))).toBe(true);
+    expect(own(attendee("Sam", "sample"))).toBe(true);
+  });
+
+  it("is a parent's typed address otherwise, and nothing when the address differs", () => {
+    expect(own(attendee("Avery", "Sample"))).toBe(false);
+    expect(own(attendee("Sam", "Other"))).toBe(false);
+    expect(own(attendee("Samuel", "Sample", "someone@example.test"))).toBe(false);
   });
 });
 

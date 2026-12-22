@@ -52,7 +52,12 @@ the owner's approval, and raise the version.
 Nobody under 18 gives a yes, and nobody gives one for themself. The question is not offered for the registration's own
 contact, or at all when that contact is known to be under 18. A No is always accepted for a child with a recorded yes.
 The page sends only the answers that changed, each naming the answer it showed, and a yes drawn from an older answer is
-refused.
+refused. When a yes is refused, the other answers in the same save, every No included, are saved first.
+
+**Is an address the attendee's own?** An attendee can carry the contact's or account's email address (on their person
+record or in their registration answers). They are treated as the holder when the last name matches and the first name
+is the same or one starts the other, or the full name is the same. Otherwise a parent is assumed to have typed their own
+address on a child's row. The parent question and the upload age check use this one rule.
 
 Each answer to wording 2 is kept as a new row with who answered, when and the wording version; earlier rows are never
 changed. Permission is never inferred from the Pathfinder or Adventurer photo release forms.
@@ -62,9 +67,10 @@ people's children, and the approved "only my own children" photos uploaded by th
 The system does not know which child is in which photo (there is no face recognition), so it hides more rather than
 less.
 
-**Cancelling a registration, or giving a child's seat to someone else, withdraws that child's yes.** A No is recorded
-and the same photos are hidden. This is applied before event photos or permissions are next read, whichever screen or
-process made the change. A new yes is needed if the child is registered again.
+**Cancelling a registration, giving a child's seat to someone else, or anonymizing the child withdraws that child's
+yes.** A No is recorded and the same photos are hidden. This is applied when event photos or permissions are next read,
+whichever screen or process made the change. It looks at the state at that moment: a registration cancelled and restored
+before anything is read keeps its earlier yes. After a No has been recorded, a new yes is needed.
 
 ### Files
 
@@ -79,9 +85,10 @@ process made the change. A new yes is needed if the child is registered again.
 
 - Photos and their files are deleted 90 days after the event ends, by the retention sweep.
 - They are also deleted when the uploader is anonymized and when the event is deleted. For anonymization this covers the
-  person's linked accounts, their own address, and uploads made against registrations they hold or with those
-  registrations' contact addresses (an account linked to a different person is left alone). The photos are hidden in the
-  same step; if a file cannot be deleted, the sweep tries again.
+  person's linked accounts and the account at their own address. An account reached only through a registration they
+  hold (its contact address, or uploads made against it) loses only the photos uploaded against those registrations, and
+  is left alone when its address is another person's. An account explicitly linked to someone else is left alone. The
+  photos are hidden in the same step; if a file cannot be deleted, the sweep tries again.
 - The sweep also deletes stored photo files that no record points to, once they are a day old.
 - A rejected photo's files are deleted at once; its record stays so the uploader can see the decision.
 - The permission answers (yes or no, who and when) stay after the photos are gone, until the event is deleted.
@@ -99,7 +106,7 @@ process made the change. A new yes is needed if the child is registered again.
   No back into a Yes needs a sign-in.
 - Under 18 is judged from the birth date or age on record when there is one. When nothing is known, the confirmation
   tick box is what applies. For an upload, when the account's own person records say nothing, attendees on its
-  registrations who recorded its email address count too, unless an adult there uses the same address.
+  registrations whose own address it is (the rule above) count too.
 
 ## Runbook
 
@@ -111,4 +118,6 @@ process made the change. A new yes is needed if the child is registered again.
    child, and remove the rest.
 5. **Email requests:** find the photo in the approved list and remove it.
 6. **Turn it off:** disabling the module hides everything at once. Retention still deletes the files on schedule.
-7. **Backups:** a server backup that includes the upload volume keeps a deleted file until that backup ages out.
+7. **The clean-up trusts the connected database:** it deletes stored photo files that database has no record of. Never
+   point an empty, new or other environment's database at the live upload volume.
+8. **Backups:** a server backup that includes the upload volume keeps a deleted file until that backup ages out.

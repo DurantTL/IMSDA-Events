@@ -19,9 +19,10 @@ export function PhotoPermissionPanel({ endpoint }: { endpoint: string }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
-  function show(next: PhotoPermissionView) {
+  /** After a refusal, a box the person had left unticked stays unticked. */
+  function show(next: PhotoPermissionView, kept: Record<string, boolean> = {}) {
     setView(next);
-    setTicked(Object.fromEntries(next.children.map((child) => [child.attendeeId, child.answer === true])));
+    setTicked(Object.fromEntries(next.children.map((child) => [child.attendeeId, kept[child.attendeeId] !== false && child.answer === true])));
   }
 
   useUnsavedChangesGuard(Boolean(view?.children.some((child) => (ticked[child.attendeeId] ?? false) !== (child.answer === true))));
@@ -51,10 +52,10 @@ export function PhotoPermissionPanel({ endpoint }: { endpoint: string }) {
       });
       const result = await response.json() as PhotoPermissionView & { message?: string };
       if (!response.ok) {
-        // The answers on screen are out of date: show the current ones before the person tries again.
-        if (response.status === 409) {
+        // Part of the answers may have been saved, or be out of date: show the current ones before another try.
+        if (response.status === 409 || response.status === 403) {
           const latest = await fetch(endpoint, { cache: "no-store" });
-          if (latest.ok) show(await latest.json() as PhotoPermissionView);
+          if (latest.ok) show(await latest.json() as PhotoPermissionView, ticked);
         }
         throw new Error(result.message ?? "Please try again.");
       }

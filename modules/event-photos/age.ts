@@ -7,6 +7,8 @@ import { minorStatusAt, personAgeFromAnswers } from "@/modules/guardian-authorit
 import { matchingRegistrationIdsForVerifiedEmail } from "@/modules/attendee-accounts/registrations-repository";
 import { openBirthDateOrNull } from "@/modules/club-rosters/birth-dates";
 import { ageOn } from "@/modules/club-rosters/domain";
+import { isHolderByOwnAddress } from "@/modules/event-photos/own-address";
+import { publicContactFromSnapshot } from "@/modules/public-access/domain";
 
 /** The age below which someone is a child for event photos (#314). Fixed by the owner's rules, not an event setting. */
 export const PHOTO_ADULT_AGE = 18;
@@ -89,19 +91,31 @@ async function minorFromPersons(personIds: string[], now: Date) {
   return minorFromFacts(roster.map((member) => openBirthDateOrNull(member.sealedBirthDate)), attendees, now);
 }
 
-const recordedEmails = (attendee: AttendeeAgeFacts) =>
-  [record(attendee.profileSnapshot).email, record(attendee.formResponses).email, record(attendee.formResponses).attendee_email]
-    .filter((value): value is string => typeof value === "string")
-    .map((value) => value.trim().toLowerCase());
-
-/** Attendees on the account's own registrations who recorded the account's address. An adult among them means a shared family address. */
+/**
+ * Attendees on the account's own registrations for whom the account's address is their own (see own-address.ts). An
+ * adult among them settles it.
+ */
 async function minorFromRecordedEmail(email: string, now: Date) {
   const registrationIds = await matchingRegistrationIdsForVerifiedEmail(email);
   if (registrationIds.length === 0) return null;
+  const name = { firstName: true, lastName: true, normalizedEmail: true } as const;
   const attendees = (await getPrisma().registrationAttendee.findMany({
     where: { registrationId: { in: registrationIds } },
-    select: ageFactsSelect,
-  })).filter((attendee) => recordedEmails(attendee).includes(email));
+    select: {
+      ...ageFactsSelect,
+      person: { select: name },
+      registration: { select: { contactSnapshot: true, accountHolderPerson: { select: name } } },
+    },
+  })).filter((attendee) => {
+    const holder = attendee.registration.accountHolderPerson;
+    const contact = publicContactFromSnapshot(attendee.registration.contactSnapshot, {
+      firstName: holder.firstName,
+      lastName: holder.lastName,
+      email: holder.normalizedEmail ?? "",
+      phone: "",
+    });
+    return isHolderByOwnAddress(attendee, email, [contact, holder]);
+  });
   const hasAdult = attendees.some((attendee) =>
     attendeeChildStatus(attendee, calendarDateInEventTimeZone(attendee.event.startsAt, attendee.event.timezone)) === "ADULT");
   return hasAdult ? false : minorFromFacts([], attendees, now);
@@ -111,7 +125,7 @@ async function minorFromRecordedEmail(email: string, now: Date) {
  * Whether the account's person is known to be under 18 today. A birth date on any roster or registration decides;
  * without one, a recorded age at an event (moved forward by the whole years since) or a youth attendee type on an event
  * that ended within the last year does. When the person records say nothing, attendees on the account's own
- * registrations who recorded its address are read the same way. Nothing known means not known to be under 18: the
+ * registrations for whom its address is their own are read the same way. Nothing known means not known to be under 18: the
  * uploader still has to confirm they are 18 or older.
  */
 export async function accountIsKnownMinor(account: { id: string; verifiedEmail: string }, now = new Date()) {

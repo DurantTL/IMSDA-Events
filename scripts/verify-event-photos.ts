@@ -286,13 +286,91 @@ async function main() {
   await repo.deleteExpiredEventPhotos();
   assert((await files()) === 0, "an old unreferenced file is deleted");
 
-  // An under-18 attendee who recorded the account's address blocks uploading, unless an adult shares it.
-  const young = await family("young", [{ first: "Drew", age: 14 }]);
+  // Anonymizing a registration holder leaves alone the accounts that are someone else's.
+  const holder = await family("holder", []);
+  const spouse = await family("spouse", []);
+  const linkedOne = await family("linked", []);
+  const staffLinked = await family("stafflinked", []);
+  const helper = await family("helper", []);
+  const elsewhere = await repo.uploadEventPhoto(helper.account, ids.event, fields, withGps);
+  const forHolder = await repo.uploadEventPhoto(helper.account, ids.event, fields, withGps);
+  await prisma.eventPhoto.update({ where: { id: forHolder.id }, data: { uploaderRegistrationIds: [holder.registrationId] } });
+  // The helper's account is not at the address of any person record.
+  await prisma.person.update({ where: { id: helper.personId }, data: { normalizedEmail: null } });
+  const spared = [];
+  for (const who of [spouse, linkedOne, staffLinked]) {
+    const photo = await repo.uploadEventPhoto(who.account, ids.event, fields, withGps);
+    await prisma.eventPhoto.update({ where: { id: photo.id }, data: { uploaderRegistrationIds: [holder.registrationId] } });
+    spared.push(photo.id);
+  }
+  await prisma.registration.update({ where: { id: holder.registrationId }, data: { contactSnapshot: { email: spouse.account.verifiedEmail } } });
+  await prisma.person.update({ where: { id: linkedOne.personId }, data: { normalizedEmail: null } });
+  await prisma.attendeeAccountPersonLink.create({
+    data: { accountId: linkedOne.account.id, personId: linkedOne.personId, provenance: "STAFF_ACTION", actorUserId: ids.admin, evidenceReference: "synthetic" },
+  });
+  await prisma.person.update({ where: { id: staffLinked.personId }, data: { normalizedEmail: null } });
+  const linkedStaff = await prisma.user.create({
+    data: { email: `${P}-linkedstaff@example.test`, displayName: "Sample Linked", attendeeAccountId: staffLinked.account.id },
+  });
+  await prisma.userPersonLink.create({
+    data: { userId: linkedStaff.id, personId: staffLinked.personId, provenance: "STAFF_ACTION", actorUserId: ids.admin, evidenceReference: "synthetic" },
+  });
+  await anonymizePerson({ personId: holder.personId, approvedByUserId: ids.admin, approvalReference: "synthetic request 3" });
+  const left = new Set((await prisma.eventPhoto.findMany({ where: { eventId: ids.event }, select: { id: true } })).map((photo) => photo.id));
+  assert(spared.every((id) => left.has(id)), "another person's account keeps its photos");
+  assert(left.has(elsewhere.id) && !left.has(forHolder.id), "an account reached through a registration loses only those uploads");
+  for (const [who, id] of [[helper, elsewhere.id], [spouse, spared[0]!], [linkedOne, spared[1]!], [staffLinked, spared[2]!]] as const) {
+    await repo.deleteOwnEventPhoto(who.account, ids.event, id);
+  }
+
+  // A child who is anonymized no longer has a yes; several endings are recorded at once.
+  const pair = await family("pair", [{ first: "Emery", age: 7 }, { first: "Finley", age: 10 }]);
+  for (const attendeeId of pair.childIds) await say(pair, attendeeId, true);
+  const withPair = await repo.uploadEventPhoto(parent.account, ids.event, { ...fields, childrenShown: "OTHERS" }, withGps);
+  const approvePair = async () => repo.approveEventPhoto(ids.event, ids.staff, { photoId: withPair.id, childrenConfirmed: true, withdrawalsSeen: await seen() });
+  const needsRecheck = async () => (await repo.getStaffEventPhotos(ids.event))!.recheck.some((photo) => photo.id === withPair.id);
+  await approvePair();
+  const emery = await prisma.registrationAttendee.findUniqueOrThrow({ where: { id: pair.childIds[0]! } });
+  await anonymizePerson({ personId: emery.personId, approvedByUserId: ids.admin, approvalReference: "synthetic request 4" });
+  assert(await needsRecheck(), "anonymizing a child with a yes hides the photo");
+  assert((await prisma.eventPhotoConsent.count({ where: { attendeeId: emery.id, granted: false, registrationEnded: true } })) === 1, "the No is recorded");
+  await approvePair();
+
+  // A refused or stale yes does not lose the No sent with it.
+  const finley = pair.childIds[1]!;
+  await refused(async () => consent.answerPhotoPermission({
+    eventId: ids.event, registrationIds: [pair.registrationId], wordingVersion: 1, actor: { privateLink: true },
+    answers: { [emery.id]: { granted: true, previousAnswerId: null }, [finley]: { granted: false, previousAnswerId: await latestAnswerId(finley) } },
+  }), "UNDER_18", "a yes for an anonymized child");
+  assert((await prisma.eventPhotoConsent.findFirstOrThrow({ where: { attendeeId: finley }, orderBy: { answeredAt: "desc" } })).granted === false, "the No is kept");
+  assert(await needsRecheck(), "the kept No hides the photo");
+  const gale = await family("gale", [{ first: "Gray", age: 6 }, { first: "Harper", age: 8 }]);
+  await say(gale, gale.childIds[1]!, true);
+  await refused(async () => consent.answerPhotoPermission({
+    eventId: ids.event, registrationIds: [gale.registrationId], wordingVersion: 1, actor: { account: gale.account },
+    answers: { [gale.childIds[0]!]: { granted: true, previousAnswerId: "out-of-date" }, [gale.childIds[1]!]: { granted: false, previousAnswerId: await latestAnswerId(gale.childIds[1]!) } },
+  }), "PERMISSIONS_CHANGED", "a stale yes");
+  assert((await prisma.eventPhotoConsent.findFirstOrThrow({ where: { attendeeId: gale.childIds[1]! }, orderBy: { answeredAt: "desc" } })).granted === false, "the No sent with a stale yes is kept");
+  assert((await prisma.eventPhotoConsent.count({ where: { attendeeId: gale.childIds[0]! } })) === 0, "the stale yes is not stored");
+  await repo.deleteOwnEventPhoto(parent.account, ids.event, withPair.id);
+
+  // An under-18 attendee whose own address is the account's blocks uploading; a child a parent typed it for does not.
+  const typed = await family("typed", [{ first: "Indy", age: 12 }]);
+  await prisma.person.update({ where: { id: typed.personId }, data: { normalizedEmail: null } });
+  await prisma.registration.update({ where: { id: typed.registrationId }, data: { contactSnapshot: { email: typed.account.verifiedEmail } } });
+  await prisma.registrationAttendee.delete({ where: { id: `${P}_att_typed` } });
+  await prisma.registrationAttendee.update({ where: { id: typed.childIds[0]! }, data: { formResponses: { age: "12", email: typed.account.verifiedEmail } } });
+  assert((await consent.getPhotoPermissionView(ids.event, [typed.registrationId])).children.length === 1, "a child with a parent's typed address is still asked about");
+  const typedPhoto = await repo.uploadEventPhoto(typed.account, ids.event, fields, withGps);
+  await repo.deleteOwnEventPhoto(typed.account, ids.event, typedPhoto.id);
+
+  const young = await family("young", [{ first: "Sam", age: 14 }]);
   await prisma.person.update({ where: { id: young.personId }, data: { normalizedEmail: null } });
   await prisma.registration.update({ where: { id: young.registrationId }, data: { contactSnapshot: { email: young.account.verifiedEmail } } });
   await prisma.registrationAttendee.delete({ where: { id: `${P}_att_young` } });
   await prisma.registrationAttendee.update({ where: { id: young.childIds[0]! }, data: { formResponses: { age: "14", email: young.account.verifiedEmail } } });
-  await refused(() => repo.uploadEventPhoto(young.account, ids.event, fields, withGps), "UNDER_18", "upload where the address is an under-18 attendee's");
+  assert((await consent.getPhotoPermissionView(ids.event, [young.registrationId])).children.length === 0, "nobody is asked about themself");
+  await refused(() => repo.uploadEventPhoto(young.account, ids.event, fields, withGps), "UNDER_18", "upload where the address is an under-18 attendee's own");
 
   // Event deletion removes files too.
   await repo.uploadEventPhoto(parent.account, ids.event, fields, withGps);

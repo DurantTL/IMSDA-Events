@@ -14,7 +14,8 @@ import {
   requireRegisteredPhotoViewer,
   type PhotoAccount,
 } from "@/modules/event-photos/access";
-import { lockEventPhotos, permittedChildren, withdrawEndedPhotoPermissions } from "@/modules/event-photos/consent";
+import { permittedChildren, withdrawEndedPhotoPermissions } from "@/modules/event-photos/consent";
+import { lockEventPhotos } from "@/modules/event-photos/lock";
 import {
   EVENT_PHOTO_RETENTION_DAYS,
   MAX_EVENT_PHOTOS_PER_PERSON,
