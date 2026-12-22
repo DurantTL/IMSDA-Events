@@ -317,7 +317,7 @@ async function main() {
 
     // Every registered column has a row that is readable and still on the old key.
     const everyColumn = await scanSealedColumns(store, { batchSize: 2 });
-    assert.equal(everyColumn.length, 15);
+    assert.equal(everyColumn.length, 18);
     for (const scan of everyColumn) assert.ok(scan.older >= 1, `${scan.label} has a synthetic row on the old key`);
 
     const dry = await rotateSealedColumns(store, { apply: false, columns: both, batchSize: 2 });
@@ -428,7 +428,7 @@ async function main() {
     const { resetDataKeyringForTests, ensureDataKeyLoaded } = await import("../lib/data-key/keyring");
     const dataColumns = SEALED_COLUMNS.filter((entry) => entry.keyring === "data");
     const signInColumns = SEALED_COLUMNS.filter((entry) => entry.keyring === "sign-in");
-    assert.equal(dataColumns.length, 8, "eight personal-data columns");
+    assert.equal(dataColumns.length, 11, "eleven personal-data columns");
     const signInBefore = await prisma.userMfaEnrollment.findUniqueOrThrow({ where: { id: `${P}user_mfa` } });
     const stepUpBefore = await prisma.attendeeStepUpCode.findUniqueOrThrow({ where: { id: `${P}step_SIGN_IN` } });
     process.env.DATA_KEY_SOURCE = "dev-env";
