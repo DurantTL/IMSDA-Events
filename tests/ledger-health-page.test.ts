@@ -5,12 +5,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   resolveEventContext: vi.fn(),
   reconcile: vi.fn(),
+  reconcilePayments: vi.fn(),
   getPrisma: vi.fn(() => ({ marker: "prisma" })),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/events/selection", () => ({ resolveEventContext: mocks.resolveEventContext }));
-vi.mock("@/modules/ledger/reconciliation", () => ({ reconcileRegistrationLedger: mocks.reconcile }));
+vi.mock("@/modules/ledger/reconciliation", () => ({ reconcileRegistrationLedger: mocks.reconcile, reconcilePaymentAllocations: mocks.reconcilePayments }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: mocks.getPrisma }));
 vi.mock("@/components/access-restricted", () => ({ AccessRestricted: (props: { title: string }) => ({ restricted: props.title }) }));
 
@@ -42,6 +43,7 @@ const event = { id: "event-1", name: "Synthetic Retreat" };
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.reconcile.mockResolvedValue({ checked: 0, failing: [] });
+  mocks.reconcilePayments.mockResolvedValue({ failing: [] });
 });
 
 describe("Ledger check page (shadow)", () => {
@@ -94,6 +96,20 @@ describe("Ledger check page (shadow)", () => {
     expect(copy).toContain("No ledger entries");
     expect(copy).toContain("2 of 3 registrations checked");
     expect(hrefs(page)).toContain("/finance?event=event-1&registration=reg-1");
+  });
+
+  it("lists payments that differ from their allocations", async () => {
+    mocks.resolveEventContext.mockResolvedValue({ event, permissions: ["MANAGE_FINANCE"] });
+    mocks.reconcilePayments.mockResolvedValue({
+      failing: [{ registrationId: "reg-9", confirmationCode: "REG-PAY", paidCents: 5_000, allocatedCents: 4_000, differenceCents: 1_000 }],
+    });
+    const page = await LedgerCheckPage(props());
+    const copy = text(page);
+    expect(copy).toContain("Payments that differ");
+    expect(copy).toContain("REG-PAY");
+    expect(copy).toContain("Paid $50.00");
+    expect(hrefs(page)).toContain("/finance?event=event-1&registration=reg-9");
+    expect(copy).not.toContain("The ledger matches every registration.");
   });
 
   it("never writes: the page and the check hold no create, update, delete or raw write", () => {

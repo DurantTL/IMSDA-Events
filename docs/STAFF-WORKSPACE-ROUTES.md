@@ -198,6 +198,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/more/reports/printouts` | Page link | Events (inside an event) | Reports | Printouts | More, This event | Event menu | - | `app/(workspace)/more/reports/printouts/page.tsx` |
 | `/more/tags` | Event sidebar | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/tags/page.tsx` |
 | `/more/team-results` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/team-results/page.tsx` |
+| `/more/wallet-passes` | Event sidebar | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/wallet-passes/page.tsx` |
 | `/overview` | Event sidebar | Events (inside an event) | Event home | Event home | More, This event | Event menu | - | `app/(workspace)/overview/page.tsx` |
 | `/people` | Event sidebar | Events (inside an event) | Registrations | All registrations | More, This event | Event menu | - | `app/(workspace)/people/page.tsx` |
 | `/people/anonymize` | Page link | Admin | System administration | - | More, Areas | Admin menu | - | `app/(workspace)/people/anonymize/page.tsx` |

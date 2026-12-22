@@ -99,7 +99,7 @@ vi.mock("@/lib/prisma", () => ({
       const tx = {
         importRun: { updateMany: mocks.importRunUpdateMany, update: mocks.importRunUpdate },
         user: { findUnique: vi.fn().mockResolvedValue({ displayName: "Staff Sample" }) },
-        registrationLedgerEntry: { create: vi.fn().mockResolvedValue({ id: "ledger-1" }) },
+        registrationLedgerEntry: { create: vi.fn().mockResolvedValue({ id: "ledger-1" }), createMany: vi.fn().mockResolvedValue({ count: 1 }) },
         registration: {
           findFirst: mocks.registrationFindFirst,
           findUnique: mocks.registrationFindUnique,
@@ -128,6 +128,7 @@ beforeEach(() => {
   mocks.registrationFindFirst.mockResolvedValue({
     id: existingRegistrationId,
     accountHolderPersonId: existingPersonId,
+    totalAmount: 100,
     attendees: [{ id: existingAttendeeId }],
   });
   mocks.registrationFindUnique.mockResolvedValue({
