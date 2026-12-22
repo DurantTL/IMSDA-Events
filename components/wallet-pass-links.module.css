@@ -1,0 +1,2 @@
+.links { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 12px 0 0; }
+.links a { min-height: 44px; }
