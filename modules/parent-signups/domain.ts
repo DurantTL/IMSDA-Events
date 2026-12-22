@@ -247,6 +247,13 @@ export const directorDecisionSchema = z.object({
   skipClassIds: z.array(z.string().min(1).max(64)).max(6).optional(),
 }).strict();
 
+/** What "approve without that class" sends: everything left out so far plus what is still wrong, less what was ticked. */
+export function classesToSkip(skipped: readonly string[], problems: ReadonlyArray<{ id: string; confirmable: boolean }>, confirmed: readonly string[]) {
+  const unsettled = problems.filter((problem) => !(problem.confirmable && confirmed.includes(problem.id))).map((problem) => problem.id);
+  const ticked = new Set(problems.filter((problem) => problem.confirmable && confirmed.includes(problem.id)).map((problem) => problem.id));
+  return [...new Set([...skipped, ...unsettled])].filter((id) => !ticked.has(id));
+}
+
 export const staffOverrideSchema = directorDecisionSchema.extend({
   reason: z.string().trim().min(1, "Give a reason for the override.").max(500),
 }).strict();

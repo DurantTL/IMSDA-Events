@@ -8,7 +8,7 @@ import { paginate } from "@/lib/pagination";
 import { formatCalendarDate } from "@/modules/club-registrations/domain";
 import type { ClassProblem } from "@/modules/parent-signups/errors";
 import type { ReviewItem, TeamChoice } from "@/modules/parent-signups/review";
-import { signupStatusLabels, signupStatusTones, submissionKindLabels } from "@/modules/parent-signups/domain";
+import { classesToSkip, signupStatusLabels, signupStatusTones, submissionKindLabels } from "@/modules/parent-signups/domain";
 import { submitJson } from "@/lib/submit-json";
 import styles from "@/components/parent-signup.module.css";
 
@@ -55,6 +55,8 @@ function Entry({ item, props }: { item: ReviewItem; props: Props }) {
   const [team, setTeam] = useState("");
   const [problems, setProblems] = useState<ClassProblem[]>([]);
   const [confirmed, setConfirmed] = useState<string[]>([]);
+  // Classes already left out on earlier tries. A refusal lists only what is still wrong, so these are kept and resent.
+  const [skipped, setSkipped] = useState<string[]>([]);
   const { confirm, confirmDialog } = useConfirm();
   const staff = props.mode === "staff";
   const teams = props.mode === "staff" ? props.teamsByClub[item.organizationId] ?? [] : props.teams;
@@ -86,6 +88,7 @@ function Entry({ item, props }: { item: ReviewItem; props: Props }) {
       cancelLabel: "Keep as is",
       destructive: true,
     }))) return;
+    setSkipped(skipClassIds);
     const chosen = teams.find((option) => (option.teamKey ?? option.draftKey) === team);
     setBusy(decision);
     setError("");
@@ -184,7 +187,7 @@ function Entry({ item, props }: { item: ReviewItem; props: Props }) {
                 </div>
               ))}
               <div className={styles.actions}>
-                <button className="secondary-button" disabled={busy !== null} onClick={() => void decide("APPROVE", problems.filter((problem) => !settledByTick(problem)).map((problem) => problem.id))} type="button">
+                <button className="secondary-button" disabled={busy !== null} onClick={() => void decide("APPROVE", classesToSkip(skipped, problems, confirmed))} type="button">
                   {busy === "APPROVE" ? "Saving…" : problems.every(settledByTick) ? "Approve with the class" : "Approve without that class"}
                 </button>
               </div>

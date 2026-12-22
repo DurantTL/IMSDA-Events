@@ -77,3 +77,13 @@ describe("a conference override", () => {
       .rejects.toMatchObject({ code: "NOT_POSSIBLE" });
   });
 });
+
+describe("leaving classes out over several tries", () => {
+  it("keeps the earlier ones, and drops one the director then ticks", async () => {
+    const { classesToSkip } = await import("@/modules/parent-signups/domain");
+    const first = classesToSkip([], [{ id: "class-b", confirmable: false }], []);
+    expect(first).toEqual(["class-b"]);
+    expect(classesToSkip(first, [{ id: "class-d", confirmable: false }], [])).toEqual(["class-b", "class-d"]);
+    expect(classesToSkip(first, [{ id: "class-b", confirmable: true }], ["class-b"])).toEqual([]);
+  });
+});

@@ -287,6 +287,8 @@ export async function decideSubmission(
         where: { id: submission.id, revision: decision.revision },
         data: {
           status: decision.decision === "APPROVE" ? "APPROVED" : "DECLINED",
+          // A page opened before the decision is now out of date, so its save asks for a reload.
+          revision: { increment: 1 },
           // Guarded by the revision: a parent's edit made while this ran keeps the parent's own choices.
           ...(applied ? {
             classOfferingIds: applied.classOfferingIds,
