@@ -154,7 +154,9 @@ The Area Coordinator and TLT director event routes already refuse archived event
 Private links and My registrations stay view-only: the pages show a notice and offer nothing to change. Cancellation
 requests, lodging preferences and rooms, uploaded files, responsible adults and group details stay readable. A module
 request can be declined but not approved, and a calendar item's link to the event can't be changed. Networking and booth
-sharing are refused in their repositories; leaving, withdrawing a shared card and reporting a person still work. Public
+sharing are refused in their repositories; leaving, withdrawing a shared card, reporting a person and deleting your own
+event photo still work. A parent's private sign-up link stays readable, and photo answers on the private link are shown
+and cannot be changed. Public
 registration, invitations, community, coordinator tools and the external API check-in already load only unarchived events.
 Payment provider webhooks are never refused, so money that moved is always recorded. Sending a private link again and
 email unsubscribe still work.

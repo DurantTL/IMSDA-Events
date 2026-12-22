@@ -329,7 +329,7 @@ export default async function PublicManagePage({
 
           {responsibleAdults && <PublicResponsibleAdult token={token} view={responsibleAdults} readOnly={responsibleAdultAccess?.attendeeEditPolicy === "VERIFY_EVERY_EDIT"} archived={view.readOnly} />}
 
-          <PhotoPermissionPanel endpoint={`/api/public/manage/${encodeURIComponent(token)}/photo-permission`} />
+          <PhotoPermissionPanel endpoint={`/api/public/manage/${encodeURIComponent(token)}/photo-permission`} readOnly={view.readOnly} />
 
           {view.answerEditing.fields.length > 0 && (
             <section className="public-manage-card">

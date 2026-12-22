@@ -6,6 +6,7 @@ import { LockKeyhole } from "lucide-react";
 import { BrandLink } from "@/components/brand-link";
 import { ParentSignupForm } from "@/components/parent-signup-form";
 import styles from "@/components/parent-signup.module.css";
+import { EVENT_ARCHIVED_SELF_SERVICE_MESSAGE } from "@/modules/events/archived-read-only";
 import { ParentSignupError } from "@/modules/parent-signups/errors";
 import { resolveParentStatus } from "@/modules/parent-signups/public";
 import { signupStatusLabels, signupStatusTones } from "@/modules/parent-signups/domain";
@@ -83,7 +84,7 @@ export default async function ParentSignupStatusPage({ params }: { params: Promi
             values={{ ...view.values }}
           />
         ) : (
-          <p className="public-manage-empty">This event has ended, so the sign-up can no longer be changed.</p>
+          <p className="public-manage-empty">{view.archived ? EVENT_ARCHIVED_SELF_SERVICE_MESSAGE : "This event has ended, so the sign-up can no longer be changed."}</p>
         )}
       </div>
     </main>

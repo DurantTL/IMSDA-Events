@@ -13,7 +13,11 @@ import styles from "@/components/photo-permission-panel.module.css";
  * page and the attendee event page. It shows nothing unless the event has the module on and the registration has a
  * child (or someone whose age is not known). An unticked box means No.
  */
-export function PhotoPermissionPanel({ endpoint }: { endpoint: string }) {
+export function PhotoPermissionPanel({ endpoint, readOnly = false }: {
+  endpoint: string;
+  /** The event is archived (#159): the recorded answers are shown and nothing can be saved. */
+  readOnly?: boolean;
+}) {
   const [view, setView] = useState<PhotoPermissionView | null>(null);
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
@@ -73,7 +77,7 @@ export function PhotoPermissionPanel({ endpoint }: { endpoint: string }) {
       <div className="public-manage-card-heading">
         <p className="public-registration-eyebrow">Optional</p>
         <h2 id="photo_permission_title">Event photos of your children</h2>
-        <p>Leave a box unticked to answer No.</p>
+        <p>{readOnly ? "A ticked box means Yes. This event is archived, so these can't be changed here." : "Leave a box unticked to answer No."}</p>
       </div>
       <form onSubmit={save}>
         <ul className={styles.list}>
@@ -82,6 +86,7 @@ export function PhotoPermissionPanel({ endpoint }: { endpoint: string }) {
               <label className={styles.choice}>
                 <input
                   checked={ticked[child.attendeeId] ?? false}
+                  disabled={readOnly}
                   onChange={(event) => {
                     setTicked((current) => ({ ...current, [child.attendeeId]: event.target.checked }));
                     setMessage(null);
@@ -93,9 +98,11 @@ export function PhotoPermissionPanel({ endpoint }: { endpoint: string }) {
             </li>
           ))}
         </ul>
-        <p className={styles.note}>
-          <button className="secondary-button" disabled={busy} type="submit">{busy ? "Saving…" : "Save photo answers"}</button>
-        </p>
+        {!readOnly && (
+          <p className={styles.note}>
+            <button className="secondary-button" disabled={busy} type="submit">{busy ? "Saving…" : "Save photo answers"}</button>
+          </p>
+        )}
         {message && <FormMessage message={message.text} tone={message.tone} />}
         <p className={styles.note}>{photoTakedownByEmailText(view.helpEmail)}</p>
       </form>
