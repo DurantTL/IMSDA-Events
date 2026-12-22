@@ -238,13 +238,14 @@ describe("staff writes", () => {
 });
 
 describe("source guards", () => {
-  const files = ["app", "components", "modules"].flatMap(function walk(directory): string[] {
+  function walk(directory: string): string[] {
     return readdirSync(directory).flatMap((name) => {
       const full = path.join(directory, name);
       if (statSync(full).isDirectory()) return walk(full);
       return /\.(ts|tsx)$/.test(name) ? [full.split(path.sep).join("/")] : [];
     });
-  });
+  }
+  const files = ["app", "components", "modules"].flatMap(walk);
 
   it("opens and seals online links in links.ts only", () => {
     const offenders = files.filter((file) => file !== "modules/online-sessions/links.ts"
