@@ -1916,3 +1916,31 @@ export async function checkClubMadeFormCsvRateLimit(request: Request, actorKey: 
     { policy: "club-made-form.csv.form", limit: 100, windowSeconds: oneDay, identifierHashes: [form] },
   ], configuration);
 }
+
+/** Requests one outside API key may make (#124). */
+export const externalApiKeyBudget = { limit: 120, windowSeconds: 60 } as const;
+
+export async function checkExternalApiKeyRateLimit(apiKeyId: string) {
+  const configuration = getRateLimitConfiguration();
+  const key = hashRateLimitIdentifier("external-api-key", apiKeyId, configuration);
+  return evaluate([{
+    policy: "external-api.key",
+    ...externalApiKeyBudget,
+    identifierHashes: [key],
+  }], configuration);
+}
+
+/**
+ * How often a refused API request is written to the audit log: per key and reason, with every unrecognised key counted
+ * together, so the number of buckets and entries stays small whatever is sent.
+ */
+export async function checkExternalApiFailureRecordRateLimit(apiKeyId: string | null, reason: string) {
+  const configuration = getRateLimitConfiguration();
+  const subject = hashRateLimitIdentifier("external-api-failure", `${apiKeyId ?? "unknown"}:${reason}`, configuration);
+  return evaluate([{
+    policy: "external-api.failure-record",
+    limit: 3,
+    windowSeconds: fifteenMinutes,
+    identifierHashes: [subject],
+  }], configuration);
+}

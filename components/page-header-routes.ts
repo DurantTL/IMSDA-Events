@@ -69,6 +69,7 @@ export const pagesWithOwnHeader: readonly PageOwnsHeaderRoute[] = [
   { pattern: "/people/matches" },
   { pattern: "/people/profile-updates" },
   { pattern: "/people/anonymize" },
+  { pattern: "/admin/api-keys" },
   { pattern: "/admin/pauses" },
   { pattern: "/more/event-content" },
   { pattern: "/admin/readiness" },
