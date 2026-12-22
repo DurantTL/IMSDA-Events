@@ -27,6 +27,8 @@ export const tokenRoutePrefixes: readonly (readonly string[])[] = [
   // The private link from a registration staff started for someone (#1510): `/register/finish/<token>`.
   ["register", "finish"],
   ["account", "visiting-club"],
+  // An exhibitor's booth link (#87): `/account/booth/<token>`.
+  ["account", "booth"],
   ["api", "public", "manage"],
   ["api", "public", "club-forms"],
   ["api", "public", "parent-signups", "status"],

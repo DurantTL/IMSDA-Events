@@ -28,6 +28,12 @@ export type AccountPortalNavInput = {
    * director, deputy or Area Coordinator (`canViewLeaderDirectory`). The page checks again on the server.
    */
   leaderDirectory?: boolean;
+  /** This account's verified email is listed on an active exhibitor (exhibitor lead capture, #87). */
+  boothLeads?: boolean;
+  /** This account has shared its contact card with an exhibitor and can still withdraw it (#87). */
+  sharedContacts?: boolean;
+  /** This account has a networking profile, or may join networking at an upcoming event (#87). */
+  networking?: boolean;
 };
 
 export function accountPortalNavItems(input: AccountPortalNavInput): AccountNavItem[] {
@@ -48,6 +54,9 @@ export function accountPortalNavItems(input: AccountPortalNavInput): AccountNavI
       ? [{ href: "/account/area-clubs/overview", label: "Club coordination", alsoMatchPrefix: ["/account/area-clubs/", "/account/area/", "/account/area/health", "/account/waitlists"] }]
       : []),
     ...(input.hasAccount && input.leaderDirectory && !input.actingRole ? [{ href: "/account/leader-directory", label: "Leader directory" }] : []),
+    ...(input.hasAccount && input.boothLeads && !input.actingRole ? [{ href: "/account/booth-leads", label: "Booth leads" }] : []),
+    ...(input.hasAccount && input.sharedContacts && !input.actingRole ? [{ href: "/account/shared-contacts", label: "Shared contacts" }] : []),
+    ...(input.hasAccount && input.networking && !input.actingRole ? [{ href: "/account/networking", label: "Networking", matchChildren: true }] : []),
     // Portal help (#1259): last, for anyone using the portal. Which guides it lists is decided on its own pages.
     { href: "/account/help", label: "Help", matchChildren: true },
   ];

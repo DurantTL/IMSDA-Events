@@ -143,6 +143,8 @@ const menuRoutes: readonly Menu[] = [
   ["/more/event-staffing", "Event", "More directory", "People & clubs", "Event staffing"],
   ["/more/recognitions", "Event", "More directory", "People & clubs", "Recognitions"],
   ["/more/wallet-passes", "Event", "More directory", "Event tools", "Wallet passes"],
+  ["/more/exhibitors", "Event", "More directory", "People & clubs", "Exhibitors"],
+  ["/more/networking", "Event", "More directory", "People & clubs", "Networking"],
   ["/more/constituency-session", "Event", "More directory", "People & clubs", "Constituency session"],
   ["/more/event-patches", "Event", "More directory", "Event tools", "Event patches"],
   ["/more/emergency-plan", "Event", "More directory", "Event tools", "Emergency plan"],

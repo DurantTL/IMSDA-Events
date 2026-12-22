@@ -1191,6 +1191,52 @@ export async function checkYouthMessagesRateLimit(
 }
 
 /**
+ * Attendee event tools (#87). A whole crowd at one event can share one network address, so the per-client budget is
+ * crowd-sized and the tight limit is the one per signed-in account. Taking something back has its own budget, so other
+ * activity never uses it up.
+ */
+const exhibitorBudgets = {
+  read: { client: 3000, account: 60 },
+  share: { client: 600, account: 30 },
+  withdraw: { client: 600, account: 30 },
+  followup: { client: 3000, account: 300 },
+  export: { client: 200, account: 20 },
+} as const;
+
+/** Meeting requests and reports are held tightest. */
+const networkingBudgets = {
+  request: { client: 600, account: 20 },
+  respond: { client: 3000, account: 100 },
+  profile: { client: 600, account: 30 },
+  withdraw: { client: 600, account: 30 },
+  safety: { client: 600, account: 20 },
+} as const;
+
+async function checkAttendeeToolRateLimit(
+  request: Request,
+  accountId: string,
+  tool: "exhibitor-leads" | "networking",
+  operation: string,
+  budget: { client: number; account: number },
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const subjectHash = hashRateLimitIdentifier(`${tool}-subject`, accountId, configuration);
+  return evaluate([
+    { policy: `${tool}.${operation}.client`, limit: budget.client, windowSeconds: fifteenMinutes, identifierHashes: [client] },
+    { policy: `${tool}.${operation}.subject`, limit: budget.account, windowSeconds: fifteenMinutes, identifierHashes: [subjectHash] },
+  ], configuration);
+}
+
+export async function checkExhibitorRateLimit(request: Request, accountId: string, operation: keyof typeof exhibitorBudgets) {
+  return checkAttendeeToolRateLimit(request, accountId, "exhibitor-leads", operation, exhibitorBudgets[operation]);
+}
+
+export async function checkNetworkingRateLimit(request: Request, accountId: string, operation: keyof typeof networkingBudgets) {
+  return checkAttendeeToolRateLimit(request, accountId, "networking", operation, networkingBudgets[operation]);
+}
+
+/**
  * A club leader adding, changing or deleting a fill-in letter or certificate (#1708): per client, per signed-in leader
  * (an attendee account, or a staff user acting as director), and per club. Generous: this is data entry, and the limits
  * only stop scripted hammering.
