@@ -39,6 +39,7 @@ import {
   appendEmailPlainTextFooter,
   emailIsClubLinked,
   emailIsClubEmail,
+  CLUB_CALENDAR_FAMILY_WHY_LINE,
   CLUB_CALENDAR_STAFF_WHY_LINE,
   emailLayoutContent,
   plainTextToEmailBodyHtml,
@@ -764,6 +765,11 @@ async function skipIfYouthConsentRemoved(prisma: DeliveryPrisma, message: Claime
 /** A club calendar reminder queued for a registrar or reporter (#1999); only the server writes this metadata. */
 function isStaffCalendarReminder(metadata: unknown) {
   return !!metadata && typeof metadata === "object" && !Array.isArray(metadata) && (metadata as Record<string, unknown>).staffRecipient === true;
+}
+
+/** A club calendar reminder queued for a parent or guardian (#1999); only the server writes this metadata. */
+function isFamilyCalendarReminder(metadata: unknown) {
+  return !!metadata && typeof metadata === "object" && !Array.isArray(metadata) && (metadata as Record<string, unknown>).familyRecipient === true;
 }
 
 function announcementIdOf(metadata: unknown) {
@@ -1726,7 +1732,7 @@ async function runDeliveryLoop(
         recipientEmail: message.recipientEmail,
         replyToEmail: message.replyToEmailSnapshot,
         eventScoped: message.eventId !== null,
-        whyLineOverride: message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY && isStaffCalendarReminder(message.metadata) ? CLUB_CALENDAR_STAFF_WHY_LINE : null,
+        whyLineOverride: message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY ? (isFamilyCalendarReminder(message.metadata) ? CLUB_CALENDAR_FAMILY_WHY_LINE : isStaffCalendarReminder(message.metadata) ? CLUB_CALENDAR_STAFF_WHY_LINE : null) : null,
       });
       // Only a row with an HTML snapshot is flattened; a pre-HTML text-only row goes out word for word. Every text part
       // ends with the same footer block as the HTML (#1443), continuing the unsubscribe block when there is one.

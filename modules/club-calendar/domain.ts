@@ -9,6 +9,7 @@
 
 import { CONFERENCE_TIME_ZONE, formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { addDays, calendarDateIn, isCalendarDate, type CalendarItem } from "@/modules/calendar/domain";
+import { conferenceLocalToUtc } from "@/modules/club-calendar/local-time";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
 export const CLUB_CALENDAR_FEATURE_KEY = "club-calendar";
@@ -156,11 +157,54 @@ export function calendarReminderEmail(input: { recipientName: string; clubName: 
   return { subject: `${input.clubName}: ${kind} on ${longDate(item.date)}: ${item.title}`, bodyText: lines.join("\n") };
 }
 
+// --- Family reminders (#1999) --------------------------------------------------------------------------------------
+
+/** The hour, in conference time, a reminder becomes due on its day. */
+const REMINDER_DUE_TIME = `${String(REMINDER_START_HOUR).padStart(2, "0")}:00`;
+
+/**
+ * Whether a family reminder may go for an item. Families are emailed only for an item whose reminder time (8 a.m. on the
+ * first day it is due) came after family reminders were switched on, so switching them on never sends for something that
+ * was already due. A club whose families were never switched on (no moment recorded) has none.
+ */
+export function familyReminderEligible(itemDate: string, daysBefore: number, activeSince: Date | null | undefined): boolean {
+  if (!activeSince || !isCalendarDate(itemDate) || !isValidReminderDays(daysBefore)) return false;
+  return conferenceLocalToUtc(addDays(itemDate, -daysBefore), REMINDER_DUE_TIME).getTime() >= activeSince.getTime();
+}
+
+/** One outbox key per item, item date and address for a family reminder, apart from the leaders' reminder keys. */
+export function familyReminderIdempotencyKey(itemId: string, itemDate: string, email: string) {
+  return `club-calendar-family-reminder:${itemId}:${itemDate}:${email.trim().toLowerCase()}`;
+}
+
+/**
+ * The email to a parent or guardian: the club, the kind, the title, the date, the time and the place. No link (a family
+ * may have no account), no notes, and nothing about any child.
+ */
+export function familyReminderEmail(input: { recipientName: string; clubName: string; item: ReminderItem }) {
+  const { item } = input;
+  const kind = clubCalendarKindLabels[item.kind];
+  const greeting = input.recipientName.trim() ? `Hello ${input.recipientName.trim()},` : "Hello,";
+  const lines = [
+    greeting,
+    "",
+    `A reminder from ${input.clubName}: a ${kind.toLowerCase()} is coming up.`,
+    "",
+    `${kind}: ${item.title}`,
+    `Date: ${longDate(item.date)}`,
+  ];
+  const when = timeRangeLabel(item.startTime, item.endTime);
+  if (when) lines.push(`Time: ${when} (Central time)`);
+  if (item.location) lines.push(`Where: ${item.location}`);
+  lines.push("", "If you have questions, ask your club's director.");
+  return { subject: `${input.clubName}: ${kind} on ${longDate(item.date)}: ${item.title}`, bodyText: lines.join("\n") };
+}
+
 // --- The month agenda --------------------------------------------------------------------------------------------
 
 export type AgendaEntry = {
   key: string;
-  source: "CLUB" | "CONFERENCE";
+  source: "CLUB" | "CONFERENCE" | "REGISTERED";
   /** The text label shown beside the colour: "Club meeting", "Conference event", and so on. */
   label: string;
   title: string;
@@ -176,10 +220,23 @@ export type AgendaEntry = {
   itemId?: string;
   kind?: ClubCalendarKind;
   notes?: string | null;
+  /** Club items only: set when the item belongs to a repeating series, so the editor can offer "this and the rest". */
+  inSeries?: boolean;
   href?: string | null;
 };
 
-export type ClubItemRow = ReminderItem & { notes: string | null };
+export type ClubItemRow = ReminderItem & { notes: string | null; seriesId?: string | null };
+
+/** An event the club has a registration for (#1999): its public facts only, no registration and no person. */
+export type RegisteredEventRow = {
+  id: string;
+  slug: string;
+  title: string;
+  startsOn: string;
+  endsOn: string;
+  timeLabel: string;
+  location: string;
+};
 
 export function conferenceLabel(item: Pick<CalendarItem, "kind" | "isClosure">) {
   if (item.isClosure) return "Conference office closed";
@@ -190,7 +247,7 @@ export function conferenceLabel(item: Pick<CalendarItem, "kind" | "isClosure">) 
  * The club's own items in the month together with the conference's items that overlap it, in date and time order, each
  * with a text label that says whose it is (colour is only a second cue).
  */
-export function buildAgenda(input: { clubItems: readonly ClubItemRow[]; conferenceItems: readonly CalendarItem[]; from: string; to: string }): AgendaEntry[] {
+export function buildAgenda(input: { clubItems: readonly ClubItemRow[]; conferenceItems: readonly CalendarItem[]; registeredEvents?: readonly RegisteredEventRow[]; from: string; to: string }): AgendaEntry[] {
   const entries: AgendaEntry[] = [];
   for (const item of input.clubItems) {
     if (item.date < input.from || item.date > input.to) continue;
@@ -208,6 +265,21 @@ export function buildAgenda(input: { clubItems: readonly ClubItemRow[]; conferen
       itemId: item.id,
       kind: item.kind,
       notes: item.notes,
+      inSeries: Boolean(item.seriesId),
+    });
+  }
+  for (const event of input.registeredEvents ?? []) {
+    if (event.endsOn < input.from || event.startsOn > input.to) continue;
+    entries.push({
+      key: `registered-${event.id}`,
+      source: "REGISTERED",
+      label: "Event your club registered for",
+      title: event.title,
+      startsOn: event.startsOn < input.from ? input.from : event.startsOn,
+      endsOn: event.endsOn > input.to ? input.to : event.endsOn,
+      timeLabel: event.timeLabel,
+      location: event.location,
+      href: `/events/${encodeURIComponent(event.slug)}`,
     });
   }
   for (const item of input.conferenceItems) {

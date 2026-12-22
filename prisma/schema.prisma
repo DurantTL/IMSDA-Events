@@ -7902,6 +7902,10 @@ model ClubCalendarItem {
   endTime            String?              @db.VarChar(5)
   location           String?
   notes              String?
+  /// The meetings made together by one "repeats" choice share this id (#1999). Each is an ordinary row of its own, so an
+  /// occurrence can be edited or removed alone; the id only ties them together for "this and the rest of the series".
+  /// Null for an item that was never part of a series.
+  seriesId           String?
   createdByAccountId String?
   createdByUserId    String?
   updatedByAccountId String?
@@ -7911,8 +7915,10 @@ model ClubCalendarItem {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   reminderLogs ClubCalendarReminderLog[]
+  familyReminderLogs ClubCalendarFamilyReminderLog[]
 
   @@index([organizationId, date])
+  @@index([organizationId, seriesId])
 }
 
 /// A club's reminder choice for its calendar (#1700). No row means off, so a deploy never sends anything. `daysBefore` is
@@ -7924,11 +7930,32 @@ model ClubCalendarReminderSetting {
   enabled            Boolean  @default(false)
   daysBefore         Int      @default(2)
   includeRegistrarsAndReporters Boolean @default(false)
+  /// Also email the club's parents and guardians (#1999). Off by default. `familiesActiveSince` is when reminders and this
+  /// switch were both last on together; family reminders go only for an item whose reminder time came after it, so switching
+  /// this on sends nothing for an item that was already due. Null while either is off.
+  includeFamilies    Boolean  @default(false)
+  familiesActiveSince DateTime?
   updatedByAccountId String?
   updatedByUserId    String?
   updatedAt          DateTime @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+/// The claim that a family reminder went out for one item on one date (#1999), the same way as ClubCalendarReminderLog and
+/// kept apart from it so the leaders' reminder and the families' are claimed on their own. Recipient count only.
+model ClubCalendarFamilyReminderLog {
+  id             String   @id @default(cuid())
+  itemId         String
+  itemDate       String   @db.VarChar(10)
+  organizationId String
+  recipients     Int
+  sentAt         DateTime
+
+  item ClubCalendarItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, itemDate])
+  @@index([organizationId])
 }
 
 /// A club's private calendar feed link (#1999). One row per club; the link itself is never stored, only the SHA-256 of
