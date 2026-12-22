@@ -9,11 +9,26 @@ import { REPORT_DUE_DAY, formatDueDate, monthNotDueForClub, reportDueDate, repor
  * tests pin are the very same functions.
  *
  * Caleb decided on November 11, 2026 that this one reminder is sent automatically (no staff Send), on the 11th of each
- * month, to the director and deputy of each active club whose previous month's record is not submitted. The email names
+ * month, to the director and deputy of each active club whose previous month's record is not submitted. The owner later
+ * added a friendly reminder to the same people on the 7th, before the due date. Each email names
  * the club and the month and links to the club's Monthly Record page. It never carries a child's or a Pathfinder's name.
  */
 
-/** The reminder is due from this day of the month, in conference time: the day after the record is due (`REPORT_DUE_DAY`). */
+/** "10th": the due day as people read it. */
+export const MONTHLY_RECORD_DUE_DAY_TEXT = ordinal(REPORT_DUE_DAY);
+
+/** A reminder before the due date ("EARLY"), or after it ("OVERDUE"). */
+export type ReminderKind = "EARLY" | "OVERDUE";
+
+export const REMINDER_KIND_LABELS: Record<ReminderKind, string> = { EARLY: "Before due date", OVERDUE: "Overdue" };
+
+/** The friendly reminder is due from this day of the month through the due day, in conference time. */
+export const MONTHLY_RECORD_EARLY_REMINDER_DAY = 7;
+
+/** "7th", as people read it. */
+export const MONTHLY_RECORD_EARLY_REMINDER_DAY_TEXT = ordinal(MONTHLY_RECORD_EARLY_REMINDER_DAY);
+
+/** The overdue reminder is due from this day of the month, in conference time: the day after the record is due (`REPORT_DUE_DAY`). */
 export const MONTHLY_RECORD_REMINDER_DAY = REPORT_DUE_DAY + 1;
 
 /** "11th": the reminder day as people read it, always from `REPORT_DUE_DAY`. */
@@ -22,6 +37,8 @@ export const MONTHLY_RECORD_REMINDER_DAY_TEXT = ordinal(MONTHLY_RECORD_REMINDER_
 export type ReminderWindow = {
   /** The conference calendar date, "YYYY-MM-DD". */
   today: string;
+  /** Which of the two reminders is due today. */
+  kind: ReminderKind;
   /** The record month the reminder is about: the month before today's, "YYYY-MM". */
   reportMonth: string;
   /** The club year whose on/off switch governs this run (the club year of today's date). */
@@ -40,15 +57,18 @@ function clubYearOfMonth(month: string) {
 }
 
 /**
- * Whether the reminder is due on this conference date, and for which month. It is due from the 11th to the end of the
- * month, and only ever for the month before: a sweep that first runs on the 12th still sends it, and nothing is sent
- * on the 1st to 10th, so an older month is never caught up late. `today` is "YYYY-MM-DD" in conference time.
+ * Whether a reminder is due on this conference date, which one, and for which month. The early one is due from the 7th
+ * through the due day (the 10th), the overdue one from the 11th to the end of the month, both only for the month
+ * before: a sweep that first runs on the 8th or the 12th still sends it, and nothing is sent on the 1st to 6th, so an
+ * older month is never caught up late. `today` is "YYYY-MM-DD" in conference time.
  */
 export function reminderWindow(today: string): ReminderWindow | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) return null;
-  if (Number(today.slice(8, 10)) < MONTHLY_RECORD_REMINDER_DAY) return null;
+  const day = Number(today.slice(8, 10));
+  if (day < MONTHLY_RECORD_EARLY_REMINDER_DAY) return null;
+  const kind: ReminderKind = day < MONTHLY_RECORD_REMINDER_DAY ? "EARLY" : "OVERDUE";
   const reportMonth = previousMonth(today.slice(0, 7));
-  return { today, reportMonth, switchClubYear: clubYearOfMonth(today.slice(0, 7)), reportClubYear: clubYearOfMonth(reportMonth) };
+  return { today, kind, reportMonth, switchClubYear: clubYearOfMonth(today.slice(0, 7)), reportClubYear: clubYearOfMonth(reportMonth) };
 }
 
 export type ReminderClub = {
@@ -98,8 +118,8 @@ export function reminderRecipients(grants: readonly ReminderGrant[]): ReminderRe
   return people.sort((a, b) => a.email.localeCompare(b.email));
 }
 
-export function reminderIdempotencyKey(organizationId: string, reportMonth: string, email: string) {
-  return `monthly-record-reminder:${organizationId}:${reportMonth}:${email}`;
+export function reminderIdempotencyKey(kind: ReminderKind, organizationId: string, reportMonth: string, email: string) {
+  return `monthly-record-reminder${kind === "EARLY" ? "-early" : ""}:${organizationId}:${reportMonth}:${email}`;
 }
 
 export function summaryIdempotencyKey(reportMonth: string, accountId: string) {
@@ -110,15 +130,19 @@ export function recordsPageUrl(baseUrl: string, organizationId: string) {
   return new URL(`/account/clubs/${encodeURIComponent(organizationId)}/records`, baseUrl).toString();
 }
 
-export function reminderEmail(input: { directorName: string; clubName: string; reportMonth: string; recordsUrl: string }) {
+export function reminderEmail(input: { kind: ReminderKind; directorName: string; clubName: string; reportMonth: string; recordsUrl: string }) {
   const month = reportMonthLabel(input.reportMonth);
+  const due = formatDueDate(reportDueDate(input.reportMonth));
+  const early = input.kind === "EARLY";
   const greeting = input.directorName.trim() ? `Hello ${input.directorName.trim()},` : "Hello,";
   return {
-    subject: `${input.clubName}: ${month} Monthly Record is not submitted`,
+    subject: early ? `${input.clubName}: ${month} Monthly Record is due ${due}` : `${input.clubName}: ${month} Monthly Record is not submitted`,
     bodyText: [
       greeting,
       "",
-      `The ${month} Monthly Record for ${input.clubName} has not been submitted yet. It was due on ${formatDueDate(reportDueDate(input.reportMonth))}.`,
+      early
+        ? `A friendly reminder: the ${month} Monthly Record for ${input.clubName} is due on ${due}. It has not been submitted yet.`
+        : `The ${month} Monthly Record for ${input.clubName} has not been submitted yet. It was due on ${due}.`,
       "",
       `Open the Monthly Record page: ${input.recordsUrl}`,
       "",
@@ -151,7 +175,7 @@ export function summaryEmail(input: { reportMonth: string; counts: ReminderSumma
   };
 }
 
-/** One reminder per club per month and one summary per coordinator per month: the shape the claim guarantees. */
+/** One reminder of each kind per club per month and one summary per coordinator per month: the shape the claim guarantees. */
 export type ReminderPlanEntry = {
   clubId: string;
   clubName: string;
@@ -177,7 +201,7 @@ export function planReminders(input: {
 
 // --- The Clubs Administrator log table ---------------------------------------------------------------------------
 
-export const REMINDER_LOG_SORT_COLUMNS = ["month", "club", "recipients", "sent"] as const;
+export const REMINDER_LOG_SORT_COLUMNS = ["month", "club", "kind", "recipients", "sent"] as const;
 export type ReminderLogColumn = typeof REMINDER_LOG_SORT_COLUMNS[number];
 /** Newest first. */
 export const REMINDER_LOG_DEFAULT_SORT = { key: "sent", dir: "desc" } as const;
@@ -186,16 +210,17 @@ export const REMINDER_LOG_PREFIX = "reminders";
 
 /**
  * What turning the reminders on does right now, in the real dates, for the Clubs Administrator's switch. `today` is the
- * conference date. From the 11th the previous month's reminders go out on the next scheduled run; before that, the
- * first ones go out on the 11th.
+ * conference date. From the 7th the previous month's reminders go out on the next scheduled run (the friendly one through
+ * the 10th, the overdue one from the 11th); before that, the first ones go out on the 7th.
  */
 export function turnOnNote(today: string) {
   const window = reminderWindow(today);
   if (window) {
-    return `If you turn reminders on now, clubs that have not submitted the ${reportMonthLabel(window.reportMonth)} record (due ${formatDueDate(reportDueDate(window.reportMonth))}) and haven't been reminded yet are emailed on the next scheduled run.`;
+    const due = formatDueDate(reportDueDate(window.reportMonth));
+    return `If you turn reminders on now, clubs that have not submitted the ${reportMonthLabel(window.reportMonth)} record (due ${due}) and haven't been reminded yet are emailed ${window.kind === "EARLY" ? "a friendly reminder " : ""}on the next scheduled run.`;
   }
   const month = /^\d{4}-\d{2}-\d{2}$/.test(today) ? previousMonth(today.slice(0, 7)) : null;
   return month
-    ? `Nothing is sent until the ${MONTHLY_RECORD_REMINDER_DAY_TEXT}. Then clubs that have not submitted the ${reportMonthLabel(month)} record are emailed on the next scheduled run.`
+    ? `Nothing is sent until the ${MONTHLY_RECORD_EARLY_REMINDER_DAY_TEXT}. Then clubs that have not submitted the ${reportMonthLabel(month)} record (due ${formatDueDate(reportDueDate(month))}) are emailed a friendly reminder on the next scheduled run.`
     : "";
 }
