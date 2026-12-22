@@ -60,6 +60,12 @@
   font-size: var(--type-public-body);
 }
 
+/* The shared phone style makes secondary buttons full width; here Sort sits beside the box, so it must not. */
+.placeRow > button {
+  flex: none;
+  width: auto;
+}
+
 .placeForm :global(.field-error-message) {
   margin: 4px 0 0;
 }

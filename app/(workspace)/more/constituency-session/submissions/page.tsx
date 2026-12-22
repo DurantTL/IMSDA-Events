@@ -92,7 +92,7 @@ export default async function ConstituencySubmissionsPage({ searchParams }: { se
       {savedNote && <ConstituencySavedNotice key={savedKind} message={savedNote} />}
 
       <section aria-labelledby="waiting-heading" className="page-stack">
-        <h2 id="waiting-heading">Waiting for review ({waiting.length})</h2>
+        <h2 className={styles.sectionHeading} id="waiting-heading">Waiting for review ({waiting.length})</h2>
         {waiting.length === 0 && <EmptyState className="empty-state" title="Nothing waiting">When a church sends a name through its link, it appears here.</EmptyState>}
         <ul className={styles.entryList}>
           {waiting.map((row) => {
@@ -131,7 +131,7 @@ export default async function ConstituencySubmissionsPage({ searchParams }: { se
       </section>
 
       <section aria-labelledby="settled-heading" className="page-stack">
-        <h2 id="settled-heading">Settled</h2>
+        <h2 className={styles.sectionHeading} id="settled-heading">Settled</h2>
         {settled.length === 0
           ? <p className={styles.note}>Nothing has been settled yet.</p>
           : (
