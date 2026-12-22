@@ -187,9 +187,10 @@ async function sendDueLeaderReminders(options: { now?: Date } = {}): Promise<Clu
         // The registrar and reporter switch may have been turned off since the read above: drop them, and set the item
         // aside (unclaimed) when nobody is left.
         const wanted = currentSetting.includeRegistrarsAndReporters === true ? recipients : recipients.filter((person) => !person.staff);
-        // Whoever already has this item's family reminder (a leader who is also a parent) is not sent a second email.
+        // Whoever already has this item's family reminder (a leader who is also a parent) is not sent a second email. A cancelled
+        // (never sent) one does not count, so that person still gets this reminder.
         const familyQueued = wanted.length === 0 ? [] : await tx.messageOutbox.findMany({
-          where: { idempotencyKey: { in: wanted.map((person) => familyReminderIdempotencyKey(item.id, current.date, person.email)) } },
+          where: { idempotencyKey: { in: wanted.map((person) => familyReminderIdempotencyKey(item.id, current.date, person.email)) }, status: { not: "CANCELLED" } },
           select: { idempotencyKey: true },
         });
         const queuedKeys = new Set(familyQueued.map((row) => row.idempotencyKey));

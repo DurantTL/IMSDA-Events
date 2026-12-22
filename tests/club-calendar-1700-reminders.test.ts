@@ -88,7 +88,7 @@ vi.mock("@/lib/prisma", () => {
       return state.grants.filter((grant) => where.organizationId.in.includes(grant.organizationId as string) && allowed.includes(grant.role as string) && activeAccount(grant.attendeeAccount));
     } },
     messageOutbox: {
-      findMany: async ({ where }: { where: { idempotencyKey: { in: string[] } } }) => state.outbox.filter((row) => where.idempotencyKey.in.includes(row.idempotencyKey as string)).map((row) => ({ idempotencyKey: row.idempotencyKey })),
+      findMany: async ({ where }: { where: { idempotencyKey: { in: string[] }; status?: { not: string } } }) => state.outbox.filter((row) => where.idempotencyKey.in.includes(row.idempotencyKey as string) && (!where.status || row.status !== where.status.not)).map((row) => ({ idempotencyKey: row.idempotencyKey })),
       create: async ({ data }: { data: Row }) => {
         if (state.failOutboxFor && String(data.idempotencyKey).includes(state.failOutboxFor)) throw new Error("synthetic outbox failure");
         if (state.outbox.some((row) => row.idempotencyKey === data.idempotencyKey)) throw new Error("Unique constraint failed on idempotencyKey");
@@ -194,6 +194,11 @@ describe("registrars and reporters (#1999)", () => {
     await run();
     expect(state.outbox.filter((row) => row.id !== "family-1").map((row) => row.recipientEmail)).toEqual(["deputy@example.test"]);
     expect(state.logs[0]).toMatchObject({ recipients: 1 });
+  });
+  it("still emails a leader whose family reminder was cancelled unsent", async () => {
+    state.outbox.push({ id: "family-1", recipientEmail: "director@example.test", status: "CANCELLED", idempotencyKey: "club-calendar-family-reminder:item-1:2026-11-12:director@example.test" });
+    await run();
+    expect(state.outbox.filter((row) => row.id !== "family-1").map((row) => row.recipientEmail).sort()).toEqual(["deputy@example.test", "director@example.test"]);
   });
   it("does not email a revoked, ended, scheduled or disabled registrar or reporter", async () => {
     staffOn();

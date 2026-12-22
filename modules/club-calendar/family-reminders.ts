@@ -123,9 +123,9 @@ export async function sendDueClubFamilyReminders(options: { now?: Date } = {}): 
         const days = familyLeadDays(current.date, currentSetting);
         if (current.date !== item.date || !reminderIsDue(current.date, days, now) || !familyReminderEligible(current.date, days, currentSetting.familiesActiveSince)) return [];
         // A leader who is also a parent already has this item's reminder from the leaders' run: leave them out here, so
-        // nobody gets two. Only addresses actually queued for it count (an opted-out leader still gets the family one).
+        // nobody gets two. Only addresses actually queued for it count (an opted-out leader still gets the family one, and so does one whose leader email was cancelled unsent).
         const leaderKeys = recipients.map((person) => calendarReminderIdempotencyKey(item.id, item.date, person.email));
-        const queued = await tx.messageOutbox.findMany({ where: { idempotencyKey: { in: leaderKeys } }, select: { recipientEmail: true } });
+        const queued = await tx.messageOutbox.findMany({ where: { idempotencyKey: { in: leaderKeys }, status: { not: "CANCELLED" } }, select: { recipientEmail: true } });
         const alreadyReminded = new Set(queued.map((row) => normalizeEmailAddress(row.recipientEmail)));
         const sendTo = recipients.filter((person) => !alreadyReminded.has(normalizeEmailAddress(person.email)));
         if (sendTo.length === 0) return [];

@@ -18,7 +18,8 @@ import {
   type RegisteredEventRow,
   timeRangeProblem,
 } from "@/modules/club-calendar/domain";
-import { clubEventSelect, clubLocationSelect, clubPhase } from "@/modules/club-registrations/repository";
+import { clubFormProblem } from "@/modules/club-registrations/domain";
+import { clubEventSelect, clubLocationSelect, clubPhase, publishedClubForm } from "@/modules/club-registrations/repository";
 import { seriesDates, type ClubSeriesScope } from "@/modules/club-calendar/series";
 import type { ClubCalendarCreateInput, ClubCalendarItemInput, ClubCalendarReminderSettingInput } from "@/modules/club-calendar/schemas";
 import { CLUB_EVENT_GATE } from "@/modules/club-registrations/event-gate";
@@ -135,15 +136,22 @@ async function loadClubEvents(organizationId: string, from: string, to: string):
     },
   });
   const now = new Date();
-  return rows.flatMap((event): RegisteredEventRow[] => {
+  const out: RegisteredEventRow[] = [];
+  for (const event of rows) {
     const registered = event.clubRegistrations.length > 0;
     const endsOn = calendarDateIn(event.endsAt, event.timezone);
     // An event the club could still register for is only worth showing while it is not over; one it registered for stays.
-    if (!registered && endsOn < calendarDateIn(now, event.timezone)) return [];
-    return [{
+    if (!registered && endsOn < calendarDateIn(now, event.timezone)) continue;
+    // "Can register" is said only while registration is open (the portal's own phase) and the event has a published form
+    // the club portal can use, so the label never promises a registration the portal would refuse.
+    let registrationOpen = false;
+    if (!registered && clubPhase(event, event.locations, null, now) === "OPEN") {
+      const form = await publishedClubForm(event.id);
+      registrationOpen = form !== null && clubFormProblem(form.definition) === null;
+    }
+    out.push({
       registered,
-      // "Can register" is said only while registration is open, by the same phase the club portal uses.
-      registrationOpen: !registered && clubPhase(event, event.locations, null, now) === "OPEN",
+      registrationOpen,
       id: event.id,
       slug: event.slug,
       title: event.name,
@@ -151,8 +159,9 @@ async function loadClubEvents(organizationId: string, from: string, to: string):
       endsOn,
       timeLabel: eventTimeLabel(event.startsAt, event.endsAt, event.timezone),
       location: event.location ?? "",
-    }];
-  });
+    });
+  }
+  return out;
 }
 
 function actorFields(actor: ClubCalendarActor) {

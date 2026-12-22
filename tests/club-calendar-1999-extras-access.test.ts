@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   accountNeedsSecondStep: vi.fn(),
   rateLimit: vi.fn(),
   listPublicCalendarItems: vi.fn(),
+  publishedClubForm: vi.fn(),
+  clubFormProblem: vi.fn(),
   prisma: {
     $transaction: vi.fn(),
     organization: { findUnique: vi.fn() },
@@ -46,6 +48,8 @@ vi.mock("@/modules/attendee-accounts/return-redirect", () => ({ twoStepRedirectP
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
 vi.mock("@/modules/rate-limit/service", () => ({ checkClubCalendarRateLimit: mocks.rateLimit }));
+vi.mock("@/modules/club-registrations/repository", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/modules/club-registrations/repository")>()), publishedClubForm: mocks.publishedClubForm }));
+vi.mock("@/modules/club-registrations/domain", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/modules/club-registrations/domain")>()), clubFormProblem: mocks.clubFormProblem }));
 vi.mock("@/modules/calendar/repository", () => ({ listPublicCalendarItems: mocks.listPublicCalendarItems }));
 
 import ClubCalendarPage from "@/app/(public)/account/(portal)/clubs/[organizationId]/calendar/page";
@@ -106,6 +110,8 @@ beforeEach(() => {
     { id: "item-1", kind: "MEETING", title: "Weekly meeting", date: "2027-03-02", startTime: "18:30", endTime: "20:00", location: "Fellowship hall", notes: "Private note", seriesId: "series-1" },
     { id: "item-2", kind: "OUTING", title: "Canoe trip", date: "2027-03-06", startTime: null, endTime: null, location: null, notes: null, seriesId: null },
   ]);
+  mocks.publishedClubForm.mockResolvedValue({ slug: "club", definition: {} });
+  mocks.clubFormProblem.mockReturnValue(null);
   mocks.prisma.clubCalendarItem.create.mockResolvedValue({ id: "item-9", kind: "MEETING" });
   mocks.prisma.clubCalendarItem.createManyAndReturn.mockImplementation(async ({ data }: { data: Array<{ date: string }> }) => data.map((row, index) => ({ id: `new-${index + 1}`, date: row.date })));
   mocks.prisma.clubCalendarItem.updateMany.mockResolvedValue({ count: 1 });
@@ -438,6 +444,24 @@ describe("the page", () => {
       expect(page).toContain("Synthetic Went Day");
       // The closed one carries the neutral label, on its own.
       expect(page.match(/>Club event</g)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("uses the neutral label when an open club event has no published form the club portal can use", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-03-05T18:00:00.000Z"));
+    try {
+      mocks.prisma.event.findMany.mockResolvedValue([eventRow("e3", "rally", "Synthetic Rally", false, "2027-03-14")]);
+      signedInAs("DIRECTOR");
+      mocks.publishedClubForm.mockResolvedValue(null);
+      expect(await html()).not.toContain("can register for");
+      mocks.publishedClubForm.mockResolvedValue({ slug: "club", definition: {} });
+      mocks.clubFormProblem.mockReturnValue("No attendee section.");
+      expect(await html()).not.toContain("can register for");
+      mocks.clubFormProblem.mockReturnValue(null);
+      expect(await html()).toContain("can register for");
     } finally {
       vi.useRealTimers();
     }

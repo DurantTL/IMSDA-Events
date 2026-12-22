@@ -64,7 +64,7 @@ vi.mock("@/lib/prisma", () => {
       },
     },
     messageOutbox: {
-      findMany: async ({ where }: { where: { idempotencyKey: { in: string[] } } }) => state.outbox.filter((row) => where.idempotencyKey.in.includes(row.idempotencyKey as string)).map((row) => ({ recipientEmail: row.recipientEmail })),
+      findMany: async ({ where }: { where: { idempotencyKey: { in: string[] }; status?: { not: string } } }) => state.outbox.filter((row) => where.idempotencyKey.in.includes(row.idempotencyKey as string) && (!where.status || row.status !== where.status.not)).map((row) => ({ recipientEmail: row.recipientEmail })),
       create: async ({ data }: { data: Row }) => {
         if (state.outbox.some((row) => row.idempotencyKey === data.idempotencyKey)) throw new Error("Unique constraint failed on idempotencyKey");
         const row = { id: `message-${state.nextId++}`, ...data };
@@ -209,6 +209,13 @@ describe("the family reminder sweep", () => {
     state.outbox.push({ id: "leader-2", recipientEmail: "pat@example.test", idempotencyKey: "club-calendar-reminder:other-item:2027-03-12:pat@example.test" });
     await sendDueClubFamilyReminders({ now: wed });
     expect(state.outbox.filter((row) => row.templateKey)).toHaveLength(2);
+  });
+
+  it("still emails a family address whose leader reminder was cancelled unsent", async () => {
+    seed();
+    state.outbox.push({ id: "leader-1", recipientEmail: "pat@example.test", status: "CANCELLED", idempotencyKey: "club-calendar-reminder:item-1:2027-03-12:pat@example.test" });
+    expect((await sendDueClubFamilyReminders({ now: wed })).reminded).toBe(1);
+    expect(state.outbox.filter((row) => row.templateKey).map((row) => row.recipientEmail).sort()).toEqual(["pat@example.test", "sam@example.test"]);
   });
 
   it("leaves an item unclaimed when every family address already had the leaders' reminder", async () => {
