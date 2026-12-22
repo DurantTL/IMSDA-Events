@@ -35,8 +35,9 @@ function useMenuOverflow(links: EventWebsiteLink[]) {
     const row = list.current;
     if (!host || !row) return;
     const fit = () => {
-      // Hidden below the menu breakpoint: nothing to measure until it shows again.
-      if (host.clientWidth === 0) return;
+      // Hidden below the menu breakpoint: nothing to measure until it shows again. A shown menu with no room still
+      // counts, so its links move into the menu button.
+      if (getComputedStyle(host).display === "none") return;
       const items = Array.from(row.querySelectorAll<HTMLLIElement>(":scope > li[data-item]"));
       const more = row.querySelector<HTMLLIElement>(":scope > li[data-more]");
       if (!more) return;
@@ -89,6 +90,8 @@ export function EventWebsiteHeaderBar({ eventName, logo, links, register, help, 
   const { nav, list, overflow } = useMenuOverflow(links);
   const overflowed = overflow > 0 ? links.slice(links.length - overflow) : [];
   const moreShown = moreOpen && overflow > 0;
+  // With no link in the row, the button is the whole menu and says so.
+  const moreLabel = overflow > 0 && overflow === links.length ? "Menu" : "More";
 
   const close = useCallback(() => {
     setMenuOpen(false);
@@ -151,7 +154,7 @@ export function EventWebsiteHeaderBar({ eventName, logo, links, register, help, 
                   ref={moreButton}
                   type="button"
                 >
-                  More <ChevronDown aria-hidden="true" size={16} />
+                  {moreLabel} <ChevronDown aria-hidden="true" size={16} />
                 </button>
                 <ul className={styles.moreMenu} hidden={!moreShown} id={moreId} onClick={close}>
                   {overflowed.map((link, index) => <li key={`${index}-${link.href}`}><EventWebsiteMenuAnchor link={link} /></li>)}

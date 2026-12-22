@@ -48,6 +48,14 @@ describe("event website navigation (#2322)", () => {
     expect(links.find((link) => link.label === "Meals")?.current).toBe("page");
   });
 
+  it("renames only the contact item, and leaves it as Help when Contact is already used", () => {
+    const base = landing();
+    const withMenu = (menu: unknown[]) => ({ ...base, website: { ...base.website!, menu } }) as unknown as Landing;
+    const labels = (menu: unknown[]) => eventWebsiteNavigation(withMenu(menu), null, { pageHref }).links.map((link) => link.label);
+    expect(labels([{ label: "Help", type: "URL", value: "https://example.org" }])).toEqual(["Home", "Help"]);
+    expect(labels([{ label: "Help", type: "HELP", value: "" }, { label: "Contact", type: "PAGE", value: "p1" }])).toEqual(["Home", "Help", "Contact"]);
+  });
+
   it("keeps Register a plain link, with no button, while registration cannot be used, and has no Home with no extra pages", () => {
     const { links, register } = eventWebsiteNavigation(landing({ action: "ADD_TO_CALENDAR", pages: [] }), null, { pageHref });
     expect(register).toBeNull();
