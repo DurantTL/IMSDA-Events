@@ -3,6 +3,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { clubClassLevelLabels } from "@/modules/club-rosters/domain";
+import { getHonorRequirements } from "@/modules/requirements/repository";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { currentCheckStateForPerson, namesAgree } from "@/modules/background-checks/repository";
 import { refreshBackgroundCheckMatchesSafely } from "@/modules/background-checks/refresh-after-write";
@@ -362,6 +364,25 @@ export async function listInstructorInvitesForAccount(verifiedEmail: string, now
 }
 
 /**
+ * Whether the club menu shows "Teaching": the account teaches a class, or has an invite waiting to be accepted, on an
+ * event whose roster is still open. It decides only whether to draw the link; the instructor pages check again.
+ */
+export async function hasTeachingAssignment(account: { id: string; verifiedEmail: string }, now = new Date()): Promise<boolean> {
+  const rows = await getPrisma().honorInstructor.findMany({
+    where: {
+      revokedAt: null,
+      classes: { some: {} },
+      OR: [
+        { attendeeAccountId: account.id, acceptedAt: { not: null } },
+        { email: account.verifiedEmail.trim().toLowerCase(), acceptedAt: null },
+      ],
+    },
+    select: { event: { select: { endsAt: true } } },
+  });
+  return rows.some((row) => instructorMarksOpen(row.event.endsAt, now));
+}
+
+/**
  * The invited person accepts, from their own signed-in account. The account's
  * verified email must be the invite's address; nothing else links an account
  * to an instructor row.
@@ -563,6 +584,38 @@ export async function getInstructorRoster(accountId: string, offeringId: string,
   });
   return { status: "OK", header, rows: rosterRows(enrollments), sterlingWarning: await sterlingWarningFor(assignment, now) };
 }
+
+/**
+ * What the instructor is teaching (#833): the class's own limits and, for each honor it teaches, what the honor is and
+ * its requirement text. Catalog facts only, nothing about any person; the same assignment check as the roster.
+ */
+export async function getInstructorClassInfo(accountId: string, offeringId: string) {
+  await loadAssignment(accountId, offeringId);
+  const offering = await getPrisma().honorOffering.findUniqueOrThrow({
+    where: { id: offeringId },
+    select: {
+      capacity: true,
+      minimumAge: true,
+      minimumClassLevel: true,
+      requirementNote: true,
+      prerequisites: { select: { honor: { select: { name: true } } } },
+      honors: {
+        ...offeringHonorsSelect,
+        select: { honor: { select: { id: true, name: true, description: true, category: true, skillLevel: true } } },
+      },
+    },
+  });
+  return {
+    capacity: offering.capacity,
+    minimumAge: offering.minimumAge,
+    minimumClassLevel: offering.minimumClassLevel ? clubClassLevelLabels[offering.minimumClassLevel] : null,
+    requirementNote: offering.requirementNote,
+    prerequisites: offering.prerequisites.map((row) => row.honor.name).sort((a, b) => a.localeCompare(b)),
+    honors: await Promise.all(offering.honors.map(async ({ honor }) => ({ ...honor, requirements: await getHonorRequirements(honor.id) }))),
+  };
+}
+
+export type InstructorClassInfo = Awaited<ReturnType<typeof getInstructorClassInfo>>;
 
 export type InstructorMarkInput =
   | { action: BulkMarkAction }

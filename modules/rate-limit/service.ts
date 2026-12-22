@@ -575,6 +575,8 @@ export const publicManageBudgets = {
   read: { client: 600, token: 120, clientToken: 60 },
   update: { client: 30, token: 20, clientToken: 10 },
   pass: { client: 3000, token: 600, clientToken: 300 },
+  // Joining an online session (#86): a whole crowd may press Join at the same minute, often from one campus address.
+  join: { client: 3000, token: 600, clientToken: 300 },
   // Adding or removing a file on a private registration (#151): each add can carry up to 10 MB.
   upload: { client: 30, token: 20, clientToken: 15 },
 } as const;
@@ -1255,6 +1257,26 @@ export async function checkClubUnitsRateLimit(
     { policy: "club-units.write.client", limit: 240, windowSeconds: oneHour, identifierHashes: [client] },
     { policy: "club-units.write.actor", limit: 240, windowSeconds: oneHour, identifierHashes: [actor] },
     { policy: "club-units.write.club", limit: 800, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/**
+ * A club leader adding, changing or deleting a unit scoring item, or saving a meeting's unit scores (#494): per client, per
+ * signed-in leader (an attendee account, or a staff user acting as director), and per club. Generous: this is data entry.
+ */
+export async function checkClubUnitScoringRateLimit(
+  request: Request,
+  actorKey: string,
+  organizationId: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-unit-scoring-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-unit-scoring-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-unit-scoring.write.client", limit: 240, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-unit-scoring.write.actor", limit: 240, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-unit-scoring.write.club", limit: 800, windowSeconds: oneDay, identifierHashes: [club] },
   ], configuration);
 }
 

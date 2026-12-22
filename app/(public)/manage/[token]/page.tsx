@@ -22,6 +22,8 @@ import { accountPromptVisible } from "@/modules/forms/account-prompt";
 import { RegistrationAccountPrompt } from "@/components/registration-account-prompt";
 import { EventRefundPolicy } from "@/components/event-refund-policy";
 import { PublicAttendeePasses } from "@/components/public-attendee-passes";
+import { OnlineSessionsCard } from "@/components/online-sessions-card";
+import { loadAttendeeOnlineViewSafely } from "@/modules/online-sessions/attendee-view";
 import { PublicRegistrationContactForm } from "@/components/public-registration-contact-form";
 import { PublicShirtSizeConfirmation } from "@/components/public-shirt-size-confirmation";
 import { AttendeeRegistrationAnswersForm } from "@/components/attendee-registration-answers-form";
@@ -145,6 +147,12 @@ export default async function PublicManagePage({
   // Merchandise by card (#147): only where the event turned it on; a failure here must not take the page down.
   const merchandiseAccess = !view.isGroup && !view.isClub ? await authorizeRegistrationAccessToken(token) : null;
   const merchandiseOpen = merchandiseAccess ? await merchandiseCardAvailable(merchandiseAccess.registrationId).catch(() => false) : false;
+
+  // Online sessions (#86): for a Submitted or Confirmed registration only, when the module is on for a published event.
+  const onlineAccess = view.registration.status === "SUBMITTED" || view.registration.status === "CONFIRMED"
+    ? await authorizeRegistrationAccessToken(token)
+    : null;
+  const onlineView = onlineAccess ? await loadAttendeeOnlineViewSafely({ eventId: onlineAccess.eventId }) : null;
 
   return (
     <main className="public-registration-page public-manage-page">
@@ -342,6 +350,8 @@ export default async function PublicManagePage({
               walletProviders={walletProviders}
             />
           )}
+
+          {onlineView && <OnlineSessionsCard endpointBase={`/api/public/manage/${encodeURIComponent(token)}/online-sessions`} view={onlineView} />}
 
           <section className="public-manage-card public-manage-payment-card">
             <div className="public-manage-card-heading">

@@ -353,6 +353,8 @@ const pages: PageSpec[] = [
   { ...club("units", "/units"), expectText: /Units/ },
   // Optional equipment and loans (#1699): switched on for the club by this script's seed.
   { ...club("equipment", "/equipment"), expectText: /Equipment/ },
+  // Optional unit scoring (#494): switched on for the club by this script's seed.
+  { ...club("unit-scoring", "/unit-scoring"), expectText: /Unit scoring/ },
   // Club tools (#2104): the units switch above is on for this club, so the tab has a tile; a registrar sees the tab only for features that role can open.
   { ...club("tools", "/tools"), expectText: /Club tools/ },
   clubRole("registrar", "tools", "/tools", /Club tools/),
@@ -1197,6 +1199,51 @@ async function seedHistoryAccount(prisma: PrismaClient): Promise<PageSpec[]> {
   return [];
 }
 
+/**
+ * Online sessions (#86) on the cancellation event (its private registration link and the staff page) and on a published event
+ * of the history account (its event page and public page): one session open now, one still to open and one ended with a
+ * recording, so every state of the card is audited. Synthetic links only; the events' own cleanup removes the rows.
+ */
+async function seedOnlineSessions(prisma: PrismaClient): Promise<PageSpec[]> {
+  const { sealedLinkColumns } = await import("../modules/online-sessions/links");
+  const { addDays, calendarDateIn } = await import("../modules/calendar/domain");
+  const hour = 3_600_000;
+  const rows = [
+    { key: "open", title: "Mobilecheck opening worship and welcome from the conference retreat team", offset: -0.5 * hour },
+    { key: "later", title: "Mobilecheck Sabbath morning seminar", offset: 72 * hour },
+    { key: "ended", title: "Mobilecheck Friday evening recording", offset: -48 * hour },
+  ];
+  for (const eventId of [cancelEventId, `${P}_hist_event_confirmed`]) {
+    await prisma.eventModule.createMany({ data: [{ eventId, moduleKey: "online-sessions" }], skipDuplicates: true });
+    await prisma.onlineEventSettings.upsert({
+      where: { eventId },
+      create: { eventId, format: "HYBRID", fallbackInstructions: "If the video does not start, call the event desk at (515) 555-0100.\nWe will post a new time on this page." },
+      update: {},
+    });
+    for (const row of rows) {
+      const id = `${eventId}_online_${row.key}`;
+      const startsAt = new Date(Date.now() + row.offset);
+      const data = {
+        title: row.title, description: "A short synthetic description of what happens in this session.",
+        startsAt, endsAt: new Date(startsAt.getTime() + hour),
+        recordingAvailableUntil: row.key === "ended" ? addDays(calendarDateIn(new Date()), 20) : null,
+        ...sealedLinkColumns("join", "https://meet.example.test/join/mobilecheck"),
+        ...sealedLinkColumns("host", "https://meet.example.test/host/mobilecheck"),
+        ...(row.key === "ended" ? sealedLinkColumns("recording", "https://video.example.test/recordings/mobilecheck") : {}),
+      };
+      await prisma.onlineSession.upsert({ where: { id }, create: { id, eventId, ...data }, update: data });
+    }
+  }
+  const { createRegistrationAccessToken } = await import("../modules/public-access/repository");
+  const issued = await createRegistrationAccessToken({ registrationId: `${P}_reg_cancel` });
+  return [
+    { ...staff("online-sessions", `/more/online-sessions?event=${cancelEventId}`, "system-admin"), expectText: /Add a session/ },
+    { name: "online-sessions-manage-link", path: issued.managePath, role: "visitor", expectText: /Online sessions/ },
+    { name: "online-sessions-event-hub", path: `/account/events/${P}-history-confirmed`, role: "attendee-history", expectText: /Online sessions/ },
+    { name: "online-sessions-public-page", path: `/events/${P}-history-confirmed`, role: "visitor", expectText: /Registered attendees join from their registration page/ },
+  ];
+}
+
 /** Removes the history account's events and what hangs off them. */
 async function cleanupHistoryAccount(prisma: PrismaClient) {
   const { removeEventOwnedRows } = await import("../modules/events/deletion-repository");
@@ -1885,6 +1932,8 @@ async function cleanupSynthetic(prisma: PrismaClient) {
   const orgs = { organizationId: { in: [clubA, clubB] } };
   await prisma.masterGuideCandidate.deleteMany({ where: orgs });
   await prisma.clubUnit.deleteMany({ where: orgs });
+  await prisma.clubScoringItem.deleteMany({ where: orgs });
+  await prisma.clubMeetingNote.deleteMany({ where: { id: `${P}_scoring_meeting` } });
   await prisma.clubEquipmentLoan.deleteMany({ where: orgs });
   await prisma.clubEquipmentItem.deleteMany({ where: orgs });
   await prisma.clubLedgerEntry.deleteMany({ where: orgs });
@@ -2209,6 +2258,32 @@ async function seedSynthetic(prisma: PrismaClient) {
     create: { id: `${P}_unit`, organizationId: clubA, clubYear, name: "Blue Hawks", captainMemberId: unitPeople[0]?.id ?? null },
   });
   await prisma.clubRosterMember.updateMany({ where: { id: { in: unitPeople.map((member) => member.id) } }, data: { unitId: unit.id } });
+  // #494: unit scoring is switched on for the audit club with two scoring items and one scored meeting for the synthetic unit (undone in cleanupSynthetic).
+  await prisma.clubOptionalFeature.upsert({
+    where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-unit-scoring" } },
+    update: {},
+    create: { organizationId: clubA, featureKey: "club-unit-scoring" },
+  });
+  const scoringAttendance = await prisma.clubScoringItem.upsert({
+    where: { id: `${P}_scoring_attendance` },
+    update: {},
+    create: { id: `${P}_scoring_attendance`, organizationId: clubA, name: "Attendance", points: 5, position: 0 },
+  });
+  await prisma.clubScoringItem.upsert({
+    where: { id: `${P}_scoring_bible` },
+    update: {},
+    create: { id: `${P}_scoring_bible`, organizationId: clubA, name: "Brought Bible", points: 5, position: 1 },
+  });
+  const scoringMeeting = await prisma.clubMeetingNote.upsert({
+    where: { id: `${P}_scoring_meeting` },
+    update: {},
+    create: { id: `${P}_scoring_meeting`, organizationId: clubA, meetingDate: new Date().toISOString().slice(0, 10), notes: "Synthetic unit scoring meeting" },
+  });
+  await prisma.clubUnitScore.upsert({
+    where: { meetingNoteId_unitId_itemId: { meetingNoteId: scoringMeeting.id, unitId: unit.id, itemId: scoringAttendance.id } },
+    update: {},
+    create: { organizationId: clubA, meetingNoteId: scoringMeeting.id, unitId: unit.id, itemId: scoringAttendance.id, points: 4 },
+  });
   // #1699: equipment is switched on for the audit club with one synthetic item lent to a rostered person, overdue (undone in cleanupSynthetic).
   await prisma.clubOptionalFeature.upsert({
     where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-equipment" } },
@@ -5446,6 +5521,7 @@ async function main() {
     pages.push(...pbePages(await seedPbeEvent(prisma)));
     pages.push(...await seedCancellationEvent(prisma));
     pages.push(...await seedHistoryAccount(prisma));
+    pages.push(...await seedOnlineSessions(prisma));
     await seedStationEvent(prisma);
     pages.push(...await seedFinanceEvent(prisma));
     pages.push(...staffInvitePages(await seedStaffInviteEvent(prisma)));

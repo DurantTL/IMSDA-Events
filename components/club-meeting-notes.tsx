@@ -80,6 +80,7 @@ export function ClubMeetingNotes({
   exportHref,
   exportMonthHref,
   clubKind,
+  scoreCounts = {},
 }: {
   /** Pathfinder or Adventurer: the member wording (#1517). Pathfinder when omitted. */
   clubKind?: string | null;
@@ -95,6 +96,8 @@ export function ClubMeetingNotes({
   /** Null when this month's club year can't be exported. */
   exportHref: string | null;
   exportMonthHref: string | null;
+  /** Unit scores (#494) that deleting each note would also delete, by note id. Only notes with scores are listed. */
+  scoreCounts?: Record<string, number>;
 }) {
   const router = useRouter();
   const [notes, setNotes] = useState(initialNotes);
@@ -257,7 +260,14 @@ export function ClubMeetingNotes({
   async function remove(note: ClubMeetingNoteRecord) {
     if (!(await askConfirm({
       title: `Delete meeting note from ${formatMeetingDate(note.meetingDate)}`,
-      body: <p>The note is deleted and its attendance no longer counts toward the monthly report. This can&apos;t be undone.</p>,
+      body: (
+        <>
+          <p>The note is deleted and its attendance no longer counts toward the monthly report. This can&apos;t be undone.</p>
+          {(scoreCounts[note.id] ?? 0) > 0 && (
+            <p>{`It also deletes the ${scoreCounts[note.id] === 1 ? "1 unit score" : `${scoreCounts[note.id]} unit scores`} entered for this meeting, and the unit rankings change to match.`}</p>
+          )}
+        </>
+      ),
       confirmLabel: `Delete note from ${formatMeetingDate(note.meetingDate)}`,
       destructive: true,
     }))) return;
