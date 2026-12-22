@@ -14449,3 +14449,19 @@ model ClubEquipmentLoan {
   @@index([itemId])
   @@index([borrowerMemberId])
 }
+
+/// Apple and Google Wallet account settings (#267): one row per provider, `id` is "APPLE" or "GOOGLE". The credentials
+/// (certificate and private key, or service account) are sealed; the other columns are safe to show a system administrator.
+model WalletProviderSetting {
+  id                String    @id
+  sealedCredentials String?
+  /// Apple's Pass Type ID, or Google's Issuer ID.
+  identifier        String?
+  /// Apple's Team ID; null for Google.
+  teamId            String?
+  expiresAt         DateTime?
+  /// Apple only: a certificate request is waiting for Apple's certificate.
+  requestedAt       DateTime?
+  updatedByUserId   String?
+  updatedAt         DateTime  @updatedAt
+}

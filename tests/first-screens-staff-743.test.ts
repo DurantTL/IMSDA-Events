@@ -43,6 +43,8 @@ vi.mock("@/modules/registrations/repository", () => ({ listRegistrations: mocks.
 vi.mock("@/modules/background-checks/repository", () => ({ listEventBackgroundFlags: mocks.listEventBackgroundFlags }));
 vi.mock("@/modules/events/setup-checklist-repository", () => ({ getSetupChecklistFacts: mocks.getSetupChecklistFacts }));
 
+vi.mock("@/modules/wallet/settings", () => ({ readyWalletProviders: async () => [] }));
+
 import MorePage from "@/app/(workspace)/more/page";
 import OverviewPage from "@/app/(workspace)/overview/page";
 import { ActionsMenu } from "@/components/actions-menu";
