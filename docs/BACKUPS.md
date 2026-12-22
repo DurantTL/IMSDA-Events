@@ -14,6 +14,12 @@ in its own container). The Compose `backup` service described in
 > attaches to ledger lines are stored in `ASSET_STORAGE_DIR/club-ledger-receipts/<clubId>/`, in the same
 > volume, so the nightly assets archive includes them. See `docs/CLUB-LEDGER-RECEIPTS.md`.
 
+> **Club documents (#1708).** Files a club's director or deputy uploads to the club's optional document store
+> (bylaws, budgets, plans) are stored in `ASSET_STORAGE_DIR/club-documents/<clubId>/`, in the same
+> volume, so the nightly assets archive includes them. They are kept until the club deletes them (nothing expires them),
+> so this folder grows with use, up to 100 MB for each club. A file a club deletes can remain in backups until those
+> expire. See `docs/CLUB-DOCUMENTS.md`.
+
 ## Production backups: xCloud to R2, checked read-only by the app (#1412)
 
 In production the backups are **not** made by the app. xCloud makes them and

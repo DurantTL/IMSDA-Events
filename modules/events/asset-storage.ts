@@ -76,9 +76,19 @@ export function safeDisplayName(rawName: string, type: AllowedAssetType) {
     .replace(/\.{2,}/g, ".")
     .replace(/^[.\s]+/, "")
     .replace(/\s{2,}/g, " ")
-    .trim()
-    .slice(0, 120);
-  return base || `upload.${ALLOWED_ASSET_TYPES[type].extension}`;
+    .trim();
+  return truncateKeepingExtension(base, 120) || `upload.${ALLOWED_ASSET_TYPES[type].extension}`;
+}
+
+/**
+ * Cuts a name to `max` characters but keeps a short extension (".pdf"), so a long name still reads as the kind of file it is.
+ * A name with no extension, or one longer than 12 characters, is simply cut.
+ */
+export function truncateKeepingExtension(name: string, max: number) {
+  if (name.length <= max) return name;
+  const dot = name.lastIndexOf(".");
+  const extension = dot > 0 && name.length - dot <= 12 ? name.slice(dot) : "";
+  return `${name.slice(0, max - extension.length).trimEnd()}${extension}`;
 }
 
 // Uploaded files live outside the app bundle, at a path set at runtime. The
