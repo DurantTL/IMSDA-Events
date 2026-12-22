@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { formatPersonName } from "@/lib/person-name";
 import type { NameLabel } from "@/modules/checkin/name-label";
 import { fitNameLabel, nameLabelFitChars } from "@/modules/checkin/name-label";
 import styles from "@/app/(workspace)/check-in/name-label/name-label.module.css";
@@ -23,7 +24,7 @@ export function NameLabelCard({ label }: { label: NameLabel }) {
   }, [label.firstName, label.lastName, label.eventName]);
 
   return (
-    <article aria-label={`Name label for ${label.firstName} ${label.lastName}`} className={styles.label} ref={card}>
+    <article aria-label={`Name label for ${formatPersonName(label)}`} className={styles.label} ref={card}>
       <span className={styles.event}>{label.eventName}</span>
       <div className={styles.names} data-names>
         <strong className={styles.first} data-name style={{ "--name-chars": nameLabelFitChars(label.firstName) } as CSSProperties} translate="no">
