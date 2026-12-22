@@ -1,3 +1,4 @@
+import { logError } from "@/lib/logger";
 import type { Metadata } from "next";
 import { ClubSetupHelp } from "@/components/role-setup-help";
 import { redirect } from "next/navigation";
@@ -9,6 +10,7 @@ import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee
 import { attendeeSignInRedirectPath, twoStepRedirectPath } from "@/modules/attendee-accounts/return-redirect";
 import { attendeeSecondStepPending } from "@/modules/attendee-accounts/portal-second-step";
 import { isAreaCoordinator } from "@/modules/organizations/area-coordinators";
+import { acceptOpenInvitesForAccount } from "@/modules/club-imports/invites";
 import { listDirectedClubs } from "@/modules/organizations/director-access";
 import { currentStaffActingContext } from "@/modules/organizations/staff-act-as";
 import { AccountPageBanner } from "@/components/account-page-banner";
@@ -21,7 +23,7 @@ export const metadata: Metadata = {
 };
 
 export default async function MyClubsPage({ searchParams }: { searchParams: Promise<{ q?: string | string[]; page?: string | string[] }> }) {
-  const { account } = await getCurrentAttendee();
+  const { account, via } = await getCurrentAttendee();
   const acting = await currentStaffActingContext();
   if (!account && !acting) redirect(await attendeeSignInRedirectPath());
 
@@ -41,6 +43,16 @@ export default async function MyClubsPage({ searchParams }: { searchParams: Prom
   const [clubs, areaCoordinator] = ownAccount
     ? await Promise.all([listDirectedClubs(ownAccount.id), isAreaCoordinator(ownAccount.id)])
     : [[], false];
+  // An invited leader can open "My club" before their overview, which is where invites are otherwise accepted. Accept
+  // here too, then load this page again: with the role in place it sends them on to two-step setup and back. Only the
+  // person's own sign-in may accept, never staff viewing the account.
+  if (!acting && ownAccount && via === "attendee" && clubs.length === 0) {
+    const accepted = await acceptOpenInvitesForAccount({ id: ownAccount.id, verifiedEmail: ownAccount.verifiedEmail }).catch((error: unknown) => {
+      logError("Automatic club invite acceptance failed", error, { accountId: ownAccount.id });
+      return [];
+    });
+    if (accepted.length > 0) redirect("/account/clubs");
+  }
   const params = await searchParams;
   const query = parseClubQuery(params.q);
   // The coordinator's club list is Club coordination > Overview > Clubs at a glance (#1551). Old links to this page carry
