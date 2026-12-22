@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { EditorDialog } from "@/components/editor-dialog";
 import { ExportLink } from "@/components/export-link";
+import { FieldError, fieldErrorProps } from "@/components/field-error";
+import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
 import { Money } from "@/components/exact-value";
 import { ListPager } from "@/components/list-pager";
@@ -14,6 +16,8 @@ import {
   MAX_NAME_LENGTH,
   MAX_SKU_LENGTH,
   isLowStock,
+  itemInputSchema,
+  movementInputSchema,
   movementLabels,
   recordableMovementTypes,
   stockStatusLabel,
@@ -51,12 +55,43 @@ const sortWords: Record<Column, string> = { name: "item name", category: "catego
 const PAGE_SIZE = 25;
 const HISTORY_PAGE_SIZE = 10;
 
+type FieldMessages<K extends string> = Partial<Record<K, string>>;
+
+/** The first message for each field a shared schema refused. */
+function fieldMessages<K extends string>(issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>) {
+  const found: FieldMessages<K> = {};
+  for (const issue of issues) found[issue.path[0] as K] ??= issue.message;
+  return found;
+}
+
+/** Field messages, and the linked summary at the top of the form (rule B7). `ids` and `labels` are in the form's order. */
+function useFieldErrors<K extends string>(prefix: string, labels: Record<K, string>) {
+  const [errors, setErrors] = useState<FieldMessages<K>>({});
+  const { ref: summaryRef, items: summaryItems, show, clear, clearField } = useFormErrorSummary();
+  const id = (key: K) => `${prefix}-${key}`;
+  /** Shows the problems; true when there is nothing to fix. */
+  function report(found: FieldMessages<K>) {
+    setErrors(found);
+    const keys = (Object.keys(labels) as K[]).filter((key) => found[key]);
+    if (keys.length === 0) { clear(); return true; }
+    show(keys.map((key) => ({ targetId: id(key), message: summaryMessage(labels[key], found[key] as string) })));
+    return false;
+  }
+  function changed(key: K) {
+    clearField(id(key));
+    setErrors((current) => (current[key] ? { ...current, [key]: undefined } : current));
+  }
+  const props = (key: K) => ({ ...fieldErrorProps(`${id(key)}-error`, errors[key]), id: id(key) });
+  const message = (key: K) => <FieldError id={`${id(key)}-error`}>{errors[key]}</FieldError>;
+  return { summaryRef, summaryItems, report, changed, props, message };
+}
+
 /** Sends JSON and returns the parsed body, or the server's plain reason. */
-async function send<T>(url: string, method: string, body: unknown): Promise<{ data: T } | { error: string }> {
+async function send<T>(url: string, method: string, body: unknown): Promise<{ data: T } | { error: string; code?: string; reason?: string }> {
   try {
     const response = await fetch(url, { method, cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const data = await response.json().catch(() => ({})) as T & { message?: string };
-    return response.ok ? { data } : { error: notSavedMessage(data.message ?? "Try again.") };
+    const data = await response.json().catch(() => ({})) as T & { message?: string; error?: string };
+    return response.ok ? { data } : { error: notSavedMessage(data.message ?? "Try again."), code: data.error, reason: data.message };
   } catch {
     return { error: notSavedMessage("Check your connection and try again.") };
   }
@@ -209,6 +244,7 @@ function ItemForm({ base, item, onCancel, onDirty, onSaved }: FormProps & { item
   const [error, setError] = useState("");
   const [touched, setTouched] = useState(false);
   const { confirm, confirmDialog } = useConfirm();
+  const { summaryRef, summaryItems, ...fieldErrors } = useFieldErrors("camp-item", { name: "Name", category: "Category", price: "Price", low: "Low-stock level" });
   const edit = <T,>(set: (value: T) => void) => (value: T) => { set(value); setTouched(true); onDirty(true); setError(""); };
 
   /** Sends only the archive switch: anything typed in the form is not saved with it. */
@@ -223,11 +259,22 @@ function ItemForm({ base, item, onCancel, onDirty, onSaved }: FormProps & { item
   }
 
   async function save() {
+    setError("");
     const priceCents = parseDollarsToCents(price);
-    if (priceCents === null) { setError(notSavedMessage("Enter a price like 12 or 12.50.")); return; }
-    if (low.trim() !== "" && !/^\d+$/.test(low.trim())) { setError(notSavedMessage("Enter the low-stock level as a whole number, or leave it empty.")); return; }
+    const lowText = low.trim();
+    const lowValid = lowText === "" || /^\d+$/.test(lowText);
+    const fields = { name, category, priceCents: priceCents ?? 0, taxable, sku, lowStockLevel: lowText !== "" && lowValid ? Number(lowText) : null };
+    // The server's own schema, so each field says here what the server would say.
+    const parsed = itemInputSchema.safeParse(fields);
+    const issues = fieldMessages<string>(parsed.success ? [] : parsed.error.issues);
+    const valid = fieldErrors.report({
+      name: issues.name,
+      category: issues.category,
+      price: priceCents === null ? "Enter a price like 12 or 12.50." : issues.priceCents,
+      low: lowValid ? issues.lowStockLevel : "Enter a whole number, or leave it empty.",
+    });
+    if (!valid) return;
     setBusy(true);
-    const fields = { name, category, priceCents, taxable, sku, lowStockLevel: low.trim() === "" ? null : Number(low.trim()) };
     const result = item
       ? await send(`${base}/${encodeURIComponent(item.id)}`, "PATCH", fields)
       : await send(base, "POST", fields);
@@ -239,12 +286,13 @@ function ItemForm({ base, item, onCancel, onDirty, onSaved }: FormProps & { item
   return (
     <form className={styles.form} noValidate onSubmit={(event) => { event.preventDefault(); void save(); }}>
       {confirmDialog}
-      <label className={styles.field}>Name<input autoComplete="off" maxLength={MAX_NAME_LENGTH} onChange={(event) => edit(setName)(event.target.value)} required value={name} /></label>
-      <label className={styles.field}>Category<input autoComplete="off" maxLength={60} onChange={(event) => edit(setCategory)(event.target.value)} required value={category} /></label>
-      <label className={styles.field}>Price in dollars<input autoComplete="off" inputMode="decimal" onChange={(event) => edit(setPrice)(event.target.value)} required value={price} /></label>
+      {summaryItems.length > 0 && <FormErrorSummary items={summaryItems} ref={summaryRef} />}
+      <label className={styles.field}>Name<input {...fieldErrors.props("name")} autoComplete="off" maxLength={MAX_NAME_LENGTH} onChange={(event) => { fieldErrors.changed("name"); edit(setName)(event.target.value); }} required value={name} />{fieldErrors.message("name")}</label>
+      <label className={styles.field}>Category<input {...fieldErrors.props("category")} autoComplete="off" maxLength={60} onChange={(event) => { fieldErrors.changed("category"); edit(setCategory)(event.target.value); }} required value={category} />{fieldErrors.message("category")}</label>
+      <label className={styles.field}>Price in dollars<input {...fieldErrors.props("price")} autoComplete="off" inputMode="decimal" onChange={(event) => { fieldErrors.changed("price"); edit(setPrice)(event.target.value); }} required value={price} />{fieldErrors.message("price")}</label>
       <label className={styles.check}><input checked={taxable} onChange={(event) => edit(setTaxable)(event.target.checked)} type="checkbox" />Taxable (noted only; no tax is worked out)</label>
       <label className={styles.field}>SKU or barcode (optional)<input autoComplete="off" maxLength={MAX_SKU_LENGTH} onChange={(event) => edit(setSku)(event.target.value)} value={sku} /></label>
-      <label className={styles.field}>Low-stock level (optional)<input autoComplete="off" inputMode="numeric" onChange={(event) => edit(setLow)(event.target.value)} value={low} /></label>
+      <label className={styles.field}>Low-stock level (optional)<input {...fieldErrors.props("low")} autoComplete="off" inputMode="numeric" onChange={(event) => { fieldErrors.changed("low"); edit(setLow)(event.target.value); }} value={low} />{fieldErrors.message("low")}</label>
       {item?.fromMerchandise && <p className={styles.muted}>Copied from merchandise. Changing it here does not change merchandise.</p>}
       <div className={styles.actions}>
         <button className="primary-button" disabled={busy} type="submit">{busy ? "Saving…" : "Save item"}</button>
@@ -271,28 +319,40 @@ function StockForm({ base, item, onCancel, onDirty, onSaved }: FormProps & { ite
   const [error, setError] = useState("");
   // One id per opened form: pressing Save twice, or retrying after a lost connection, records the movement once.
   const [clientRequestId] = useState(() => crypto.randomUUID());
+  const { summaryRef, summaryItems, ...fieldErrors } = useFieldErrors("camp-stock", { quantity: "Quantity", reason: "Reason" });
   const edit = <T,>(set: (value: T) => void) => (value: T) => { set(value); onDirty(true); setError(""); };
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (!/^-?\d+$/.test(quantity.trim())) { setError(notSavedMessage("Enter a whole number.")); return; }
+    setError("");
+    const number = /^-?\d+$/.test(quantity.trim()) ? Number(quantity.trim()) : null;
+    const movement = { type, quantity: number ?? 1, reason, clientRequestId };
+    const parsed = movementInputSchema.safeParse(movement);
+    const issues = fieldMessages<"quantity" | "reason">(parsed.success ? [] : parsed.error.issues);
+    if (!fieldErrors.report({ quantity: number === null ? "Enter a whole number." : issues.quantity, reason: issues.reason })) return;
     setBusy(true);
-    const result = await send(`${base}/${encodeURIComponent(item.id)}/movements`, "POST", { type, quantity: Number(quantity.trim()), reason, clientRequestId });
+    const result = await send(`${base}/${encodeURIComponent(item.id)}/movements`, "POST", movement);
     setBusy(false);
-    if ("error" in result) { setError(result.error); return; }
+    if ("error" in result) {
+      // The count the server holds refused the number typed, so it is said on that field.
+      if (result.code === "NOT_ENOUGH_STOCK" || result.code === "TOO_MUCH_STOCK") fieldErrors.report({ quantity: result.reason });
+      else setError(result.error);
+      return;
+    }
     await onSaved("The stock movement was recorded.");
   }
 
   return (
     <form className={styles.form} noValidate onSubmit={submit}>
+      {summaryItems.length > 0 && <FormErrorSummary items={summaryItems} ref={summaryRef} />}
       <p className={styles.muted}>On hand now: {item.onHand}</p>
       <label className={styles.field}>What happened
-        <select onChange={(event) => edit(setType)(event.target.value as RecordableMovementType)} value={type}>
+        <select onChange={(event) => { fieldErrors.changed("quantity"); fieldErrors.changed("reason"); edit(setType)(event.target.value as RecordableMovementType); }} value={type}>
           {recordableMovementTypes.map((value) => <option key={value} value={value}>{movementLabels[value]}</option>)}
         </select>
       </label>
-      <label className={styles.field}>{quantityLabels[type]}<input autoComplete="off" inputMode={type === "ADJUSTMENT" ? "text" : "numeric"} onChange={(event) => edit(setQuantity)(event.target.value)} required value={quantity} /></label>
-      <label className={styles.field}>{type === "ADJUSTMENT" ? "Reason (required)" : "Note (optional)"}<input autoComplete="off" maxLength={300} onChange={(event) => edit(setReason)(event.target.value)} required={type === "ADJUSTMENT"} value={reason} /></label>
+      <label className={styles.field}>{quantityLabels[type]}<input {...fieldErrors.props("quantity")} autoComplete="off" inputMode={type === "ADJUSTMENT" ? "text" : "numeric"} onChange={(event) => { fieldErrors.changed("quantity"); edit(setQuantity)(event.target.value); }} required value={quantity} />{fieldErrors.message("quantity")}</label>
+      <label className={styles.field}>{type === "ADJUSTMENT" ? "Reason (required)" : "Note (optional)"}<input {...fieldErrors.props("reason")} autoComplete="off" maxLength={300} onChange={(event) => { fieldErrors.changed("reason"); edit(setReason)(event.target.value); }} required={type === "ADJUSTMENT"} value={reason} />{fieldErrors.message("reason")}</label>
       <p className={styles.muted}>Do not put anyone&apos;s personal details in the note.</p>
       <div className={styles.actions}>
         <button className="primary-button" disabled={busy} type="submit">{busy ? "Saving…" : "Record stock"}</button>
