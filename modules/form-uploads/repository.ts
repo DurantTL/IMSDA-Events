@@ -396,13 +396,125 @@ export async function readFormUpload(input: { eventId: string; uploadId: string;
   return response;
 }
 
+type UploadToDelete = { id: string; eventId: string; fieldKey: string; storageKey: string };
+
+/**
+ * The registrations whose files belong to a matching person: that person holds the registration, or is the only person
+ * attending it. `FormUpload` has no person of its own, so this is how a file is tied to someone.
+ */
+async function registrationIdsOfPeople(
+  where: Prisma.PersonWhereInput,
+  matches: (person: { id: string; anonymizedAt: Date | null }) => boolean,
+) {
+  const select = { id: true, anonymizedAt: true } as const;
+  const rows = await getPrisma().registration.findMany({
+    where: { OR: [{ accountHolderPerson: where }, { attendees: { some: { person: where } } }] },
+    select: { id: true, accountHolderPerson: { select }, attendees: { select: { person: { select } } } },
+  });
+  return rows
+    .filter((row) => {
+      if (matches(row.accountHolderPerson)) return true;
+      const attendees = new Map(row.attendees.map((attendee) => [attendee.person.id, attendee.person]));
+      return attendees.size === 1 && [...attendees.values()].every(matches);
+    })
+    .map((row) => row.id);
+}
+
+/** The file first, then the row with its audit entry, so a failure leaves the row for the next run (a file already gone counts as deleted). */
+async function deleteUpload(upload: UploadToDelete, audit: { actorUserId?: string; action: string; summary: string; metadata?: Record<string, string | number> }) {
+  await deleteAsset(upload.storageKey);
+  await getPrisma().$transaction(async (tx: Prisma.TransactionClient) => {
+    await tx.formUpload.delete({ where: { id: upload.id } });
+    await writeAuditLog({
+      eventId: upload.eventId,
+      ...(audit.actorUserId ? { actorUserId: audit.actorUserId } : {}),
+      action: audit.action,
+      entityType: "FormUpload",
+      entityId: upload.id,
+      summary: audit.summary,
+      metadata: { eventId: upload.eventId, fieldKey: upload.fieldKey, ...audit.metadata },
+    }, tx);
+  });
+}
+
+const uploadToDeleteSelect = { id: true, eventId: true, fieldKey: true, storageKey: true } as const;
+const anonymizedDeletionAudit = { action: "FORM_UPLOAD_ANONYMIZED_DELETED", summary: "A form file was deleted because the person it belongs to was anonymized." };
+
+/** How many of one person's files anonymizing them would delete, and how many a retention hold would keep. Counts only. */
+export async function countFormUploadsForPerson(personId: string) {
+  const registrationIds = await registrationIdsOfPeople({ id: personId }, (person) => person.id === personId);
+  if (registrationIds.length === 0) return { toDelete: 0, keptOnHold: 0 };
+  const where = { registrationId: { in: registrationIds } };
+  const [toDelete, keptOnHold] = await Promise.all([
+    getPrisma().formUpload.count({ where: { ...where, heldAt: null } }),
+    getPrisma().formUpload.count({ where: { ...where, heldAt: { not: null } } }),
+  ]);
+  return { toDelete, keptOnHold };
+}
+
+/**
+ * Deletes the files of an anonymized person, leaving those on a retention hold. Never throws, so a file problem cannot
+ * undo or fail the anonymization: a file that could not be deleted keeps its row and the sweep tries it again. Writes one
+ * audit entry with the counts when the person had any files. Returns null when the files could not even be looked up
+ * (the sweep still finds them). The caller has already anonymized the person and checked who may do that.
+ */
+export async function removeFormUploadsForPerson(personId: string, actorUserId: string) {
+  try {
+    const registrationIds = await registrationIdsOfPeople({ id: personId }, (person) => person.id === personId);
+    const uploads = registrationIds.length === 0 ? [] : await getPrisma().formUpload.findMany({
+      where: { registrationId: { in: registrationIds } },
+      select: { ...uploadToDeleteSelect, heldAt: true },
+    });
+    const counts = { deleted: 0, keptOnHold: 0, failed: 0 };
+    for (const upload of uploads) {
+      if (upload.heldAt !== null) {
+        counts.keptOnHold += 1;
+        continue;
+      }
+      try {
+        await deleteUpload(upload, { ...anonymizedDeletionAudit, actorUserId, metadata: { personId } });
+        counts.deleted += 1;
+      } catch (error) {
+        counts.failed += 1;
+        logError("Could not delete a form upload after anonymization", error);
+      }
+    }
+    if (uploads.length > 0) {
+      await writeAuditLog({
+        actorUserId,
+        action: "PERSON_ANONYMIZED_FILES_REMOVED",
+        entityType: "Person",
+        entityId: personId,
+        summary: `Form files of anonymized person ${personId}: ${counts.deleted} deleted, ${counts.keptOnHold} kept on hold, ${counts.failed} not yet deleted.`,
+        metadata: { personId, ...counts },
+      });
+    }
+    return counts;
+  } catch (error) {
+    logError("Could not remove form uploads after anonymization", error);
+    return null;
+  }
+}
+
+/** The sweep's retry: every file of an anonymized person that is still here and not on a hold. */
+async function findAnonymizedPeopleUploads(limit: number): Promise<UploadToDelete[]> {
+  const registrationIds = await registrationIdsOfPeople({ anonymizedAt: { not: null } }, (person) => person.anonymizedAt !== null);
+  if (registrationIds.length === 0) return [];
+  return getPrisma().formUpload.findMany({
+    where: { heldAt: null, registrationId: { in: registrationIds } },
+    orderBy: { id: "asc" },
+    take: limit,
+    select: uploadToDeleteSelect,
+  });
+}
+
 /** Uploads the sweep looks at in one query, and the most it looks at in one run. */
 const SWEEP_BATCH = 200;
 const SWEEP_MAX_SCANNED = 5000;
 
 /**
- * Deletes every upload past its keep-until time that is not on a retention hold: the file first, then the row with its
- * audit entry. The keep-until time is worked out here from the event's CURRENT end date and time zone (the stored
+ * Deletes every upload that is not on a retention hold and is either past its keep-until time or belongs to an anonymized
+ * person (see `removeFormUploadsForPerson`): the file first, then the row with its audit entry. The keep-until time is worked out here from the event's CURRENT end date and time zone (the stored
  * `expiresAt` is the value at upload and can go stale when an event is rescheduled), so a moved event moves its files'
  * deletion with it. A failure is logged and the upload is tried again on the next run (a file already gone counts as
  * deleted), so a row never outlives its file for more than one run. `remaining` counts uploads that were due but failed.
@@ -413,6 +525,23 @@ export async function deleteExpiredFormUploads(now: Date = new Date(), limit = 2
   let failed = 0;
   let scanned = 0;
   let cursor: string | undefined;
+  const tried = new Set<string>();
+  try {
+    for (const upload of await findAnonymizedPeopleUploads(limit)) {
+      tried.add(upload.id);
+      try {
+        await deleteUpload(upload, anonymizedDeletionAudit);
+        deleted += 1;
+      } catch (error) {
+        failed += 1;
+        logError("Could not delete an anonymized person's form upload", error);
+      }
+    }
+  } catch (error) {
+    // Counted so the run is not reported as a success; expired files are still swept below.
+    failed += 1;
+    logError("Could not look up anonymized people's form uploads", error);
+  }
   while (deleted + failed < limit && scanned < SWEEP_MAX_SCANNED) {
     // Only uploads of an event that has already ended can be due: the keep-until time is after the event's end.
     const batch = await client.formUpload.findMany({
@@ -428,19 +557,12 @@ export async function deleteExpiredFormUploads(now: Date = new Date(), limit = 2
     for (const upload of batch) {
       if (deleted + failed >= limit) break;
       const { retentionYear, expiresAt } = formUploadRetention(upload.event.endsAt, upload.event.timezone);
-      if (expiresAt > now) continue;
+      if (expiresAt > now || tried.has(upload.id)) continue;
       try {
-        await deleteAsset(upload.storageKey);
-        await client.$transaction(async (tx: Prisma.TransactionClient) => {
-          await tx.formUpload.delete({ where: { id: upload.id } });
-          await writeAuditLog({
-            eventId: upload.eventId,
-            action: "FORM_UPLOAD_EXPIRED_DELETED",
-            entityType: "FormUpload",
-            entityId: upload.id,
-            summary: "A form file was deleted at the end of its retention year.",
-            metadata: { eventId: upload.eventId, fieldKey: upload.fieldKey, retentionYear },
-          }, tx);
+        await deleteUpload(upload, {
+          action: "FORM_UPLOAD_EXPIRED_DELETED",
+          summary: "A form file was deleted at the end of its retention year.",
+          metadata: { retentionYear },
         });
         deleted += 1;
       } catch (error) {

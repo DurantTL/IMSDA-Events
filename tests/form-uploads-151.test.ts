@@ -16,7 +16,26 @@ const db = vi.hoisted(() => ({
   versions: [] as Row[],
   failCreate: false,
   registration: null as Row | null,
+  registrations: [] as Row[],
+  /** Runs just before a row is locked for deletion, to stand in for something happening during a run. */
+  beforeLock: null as ((id: string) => void) | null,
 }));
+
+/** Applies a Prisma-style where to a plain object, so a wrong query shows up as a wrong result. */
+function matches(row: unknown, where: unknown): boolean {
+  if (where === null || typeof where !== "object" || where instanceof Date) return row === where;
+  return Object.entries(where as Row).every(([key, expected]) => {
+    if (key === "AND") return (expected as unknown[]).every((part) => matches(row, part));
+    if (key === "OR") return (expected as unknown[]).some((part) => matches(row, part));
+    if (key === "in") return (expected as unknown[]).includes(row);
+    if (key === "not") return !matches(row, expected);
+    if (key === "lte") return (row as Date) <= (expected as Date);
+    if (key === "some") return (row as unknown[]).some((item) => matches(item, expected));
+    if (key === "every") return (row as unknown[]).every((item) => matches(item, expected));
+    return matches((row as Row)[key], expected);
+  });
+}
+const uploadRows = (where: unknown) => db.uploads.filter((row) => matches({ ...row, event: db.event }, where));
 
 const releaseField = { key: "signed_release", label: "Signed release form", helpText: "", type: "FILE" };
 function formVersions(field: Row = releaseField, sectionTitle = "Paperwork", statuses: string[] = ["PUBLISHED"]) {
@@ -29,7 +48,14 @@ function fakeClient() {
     registrationForm: { findFirst: async ({ where }: { where: Row }) => db.forms.find((form) => form.id === where.id && form.eventId === where.eventId) ?? null },
     event: { findUnique: async () => db.event },
     $executeRaw: async () => 1,
-    registration: { findFirst: async ({ where }: { where: Row }) => (db.registration && db.registration.id === where.id && db.registration.eventId === where.eventId ? db.registration : null) },
+    $queryRaw: async (_sql: TemplateStringsArray, id: string) => {
+      db.beforeLock?.(id);
+      return db.uploads.filter((row) => row.id === id).map((row) => ({ heldAt: row.heldAt }));
+    },
+    registration: {
+      findFirst: async ({ where }: { where: Row }) => (db.registration && db.registration.id === where.id && db.registration.eventId === where.eventId ? db.registration : null),
+      findMany: async ({ where }: { where: Row }) => db.registrations.filter((row) => matches(row, where)),
+    },
     registrationFormVersion: {
       findFirst: async ({ where }: { where: { status: string } }) => db.versions.find((version) => version.status === where.status) ?? null,
       findMany: async ({ where }: { where: { status: { in: string[] } } }) => db.versions.filter((version) => where.status.in.includes(version.status as string)),
@@ -47,7 +73,7 @@ function fakeClient() {
       },
     },
     formUpload: {
-      count: async ({ where }: { where: Row }) => db.uploads.filter((row) => Object.entries(where).every(([key, value]) => row[key] === value)).length,
+      count: async ({ where }: { where: Row }) => uploadRows(where).length,
       deleteMany: async ({ where }: { where: { id: string } }) => {
         const index = db.uploads.findIndex((row) => row.id === where.id && row.heldAt === null);
         if (index >= 0) db.uploads.splice(index, 1);
@@ -59,15 +85,19 @@ function fakeClient() {
         db.uploads.push(row);
         return row;
       },
-      findFirst: async ({ where }: { where: Row }) => db.uploads.find((row) => Object.entries(where).every(([key, value]) => row[key] === value)) ?? null,
-      findMany: async ({ where, take, cursor }: { where: { heldAt: null; eventId?: string; registrationId?: string; event: { endsAt: { lte: Date } } }; take: number; cursor?: { id: string } }) => {
-        if (where.registrationId) return db.uploads.filter((row) => row.eventId === where.eventId && row.registrationId === where.registrationId).map((row) => ({ createdAt: new Date("2027-05-01T00:00:00Z"), ...row }));
-        if (db.event.endsAt > where.event.endsAt.lte) return [];
-        const rows = db.uploads.filter((row) => row.heldAt === null).sort((x, y) => String(x.id).localeCompare(String(y.id)));
+      findFirst: async ({ where }: { where: Row }) => uploadRows(where)[0] ?? null,
+      findMany: async ({ where, take, cursor }: { where: Row; take?: number; cursor?: { id: string } }) => {
+        const rows = uploadRows(where).sort((x, y) => String(x.id).localeCompare(String(y.id)));
         const start = cursor ? rows.findIndex((row) => row.id === cursor.id) + 1 : 0;
-        return rows.slice(start, start + take).map((row) => ({ ...row, event: { endsAt: db.event.endsAt, timezone: db.event.timezone } }));
+        return rows.slice(start, take === undefined ? undefined : start + take)
+          .map((row) => ({ createdAt: new Date("2027-05-01T00:00:00Z"), ...row, event: { endsAt: db.event.endsAt, timezone: db.event.timezone } }));
       },
       update: async ({ where, data }: { where: { id: string }; data: Row }) => Object.assign(db.uploads.find((row) => row.id === where.id)!, data),
+      updateMany: async ({ where, data }: { where: Row; data: Row }) => {
+        const rows = uploadRows(where);
+        rows.forEach((row) => Object.assign(db.uploads.find((stored) => stored.id === row.id)!, data));
+        return { count: rows.length };
+      },
       delete: async ({ where }: { where: { id: string } }) => {
         db.uploads.splice(db.uploads.findIndex((row) => row.id === where.id), 1);
       },
@@ -98,11 +128,13 @@ import {
 } from "@/modules/form-uploads/policy";
 import { createFormUploadAccessToken, verifyFormUploadAccessToken } from "@/modules/form-uploads/access-token";
 import {
+  countFormUploadsForPerson,
   deleteExpiredFormUploads,
   issueFormUploadAccess,
   placeFormUploadHold,
   readFormUpload,
   releaseFormUploadHold,
+  removeFormUploadsForPerson,
   saveFormUploadFieldSetting,
   storeFormUpload,
   verifyFormUploadBytes,
@@ -142,6 +174,8 @@ beforeEach(() => {
   db.settings.length = 0;
   db.uploads.length = 0;
   db.audits.length = 0;
+  db.registrations.length = 0;
+  db.beforeLock = null;
   db.versions.length = 0;
   db.versions.push(...formVersions());
   db.failCreate = false;
@@ -603,5 +637,79 @@ describe("registrant uploads from a private link (#151)", () => {
     expect(listed.canHold).toBe(false);
     expect(db.audits.at(-1)).toMatchObject({ action: "FORM_UPLOAD_LISTED" });
     expect(JSON.stringify(db.audits.at(-1))).not.toContain("release.pdf");
+  });
+});
+
+describe("files of an anonymized person", () => {
+  const who = (id: string, anonymized = false) => ({ id, anonymizedAt: anonymized ? new Date("2027-05-01T00:00:00Z") : null });
+  const registration = (id: string, holder: ReturnType<typeof who>, ...attendees: ReturnType<typeof who>[]) =>
+    ({ id, accountHolderPerson: holder, attendees: attendees.map((person) => ({ person })) });
+  const beforeEventEnds = new Date("2027-06-01T00:00:00Z");
+
+  async function uploadsOn(...registrationIds: string[]) {
+    await enabledField();
+    for (const registrationId of registrationIds) {
+      await submit();
+      db.uploads.at(-1)!.registrationId = registrationId;
+    }
+  }
+
+  function seed(anonymized: boolean) {
+    const person = who("person_1", anonymized);
+    const other = who("person_2");
+    db.registrations.push(
+      registration("reg_held", person, person, other),
+      registration("reg_only", other, person),
+      registration("reg_shared", other, person, other),
+      registration("reg_other", other, other),
+    );
+  }
+
+  it("deletes files on registrations they hold or solely attend, keeps held ones, and audits ids and counts", async () => {
+    seed(true);
+    await uploadsOn("reg_held", "reg_only", "reg_shared", "reg_other", "reg_held");
+    db.uploads[4]!.heldAt = new Date("2027-05-02T00:00:00Z");
+    expect(await countFormUploadsForPerson("person_1")).toEqual({ toDelete: 2, keptOnHold: 1 });
+    expect(await removeFormUploadsForPerson("person_1", "user_admin")).toEqual({ deleted: 2, keptOnHold: 1, failed: 0 });
+    expect(db.uploads.map((row) => row.registrationId)).toEqual(["reg_shared", "reg_other", "reg_held"]);
+    expect(db.audits.filter((row) => row.action === "FORM_UPLOAD_ANONYMIZED_DELETED")).toHaveLength(2);
+    expect(db.audits.at(-1)).toMatchObject({
+      action: "PERSON_ANONYMIZED_FILES_REMOVED",
+      actorUserId: "user_admin",
+      metadata: { personId: "person_1", deleted: 2, keptOnHold: 1, failed: 0 },
+    });
+    expect(JSON.stringify(db.audits.at(-1))).not.toContain("passwd");
+  });
+
+  it("writes no counts entry for a person with no files", async () => {
+    seed(true);
+    expect(await removeFormUploadsForPerson("person_1", "user_admin")).toEqual({ deleted: 0, keptOnHold: 0, failed: 0 });
+    expect(db.audits).toHaveLength(0);
+  });
+
+  it("keeps the row of a file it could not delete, and the sweep deletes it later without waiting for the retention year", async () => {
+    seed(true);
+    await uploadsOn("reg_only");
+    const storageKey = db.uploads[0]!.storageKey;
+    db.uploads[0]!.storageKey = "form-uploads/event_1";
+    expect(await removeFormUploadsForPerson("person_1", "user_admin")).toEqual({ deleted: 0, keptOnHold: 0, failed: 1 });
+    expect(db.uploads).toHaveLength(1);
+    expect(await deleteExpiredFormUploads(beforeEventEnds)).toEqual({ deleted: 0, remaining: 1 });
+    db.uploads[0]!.storageKey = storageKey;
+    expect(await deleteExpiredFormUploads(beforeEventEnds)).toEqual({ deleted: 1, remaining: 0 });
+    expect(db.uploads).toHaveLength(0);
+    expect(storedFiles()).toHaveLength(0);
+  });
+
+  it("is swept once a hold is released, and nothing is swept for a person who is not anonymized", async () => {
+    seed(false);
+    await uploadsOn("reg_only");
+    expect(await deleteExpiredFormUploads(beforeEventEnds)).toEqual({ deleted: 0, remaining: 0 });
+    db.registrations.length = 0;
+    seed(true);
+    db.uploads[0]!.heldAt = new Date("2027-05-02T00:00:00Z");
+    expect(await deleteExpiredFormUploads(beforeEventEnds)).toEqual({ deleted: 0, remaining: 0 });
+    await releaseFormUploadHold({ eventId: "event_1", uploadId: "upload_1", actor: admin });
+    expect(await deleteExpiredFormUploads(beforeEventEnds)).toEqual({ deleted: 1, remaining: 0 });
   });
 });

@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   writeAuditLog: vi.fn(),
   getCurrentSession: vi.fn(),
   removeProfilePhotosForPerson: vi.fn(),
+  countFormUploadsForPerson: vi.fn(),
+  removeFormUploadsForPerson: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -14,6 +16,10 @@ vi.mock("@/lib/prisma", () => ({ getPrisma: mocks.getPrisma }));
 vi.mock("@/lib/request-context", () => ({ withRequestContext: (handler: unknown) => handler }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
+vi.mock("@/modules/form-uploads/repository", () => ({
+  countFormUploadsForPerson: mocks.countFormUploadsForPerson,
+  removeFormUploadsForPerson: mocks.removeFormUploadsForPerson,
+}));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/profile-photos/repository", () => ({ removeProfilePhotosForPerson: mocks.removeProfilePhotosForPerson }));
 
@@ -50,6 +56,8 @@ beforeEach(() => {
   mocks.getPrisma.mockReturnValue({ person, $transaction: (callback: (client: typeof tx) => unknown) => callback(tx) });
   mocks.writeAuditLog.mockResolvedValue(undefined);
   mocks.removeProfilePhotosForPerson.mockResolvedValue(undefined);
+  mocks.countFormUploadsForPerson.mockResolvedValue({ toDelete: 2, keptOnHold: 1 });
+  mocks.removeFormUploadsForPerson.mockResolvedValue({ deleted: 2, keptOnHold: 1, failed: 0 });
   user.findUnique.mockResolvedValue({ globalRole: "SYSTEM_ADMIN" });
   person.findUnique.mockResolvedValue({ id: "person-1", anonymizedAt: null });
   person.updateMany.mockResolvedValue({ count: 1 });
@@ -102,7 +110,8 @@ describe("POST anonymize a person (#1519)", () => {
   it("anonymizes with one audit entry and a record that keeps the reason, without the reason or any personal value in the audit log", async () => {
     const response = await post({ reason: "  Request 2026-14  ", confirmation: "ANONYMIZE" });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ personId: "person-1", alreadyAnonymized: false });
+    expect(await response.json()).toEqual({ personId: "person-1", alreadyAnonymized: false, formFiles: { deleted: 2, keptOnHold: 1, failed: 0 } });
+    expect(mocks.removeFormUploadsForPerson).toHaveBeenCalledWith("person-1", "usr-admin");
 
     expect(person.updateMany).toHaveBeenCalledWith({
       where: { id: "person-1", anonymizedAt: null },
@@ -178,7 +187,7 @@ describe("finding and opening a person (#1519)", () => {
     });
     const preview = await openPersonForAnonymization("usr-admin", "person-1");
     expect(preview).toEqual({
-      personId: "person-1", anonymized: false, registrationCount: 3,
+      personId: "person-1", anonymized: false, registrationCount: 3, formFiles: { toDelete: 2, keptOnHold: 1 },
       current: { name: "Avery Sample", email: "avery@example.test", phone: "(515) 555-0100" },
     });
     expect(mocks.writeAuditLog.mock.calls[0][0].metadata).toMatchObject({ surface: "ANONYMIZATION_PERSON_OPENED", resultIds: ["person-1"] });

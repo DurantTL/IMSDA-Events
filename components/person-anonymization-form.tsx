@@ -10,6 +10,19 @@ import styles from "@/components/person-anonymization.module.css";
 export const ANONYMIZATION_CONFIRMATION_WORD = "ANONYMIZE";
 export const ANONYMIZATION_REASON_MIN = 5;
 
+type FormFileCounts = { deleted: number; keptOnHold: number; failed: number };
+
+/** What happened to the person's uploaded form files, in plain words. Null means they could not be checked. */
+export function formFileResultText(counts: FormFileCounts | null) {
+  if (!counts) return "Uploaded form files could not be checked. The scheduled clean-up will try again.";
+  const files = (count: number) => `${count} uploaded form ${count === 1 ? "file" : "files"}`;
+  return [
+    `Deleted ${files(counts.deleted)}.`,
+    counts.keptOnHold > 0 ? `Kept ${files(counts.keptOnHold)} on a retention hold.` : "",
+    counts.failed > 0 ? `${files(counts.failed)} could not be deleted yet. The scheduled clean-up will try again.` : "",
+  ].filter(Boolean).join(" ");
+}
+
 /**
  * The confirm step (#1519): a reason and the typed word. The button stays off until both are right, and the server checks
  * them again. A finished anonymization cannot be undone from this screen.
@@ -22,6 +35,7 @@ export function PersonAnonymizationForm({ personId, alreadyAnonymized }: { perso
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string }>({ tone: "success", text: "" });
   const [done, setDone] = useState(false);
+  const [formFiles, setFormFiles] = useState<FormFileCounts | null>(null);
   const messageRef = useRef<HTMLDivElement>(null);
   useUnsavedChangesGuard(reason !== "" || typed !== "");
   const ready = reason.trim().length >= ANONYMIZATION_REASON_MIN && typed.trim() === ANONYMIZATION_CONFIRMATION_WORD;
@@ -43,7 +57,7 @@ export function PersonAnonymizationForm({ personId, alreadyAnonymized }: { perso
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ reason, confirmation: typed }),
       });
-      const body = await response.json().catch(() => ({})) as { message?: string };
+      const body = await response.json().catch(() => ({})) as { message?: string; formFiles?: FormFileCounts | null };
       if (!response.ok) {
         setMessage({ tone: "error", text: notSavedMessage(body.message ?? "The person was not anonymized.") });
         return;
@@ -52,6 +66,7 @@ export function PersonAnonymizationForm({ personId, alreadyAnonymized }: { perso
       setReason("");
       setTyped("");
       setMessage({ tone: "success", text: "Anonymized." });
+      setFormFiles(body.formFiles ?? null);
       setDone(true);
       router.refresh();
     } catch {
@@ -68,7 +83,7 @@ export function PersonAnonymizationForm({ personId, alreadyAnonymized }: { perso
       {alreadyAnonymized && !done ? (
         <p className={styles.warning} role="status">This person has already been anonymized. Nothing more can be changed here.</p>
       ) : null}
-      {done ? <p className={styles.text}>Done. The name, email and phone were replaced. Nothing more can be changed here.</p> : null}
+      {done ? <p className={styles.text}>Done. The name, email and phone were replaced. {formFileResultText(formFiles)} Nothing more can be changed here.</p> : null}
       {finished ? null : (
         <form className={styles.form} noValidate aria-busy={busy} onSubmit={(event) => void submit(event)}>
           <p className={styles.warning}>This cannot be undone from this screen. Make sure the deletion request is approved first.</p>

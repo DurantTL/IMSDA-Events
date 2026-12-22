@@ -93,7 +93,7 @@ describe("form upload routes (#151)", () => {
 });
 
 describe("uploads stay out of everything general (#151)", () => {
-  it("is referenced only by the form-uploads module, its routes, event deletion and the sweep", () => {
+  it("is referenced only by the form-uploads module, its routes, event deletion, anonymization and the sweep", () => {
     const root = path.resolve(__dirname, "..");
     const files = execFileSync("git", ["ls-files", "app", "components", "lib", "modules", "scripts"], { cwd: root, encoding: "utf8" }).split("\n").filter((file) => /\.(ts|tsx)$/.test(file));
     const allowed = [
@@ -107,6 +107,8 @@ describe("uploads stay out of everything general (#151)", () => {
       /^app\/\(public\)\/manage\/\[token\]\/page\.tsx$/,
       /^modules\/forms\/public-repository\.ts$/,
       /^components\/public-registration-files\.tsx$/,
+      // Anonymizing a person deletes their files (#151); the staff screen reads counts only.
+      /^modules\/people\/anonymization(?:-staff)?\.ts$/,
     ];
     const offenders = files.filter((file) => !allowed.some((pattern) => pattern.test(file)) && /\bformUpload(?:FieldSetting)?\b|form-uploads\/(?:repository|registrant)/.test(readFileSync(path.join(root, file), "utf8")));
     expect(offenders).toEqual([]);

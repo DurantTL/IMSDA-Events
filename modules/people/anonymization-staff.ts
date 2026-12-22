@@ -2,6 +2,7 @@ import "server-only";
 
 import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
+import { countFormUploadsForPerson } from "@/modules/form-uploads/repository";
 import { auditCrossEventIdentityRead } from "@/modules/people/identity-read-audit";
 import { ANONYMIZATION_REFERENCE_MIN_LENGTH, anonymizePerson, PersonAnonymizationError } from "@/modules/people/anonymization";
 
@@ -24,6 +25,8 @@ export type AnonymizationPreview = {
   current: { name: string; email: string | null; phone: string | null };
   /** Registrations attached to this person; they stay. */
   registrationCount: number;
+  /** Uploaded form files that will be deleted, and those a retention hold keeps. */
+  formFiles: { toDelete: number; keptOnHold: number };
 };
 
 export class AnonymizationScreenError extends Error {
@@ -92,6 +95,7 @@ export async function openPersonForAnonymization(actorUserId: string, personId: 
     anonymized: row.anonymizedAt !== null,
     current: { name: formatPersonName(row), email: row.normalizedEmail, phone: row.phone },
     registrationCount: row._count.heldRegistrations,
+    formFiles: await countFormUploadsForPerson(row.id),
   };
 }
 

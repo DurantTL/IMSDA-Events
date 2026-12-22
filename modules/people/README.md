@@ -128,6 +128,10 @@ not import and nothing merge-related can call. There is no route or screen for
 it yet. Not covered: personal data copied into registration contact and
 attendee profile snapshots, which belongs to a retention decision.
 
+After the commit, the person's uploaded form files (#151) are deleted too, on
+registrations they hold or are the only person attending. A file on a retention
+hold is kept. A file that could not be deleted is retried by the retention sweep.
+
 ## Disclosure matrix, invariants and read audit (`disclosure-matrix.ts`, `identity-read-audit.ts`)
 
 Identity slice 4 (#128). `DISCLOSURE_MATRIX` declares, per identity field
