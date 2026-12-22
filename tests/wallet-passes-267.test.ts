@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCertificateRequest, readPassCertificate } from "@/modules/wallet/apple-certificate";
 import { buildApplePass } from "@/modules/wallet/apple-pass";
 import { APPLE_WWDR_G4_PEM } from "@/modules/wallet/apple-wwdr";
-import { buildGoogleSaveUrl } from "@/modules/wallet/google-pass";
+import { buildGoogleSaveUrl, googleSavePayload } from "@/modules/wallet/google-pass";
 import type { WalletPassDetails } from "@/modules/wallet/pass-details";
 
 const details: WalletPassDetails = {
@@ -146,6 +146,22 @@ describe("Google Wallet save link (#267)", () => {
     const [ticket] = claims.payload.eventTicketObjects;
     expect(ticket.barcode).toEqual({ type: "QR_CODE", value: details.token });
     expect(ticket.classId).toBe(claims.payload.eventTicketClasses[0].id);
-    expect(url.length).toBeLessThan(2000);
+
+    const long = buildGoogleSaveUrl(
+      { ...details, attendeeName: "A".repeat(60), eventName: "E".repeat(100), location: "L".repeat(300) },
+      { issuerId: "3388000000000000000", clientEmail: "wallet-passes-service@imsda-events-production.iam.gserviceaccount.com", privateKeyPem: privateKey },
+      now,
+    );
+    expect(long.replace("https://pay.google.com/gp/v/save/", "").length).toBeLessThanOrEqual(1800);
+  });
+
+  it("gives a changed name, date or event a new ID, so Google does not show the old one", () => {
+    const ids = (value: WalletPassDetails) => {
+      const payload = googleSavePayload(value, "1");
+      return [payload.eventTicketClasses[0]!.id, payload.eventTicketObjects[0]!.id];
+    };
+    expect(ids({ ...details, attendeeName: "Other Person" })[1]).not.toBe(ids(details)[1]);
+    expect(ids({ ...details, endsAt: new Date("2027-06-09T00:00:00Z") })[1]).not.toBe(ids(details)[1]);
+    expect(ids({ ...details, eventName: "Renamed" })[0]).not.toBe(ids(details)[0]);
   });
 });

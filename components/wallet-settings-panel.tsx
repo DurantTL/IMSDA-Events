@@ -35,12 +35,13 @@ function download(name: string, content: string) {
 export function WalletSettingsPanel({ initial }: { initial: WalletSettingsView }) {
   const [settings, setSettings] = useState(initial);
   const [issuerId, setIssuerId] = useState(initial.google.issuerId ?? "");
+  const [keyChosen, setKeyChosen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const { confirm, confirmDialog } = useConfirm();
   const { apple, google } = settings;
-  useUnsavedChangesGuard(issuerId.trim() !== (google.issuerId ?? ""), "The Google Wallet account has not been saved. Leave and discard it?");
+  useUnsavedChangesGuard(keyChosen || issuerId.trim() !== (google.issuerId ?? ""), "The Google Wallet account has not been saved. Leave and discard it?");
 
   async function send(body: unknown, done: string) {
     setBusy(true);
@@ -65,6 +66,11 @@ export function WalletSettingsPanel({ initial }: { initial: WalletSettingsView }
   }
 
   async function makeRequest() {
+    if (apple.requestPending && !(await confirm({
+      title: "Make a new request file",
+      confirmLabel: "Make a new file",
+      body: <p>A certificate made from the earlier file will no longer be accepted here.</p>,
+    }))) return;
     const data = await send({ action: "apple-request" }, "Request file downloaded. Give it to Apple, then upload the certificate here.");
     if (data?.requestPem) download("wallet-pass.certSigningRequest", data.requestPem);
   }
@@ -79,7 +85,10 @@ export function WalletSettingsPanel({ initial }: { initial: WalletSettingsView }
     const file = (form.elements.namedItem("wallet-google-key") as HTMLInputElement).files?.[0];
     if (!file) return;
     const data = await send({ action: "google", issuerId, serviceAccountJson: await file.text() }, "Saved. Save a test pass to check it with Google.");
-    if (data) form.reset();
+    if (data) {
+      form.reset();
+      setKeyChosen(false);
+    }
   }
 
   async function remove(provider: WalletProvider, name: string) {
@@ -89,7 +98,7 @@ export function WalletSettingsPanel({ initial }: { initial: WalletSettingsView }
       destructive: true,
       body: <p>The {name} button is hidden everywhere until the account is added again. Passes already on phones stay there.</p>,
     });
-    if (ok) await send({ action: "remove", provider }, `Removed. The ${name} button is hidden.`);
+    if (ok && await send({ action: "remove", provider }, `Removed. The ${name} button is hidden.`) && provider === "GOOGLE") setIssuerId("");
   }
 
   return (
@@ -116,7 +125,7 @@ export function WalletSettingsPanel({ initial }: { initial: WalletSettingsView }
       </ol>
       <div className={styles.actions}>
         <button className="secondary-button" disabled={busy} onClick={() => void makeRequest()} type="button">Download request file</button>
-        {apple.passTypeId && <button className="secondary-button" disabled={busy} onClick={() => void remove("APPLE", "Apple Wallet")} type="button">Remove Apple account</button>}
+        {(apple.passTypeId || apple.requestPending) && <button className="secondary-button" disabled={busy} onClick={() => void remove("APPLE", "Apple Wallet")} type="button">Remove Apple account</button>}
       </div>
       {apple.requestPending && (
         <label className={styles.field}>
@@ -137,7 +146,7 @@ export function WalletSettingsPanel({ initial }: { initial: WalletSettingsView }
         </label>
         <label className={styles.field}>
           Service account key (.json)
-          <input accept=".json,application/json" disabled={busy} name="wallet-google-key" required type="file" />
+          <input accept=".json,application/json" disabled={busy} name="wallet-google-key" onChange={(event) => setKeyChosen(Boolean(event.target.files?.length))} required type="file" />
         </label>
         <div className={styles.actions}>
           <button className="primary-button" disabled={busy} type="submit">Save Google account</button>

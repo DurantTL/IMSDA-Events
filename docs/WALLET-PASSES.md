@@ -39,7 +39,10 @@ refuses a cancelled registration whether or not a pass is still on a phone.
 
 ## Not included
 
-- Passes already on a phone are not updated or removed when an event or registration changes.
+- Passes already on a phone are not updated or removed when an event or registration changes. Saving again gives a current
+  pass.
+- No warning before the Apple certificate expires; the button disappears when it does.
+- The Google Wallet link carries the attendee's name to Google (the page says so beside the button).
 - One look for all events (no per-event logo or colors).
 - No wallet links in emails.
 - The buttons are plain buttons, not Apple's or Google's badge artwork. Check each company's brand rules before

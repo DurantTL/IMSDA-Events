@@ -44,6 +44,9 @@ export function applePassJson(details: WalletPassDetails, signer: Pick<AppleSign
   };
 }
 
+let imageCache: Array<{ name: string; data: Buffer }> | undefined;
+const readPassImages = () => (imageCache ??= passImageNames.map((name) => ({ name, data: readFileSync(path.join(process.cwd(), "public", "brand", "wallet", name)) })));
+
 /** A detached PKCS#7 signature over the manifest, carrying Apple's intermediate certificate. */
 function signManifest(manifest: Buffer, signer: AppleSigner) {
   const certificate = forge.pki.certificateFromPem(signer.certificatePem);
@@ -69,7 +72,7 @@ function signManifest(manifest: Buffer, signer: AppleSigner) {
 export function buildApplePass(details: WalletPassDetails, signer: AppleSigner) {
   const files: Array<{ name: string; data: Buffer }> = [
     { name: "pass.json", data: Buffer.from(JSON.stringify(applePassJson(details, signer)), "utf8") },
-    ...passImageNames.map((name) => ({ name, data: readFileSync(path.join(process.cwd(), "public", "brand", "wallet", name)) })),
+    ...readPassImages(),
   ];
   const manifest = Buffer.from(JSON.stringify(Object.fromEntries(
     files.map((file) => [file.name, createHash("sha1").update(file.data).digest("hex")]),

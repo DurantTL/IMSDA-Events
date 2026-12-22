@@ -13,6 +13,7 @@ export function WalletPassLinks({ providers, basePath, attendeeName }: { provide
           <span className="sr-only"> for {attendeeName}</span>
         </a>
       ))}
+      {providers.includes("google") && <small className={styles.note}>Adding to Google Wallet sends the name on this ticket to Google.</small>}
     </p>
   );
 }

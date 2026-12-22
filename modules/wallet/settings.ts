@@ -56,9 +56,12 @@ const findRow = (provider: WalletProvider) => getPrisma().walletProviderSetting.
 
 /** Which providers can issue a pass now. Reads no secrets. */
 export async function readyWalletProviders(now = new Date()): Promise<WalletProvider[]> {
-  const rows = await getPrisma().walletProviderSetting.findMany({ select: { id: true, identifier: true, expiresAt: true } });
+  const rows = await getPrisma().walletProviderSetting.findMany({
+    select: { id: true, identifier: true, expiresAt: true, sealedCredentials: true },
+  });
+  // A key that cannot be opened (a lost or changed encryption key) offers no button.
   return (["APPLE", "GOOGLE"] as const).filter((provider) => rows.some(
-    (row) => row.id === provider && row.identifier && (!row.expiresAt || row.expiresAt > now),
+    (row) => row.id === provider && row.identifier && (!row.expiresAt || row.expiresAt > now) && open(provider, row.sealedCredentials),
   ));
 }
 
@@ -67,7 +70,7 @@ export async function getWalletSettingsView(now = new Date()): Promise<WalletSet
   const expired = Boolean(apple?.expiresAt && apple.expiresAt <= now);
   return {
     apple: {
-      ready: Boolean(apple?.identifier) && !expired,
+      ready: Boolean(apple?.identifier) && !expired && Boolean(open("APPLE", apple?.sealedCredentials)),
       expired,
       passTypeId: apple?.identifier ?? null,
       teamId: apple?.teamId ?? null,
@@ -75,7 +78,7 @@ export async function getWalletSettingsView(now = new Date()): Promise<WalletSet
       requestPending: Boolean(apple?.requestedAt),
     },
     google: {
-      ready: Boolean(google?.identifier),
+      ready: Boolean(google?.identifier && open("GOOGLE", google.sealedCredentials)),
       issuerId: google?.identifier ?? null,
       clientEmail: google?.identifier ? open<GoogleSecrets>("GOOGLE", google.sealedCredentials)?.clientEmail ?? null : null,
     },
@@ -104,7 +107,11 @@ async function writeRow(provider: WalletProvider, data: RowData, actorUserId: st
 /** Makes a new key and request. A certificate already in use keeps working until the new one is uploaded. */
 export async function startAppleCertificateRequest(actorUserId: string, now = new Date()) {
   const row = await findRow("APPLE");
-  const current = open<AppleSecrets>("APPLE", row?.sealedCredentials) ?? {};
+  const opened = open<AppleSecrets>("APPLE", row?.sealedCredentials);
+  if (row?.sealedCredentials && !opened) {
+    throw new WalletSettingsError("The saved Apple certificate cannot be read, so it was left alone. Check the server's encryption key, or remove the Apple account first.");
+  }
+  const current = opened ?? {};
   const request = createCertificateRequest("Wallet passes");
   await writeRow(
     "APPLE",
