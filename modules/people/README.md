@@ -124,9 +124,27 @@ phone) and sets `Person.anonymizedAt`, records a `PersonAnonymization` row
 is idempotent, needs a system administrator approver, and never reads or
 changes payments, the ledger, consent or acknowledgment evidence,
 registrations or audit rows. It is a separate file that the merge code does
-not import and nothing merge-related can call. There is no route or screen for
-it yet. Not covered: personal data copied into registration contact and
+not import and nothing merge-related can call. System administrators run it from
+`/people/anonymize` (#1519; `anonymization-staff.ts`,
+`POST /api/people/[personId]/anonymize`), with a reason and a typed
+confirmation. Not covered: personal data copied into registration contact and
 attendee profile snapshots, which belongs to a retention decision.
+
+After the commit, the person's uploaded form files (#151) are deleted too, but
+only on registrations where every other holder or attendee, now and in the
+recorded history, is also anonymized (or there is none). The history is the
+transfer, substitution and amendment snapshots and approved club transfers.
+Contact edits (staff, private manage link or attendee account) and import
+updates rewrite names in place, so any registration with one is left alone, as
+is an attendee row recorded under two names. A rename made through a club roster or another registration changes the
+person record itself and leaves nothing on the registration, so it cannot be
+detected. Files on the other registrations are
+counted, and the screen lists those registrations for staff to check by hand,
+also after the person is anonymized. A record merged with the person counts as
+someone else until it is anonymized; the screen warns about such records. A file
+on a retention hold is kept. A file that could not be deleted is retried by the
+retention sweep. Files with no registration are not tied to a person, so
+anonymizing does not reach them; only the retention year removes them.
 
 ## Disclosure matrix, invariants and read audit (`disclosure-matrix.ts`, `identity-read-audit.ts`)
 
