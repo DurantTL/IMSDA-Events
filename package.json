@@ -24,6 +24,7 @@
     "test:club-supplies": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-club-supply-catalog.ts",
     "test:eadventist-import": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-eadventist-import.ts",
     "test:club-imports": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-club-imports.ts",
+    "test:ymms-import": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-ymms-import.ts",
     "test:new-club-application": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-new-club-application.ts",
     "test:organization-sponsors": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-organization-sponsors.ts",
     "test:club-orders": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-club-order-fulfillment.ts",

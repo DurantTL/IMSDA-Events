@@ -33,13 +33,13 @@ async function postHandler(request: Request, context: { params: Promise<{ organi
     const { csv, confirm } = importSchema.parse(await request.json());
     let rows;
     try {
-      rows = parseRosterCsv(csv);
+      rows = parseRosterCsv(csv, undefined, access.club.clubKind);
     } catch (error) {
       if (error instanceof RosterCsvError) return Response.json({ error: "INVALID_ROSTER_CSV", message: error.message }, { status: 400 });
       throw error;
     }
     const clubYear = clubYearFor(new Date());
-    const existing = (await listRoster(organizationId, clubYear)).map((member) => ({ id: member.id, firstName: member.firstName, lastName: member.lastName }));
+    const existing = (await listRoster(organizationId, clubYear)).map((member) => ({ id: member.id, firstName: member.firstName, lastName: member.lastName, attendeeType: member.attendeeType, classLevel: member.classLevel, isTlt: member.isTlt }));
     const plan = planRosterImport(rows, existing, access.club.clubKind);
     if (!confirm) return Response.json({ steps: plan.map(publicStep) }, { headers: { "Cache-Control": "no-store" } });
 

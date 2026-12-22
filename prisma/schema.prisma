@@ -117,6 +117,14 @@ enum ClubClassLevel {
   /// Basic Staff Training (#1851), a Master Guide prerequisite.
   BASIC_STAFF_TRAINING
   MASTER_GUIDE
+  /// Adventurer class levels (#841): a roster member's current class in an Adventurer club only. They never appear in
+  /// class completions, honor minimum levels or monthly reports, and nothing advances one into a Pathfinder class.
+  LITTLE_LAMB
+  EAGER_BEAVER
+  BUSY_BEE
+  SUNBEAM
+  BUILDER
+  HELPING_HAND
 }
 
 enum ExternalSystem {
@@ -893,6 +901,8 @@ enum ClubRosterSource {
   IMPORT
   /// Created by the receiving club's director starting a club member transfer (#489).
   TRANSFER
+  /// Moved over from YMMS (#842). Not "IMPORT": moving a form 89 import to another year leaves these alone.
+  YMMS
 }
 
 /// A conference invite to become a club's director or deputy (#376). Created

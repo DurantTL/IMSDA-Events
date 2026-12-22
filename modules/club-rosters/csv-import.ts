@@ -1,4 +1,4 @@
-import { rosterClassFrom } from "@/modules/club-imports/domain";
+import { classLevelFrom } from "@/modules/club-imports/domain";
 import type { ClubBaptized, RosterClassLevel, ClubSchoolGrade } from "@/modules/club-rosters/domain";
 import {
   clubRosterAttendeeTypeLabels,
@@ -9,6 +9,9 @@ import {
   schoolGradeFromText,
   clubBaptizedAnswers,
   clubBaptizedLabels,
+  adventurerClassLevelLabels,
+  adventurerClassLevels,
+  rosterClassProblem,
 } from "@/modules/club-rosters/domain";
 import { parseCsvMatrix } from "@/modules/imports/csv-parser";
 import { toCsv } from "@/modules/reporting/csv";
@@ -87,8 +90,18 @@ const clean = (value: string | undefined) => (value ?? "").normalize("NFKC").rep
 
 export class RosterCsvError extends Error {}
 
+/** A class cell of either kind; whether the club's kind offers it is decided by the plan (#841). */
+function csvClassFrom(value: string): { classLevel: RosterClassLevel | null; isTlt: boolean } | null {
+  const wanted = value.toLowerCase().replace(/[^a-z]/g, "");
+  const adventurer = adventurerClassLevels.find((level) => adventurerClassLevelLabels[level].toLowerCase().replace(/[^a-z]/g, "") === wanted);
+  if (adventurer) return { classLevel: adventurer, isTlt: false };
+  const level = classLevelFrom(value);
+  if (level === null) return null;
+  return level === "TLT" ? { classLevel: null, isTlt: true } : { classLevel: level as RosterClassLevel, isTlt: false };
+}
+
 /** "2014-04-17", "4/17/2014", or "4/17/14" → "2014-04-17" (#424: the shared century rule). */
-export function parseRosterCsv(text: string, currentYear = new Date().getFullYear()): RosterCsvRow[] {
+export function parseRosterCsv(text: string, currentYear = new Date().getFullYear(), clubKind?: string | null): RosterCsvRow[] {
   if (text.length > MAX_ROSTER_CSV_BYTES) throw new RosterCsvError("That file is too large. Upload up to 500 people at a time.");
   const matrix = parseCsvMatrix(text.replace(/^﻿/, ""));
   if (matrix.length === 0) throw new RosterCsvError("That file is empty. Download the template and fill it in.");
@@ -120,8 +133,8 @@ export function parseRosterCsv(text: string, currentYear = new Date().getFullYea
         if (type) row.attendeeType = type;
         else row.problems.push(`Type "${value}" isn't one of Youth, Staff, Adult, or Underage.`);
       } else if (key === "classLevel") {
-        const parsed = value.toLowerCase() === "none" ? { classLevel: null, isTlt: false } : rosterClassFrom(value);
-        if (parsed === null) row.problems.push(`Class "${value}" isn't a Pathfinder class level.`);
+        const parsed = value.toLowerCase() === "none" ? { classLevel: null, isTlt: false } : csvClassFrom(value);
+        if (parsed === null) row.problems.push(`Class "${value}" isn't ${clubKind === "ADVENTURER" ? "an Adventurer" : "a Pathfinder"} class level.`);
         // "TLT" in the class column sets the TLT flag and leaves the class alone (#1851); settled after the loop.
         else if (parsed.isTlt) classTlt = true;
         else row.classLevel = parsed.classLevel;
@@ -214,7 +227,11 @@ export type RosterImportStep = {
 };
 
 /** What the upload will do with each row, against this year's roster (names only). */
-export function planRosterImport(rows: readonly RosterCsvRow[], existing: ReadonlyArray<{ id: string; firstName: string; lastName: string }>, clubKind?: string | null) {
+export function planRosterImport(
+  rows: readonly RosterCsvRow[],
+  existing: ReadonlyArray<{ id: string; firstName: string; lastName: string; attendeeType?: string; classLevel?: string | null; isTlt?: boolean }>,
+  clubKind?: string | null,
+) {
   const byName = new Map<string, string[]>();
   for (const member of existing) {
     const key = nameKey(member.firstName, member.lastName);
@@ -230,6 +247,12 @@ export function planRosterImport(rows: readonly RosterCsvRow[], existing: Readon
     seen.add(key);
     const matches = byName.get(key) ?? [];
     if (matches.length > 1) return skip("More than one person on the roster has this name. Edit them by hand.");
+    if (matches.length <= 1) {
+      // The class list follows the club's kind (#841); a value already on file is never refused.
+      const stored = matches.length === 1 ? existing.find((member) => member.id === matches[0]) : undefined;
+      const problem = rosterClassProblem(clubKind, { attendeeType: row.attendeeType ?? stored?.attendeeType ?? "YOUTH", classLevel: row.classLevel, isTlt: row.isTlt }, stored);
+      if (problem) return skip(problem);
+    }
     if (matches.length === 1) {
       // A TLT or Baptized column alone (#1851, #1852) is a change too; neither is ever listed as blank, since both are optional.
       const changes = csvFieldOrder.filter((field) => row[field] !== undefined);
