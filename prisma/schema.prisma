@@ -117,8 +117,8 @@ enum ClubClassLevel {
   /// Basic Staff Training (#1851), a Master Guide prerequisite.
   BASIC_STAFF_TRAINING
   MASTER_GUIDE
-  /// Adventurer class levels (#841): a roster member's current class in an Adventurer club, and its monthly report.
-  /// They never appear in class completions or honor minimum levels, and nothing advances one into a Pathfinder class.
+  /// Adventurer class levels (#841): a roster member's current class in an Adventurer club only. They never appear in
+  /// class completions, honor minimum levels or monthly reports, and nothing advances one into a Pathfinder class.
   LITTLE_LAMB
   EAGER_BEAVER
   BUSY_BEE
@@ -3723,6 +3723,7 @@ model Organization {
   clubEquipmentLoans   ClubEquipmentLoan[]
   clubScoringItems     ClubScoringItem[]
   clubUnitScores       ClubUnitScore[]
+  clubDocuments        ClubDocument[]
   id                   String           @id @default(cuid())
   scholarshipContributions ScholarshipContribution[]
   scholarshipAwards    ScholarshipAward[]
@@ -15407,4 +15408,25 @@ model OnlineSession {
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@index([eventId, startsAt])
+}
+
+/// A file a club keeps in its own document store (#1708, optional feature `club-documents`): bylaws, budgets, plans. The file is in
+/// the shared asset storage under `club-documents/<organizationId>/`; the stored name is generated and `displayName` is only a
+/// sanitized label. Kept until the club deletes it. Exactly one uploader column is set: the attendee account of a director or deputy,
+/// or the staff user acting as the club's director (#442). Deleting the club deletes the rows.
+model ClubDocument {
+  id                  String   @id @default(cuid())
+  organizationId      String
+  displayName         String
+  contentType         String   @db.VarChar(64)
+  byteSize            Int
+  checksum            String
+  storageKey          String   @unique
+  uploadedByAccountId String?
+  uploadedByUserId    String?
+  createdAt           DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
 }

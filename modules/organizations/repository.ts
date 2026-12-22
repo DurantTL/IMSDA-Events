@@ -14,6 +14,7 @@ import {
   isSponsorOrganizationType,
   normalizeOrganizationName,
 } from "@/modules/organizations/domain";
+import { clubDocumentFileKeys, deleteClubDocumentFilesQuietly } from "@/modules/club-documents/files";
 import { deleteMemberPhotoFilesQuietly, rosterPhotoFileKeys } from "@/modules/profile-photos/member-photos";
 import { organizationSearchWhere } from "@/modules/organizations/search";
 import type { NewClubPlace, SimilarClubCandidate } from "@/modules/organizations/similar-clubs";
@@ -561,6 +562,7 @@ export async function getOrganizationDeletionCheck(
           billingContacts: true,
           contacts: true,
           billingResponsibilities: true,
+          clubDocuments: true,
         },
       },
     },
@@ -606,6 +608,7 @@ export async function getOrganizationDeletionCheck(
       invites: counts.clubInvites,
       monthlyReports: counts.monthlyReports,
       providerIdentifiers: counts.externalIdentities,
+      documents: counts.clubDocuments ?? 0,
     },
   };
 }
@@ -619,6 +622,7 @@ export async function deleteOrganization(
   actorUserId: string,
 ) {
   let photoFileKeys: string[] = [];
+  let documentFileKeys: string[] = [];
   await getPrisma().$transaction(async (tx) => {
     const check = await getOrganizationDeletionCheck(organizationId, tx);
     if (confirmName.trim() !== check.name.trim()) {
@@ -632,6 +636,8 @@ export async function deleteOrganization(
     }
     // Photos directors added for members (#1640): the rows go with the roster, so the stored files are read now and deleted after the commit.
     photoFileKeys = await rosterPhotoFileKeys(tx, organizationId);
+    // Club documents (#1708): the rows cascade with the club, so the stored files are read now and deleted after the commit.
+    documentFileKeys = await clubDocumentFileKeys(tx, organizationId);
     // Restrict relations first; the rest cascade with the organization.
     await tx.clubRosterMember.deleteMany({ where: { organizationId } });
     await tx.clubDirectorGrant.deleteMany({ where: { organizationId } });
@@ -652,5 +658,6 @@ export async function deleteOrganization(
     }, tx);
   });
   await deleteMemberPhotoFilesQuietly(photoFileKeys);
+  await deleteClubDocumentFilesQuietly(documentFileKeys);
   return listOrganizations();
 }
