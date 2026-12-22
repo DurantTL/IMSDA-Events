@@ -16,6 +16,8 @@ import { SortOrderNote, SortableHeader, useAddressSort } from "@/components/list
 import { sortByName, sortOrderText, sortRows, type SortKind, type SortState } from "@/lib/list-sort";
 import { effectiveChoice, makeSearchMatcher, matchesSearch, searchResultSummary } from "@/lib/search-match";
 import { DisabledHint, disabledHintId } from "@/components/disabled-hint";
+import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
+import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
 
 export type ClubEarnedAwardsData = EarnedAwardsWorkspaceData;
 
@@ -108,7 +110,7 @@ export function recordPayload(members: readonly SearchableMember[], selected: Re
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 function today() {
-  return new Date().toISOString().slice(0, 10);
+  return calendarDateInEventTimeZone(new Date(), CONFERENCE_TIME_ZONE);
 }
 
 function toggled<T>(current: ReadonlySet<T>, value: T, on: boolean) {

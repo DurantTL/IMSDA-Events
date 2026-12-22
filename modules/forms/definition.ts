@@ -849,15 +849,14 @@ export function resolveResponsibleOrganization(responses: Record<string, unknown
  * from the registration submitter's own contact identity. Same rationale as
  * `resolveResponsibleOrganization`: no relational billing-contact record
  * exists, so this reads the well-known response key the Spring Camporee
- * template already collects.
+ * template already collects. The club director is never named: the cost goes
+ * to the church's account at the conference, not to the director.
  */
 export function resolveBillingContactName(responses: Record<string, unknown>): string | null {
   const explicit = typeof responses.billing_contact_name === "string"
     ? responses.billing_contact_name.trim()
     : "";
-  if (explicit) return explicit;
-  const directorName = typeof responses.director_name === "string" ? responses.director_name.trim() : "";
-  return directorName || null;
+  return explicit || null;
 }
 
 export type RegistrationFormDefinition = z.infer<typeof registrationFormDefinitionSchema>;

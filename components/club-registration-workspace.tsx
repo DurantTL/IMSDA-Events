@@ -61,6 +61,7 @@ import { attendeeTypeLabel } from "@/modules/honors/class-picker-view";
 import { firstPickProblem, honorsNoteKey, offeringsAtLocation, pickingAttendees, prunePicks, pruneConfirmations } from "@/modules/honors/registration-picks";
 import type { RegistrationHonorsCatalog } from "@/modules/honors/enrollment-repository";
 import type { PublicRegistrationExperience } from "@/modules/forms/public-repository";
+import { scrollToStepTop } from "@/components/scroll-to-step-top";
 
 type Workspace = ClubEventWorkspace & { experience: PublicRegistrationExperience };
 
@@ -371,6 +372,7 @@ export function ClubRegistrationWorkspace({
     setAgesAttempted(false);
     void flush();
     setStep("form");
+    scrollToStepTop();
   }
 
   // Who still owes a class for a session they can take (#799 G3): said next to their name, never shown as done early.
@@ -593,7 +595,7 @@ export function ClubRegistrationWorkspace({
     return (
       <div className="club-roster-stack">
         <div className="club-registration-toolbar">
-          <button className="secondary-button" onClick={() => { void flush(); setStep("who"); }} type="button">
+          <button className="secondary-button" onClick={() => { void flush(); setStep("who"); scrollToStepTop(); }} type="button">
             <ArrowLeft aria-hidden="true" size={15} /> Change who’s going
           </button>
           <span className="public-registration-eyebrow">Step 2 of {totalSteps} · Each person&apos;s details{chosenLocation ? ` · ${chosenLocation.name}` : ""}</span>
