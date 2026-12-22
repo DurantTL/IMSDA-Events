@@ -19,6 +19,8 @@ import { clubYearFor } from "@/modules/club-rosters/domain";
 import { AdminPageHeader } from "@/components/admin-page-header";
 import { MonthlyRecordReminders } from "@/components/monthly-record-reminders";
 import { MonthlyRecordAreaReview } from "@/components/monthly-record-area-review";
+import { MonthlyRecordSubmissionNotices } from "@/components/monthly-record-submission-notices";
+import { getSubmissionNoticeRecipients } from "@/modules/club-reports/submission-notices";
 import { getAreaReviewSwitch } from "@/modules/club-reports/area-review";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { getMonthlyRecordReminderOverview } from "@/modules/club-reports/monthly-reminders";
@@ -63,6 +65,7 @@ export default async function ClubReportsAdminPage({ searchParams }: { searchPar
     page: Number(one(search[sortParamNames(REMINDER_LOG_PREFIX).page]) ?? 1) || 1,
   });
   const areaReview = await getAreaReviewSwitch(now);
+  const noticeRecipients = await getSubmissionNoticeRecipients();
   const reminderPageHref = (page: number) => {
     const params = new URLSearchParams();
     for (const [name, value] of Object.entries(search)) if (typeof value === "string") params.set(name, value);
@@ -89,6 +92,7 @@ export default async function ClubReportsAdminPage({ searchParams }: { searchPar
       ) : (
         <ClubReportsConference clubYear={clubYear} initialClubs={await listClubReportsForYear(clubYear)} key={clubYear} now={calendarDateIn(now)} />
       )}
+      <MonthlyRecordSubmissionNotices emailConfigured={isAccountEmailConfigured()} isSystemAdmin={user.globalRole === "SYSTEM_ADMIN"} recipients={noticeRecipients} />
       <MonthlyRecordReminders
         clubYear={reminders.clubYear}
         emailConfigured={isAccountEmailConfigured()}

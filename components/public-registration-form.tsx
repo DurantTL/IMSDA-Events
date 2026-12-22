@@ -50,7 +50,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PerPersonPriceNotice } from "@/components/per-person-price-notice";
 import { ChurchInvoiceNotice, ChurchInvoiceReviewFacts } from "@/components/church-invoice-notice";
 import { churchInvoiceTerms, invoiceRecipientName, termsMatchPrice } from "@/modules/club-registrations/church-invoice-terms";
-import { billedOrganization, priceForBilledOrganization } from "@/modules/club-registrations/billed-organization";
+import { billedOrganization, hasShownAmount, priceForBilledOrganization } from "@/modules/club-registrations/billed-organization";
 import { DateGuidance } from "@/components/date-guidance";
 import { PUBLIC_DATE_GUIDANCE, parseTypedDate } from "@/modules/forms/typed-date";
 import { RegistrationAccountPrompt } from "@/components/registration-account-prompt";
@@ -1057,6 +1057,8 @@ export function PublicRegistrationForm({
     : null;
   // A school-billed form names the school, not a church, wherever the bill is mentioned. Display only.
   const billed = useMemo(() => billedOrganization(definition, { eventName: event.name }), [definition, event.name]);
+  // A form with its own billing wording and nothing priced (a home school family) talks about the invoice, not a price.
+  const invoiceOnly = deferredOrganizationBilling && billed.kind === "NOTE" && !hasShownAmount(perPerson);
   const displayedPromoCode = activeQuote?.promoCode ?? null;
   const visibleFieldKeys = useMemo(() => {
     const visible = new Set<string>();
@@ -3133,7 +3135,9 @@ export function PublicRegistrationForm({
       ) {
         return [];
       }
-      const answer = formatPublicRegistrationAnswer(values[field.key]);
+      // Choices with their own names (attendee types) are stored as codes: show the name the registrant picked.
+      const value = values[field.key];
+      const answer = formatPublicRegistrationAnswer(typeof value === "string" ? field.optionLabels?.[value] ?? value : value);
       return answer ? [{ field, answer }] : [];
     });
   }
@@ -3338,10 +3342,10 @@ export function PublicRegistrationForm({
 
         <section className="public-registration-review-card public-registration-review-order">
           <p className="public-registration-eyebrow">
-            {joiningWaitlist ? "Estimated cost" : deferredOrganizationBilling ? (shownInvoiceTerms ? "Rate and invoice" : "Price") : group ? "Estimated price" : "Price & fees"}
+            {joiningWaitlist ? "Estimated cost" : invoiceOnly ? "Invoice" : deferredOrganizationBilling ? (shownInvoiceTerms ? "Rate and invoice" : "Price") : group ? "Estimated price" : "Price & fees"}
           </p>
           <h3>
-            {joiningWaitlist ? "If space becomes available" : deferredOrganizationBilling ? (shownInvoiceTerms ? "Rate per person" : "Price per person") : group ? "Estimated total" : "Registration total"}
+            {joiningWaitlist ? "If space becomes available" : invoiceOnly ? "Billing" : deferredOrganizationBilling ? (shownInvoiceTerms ? "Rate per person" : "Price per person") : group ? "Estimated total" : "Registration total"}
           </h3>
           {deferredOrganizationBilling ? (
             <>
@@ -3831,7 +3835,7 @@ export function PublicRegistrationForm({
               <>
                 <PerPersonPriceNotice price={freeTeamEvent ? noCostPrice(confirmation.perPerson ?? perPersonPrice({ lineItems: confirmation.lineItems, roster: rosterEnabled })) : priceForBilledOrganization(confirmation.perPerson ?? perPersonPrice({ lineItems: confirmation.lineItems, roster: rosterEnabled }), billed)} className="public-registration-review-waitlist" />
                 {/* The school sentence already says no payment is due online. */}
-                {!waitlisted && billed.kind !== "SCHOOL" && <p className="public-registration-review-waitlist">No payment is due online.</p>}
+                {!waitlisted && billed.kind === "CHURCH" && <p className="public-registration-review-waitlist">No payment is due online.</p>}
               </>
             )}
             {group && !waitlisted && !teamConfirmation && <p className="public-registration-review-waitlist"><strong>{group.billingNotice}</strong>{group.noCost ? "" : " No payment is due online. The total below is an estimate."}</p>}
@@ -4186,7 +4190,7 @@ export function PublicRegistrationForm({
 
           {currentStep.isReview && (<>
             <section className="public-registration-submit-card">
-              <div><ShieldCheck size={21} aria-hidden="true" /><span><strong>Server-verified registration</strong><small>{staffSubmit ? "Pricing and remaining capacity are checked again when you send it." : "Pricing and remaining capacity are checked again when you submit."}</small></span></div>
+              <div><ShieldCheck size={21} aria-hidden="true" /><span><strong>Server-verified registration</strong><small>{staffSubmit ? "Pricing and remaining capacity are checked again when you send it." : invoiceOnly ? "Remaining capacity is checked again when you submit." : "Pricing and remaining capacity are checked again when you submit."}</small></span></div>
               {cardSelected && !joiningWaitlist && !deferredOrganizationBilling && <p>Submitting saves the registration first. Your private registration page will then offer secure Square checkout when online payments are configured.</p>}
               {!club && !staffSubmit && <SecurityCheck config={securityCheck} action={securityCheckAction} handleRef={securityCheckRef} />}
               <SubmitButton
@@ -4229,7 +4233,7 @@ export function PublicRegistrationForm({
               <div className="is-total"><span>{joiningWaitlist ? "Estimated if promoted" : group ? "Estimated total" : "Total"}</span><strong translate="no">{formatCents((joiningWaitlist ? calculation.subtotalCents : calculation.totalCents) ?? 0)}</strong></div>
             </div>
           )}
-          <small className="public-registration-pricing-date">{`Pricing verified for ${formatPricingDate(pricingDate)}`}</small>
+          {!invoiceOnly && <small className="public-registration-pricing-date">{`Pricing verified for ${formatPricingDate(pricingDate)}`}</small>}
           <div className="public-registration-summary-note">{joiningWaitlist ? <Clock3 size={15} aria-hidden="true" /> : <LockKeyhole size={15} aria-hidden="true" />}<span>{joiningWaitlist ? "This estimate is not charged while you are on the waitlist." : group ? `${group.billingNotice}${group.noCost ? "" : " No payment is due online."}` : deferredOrganizationBilling ? "No payment is due online." : "Final pricing and availability are confirmed securely on submission."}</span></div>
         </aside>
       </form>

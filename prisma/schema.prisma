@@ -117,8 +117,8 @@ enum ClubClassLevel {
   /// Basic Staff Training (#1851), a Master Guide prerequisite.
   BASIC_STAFF_TRAINING
   MASTER_GUIDE
-  /// Adventurer class levels (#841): a roster member's current class in an Adventurer club only. They never appear in
-  /// class completions, honor minimum levels or monthly reports, and nothing advances one into a Pathfinder class.
+  /// Adventurer class levels (#841): a roster member's current class in an Adventurer club, and its monthly report.
+  /// They never appear in class completions or honor minimum levels, and nothing advances one into a Pathfinder class.
   LITTLE_LAMB
   EAGER_BEAVER
   BUSY_BEE
@@ -752,6 +752,8 @@ enum MessageTemplateKey {
   MONTHLY_RECORD_REMINDER
   /// The counts-only summary of those reminders to Area Coordinators (#1895). Numbers only. No event.
   MONTHLY_RECORD_REMINDER_SUMMARY
+  /// The morning list of Monthly Records clubs submitted, to the addresses a Clubs Administrator typed. Club names and months only. No event.
+  MONTHLY_REPORT_SUBMITTED_SUMMARY
   /// To a club's director and deputy when an Area Coordinator returns Monthly Record items (#1701): club, month, item names, the coordinator's note and a sign-in link. No event.
   AREA_REVIEW_ITEMS_RETURNED
   /// To the Area Coordinator who returned items when the club resubmits the record (#1701): club, month, item names and a sign-in link. No event.
@@ -4193,6 +4195,7 @@ model ClubMonthlyReport {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   itemReviews  ClubMonthlyReportItemReview[]
+  notices      MonthlyReportNotice[]
 
   @@unique([organizationId, reportMonth])
   @@index([clubYear, reportMonth])
@@ -9546,6 +9549,30 @@ model MonthlyRecordReminderSetting {
   updatedAt       DateTime @updatedAt
 }
 
+/// Who gets the morning list of submitted Monthly Records. One row; an empty list (or no row) means it is off.
+model MonthlyReportNoticeSetting {
+  id              String   @id
+  recipients      String[]
+  /// The conference date a summary last went, so there is at most one a day.
+  lastSummaryDate String?
+  updatedByUserId String?
+  updatedAt       DateTime @updatedAt
+}
+
+/// One club submission waiting for, or listed in, the morning summary. `sentAt` is stamped with the email it went in.
+model MonthlyReportNotice {
+  id          String    @id @default(cuid())
+  reportId    String
+  resubmitted Boolean
+  submittedAt DateTime
+  sentAt      DateTime?
+
+  report ClubMonthlyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([sentAt, submittedAt])
+  @@index([reportId])
+}
+
 /// One reminder for one deadline at one reminder point, 14 or 2 days before it is
 /// due (#910). Prepared automatically; emailed only after staff approve it. The
 /// unique key means a deadline, reminder point and due date are never prepared
@@ -12353,6 +12380,7 @@ model HonorInstructor {
   person          Person           @relation(fields: [personId], references: [id], onDelete: Restrict)
   attendeeAccount AttendeeAccount? @relation(fields: [attendeeAccountId], references: [id], onDelete: SetNull)
   classes         HonorInstructorClass[]
+  tracks          HonorInstructorTrack[]
   marks           HonorEnrollmentMark[]
 
   @@unique([eventId, email])
@@ -12372,6 +12400,21 @@ model HonorInstructorClass {
 
   @@unique([instructorId, offeringId])
   @@index([offeringId])
+}
+
+/// One training track an instructor teaches (Leadership Weekend): a choice of a per-attendee question on the event's
+/// registration form (`fieldKey` is `training_track`). It holds no attendee data; the roster is read from the
+/// registrations' answers. The same instructor invite as `HonorInstructorClass`.
+model HonorInstructorTrack {
+  id           String   @id @default(cuid())
+  instructorId String
+  fieldKey     String
+  choice       String
+  createdAt    DateTime @default(now())
+
+  instructor HonorInstructor @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+
+  @@unique([instructorId, fieldKey, choice])
 }
 
 /// One youth joining or leaving a class (#1098), written in the same transaction as the enrollment change. It is the

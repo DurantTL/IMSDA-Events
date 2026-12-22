@@ -1,3 +1,5 @@
 .tableEntry { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding-top: 12px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
 .tableEntry input { flex: none; width: 22px; height: 22px; accent-color: var(--imsda-purple); }
 .tableEntry small { display: block; margin-top: 4px; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 400; line-height: 1.5; }
+.billingNote { margin-top: 12px; }
+.billingNote small { color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 400; line-height: 1.5; }

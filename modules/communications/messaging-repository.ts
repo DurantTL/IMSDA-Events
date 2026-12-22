@@ -100,11 +100,13 @@ import {
   type MessageTemplateContext,
   type MessageTemplateKey,
   withChurchBilledLinkWording,
+  withBillingNoteWording,
   withChurchBilledPriceWording,
   withGroupBilledWording,
   unescapeTokenUnderscores,
 } from "@/modules/communications/templates";
 import { perPersonPrice, perPersonPriceInline } from "@/modules/club-registrations/per-person-price";
+import { billingNoteOf, hasShownAmount, priceWithBillingNote } from "@/modules/club-registrations/billed-organization";
 import {
   computeBalanceReminderPreview,
   type BalanceReminderCandidate,
@@ -1437,6 +1439,7 @@ async function loadTestRegistrationContext(
       status: true,
       totalAmount: true,
       contactSnapshot: true,
+      publicFormSubmission: { select: { formVersion: { select: { definition: true } } } },
       accountHolderPerson: {
         select: { firstName: true, lastName: true, normalizedEmail: true },
       },
@@ -1513,7 +1516,11 @@ async function loadTestRegistrationContext(
     eventId,
     registrationId: registration.id,
   });
+  const billingNote = isDeferredOrganizationBilling
+    ? billingNoteOf(registration.publicFormSubmission?.formVersion?.definition)
+    : null;
   return {
+    billingNote,
     registrationId: registration.id,
     confirmationCode: registration.confirmationCode,
     contactEmail,
@@ -1547,6 +1554,7 @@ async function loadTestRegistrationContext(
         // A confirmation shows the due date; a balance reminder never does, so a test send matches the real one (#993).
         paymentDueOn: isRegistrationConfirmation(templateKey ?? "") ? registration.event?.paymentDueOn : null,
         portalUrl: REGISTRATION_MANAGE_LINK_SENTINEL,
+        billingNote,
         // A test send of a confirmation shows the policy as the real one will (#891).
         refundPolicy: isRegistrationConfirmation(templateKey ?? "") ? registration.event?.refundPolicy : null,
       }),
@@ -1668,9 +1676,13 @@ export async function sendTestMessage(
       subject: version.subjectTemplate,
       preheader: version.preheaderTemplate,
       body: withPerAttendeeQrImages(
-        withChurchBilledLinkWording(
-          version.bodyTemplate,
-          event.billingMode === "DEFERRED_ORGANIZATION_INVOICE",
+        withBillingNoteWording(
+          withChurchBilledLinkWording(
+            version.bodyTemplate,
+            event.billingMode === "DEFERRED_ORGANIZATION_INVOICE",
+          ),
+          source?.billingNote ?? null,
+          true,
         ),
         showsPerAttendeeQrs(template.key) ? source?.attendeeCount ?? 0 : 0,
       ),
@@ -3655,14 +3667,19 @@ export async function enqueuePublicRegistrationMessages(
     : null;
   const billingContactName = isDeferredOrganizationBilling && !billedToGroup
     ? resolveBillingContactName(input.responses)
+      // A family with no organization is invoiced to the contact named on the form.
+      ?? (billingNoteOf(input.definition) && !responsibleOrganization ? formatPersonName(input.identity) : null)
     : null;
   // A church-billed registrant sees the per-person price only, never a total or
   // balance (#621). The internal team notice keeps the amounts.
-  const churchBilledNotice = perPersonPriceInline(perPersonPrice({
+  const pricedForNotice = perPersonPrice({
     lineItems: input.calculation.lineItems,
     roster: getAttendeeRosterConfig(input.definition).enabled,
     attendeeCount: registrationAttendees.length,
-  }));
+  });
+  // A form's own billing wording stands in for the built-in "billed" sentences.
+  const billingNote = isDeferredOrganizationBilling && !billedToGroup ? billingNoteOf(input.definition) : null;
+  const churchBilledNotice = perPersonPriceInline(billingNote ? priceWithBillingNote(pricedForNotice, billingNote) : pricedForNotice);
   const commonContext: MessageTemplateContext = {
     registrant_name: registrantName,
     event_name: input.event.name,
@@ -3708,6 +3725,7 @@ export async function enqueuePublicRegistrationMessages(
       organization: responsibleOrganization,
       billingContact: billingContactName,
       perPersonNotice: isDeferredOrganizationBilling && !billedToGroup ? churchBilledNotice : null,
+      billingNote,
       // The confirmation shows the event's refund policy (#891); empty adds nothing.
       refundPolicy: eventDetails?.refundPolicy,
     }),
@@ -3755,12 +3773,16 @@ export async function enqueuePublicRegistrationMessages(
       {
         subject: source.subject,
         preheader: source.preheader,
-        body: withGroupBilledWording(
-          withChurchBilledPriceWording(
-            withChurchBilledLinkWording(source.body, isDeferredOrganizationBilling),
-            hidesTotals,
+        body: withBillingNoteWording(
+          withGroupBilledWording(
+            withChurchBilledPriceWording(
+              withChurchBilledLinkWording(source.body, isDeferredOrganizationBilling),
+              hidesTotals,
+            ),
+            billedToGroup && recipient.kind === "REGISTRANT",
           ),
-          billedToGroup && recipient.kind === "REGISTRANT",
+          recipient.kind === "REGISTRANT" ? billingNote : null,
+          hasShownAmount(pricedForNotice),
         ),
       },
       {
