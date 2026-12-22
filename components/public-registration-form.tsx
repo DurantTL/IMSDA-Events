@@ -404,6 +404,8 @@ export type PublicRegistrationFormProps = {
     /** Classes the director confirmed each person meets, by client id (#832): a class level missing from the roster or a prerequisite honor with no record. */
     honorConfirmations?: Record<string, string[]>;
     submitUrl: string;
+    /** A staff test of a draft as a club director sees it: called after the checks pass, in place of sending anything. */
+    previewSubmit?: () => void;
     onDraftChange?: (draft: { responses: FormResponses; attendees: RosterAttendee[] }) => void;
     onSubmitted?: (result?: { honors?: { error?: string } | null }) => void;
     /**
@@ -3527,6 +3529,14 @@ export function PublicRegistrationForm({
         "Review the highlighted fields before submitting.",
         stepForIssue(clientIssues[0]) ?? currentStep,
       );
+      return;
+    }
+
+    // The staff test view saves and sends nothing.
+    if (club?.previewSubmit) {
+      setIssues([]);
+      setError("");
+      club.previewSubmit();
       return;
     }
 

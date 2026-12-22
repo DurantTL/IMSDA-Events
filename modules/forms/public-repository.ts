@@ -723,10 +723,31 @@ function confirmationFromSnapshot(
 }
 
 export async function getPublicRegistrationExperience(eventSlug: string, formSlug: string): Promise<PublicRegistrationExperience | null> {
-  const prisma = getPrisma();
-  const form = await prisma.registrationForm.findFirst(publishedFormQuery(eventSlug, formSlug));
+  const form = await getPrisma().registrationForm.findFirst(publishedFormQuery(eventSlug, formSlug));
   const version = form?.versions[0];
   if (!form || !version) return null;
+  return experienceFor(form, version);
+}
+
+/**
+ * The same experience for one chosen version of a form, draft or published, for the staff "see it as a club" test.
+ * The caller checks MANAGE_FORMS on the event; nothing here is for the public.
+ */
+export async function getTestRegistrationExperience(eventId: string, formId: string, versionId: string): Promise<PublicRegistrationExperience | null> {
+  const query = publishedFormQuery("", "");
+  const form = await getPrisma().registrationForm.findFirst({
+    where: { id: formId, eventId },
+    select: { ...query.select, versions: { where: { id: versionId }, take: 1, select: query.select.versions.select } },
+  });
+  const version = form?.versions[0];
+  if (!form || !version) return null;
+  return experienceFor(form, version);
+}
+
+type ExperienceForm = Prisma.RegistrationFormGetPayload<{ select: ReturnType<typeof publishedFormQuery>["select"] }>;
+
+async function experienceFor(form: ExperienceForm, version: ExperienceForm["versions"][number]): Promise<PublicRegistrationExperience> {
+  const prisma = getPrisma();
   const definition = await hydrateFormOptions(definitionFromJson(version.definition), { attendeeTypes: form.event.attendeeTypes });
   const now = new Date();
   const [reservations, occupied, waitingRegistrations] = await Promise.all([
