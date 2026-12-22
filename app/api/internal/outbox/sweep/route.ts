@@ -41,6 +41,7 @@ import {
   MONTHLY_RECORD_REMINDERS_JOB,
   CLUB_DRAFT_REMINDERS_JOB,
   CLUB_CALENDAR_REMINDERS_JOB,
+  PARENT_SIGNUP_NOTICES_JOB,
   PAY_ON_SQUARE_LINK_SWEEP_JOB,
   CLUB_PAYMENT_TOKEN_RENEWAL_JOB,
   RETENTION_CLEANUP_JOB,
@@ -464,6 +465,12 @@ async function postHandler(request: Request) {
       logError("The held parent sign-up notice step failed after a successful outbox sweep", error);
       return null;
     });
+    await recordStep(
+      PARENT_SIGNUP_NOTICES_JOB,
+      "held parent sign-up notice",
+      heldSignupNotices !== null && heldSignupNotices.failed === 0,
+      heldSignupNotices ? { events: heldSignupNotices.events, queued: heldSignupNotices.queued, failed: heldSignupNotices.failed } : undefined,
+    );
     return Response.json({
       sweptEventCount: result.sweptEventIds.length,
       sweptAccountMessages: result.sweptAccountMessages,

@@ -390,7 +390,7 @@ async function main() {
   const messages = await told();
   assert(messages.length === admins && messages.some((message) => message.accountUserId === staffUserId), "one for each active system administrator, even with two sweeps at once");
   for (const message of messages) {
-    assert(message.bodyTextSnapshot.includes(`Declined: ${declined}`) && message.bodyTextSnapshot.includes(`Still waiting for a director: ${pending}`), "the two counts");
+    assert(message.bodyTextSnapshot.includes(`Cancelled (declined by a director or the conference): ${declined}`) && message.bodyTextSnapshot.includes(`Pending approval: ${pending}`), "the two counts");
     assert(message.bodyTextSnapshot.includes(notice.heldSignupsPath(eventId)), "a link to where they can be seen");
     for (const hidden of ["Psumember", "Existing", "Psu Guardian", "Psu Parent", `${P}-guardian`, `${P}-parent`, registeredClub, draftClub]) {
       assert(!message.bodyTextSnapshot.includes(hidden) && !message.subjectSnapshot.includes(hidden), `the notice must not carry ${hidden}`);

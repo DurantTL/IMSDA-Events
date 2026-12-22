@@ -255,7 +255,7 @@ export const notificationCatalog: readonly NotificationDefinition[] = [
   {
     key: "PARENT_SIGNUPS_HELD",
     name: "Parent sign-ups held after an event",
-    when: "Once, after an event ends with parent sign-ups that were declined or never approved. The email names the event and counts them, never a child or a parent.",
+    when: "Once, after an event ends with parent sign-ups declined or still waiting for approval, including changes to approved sign-ups. The email names the event and counts them, never a child or a parent.",
     recipients: "Every active system administrator.",
     source: { kind: "roles" },
     sourceNote: "Chosen by role: active system administrators. The sign-ups are kept, not deleted.",

@@ -37,7 +37,7 @@ function database(groups: Array<{ eventId: string; status: string; count: number
   const db = {
     clubParentSubmission: { groupBy: vi.fn().mockResolvedValue(groups.map((group) => ({ eventId: group.eventId, status: group.status, _count: { _all: group.count } }))) },
     event: { findMany: vi.fn().mockResolvedValue([ENDED, AHEAD].filter((event) => groups.some((group) => group.eventId === event.id))) },
-    messageOutbox: { findFirst: vi.fn().mockResolvedValue(options.told ? { id: "earlier" } : null) },
+    messageOutbox: { findMany: vi.fn().mockResolvedValue(options.told ? [{ idempotencyKey: "parent-signup-held:ended:admin-0" }] : []) },
     user: { findMany: vi.fn().mockResolvedValue(Array.from({ length: options.admins ?? 2 }, (_, index) => ({ id: `admin-${index}`, email: `admin${index}@imsda-events.test`, displayName: "Admin" }))) },
     $transaction: vi.fn(async (run: (tx: unknown) => unknown) => run({ messageOutbox: { createManyAndReturn }, adminAlertFeedItem: { createMany: feed } })),
   };
@@ -61,16 +61,26 @@ beforeEach(() => {
 describe("held parent sign-up notice (#485)", () => {
   it("tells every system administrator once for an ended event, with the event's name, two counts and a link", async () => {
     const { createManyAndReturn, feed } = database(held);
-    expect(await sendDueHeldSignupNotices(NOW)).toEqual({ events: 1, queued: 2 });
+    expect(await sendDueHeldSignupNotices(NOW)).toEqual({ events: 1, queued: 2, failed: 0 });
     expect(createManyAndReturn).toHaveBeenCalledTimes(1);
     const [{ data, skipDuplicates }] = createManyAndReturn.mock.calls[0] as unknown as [{ data: Array<Record<string, string>>; skipDuplicates: boolean }];
     expect(skipDuplicates).toBe(true);
     expect(data.map((row) => row.idempotencyKey)).toEqual(["parent-signup-held:ended:admin-0", "parent-signup-held:ended:admin-1"]);
     expect(data[0].subjectSnapshot).toBe("Parent sign-ups held after Synthetic Camporee");
-    expect(data[0].bodyTextSnapshot).toContain("Declined: 2\nStill waiting for a director: 3");
+    expect(data[0].bodyTextSnapshot).toContain("Cancelled (declined by a director or the conference): 2\nPending approval: 3");
     expect(data[0].bodyTextSnapshot).toContain("https://events.imsda-events.test/more/club-assignments?event=ended#parent-signups-heading");
     expect(feed).toHaveBeenCalledTimes(1);
     expect(mocks.processAccountEmailQueue).toHaveBeenCalledWith({ messageIds: ["message-0", "message-1"] });
+  });
+
+  it("reads the earlier notices once for all ended events, and one event that fails does not stop the others", async () => {
+    const other = { ...ENDED, id: "second" };
+    const { db, createManyAndReturn } = database([...held, { eventId: "second", status: "PENDING", count: 1 }]);
+    db.event.findMany.mockResolvedValue([ENDED, other]);
+    createManyAndReturn.mockRejectedValueOnce(new Error("synthetic"));
+    expect(await sendDueHeldSignupNotices(NOW)).toEqual({ events: 1, queued: 2, failed: 1 });
+    expect(db.messageOutbox.findMany).toHaveBeenCalledTimes(1);
+    expect(mocks.logError).toHaveBeenCalledTimes(1);
   });
 
   it("asks only for declined and waiting sign-ups, and only active system administrators", async () => {
@@ -87,7 +97,7 @@ describe("held parent sign-up notice (#485)", () => {
     ["there is no system administrator", held, { admins: 0 }],
   ])("does nothing when %s", async (_case, groups, options) => {
     const { createManyAndReturn } = database(groups, options);
-    expect(await sendDueHeldSignupNotices(NOW)).toEqual({ events: 0, queued: 0 });
+    expect(await sendDueHeldSignupNotices(NOW)).toEqual({ events: 0, queued: 0, failed: 0 });
     expect(createManyAndReturn).not.toHaveBeenCalled();
   });
 
@@ -100,7 +110,7 @@ describe("held parent sign-up notice (#485)", () => {
     mocks.isNotificationEnabled.mockResolvedValue(true);
     mocks.getAccountEmailSender.mockImplementation(() => { throw new AccountEmailNotConfiguredError("Account email is not configured."); });
     const unset = database(held);
-    expect(await sendDueHeldSignupNotices(NOW)).toEqual({ events: 0, queued: 0 });
+    expect(await sendDueHeldSignupNotices(NOW)).toEqual({ events: 0, queued: 0, failed: 0 });
     expect(unset.createManyAndReturn).not.toHaveBeenCalled();
   });
 });

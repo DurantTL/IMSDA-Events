@@ -3,6 +3,11 @@
   gap: 12px;
 }
 
+/* The staff page's parent sign-ups card, below the assignments workspace. */
+.staffSection {
+  margin-top: 18px;
+}
+
 .help {
   margin: 4px 0 0;
 }

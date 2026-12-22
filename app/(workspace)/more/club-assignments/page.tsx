@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { AccessRestricted } from "@/components/access-restricted";
 import { ParentSignupQueue } from "@/components/parent-signup-queue";
 import { listStaffSubmissions } from "@/modules/parent-signups/review";
+import styles from "@/components/parent-signup.module.css";
 import { ClubAssignmentsWorkspace } from "@/components/club-assignments-workspace";
 import {
   canManageClubAssignments,
@@ -58,7 +59,7 @@ export default async function ClubAssignmentsPage({
         canSend={canSendClubAssignmentMessages(permissions)}
       />
       {parentSignups.items.length > 0 && (
-        <section aria-labelledby="parent-signups-heading" className="public-manage-card">
+        <section aria-labelledby="parent-signups-heading" className={`public-manage-card ${styles.staffSection}`}>
           <div className="public-manage-card-heading">
             <h2 id="parent-signups-heading">Parent sign-ups</h2>
             <p>Directors decide these. You can override a decision; the reason is recorded.</p>
