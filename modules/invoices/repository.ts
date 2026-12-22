@@ -975,7 +975,9 @@ export async function finalizeInvoiceVersion(input: {
         billing = await getBillingResponsibilityView(input.eventId, {}, tx);
       }
       const current = churchBasis ? churchContact : contactOfGroup(billing?.groups.find((candidate) => candidate.key === invoice.groupKey));
-      if (!version.contactName || !version.contactEmail) {
+      // A church's charge goes to its account at the conference, so it can be finalized with no contact (Caleb,
+      // Dec 2026); one is only needed to email it. A person billed for a group still has to be addressable.
+      if ((!version.contactName || !version.contactEmail) && invoice.partyKind !== "ORGANIZATION") {
         throw new InvoiceError("This invoice has no billing contact. Add one under Billing responsibility, then regenerate the draft.", "CONTACT_MISSING");
       }
       if (!contactsMatch(version, current)) {

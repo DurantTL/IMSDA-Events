@@ -75,7 +75,7 @@ export function InvoiceDetailView({
       {detail.contactChanged && (
         <section className="panel billing-settings" role="status" aria-label="Contact changed">
           <p>
-            <strong>Contact changed since finalization.</strong> The finalized invoice keeps {detail.liveFinalized?.contact?.name ?? "the contact it was finalized with"}
+            <strong>Contact changed since finalization.</strong> The finalized invoice keeps {detail.liveFinalized?.contact?.name ?? "no contact, as finalized"}
             {detail.currentContact ? `; the billing contact is now ${detail.currentContact.name}.` : "; this group has no billing contact now."}
             {isChurchCodes
               ? " The invoice is sent to the church's current billing contact; the send screen shows the change first."
@@ -107,7 +107,7 @@ export function InvoiceDetailView({
         <p>
           <strong>{shown.organizationName}</strong>
           <br />
-          {contact ? <>{contact.name}{contact.roleLabel ? `, ${contact.roleLabel}` : ""} · {contact.email}{contact.verified ? "" : " · contact not verified"}</> : <>No billing contact on file. Add one under Billing responsibility, then regenerate the draft.</>}
+          {contact ? <>{contact.name}{contact.roleLabel ? `, ${contact.roleLabel}` : ""} · {contact.email}{contact.verified ? "" : " · contact not verified"}</> : <>No billing contact on file. The invoice can be finalized without one; add one under Billing responsibility to email it.</>}
           <br />
           <small>The contact as it was when this version was made{shown.status === "DRAFT" ? " (regenerate the draft to pick up changes)" : ""}.</small>
         </p>

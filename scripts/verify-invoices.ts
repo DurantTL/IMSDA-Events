@@ -219,7 +219,7 @@ async function main() {
     { id: ids.club2, type: "CLUB", name: `Invoice Check Club 2 ${P}`, normalizedName: `invoice check club 2 ${P}`, parentOrganizationId: ids.church1 },
     { id: ids.club3, type: "CLUB", name: `Invoice Check Club 3 ${P}`, normalizedName: `invoice check club 3 ${P}`, parentOrganizationId: ids.church2 },
   ] });
-  // Church 1 has a verified billing contact; church 2 has none yet.
+  // Church 1 has a verified billing contact; church 2 has none.
   await prisma.organizationBillingContact.create({ data: { organizationId: ids.church1, name: "Tina Treasurer", email: EMAIL.first, roleLabel: "Treasurer", verifiedAt: new Date(), createdByUserId: ids.admin } });
 
   const formA = await newEvent(ids.eventA, "Verify Camporee A", "2027-04-01T12:00:00Z", "PER_CHURCH");
@@ -274,14 +274,6 @@ async function main() {
   const racing = await Promise.allSettled(Array.from({ length: 4 }, () => createInvoiceDrafts({ eventId: ids.eventA, actorUserId: ids.staff })));
   assert(racing.every((outcome) => outcome.status === "fulfilled"), "parallel draft runs all succeed");
   assert((await prisma.invoice.count({ where: { eventId: ids.eventA } })) === 2 && (await prisma.invoiceVersion.count({ where: { eventId: ids.eventA } })) === 2, "parallel draft runs leave one draft per group");
-
-  // A group with no billing contact cannot be finalized until one exists and the draft is regenerated.
-  assert(code(await failure(finalize(ids.eventA, d2.id, key("nocontact")))) === "CONTACT_MISSING", "no billing contact: finalization refused");
-  await prisma.organizationBillingContact.create({ data: { organizationId: ids.church2, name: "Carl Clerk", email: EMAIL.third, roleLabel: "Clerk", createdByUserId: ids.admin } });
-  assert(code(await failure(finalize(ids.eventA, d2.id, key("nocontact")))) === "CONTACT_MISSING", "the draft still lacks the contact until regenerated");
-  await regenerateInvoiceDraft({ eventId: ids.eventA, invoiceId: inv2.id, actorUserId: ids.staff });
-  const d2b = await prisma.invoiceVersion.findUniqueOrThrow({ where: { id: d2.id } });
-  assert(d2b.contactName === "Carl Clerk" && d2b.regenerationCount === 1 && d2b.regeneratedAt !== null, "regeneration replaces the draft with the current contact");
 
   // Facts change after approval: drafting and finalizing are refused (FACTS_CHANGED).
   await checkIn(ids.eventA, r1.attendees.Cy!);
@@ -344,6 +336,8 @@ async function main() {
   assert((await prisma.invoiceNumberCounter.findMany({ where: { eventId: ids.eventA } })).map((row) => `${row.code}|${row.year}|${row.lastNumber}`).join() === `${CODE_A}|2027|2`, "the counter for the event, code and year is at 2");
   const number1 = church1Results[0]!.number;
   const number2 = church2Result.number;
+  const noContact = await prisma.invoiceVersion.findUniqueOrThrow({ where: { id: d2.id } });
+  assert(noContact.status === "FINALIZED" && noContact.contactName === null, "an organization with no billing contact is finalized: the charge goes to its account at the conference");
   // A retry with the same key returns the same number.
   const winningKey = (await prisma.invoiceVersion.findUniqueOrThrow({ where: { id: d1.id } })).finalizeIdempotencyKey!;
   assert(k1.includes(winningKey), "the winning request's key is the one recorded");
