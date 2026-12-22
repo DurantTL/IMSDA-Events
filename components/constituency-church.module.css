@@ -23,5 +23,6 @@
 .matchTag { font-weight: 700; }
 .reviewCard { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-card); }
 .reviewCard h3 { margin: 0; }
+.sectionHeading { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1.125rem); font-weight: 700; }
 .savedNotice:focus { outline: 2px solid var(--imsda-navy); outline-offset: 2px; }
 .sortScope :global(.table-sort-button) { min-height: 44px; }
