@@ -2032,6 +2032,10 @@ async function amendRegistrationInner(
             // Settled below, once this registration's amended total is written (#2080).
             reconcileSharedCoaches: false,
           })).queuedMessageIds);
+        // Meal lines posted earlier in this transaction have already moved the total and written their own ledger
+        // entries, so the amendment's entry below starts from the total as it is now.
+        const storedBefore = await tx.registration.findUnique({ where: { id: registrationId }, select: { totalAmount: true } });
+        const ledgerPreviousCents = storedBefore?.totalAmount === undefined ? cents(prepared.registration.totalAmount) : cents(storedBefore.totalAmount);
         await tx.registration.update({
           where: { id: registrationId },
           data: {
@@ -2226,8 +2230,10 @@ async function amendRegistrationInner(
           eventId,
           registrationId,
           operationId: amendmentId,
-          previousTotalCents: cents(prepared.registration.totalAmount),
+          previousTotalCents: ledgerPreviousCents,
           finalTotalCents: prepared.finalTotalCents,
+          // A change already carried by meal lines still gets a zero entry, so the backfill never adds it again.
+          recordZero: ledgerPreviousCents !== cents(prepared.registration.totalAmount),
           actor: amendmentLedgerActor(actor),
           // The free-text reason stays on the operation: a ledger row can never be erased, so it keeps no free text.
           reason: null,
