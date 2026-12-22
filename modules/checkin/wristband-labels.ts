@@ -1,6 +1,5 @@
 import { formatPersonName } from "@/lib/person-name";
 import type { RegistrationRecord } from "@/modules/registrations/repository";
-import { CAFE_REFERENCE_CONFIGURED, cafeReferenceFor } from "@/modules/checkin/wristband-cafe-reference";
 
 /** Every registered attendee younger than this on the event date gets a wristband (#683, option A). */
 export const WRISTBAND_UNDER_AGE = 12;
@@ -10,7 +9,11 @@ export const WRISTBAND_NAME_MAX_CHARS = 24;
 
 /**
  * One wristband. It carries only a display name and the QR payload: never a
- * birth date, an age, a confirmation code or an attendee id.
+ * birth date, an age or an attendee id. The payload is the registration's
+ * confirmation code in uppercase and nothing else (owner decision, Dec 21,
+ * 2026): the café scanner matches it to `reg_id` in the meal tickets CSV. It
+ * is not a check-in pass and not a meal-redemption token, so scanning it can
+ * never check anyone in or spend a meal.
  */
 export type WristbandLabel = {
   name: string;
@@ -24,9 +27,12 @@ export type WristbandSet = {
    * (so they could be children); they get no wristband and staff should check them.
    */
   unknownAgeCount: number;
-  /** True only when the QR payload is the cafe's real value. */
-  cafeConfigured: boolean;
 };
+
+/** The QR text for a registration: its confirmation code, trimmed and uppercase, nothing else. */
+export function wristbandQrPayload(confirmationCode: string) {
+  return confirmationCode.trim().toUpperCase();
+}
 
 /** "First Last" on one line, whitespace collapsed, cut with an ellipsis past the limit. */
 export function wristbandDisplayName(firstName: string, lastName: string) {
@@ -67,13 +73,11 @@ export function buildWristbandLabels(
       || left.firstName.localeCompare(right.firstName)
       || left.confirmationCode.localeCompare(right.confirmationCode)
     ));
-  const references = under.map((person) => cafeReferenceFor({ attendeeId: person.attendeeId }));
   return {
-    labels: under.map((person, index) => ({
+    labels: under.map((person) => ({
       name: wristbandDisplayName(person.firstName, person.lastName),
-      qrPayload: references[index].payload,
+      qrPayload: wristbandQrPayload(person.confirmationCode),
     })),
     unknownAgeCount: people.filter((person) => person.status === "UNKNOWN" && person.attendeeType.trim().toLowerCase() !== "adult").length,
-    cafeConfigured: CAFE_REFERENCE_CONFIGURED && references.every((reference) => reference.configured),
   };
 }

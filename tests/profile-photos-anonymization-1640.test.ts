@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ removePhotos: vi.fn(), transaction: vi.fn() }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/event-photos/erasure", () => ({ markEventPhotosForRemoval: vi.fn(), removeMarkedEventPhotos: vi.fn() }));
 vi.mock("@/modules/form-uploads/repository", () => ({ removeFormUploadsForPerson: vi.fn(async () => null) }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ $transaction: mocks.transaction }) }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: vi.fn() }));

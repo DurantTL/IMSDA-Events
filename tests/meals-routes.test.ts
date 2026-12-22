@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   getCurrentSession: vi.fn(),
   findActiveMembership: vi.fn(),
   rejectCrossOriginRequest: vi.fn(),
+  writeAuditLog: vi.fn(),
   config: {
     createMealService: vi.fn(), updateMealService: vi.fn(), reinstateMealService: vi.fn(), createMealPlan: vi.fn(), updateMealPlan: vi.fn(),
     setMealPlanServices: vi.fn(), setMealPrice: vi.fn(), removeMealPrice: vi.fn(), applyMealPreset: vi.fn(), loadTicketPrices: vi.fn(),
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/events/repository", () => ({ findActiveMembership: mocks.findActiveMembership }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: mocks.rejectCrossOriginRequest }));
@@ -186,5 +188,23 @@ describe("meal routes (#210)", () => {
     expect(response.headers.get("content-type")).toContain("text/csv");
     expect(response.headers.get("content-disposition")).toMatch(/event-1-meal-tickets-\d{4}-\d{2}-\d{2}\.csv/);
     expect(response.headers.get("cache-control")).toContain("no-store");
+  });
+
+  it("audits each meal tickets CSV download with a count and no names (#683)", async () => {
+    mocks.view.mealTicketsCsv.mockResolvedValue("ticket_id,reg_id,guest_name\r\nMT-00001,REG-AAAA1111,Sample Person\r\nMT-00002,REG-AAAA1111,Sample Person\r\n");
+    const handlers = await import("@/app/api/events/[eventId]/exports/meal-tickets/route");
+    await (handlers.GET as unknown as Handlers["GET"])(new Request("http://localhost/x"), { params: Promise.resolve({ eventId: "event-1" }) });
+    expect(mocks.writeAuditLog).toHaveBeenCalledTimes(1);
+    const entry = mocks.writeAuditLog.mock.calls[0]![0];
+    expect(entry).toMatchObject({ eventId: "event-1", actorUserId: "user-1", action: "MEAL_TICKETS_CSV_EXPORTED", metadata: { rowCount: 2 } });
+    expect(JSON.stringify(entry)).not.toContain("Sample Person");
+  });
+
+  it("writes no audit row when the download is refused (#683)", async () => {
+    asRole("CHECK_IN_STAFF");
+    const handlers = await import("@/app/api/events/[eventId]/exports/meal-tickets/route");
+    const response = await (handlers.GET as unknown as Handlers["GET"])(new Request("http://localhost/x"), { params: Promise.resolve({ eventId: "event-1" }) });
+    expect(response.status).toBe(403);
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
   });
 });

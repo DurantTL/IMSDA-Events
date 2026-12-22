@@ -61,6 +61,7 @@ export function PublicEventLandingView({
   contact = null,
   preview = false,
   banner = null,
+  photoTakedownText = null,
   onlineSchedule = null,
 }: {
   landing: PublicEventLanding;
@@ -73,6 +74,8 @@ export function PublicEventLandingView({
   /** A preview counts no page view and offers no share link. */
   preview?: boolean;
   banner?: ReactNode;
+  /** Where to ask for an event photo to be removed (#314); null when the event has no photos. */
+  photoTakedownText?: string | null;
   /** Online sessions (#86): format, titles and times only. Never a link, provider, fallback or recording. */
   onlineSchedule?: PublicOnlineSchedule | null;
 }) {
@@ -116,7 +119,7 @@ export function PublicEventLandingView({
   const soleHref = pathCount === 1
     ? (landing.forms[0]?.href ?? landing.generalLink?.href ?? landing.groupRegistration?.href ?? null)
     : null;
-  const helpShown = !hideSidebarHelp || Boolean(landing.links.detailsUrl);
+  const helpShown = !hideSidebarHelp || Boolean(landing.links.detailsUrl) || Boolean(photoTakedownText);
   // The event website (#2288): the event's own header, menu, colors, fonts, logo and header photo. Everything comes from
   // the published registration look and a validated menu; with no website settings the page is the standard one.
   const website = landing.website ?? null;
@@ -268,6 +271,7 @@ export function PublicEventLandingView({
       {landing.links.detailsUrl && (
         <a href={landing.links.detailsUrl}>Schedule, speakers, and full details on {websiteHost(landing.links.detailsUrl) ?? "the conference website"} <ExternalLink size={15} aria-hidden="true" /></a>
       )}
+      {photoTakedownText && <p>Event photos: {photoTakedownText}</p>}
     </section>
   ) : null;
 

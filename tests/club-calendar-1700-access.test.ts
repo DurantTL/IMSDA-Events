@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
     clubCalendarItem: { findMany: vi.fn(), create: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn(), deleteMany: vi.fn() },
     clubCalendarReminderSetting: { findUnique: vi.fn(), upsert: vi.fn() },
     clubCalendarFeedLink: { findUnique: vi.fn(async () => null) },
+    event: { findMany: vi.fn(async () => []) },
   },
   writeAuditLog: vi.fn(),
   redirect: vi.fn((to: string) => { throw new Error(`REDIRECT ${to}`); }),
@@ -312,7 +313,7 @@ describe("writes (POST, PATCH, DELETE, PUT) are checked on the server", () => {
     mocks.prisma.clubCalendarReminderSetting.findUnique.mockResolvedValue({ enabled: true, daysBefore: 2, includeRegistrarsAndReporters: false });
     const on = await PUT(json("PUT", { enabled: true, daysBefore: 2, includeRegistrarsAndReporters: true }, "/reminders"), orgParams);
     expect(on.status).toBe(200);
-    expect((await on.json()).reminder).toEqual({ enabled: true, daysBefore: 2, includeRegistrarsAndReporters: true });
+    expect((await on.json()).reminder).toEqual({ enabled: true, daysBefore: 2, includeRegistrarsAndReporters: true, includeFamilies: false });
     expect(mocks.prisma.clubCalendarReminderSetting.upsert.mock.calls[0]![0]).toMatchObject({ update: { includeRegistrarsAndReporters: true } });
     expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "CLUB_CALENDAR_REMINDER_STAFF_TURNED_ON", metadata: { includeRegistrarsAndReporters: true, previousIncludeRegistrarsAndReporters: false } });
     mocks.prisma.clubCalendarReminderSetting.findUnique.mockResolvedValue({ enabled: true, daysBefore: 2, includeRegistrarsAndReporters: true });
