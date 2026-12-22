@@ -100,7 +100,16 @@ export async function checkInAttendee(
   /** Null only for an outside system's API key (#238), which is then named in `apiKey`. */
   actorUserId: string | null,
   idempotencyKey: string,
-  options: { sterlingOverrideReason?: string; auditContext?: StationAuditContext; apiKey?: { id: string; prefix: string } } = {},
+  options: {
+    sterlingOverrideReason?: string;
+    auditContext?: StationAuditContext;
+    apiKey?: { id: string; prefix: string };
+    /**
+     * A caller's own stricter rules (#238), run inside the same serializable transaction before anything is answered
+     * or written; they refuse by throwing. The desk and stations pass none.
+     */
+    extraRules?: (tx: Prisma.TransactionClient, state: { alreadyCheckedIn: boolean }) => Promise<void>;
+  } = {},
 ) {
   const prisma = getPrisma();
   const stationMetadata = stationAuditMetadata(options.auditContext);
@@ -158,6 +167,7 @@ export async function checkInAttendee(
         if (attendee.countsForEvent === false) {
           throw new CheckInOperationError("COUNTED_WITH_OTHER_TEAM");
         }
+        await options.extraRules?.(tx, { alreadyCheckedIn: Boolean(attendee.checkIns[0]) });
         if (attendee.checkIns[0]) {
           return {
             checkIn: attendee.checkIns[0],

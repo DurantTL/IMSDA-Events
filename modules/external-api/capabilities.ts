@@ -6,8 +6,8 @@
  * payment instruments, raw form answers or private notes.
  */
 export const apiCapabilityDefinitions = [
-  { key: "events:read", label: "Read events", description: "Public event details and schedule." },
-  { key: "registrations:read", label: "Read registrations", description: "Registration summaries." },
+  { key: "events:read", label: "Read events", description: "Event details and schedule. Includes the name, dates and location of an event that is not published yet." },
+  { key: "registrations:read", label: "Read registrations", description: "Shares the names of everyone signed up, including children, with their attendee type and sign-up status." },
   { key: "checkins:read", label: "Read check-ins", description: "Who has been checked in." },
   { key: "checkins:write", label: "Record check-ins", description: "Send check-ins in from another system." },
 ] as const;

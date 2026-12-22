@@ -4,7 +4,11 @@ import { currentCorrelationId } from "@/lib/request-context";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { isApiCapability, type ApiCapability } from "@/modules/external-api/capabilities";
 import { apiKeyMatches, apiKeyPrefix } from "@/modules/external-api/secret";
-import { checkExternalApiFailureRecordRateLimit, checkExternalApiKeyRateLimit } from "@/modules/rate-limit/service";
+import {
+  checkExternalApiFailedAuthRateLimit,
+  checkExternalApiFailureRecordRateLimit,
+  checkExternalApiKeyRateLimit,
+} from "@/modules/rate-limit/service";
 
 /**
  * The one way an outside API route may let a request in (#124). Every route names the capability it needs and the event
@@ -97,11 +101,21 @@ function bearerToken(request: Request) {
  * share one window), so repeated bad requests cannot fill the database. The offered key is never recorded. A failure to
  * record never changes the answer.
  */
-async function recordFailure(reason: FailureReason, key: { id: string; prefix: string } | null) {
+async function recordFailure(
+  reason: FailureReason,
+  key: { id: string; prefix: string } | null,
+  required: { capability: ApiCapability; eventId: string },
+) {
   try {
     const limit = await checkExternalApiFailureRecordRateLimit(key?.id ?? null, reason);
     if (!limit.allowed) return;
-    const metadata = { reason, ...(key ? { prefix: key.prefix } : {}) };
+    // The event id is whatever the caller put in the address, so it is cut short.
+    const metadata = {
+      reason,
+      requiredCapability: required.capability,
+      attemptedEventId: required.eventId.slice(0, 64),
+      ...(key ? { prefix: key.prefix } : {}),
+    };
     logInfo("External API request refused.", metadata);
     await writeAuditLog({
       action: "API_AUTH_FAILED",
@@ -115,6 +129,19 @@ async function recordFailure(reason: FailureReason, key: { id: string; prefix: s
   }
 }
 
+/** A missing or bad key: recorded, and after too many from one address answered with a wait instead. */
+async function rejectKey(
+  request: Request,
+  reason: FailureReason,
+  key: { id: string; prefix: string } | null,
+  required: { capability: ApiCapability; eventId: string },
+): Promise<ApiAuthFailure> {
+  await recordFailure(reason, key, required);
+  const limit = await checkExternalApiFailedAuthRateLimit(request);
+  if (limit.allowed) return invalid;
+  return { ok: false, status: 429, code: "API_RATE_LIMITED", retryAfterSeconds: limit.decisions[0]?.resetAfterSeconds };
+}
+
 export async function authenticateApiRequest(
   request: Request,
   required: { capability: ApiCapability; eventId: string },
@@ -124,8 +151,7 @@ export async function authenticateApiRequest(
     const token = bearerToken(request);
     const prefix = token ? apiKeyPrefix(token) : null;
     if (!token || !prefix) {
-      await recordFailure(request.headers.has("authorization") ? "malformed" : "missing", null);
-      return invalid;
+      return rejectKey(request, request.headers.has("authorization") ? "malformed" : "missing", null, required);
     }
 
     const row = await getPrisma().apiKey.findUnique({
@@ -142,16 +168,13 @@ export async function authenticateApiRequest(
       },
     });
     if (!apiKeyMatches(token, row?.secretHash ?? null) || !row) {
-      await recordFailure("unknown", null);
-      return invalid;
+      return rejectKey(request, "unknown", null, required);
     }
     if (row.revokedAt) {
-      await recordFailure("revoked", row);
-      return invalid;
+      return rejectKey(request, "revoked", row, required);
     }
     if (!(row.expiresAt.getTime() > now.getTime())) {
-      await recordFailure("expired", row);
-      return invalid;
+      return rejectKey(request, "expired", row, required);
     }
 
     const limit = await checkExternalApiKeyRateLimit(row.id);
@@ -161,7 +184,7 @@ export async function authenticateApiRequest(
       resetAfterSeconds: limit.decisions[0]?.resetAfterSeconds ?? 0,
     };
     if (!limit.allowed) {
-      await recordFailure("rate-limited", row);
+      await recordFailure("rate-limited", row, required);
       return {
         ok: false,
         status: 429,
@@ -172,11 +195,11 @@ export async function authenticateApiRequest(
     }
 
     if (!isApiCapability(required.capability) || !row.capabilities.includes(required.capability)) {
-      await recordFailure("capability", row);
+      await recordFailure("capability", row, required);
       return { ...notAllowed, rateLimit };
     }
     if (!required.eventId || !row.events.some((entry) => entry.eventId === required.eventId)) {
-      await recordFailure("event", row);
+      await recordFailure("event", row, required);
       return { ...notAllowed, rateLimit };
     }
 

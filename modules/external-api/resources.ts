@@ -83,6 +83,9 @@ function page<Row, Item>(rows: Row[], limit: number, idOf: (row: Row) => string,
   return { data: shown.map(map), nextCursor: rows.length > limit ? encodeApiCursor(idOf(shown[shown.length - 1]!)) : null };
 }
 
+/** What an id looks like, in a cursor or a request body. */
+export const apiIdPattern = /^[A-Za-z0-9_-]{1,100}$/;
+
 export function encodeApiCursor(id: string) {
   return Buffer.from(id, "utf8").toString("base64url");
 }
@@ -90,7 +93,7 @@ export function encodeApiCursor(id: string) {
 /** The id the next page starts after, or null for a cursor this API did not make. */
 export function decodeApiCursor(cursor: string) {
   const id = Buffer.from(cursor, "base64url").toString("utf8");
-  return /^[A-Za-z0-9_-]{1,100}$/.test(id) && encodeApiCursor(id) === cursor ? id : null;
+  return apiIdPattern.test(id) && encodeApiCursor(id) === cursor ? id : null;
 }
 
 export async function listApiRegistrations(eventId: string, options: { after: string | null; limit: number }): Promise<ApiPage<ApiRegistration>> {

@@ -45,7 +45,7 @@ const person = (firstName: string, lastName: string) => ({ firstName, lastName, 
 let key: { capabilities: string[]; expiresAt: Date; revokedAt: Date | null };
 let event: Record<string, unknown> & { archivedAt: Date | null };
 let attendees: Array<{ id: string; eventId: string; regId: string; countsForEvent: boolean; first: string }>;
-let registrations: Array<{ id: string; eventId: string; status: string; owed: number }>;
+let registrations: Array<{ id: string; eventId: string; status: string; owed: number; club?: boolean }>;
 let checkIns: CheckInRow[];
 let audit: Array<Record<string, unknown>>;
 
@@ -60,7 +60,7 @@ function attendeeRow(entry: (typeof attendees)[number]) {
     formResponses: forbidden,
     person: person("Other", "Name"),
     checkIns: mine,
-    registration: { status: registration.status, totalAmount: registration.owed, event: { billingMode: "ATTENDEE_PAY" }, payments: [] },
+    registration: { status: registration.status, clubRegistration: registration.club ? { id: "club_reg" } : null, totalAmount: registration.owed, event: { billingMode: "ATTENDEE_PAY" }, payments: [] },
   };
 }
 
@@ -91,9 +91,12 @@ function client() {
         }))),
     },
     registrationAttendee: {
-      findFirst: vi.fn(async ({ where }: { where: { id: string; eventId: string } }) => {
+      findFirst: vi.fn(async ({ where, include }: { where: { id: string; eventId: string }; include?: unknown }) => {
         const found = attendees.find((entry) => entry.id === where.id && entry.eventId === where.eventId);
-        return found && registrations.find((row) => row.id === found.regId)!.status !== "DRAFT" ? attendeeRow(found) : null;
+        return found && registrations.find((row) => row.id === found.regId)!.status !== "DRAFT"
+          // The check-in's own read asks only for check-ins that are not undone.
+          ? { ...attendeeRow(found), ...(include ? { checkIns: attendeeRow(found).checkIns.filter((row) => !row.undoneAt) } : {}) }
+          : null;
       }),
       findMany: vi.fn(async ({ where, take }: { where: { eventId: string; id?: { gt: string } }; take: number }) => attendees
         .filter((entry) => entry.eventId === where.eventId && (!where.id || entry.id > where.id.gt) && checkIns.some((row) => row.registrationAttendeeId === entry.id))
@@ -278,6 +281,45 @@ describe("check-ins", () => {
     await refused("att_1"); // staff undid it
     expect(checkIns).toHaveLength(1);
     expect(messages.size).toBe(1);
+  });
+
+  it("sends every club registration to the desk, checked in or not", async () => {
+    registrations[0]!.club = true;
+    expect(await code(await postCheckIn(send({ attendeeId: "att_1" }), context()))).toBe("CHECK_IN_NEEDS_DESK");
+    checkIns.push({ id: "desk", eventId: "evt_1", registrationAttendeeId: "att_1", idempotencyKey: "k", checkedInAt: new Date(), undoneAt: null });
+    expect(await code(await postCheckIn(send({ attendeeId: "att_1" }), context()))).toBe("CHECK_IN_NEEDS_DESK");
+    expect(checkIns).toHaveLength(1);
+  });
+
+  it("checks its own rules inside the check-in's transaction", async () => {
+    const db = client();
+    mocks.getPrisma.mockReturnValue(db);
+    db.$transaction.mockImplementationOnce(async (work) => {
+      // Money becomes owed after the first read and before the record is written.
+      registrations[0]!.owed = 10;
+      return work(db);
+    });
+    expect(await code(await postCheckIn(send({ attendeeId: "att_1" }), context()))).toBe("CHECK_IN_NEEDS_DESK");
+    expect(checkIns).toHaveLength(0);
+  });
+
+  it("refuses an id that is not shaped like one", async () => {
+    for (const attendeeId of ["att 1", "../att_1", "a".repeat(101)]) {
+      expect((await postCheckIn(send({ attendeeId }), context())).status, attendeeId).toBe(400);
+    }
+  });
+
+  it("records what a refused key tried, and slows one address after many bad keys", async () => {
+    const bad = () => getEvent(get("x".repeat(200), createApiKeySecret().key), context("x".repeat(200)));
+    for (let count = 0; count < 30; count += 1) expect((await bad()).status).toBe(401);
+    const slowed = await bad();
+    expect(slowed.status).toBe(429);
+    expect(slowed.headers.get("Retry-After")).toBe("30");
+    expect((await getEvent(get("evt_1"), context())).status).toBe(200);
+    expect(audit.find((entry) => entry.action === "API_AUTH_FAILED")?.metadata).toMatchObject({
+      requiredCapability: "events:read",
+      attemptedEventId: "x".repeat(64),
+    });
   });
 
   it("refuses an archived event and a body with anything extra", async () => {

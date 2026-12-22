@@ -1959,3 +1959,18 @@ export async function checkExternalApiAccessRecordRateLimit(apiKeyId: string, su
     identifierHashes: [hashed],
   }], configuration);
 }
+
+/**
+ * Failed API authentications from one address (#238), found the same way as for other public routes. Only failures are
+ * counted, so a good key is never held back by someone else's bad ones.
+ */
+export async function checkExternalApiFailedAuthRateLimit(request: Request) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  return evaluate([{
+    policy: "external-api.failed-auth.client",
+    limit: 30,
+    windowSeconds: fifteenMinutes,
+    identifierHashes: [client],
+  }], configuration);
+}

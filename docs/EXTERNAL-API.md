@@ -27,7 +27,7 @@ create or change sign-ups, and it carries no health information. It works only w
 | 409 | `CHECK_IN_NEEDS_DESK` | Send the person to the check-in desk. No reason is given. |
 | 409 | `EVENT_ARCHIVED` | The event no longer takes changes. |
 | 409 | `CHECK_IN_CONFLICT` | Send the same request again. |
-| 429 | `API_RATE_LIMITED` | Wait, then continue. |
+| 429 | `API_RATE_LIMITED` | Too many requests, or too many bad keys from one address. Wait, then continue. |
 | 500, 503 | `API_ERROR`, `API_UNAVAILABLE` | Try again later. |
 
 ## Lists
@@ -37,7 +37,7 @@ internal ID, so new sign-ups can appear on any page: to pick up changes, read th
 
 ## GET /api/v1/events/{eventId} (`events:read`)
 
-The schedule is empty until the event is published, and holds only published schedule blocks of the public page.
+An event that is not published yet still returns its name, dates and location. The schedule is empty until the event is published, and holds only published schedule blocks of the public page.
 
 ```json
 { "data": {
@@ -60,7 +60,7 @@ attendee's `status` is their sign-up's status. These fields are all there is.
   "id": "reg_example", "status": "CONFIRMED",
   "createdAt": "2027-04-01T15:00:00.000Z", "updatedAt": "2027-04-02T09:30:00.000Z",
   "registrantName": { "firstName": "Pat", "lastName": "Example" },
-  "attendees": [{ "id": "att_example", "firstName": "Sam", "lastName": "Example", "attendeeType": "YOUTH", "status": "CONFIRMED" }]
+  "attendees": [{ "id": "att_example", "firstName": "Sam", "lastName": "Example", "attendeeType": "CHILD", "status": "CONFIRMED" }]
 }], "nextCursor": null }
 ```
 
@@ -85,7 +85,7 @@ Everyone who has been checked in, with their current state: `CHECKED_IN` or `UND
 ```
 
 The check-in follows the desk's rules. Anyone the desk would stop or warn about, or whose check-in staff have undone,
-gets `CHECK_IN_NEEDS_DESK`. There is no undo or check-out. Unlike a desk or station check-in, an API check-in takes no sealed
+gets `CHECK_IN_NEEDS_DESK`, and so does everyone on a club registration: clubs are checked in at the desk. There is no undo or check-out. Unlike a desk or station check-in, an API check-in takes no sealed
 health copy at that moment; the copy taken at event start is unchanged.
 
 ## Records kept

@@ -3,12 +3,12 @@ import { recordApiCheckInRefused } from "@/modules/external-api/audit";
 import { apiErrorResponse } from "@/modules/external-api/authenticate";
 import { checkInFromApi } from "@/modules/external-api/check-in";
 import { externalApiListRoute } from "@/modules/external-api/list-route";
-import { listApiCheckIns } from "@/modules/external-api/resources";
+import { apiIdPattern, listApiCheckIns } from "@/modules/external-api/resources";
 import { externalApiRoute } from "@/modules/external-api/route";
 
 export const GET = externalApiListRoute("checkins:read", "check-ins", listApiCheckIns);
 
-const bodySchema = z.strictObject({ attendeeId: z.string().min(1).max(128) });
+const bodySchema = z.strictObject({ attendeeId: z.string().regex(apiIdPattern) });
 const maximumBodyBytes = 1_024;
 
 const refusals = {
