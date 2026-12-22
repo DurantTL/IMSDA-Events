@@ -724,6 +724,9 @@ async function removeRosterMemberRow(organizationId: string, memberId: string, a
               externalIdentities: true,
               notes: true,
               attendeeAccountLinks: true,
+              // Attendee event tools (#87): shared cards and networking profiles belong to the Person.
+              exhibitorLeads: true,
+              networkingProfiles: true,
               userLinks: true,
               clubRosterMemberships: true,
               // Other clubs' class completions keep the Person (#566): the
@@ -762,9 +765,11 @@ async function removeRosterMemberRow(organizationId: string, memberId: string, a
       const openElsewhere = await tx.clubOrderNeed.count({ where: { personId: member.personId, status: "NEEDED" } });
       // One-to-one, so it cannot be part of `_count`.
       const anonymizationRecords = await tx.personAnonymization.count({ where: { personId: member.personId } });
+      // Holds a Person id with no foreign key (#87).
+      const networkingReports = await tx.networkingReport.count({ where: { reportedPersonId: member.personId } });
       if (person) {
         const { heldRegistrations, registrationEvents, healthSnapshots, ...others } = person._count;
-        const otherUses = Object.values(others).reduce((sum, count) => sum + count, 0) + openElsewhere + anonymizationRecords;
+        const otherUses = Object.values(others).reduce((sum, count) => sum + count, 0) + openElsewhere + anonymizationRecords + networkingReports;
         const sealedCopies = healthSnapshots ?? 0;
         if (otherUses === 0 && heldRegistrations === 0 && registrationEvents === 0 && orderedNeeds === 0 && sealedCopies === 0) {
           await blankTransferText(tx, member.personId);

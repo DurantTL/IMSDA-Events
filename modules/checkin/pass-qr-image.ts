@@ -19,6 +19,11 @@ export async function renderAttendeePassQrPng(passToken: string) {
   return QRCode.toBuffer(passToken, { type: "png", ...ATTENDEE_PASS_QR_OPTIONS });
 }
 
+/** An exhibitor's booth sign (#87): the same drawing as a pass, holding the booth's web address. */
+export async function renderBoothQrSvg(url: string) {
+  return QRCode.toString(url, { type: "svg", ...ATTENDEE_PASS_QR_OPTIONS });
+}
+
 export async function renderAttendeePassQrSvg(passToken: string) {
   return QRCode.toString(passToken, { type: "svg", ...ATTENDEE_PASS_QR_OPTIONS });
 }
