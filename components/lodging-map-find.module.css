@@ -12,5 +12,4 @@
 .place { min-height: 44px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; text-align: left; }
 .nights { color: var(--muted); font-weight: 400; }
 .found { margin: 0; font-weight: 700; color: var(--ink); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
-.found:empty { display: none; }
 .more { min-height: 44px; justify-self: start; }

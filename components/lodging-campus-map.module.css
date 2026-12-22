@@ -46,7 +46,6 @@
 }
 .pin:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 /* The building holding the guest that was searched for. */
-.pin[data-found] { box-shadow: 0 0 0 4px var(--imsda-navy); }
 .pinName { font-weight: 700; text-align: center; }
 .pinMark { font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 
@@ -58,6 +57,8 @@
 .pin[data-status="UNAVAILABLE"] { background: var(--surface, #fff); border-color: var(--muted); border-style: dotted; color: var(--ink); }
 .row[data-status="UNAVAILABLE"] .swatchInline { background: transparent; border-color: var(--muted); border-style: dotted; color: var(--muted); }
 .pin[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--imsda-navy); }
+/* A gold band inside the edge marks the found building, apart from the navy selected and focus rings. */
+.pin[data-found], .pin[data-found][aria-pressed="true"] { box-shadow: 0 0 0 3px var(--imsda-navy), inset 0 0 0 5px var(--imsda-gold); }
 
 .swatch[data-status="AVAILABLE"] { background: var(--green-soft); border-color: var(--green); }
 .swatch[data-status="PARTLY_FULL"] { background: var(--imsda-gold-soft); border-color: var(--gold-text); border-style: double; }

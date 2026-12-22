@@ -34,7 +34,7 @@ function Cells({ units, label, selectedId, foundId, onChoose }: { units: UnitCar
             <span className={styles.cellName}>{unit.name}</span>
             <span className={styles.cellStatus}>{unitStatusLabels[unit.status]}</span>
             <RoomMarks unit={unit} />
-            {foundId === unit.eventUnitId ? <span className="sr-only">, the guest you searched for is here</span> : null}
+            {foundId === unit.eventUnitId ? <span className={styles.foundTag}>Found<span className="sr-only">, the guest you searched for is here</span></span> : null}
           </button>
         </li>
       ))}

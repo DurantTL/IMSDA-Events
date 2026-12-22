@@ -125,6 +125,15 @@ describe("LodgingMapFind (#779)", () => {
     act(() => container.querySelector("input")!.focus());
     expect(container.textContent).toContain("No one has asked for lodging yet");
   });
+  it("returns focus to the box when Escape closes the list from a result", () => {
+    const { container, input } = mount();
+    act(() => input.focus());
+    const row = container.querySelector<HTMLElement>("li button")!;
+    act(() => row.focus());
+    act(() => { row.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(document.activeElement).toBe(input);
+    expect(container.querySelector("ul")).toBeNull();
+  });
   it("hands the chosen room to the map and closes the list", () => {
     const { container, input, onFind } = mount();
     act(() => input.focus());

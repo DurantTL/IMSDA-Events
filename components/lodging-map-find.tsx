@@ -52,7 +52,13 @@ export function LodgingMapFind({ entries, found = null, onFind }: { entries: Fin
       ref={box}
       className={styles.find}
       role="search"
-      onKeyDown={(event) => { if (event.key === "Escape" && open) { event.preventDefault(); setOpen(false); } }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        event.preventDefault();
+        // Focus may be on a result that is about to go, so it returns to the box. Focusing reopens, then this closes.
+        box.current?.querySelector("input")?.focus();
+        setOpen(false);
+      }}
     >
       <label className={styles.label} htmlFor={`${id}-box`}>Find a guest</label>
       <div className="search-field">
