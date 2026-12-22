@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary, type ErrorSummaryItem } from "@/components/form-error-summary";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import {
+  containsWebAddress,
   DEFAULT_WINDOW_MINUTES,
   DESCRIPTION_MAX,
   FALLBACK_MAX,
@@ -14,6 +15,7 @@ import {
   linkKindLabels,
   linkKinds,
   meetingLinkSchema,
+  NO_LINKS_IN_TITLE,
   onlineEventFormatLabels,
   onlineEventFormats,
   TITLE_MAX,
@@ -106,9 +108,10 @@ function draftFor(session: StaffSessionView | null): Draft {
   };
 }
 
-function problemsIn(draft: Draft, prefix: string, kinds: readonly LinkKind[]) {
+function problemsIn(draft: Draft, prefix: string, kinds: readonly LinkKind[], saved: StaffSessionView["links"] | null) {
   const found: Record<string, string> = {};
   if (!draft.title.trim()) found.title = "Give the session a title.";
+  else if (containsWebAddress(draft.title)) found.title = NO_LINKS_IN_TITLE;
   if (!draft.startsAt) found.startsAt = "Enter when it starts.";
   if (!draft.endsAt) found.endsAt = "Enter when it ends.";
   else if (draft.startsAt && draft.endsAt <= draft.startsAt) found.endsAt = "The session must end after it starts.";
@@ -118,7 +121,12 @@ function problemsIn(draft: Draft, prefix: string, kinds: readonly LinkKind[]) {
   }
   for (const kind of kinds) {
     const link = draft.links[kind];
-    if (link.mode !== "replace" || !link.url.trim()) continue;
+    if (link.mode === "keep" || link.mode === "remove") continue;
+    if (!link.url.trim()) {
+      const name = linkKindLabels[kind].toLowerCase();
+      if (saved?.[kind]) found[kind] = `Enter the new ${name}, or choose Keep saved ${name} or Remove ${name}.`;
+      continue;
+    }
     const parsed = meetingLinkSchema.safeParse(link.url);
     if (!parsed.success) found[kind] = parsed.error.issues[0].message;
   }
@@ -132,27 +140,37 @@ function problemsIn(draft: Draft, prefix: string, kinds: readonly LinkKind[]) {
   return { found, items };
 }
 
-function SessionForm({ base, session, youth, onSaved, onCancel }: {
+function SessionForm({ base, session, youth, onSaved, onCancel, onDirtyChange }: {
   base: string;
   session: StaffSessionView | null;
   youth: boolean;
   onSaved: (setup: StaffOnlineSetup, text: string) => void;
   onCancel?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const prefix = `online-${session?.id ?? "new"}`;
   const kinds = youth ? linkKinds.filter((kind) => kind !== "recording") : linkKinds;
   const [draft, setDraft] = useState(() => draftFor(session));
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirtyState] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [added, setAdded] = useState("");
+  const addedRef = useRef<HTMLDivElement>(null);
+  // The new session appears above this form and pushes it down, so bring the confirmation back into view.
+  useEffect(() => { if (added) addedRef.current?.scrollIntoView?.({ block: "center" }); }, [added]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
   const { ref: summaryRef, items, show, clear, clearField } = useFormErrorSummary();
   const { confirm, confirmDialog } = useConfirm();
   useUnsavedChangesGuard(dirty && !busy);
 
+  function setDirty(next: boolean) {
+    setDirtyState(next);
+    onDirtyChange?.(next);
+  }
   function change(field: keyof Omit<Draft, "links">, value: string) {
     setDraft((current) => ({ ...current, [field]: value }));
     setDirty(true);
+    setAdded("");
     setErrors((current) => ({ ...current, [field]: "" }));
     clearField(`${prefix}-${field}`);
   }
@@ -175,9 +193,10 @@ function SessionForm({ base, session, youth, onSaved, onCancel }: {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const problems = problemsIn(draft, prefix, kinds);
+    const problems = problemsIn(draft, prefix, kinds, session?.links ?? null);
     setErrors(problems.found);
     setMessage("");
+    setAdded("");
     if (problems.items.length > 0) return show(problems.items);
     clear();
     const links: Partial<Record<`${LinkKind}Url`, string | null>> = {};
@@ -200,8 +219,11 @@ function SessionForm({ base, session, youth, onSaved, onCancel }: {
       };
       const data = await callApi(session ? `${base}/${encodeURIComponent(session.id)}` : base, session ? "PATCH" : "POST", body);
       setDirty(false);
-      if (!session) setDraft(draftFor(null));
-      onSaved(data as unknown as StaffOnlineSetup, savedMessage(session ? undefined : "The session was added."));
+      if (!session) {
+        setDraft(draftFor(null));
+        setAdded(savedMessage("The session was added."));
+      }
+      onSaved(data as unknown as StaffOnlineSetup, savedMessage());
     } catch (failure) {
       setMessage(notSavedMessage(reasonOf(failure)));
     } finally {
@@ -224,10 +246,16 @@ function SessionForm({ base, session, youth, onSaved, onCancel }: {
     <form className={styles.form} noValidate onSubmit={submit}>
       {confirmDialog}
       {items.length > 0 && <FormErrorSummary items={items} ref={summaryRef} />}
-      {text("title", "Title", { maxLength: TITLE_MAX, required: true })}
+      <label className={styles.field} htmlFor={id("title")}>
+        Title
+        <input {...errorProps("title", id("title-help"))} disabled={busy} id={id("title")} maxLength={TITLE_MAX} onChange={(event) => change("title", event.target.value)} required value={draft.title} />
+        <small className={styles.help} id={id("title-help")}>No meeting links here. Titles show on the public event page.</small>
+        {errorFor("title")}
+      </label>
       <label className={styles.field} htmlFor={id("description")}>
         Description (optional)
-        <textarea disabled={busy} id={id("description")} maxLength={DESCRIPTION_MAX} onChange={(event) => change("description", event.target.value)} rows={3} value={draft.description} />
+        <textarea aria-describedby={id("description-help")} disabled={busy} id={id("description")} maxLength={DESCRIPTION_MAX} onChange={(event) => change("description", event.target.value)} rows={3} value={draft.description} />
+        <small className={styles.help} id={id("description-help")}>No meeting links here. Use the link fields below.</small>
       </label>
       <div className={styles.pair}>
         {text("startsAt", "Starts", { type: "datetime-local", required: true })}
@@ -268,6 +296,7 @@ function SessionForm({ base, session, youth, onSaved, onCancel }: {
         {onCancel && <button className="secondary-button" disabled={busy} onClick={onCancel} type="button">Cancel</button>}
       </div>
       <FormMessage message={message} tone="error" />
+      {added && <div ref={addedRef}><FormMessage message={added} tone="success" /></div>}
     </form>
   );
 }
@@ -322,6 +351,22 @@ export function OnlineSessionsWorkspace({ eventId, initial }: { eventId: string;
   const [editing, setEditing] = useState<string | null>(null);
   const [message, setMessage] = useState<Message>(null);
   const { confirm, confirmDialog } = useConfirm();
+  const editDirty = useRef(false);
+
+  /** Closes the open edit form (or moves to another session's), asking first when it has unsaved changes. */
+  async function editSession(next: string | null) {
+    const open = setup.sessions.find((session) => session.id === editing);
+    if (open && editDirty.current && !(await confirm({
+      title: "Discard your changes",
+      body: `Your unsaved changes to ${open.title} will be lost.`,
+      confirmLabel: "Discard changes",
+      cancelLabel: "Keep editing",
+      destructive: true,
+    }))) return;
+    editDirty.current = false;
+    setEditing(next);
+    setMessage(null);
+  }
 
   async function remove(session: StaffSessionView) {
     if (!(await confirm({
@@ -371,8 +416,9 @@ export function OnlineSessionsWorkspace({ eventId, initial }: { eventId: string;
                 {editing === session.id ? (
                   <SessionForm
                     base={base}
-                    onCancel={() => setEditing(null)}
-                    onSaved={(next, text) => { setSetup(next); setEditing(null); setMessage({ tone: "success", text }); }}
+                    onCancel={() => editSession(null)}
+                    onDirtyChange={(dirty) => { editDirty.current = dirty; }}
+                    onSaved={(next, text) => { editDirty.current = false; setSetup(next); setEditing(null); setMessage({ tone: "success", text }); }}
                     session={session}
                     youth={setup.youth}
                   />
@@ -383,9 +429,9 @@ export function OnlineSessionsWorkspace({ eventId, initial }: { eventId: string;
                         <SavedLink base={base} hint={session.links[kind]} key={`${session.id}:${kind}:${session.links[kind]}`} kind={kind} sessionId={session.id} />
                       ))}
                     </ul>
-                    {session.links.recording && session.recordingAvailableUntil && <p className={styles.line}>Recording available through {session.recordingAvailableUntil}.</p>}
+                    {session.links.recording && session.recordingUntilLabel && <p className={styles.line}>Recording available through {session.recordingUntilLabel}.</p>}
                     <div className={styles.actions}>
-                      <button className="secondary-button" onClick={() => { setEditing(session.id); setMessage(null); }} type="button">Edit session</button>
+                      <button className="secondary-button" onClick={() => editSession(session.id)} type="button">Edit session</button>
                       <button className="secondary-button" onClick={() => remove(session)} type="button">Delete session</button>
                     </div>
                   </>
@@ -398,7 +444,7 @@ export function OnlineSessionsWorkspace({ eventId, initial }: { eventId: string;
 
       <section aria-labelledby="online-add" className="panel">
         <h2 className={styles.heading} id="online-add">Add a session</h2>
-        <SessionForm base={base} onSaved={(next, text) => { setSetup(next); setMessage({ tone: "success", text }); }} session={null} youth={setup.youth} />
+        <SessionForm base={base} onSaved={(next) => { setSetup(next); setMessage(null); }} session={null} youth={setup.youth} />
       </section>
     </div>
   );

@@ -6,7 +6,7 @@ import { isModuleEnabled } from "@/modules/event-modules/service";
 import { activeRegistrationStatuses } from "@/modules/events/lifecycle";
 import {
   formatLastDay,
-  formatOpensAt,
+  formatOpens,
   isYouthEvent,
   joinOpensAt,
   ONLINE_MODULE_KEY,
@@ -66,7 +66,7 @@ async function openForHolder(holder: Holder, sessionId: string, kind: AttendeeLi
 
   if (kind === "join") {
     const phase = sessionPhase(session, now);
-    if (phase === "UPCOMING") return { kind: "not-open", message: `The session opens at ${formatOpensAt(joinOpensAt(session), now, event.timezone)}.` };
+    if (phase === "UPCOMING") return { kind: "not-open", message: `The session ${formatOpens(joinOpensAt(session), now, event.timezone).replace(/^O/, "o")}.` };
     if (phase === "ENDED") return { kind: "not-open", message: "The session has ended." };
   } else if (!recordingAvailable(session, now, event.timezone)) {
     if (!session.recordingAvailableUntil) return unavailable;

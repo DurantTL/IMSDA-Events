@@ -56,9 +56,19 @@ export function linkHint(url: string) {
   return new URL(url).hostname;
 }
 
-/** Two addresses that open the same thing compare equal (case of the host, a trailing slash on a bare host). */
+/** Two addresses that open the same thing compare equal: host case, a fragment, an empty query and a trailing slash don't count. */
 export function sameLink(left: string, right: string) {
-  return new URL(left).href === new URL(right).href;
+  const comparable = (value: string) => {
+    const url = new URL(value);
+    return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}${url.search}`;
+  };
+  return comparable(left) === comparable(right);
+}
+
+/** Titles show on the public event page, so a meeting link may not be typed into one. */
+export const NO_LINKS_IN_TITLE = "Don't put a web address in the title. Use the link fields below.";
+export function containsWebAddress(text: string) {
+  return /https?:\/\//i.test(text);
 }
 
 const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Enter a date and a time.");
@@ -74,7 +84,8 @@ const windowMinutes = z.number().int().min(0).max(MAX_WINDOW_MINUTES, `Use 0 to 
 const linkChange = z.union([meetingLinkSchema, z.null()]).optional();
 
 const sessionShape = {
-  title: z.string().trim().min(1, "Give the session a title.").max(TITLE_MAX),
+  title: z.string().trim().min(1, "Give the session a title.").max(TITLE_MAX)
+    .refine((value) => !containsWebAddress(value), NO_LINKS_IN_TITLE),
   description: z.string().trim().max(DESCRIPTION_MAX).nullable().transform((value) => value || null),
   startsAt: localDateTime,
   endsAt: localDateTime,
@@ -169,14 +180,15 @@ export function formatSessionWhen(session: { startsAt: Date; endsAt: Date }, tim
   return `${start} – ${end}`;
 }
 
-export function formatOpensAt(opensAt: Date, now: Date, timeZone: string) {
+/** `Opens at 6:30 PM CDT` today, `Opens March 3 at 6:30 PM CDT` on another day. */
+export function formatOpens(opensAt: Date, now: Date, timeZone: string) {
   const sameDay = calendarDateInEventTimeZone(opensAt, timeZone) === calendarDateInEventTimeZone(now, timeZone);
-  return formatInTimeZone(opensAt, timeZone, sameDay
-    ? { hour: "numeric", minute: "2-digit" }
-    : { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return sameDay
+    ? `Opens at ${formatInTimeZone(opensAt, timeZone, { hour: "numeric", minute: "2-digit" })}`
+    : `Opens ${formatInTimeZone(opensAt, timeZone, { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
 }
 
-/** `March 3` for a stored `YYYY-MM-DD`; the day is already in the event's zone. */
-export function formatLastDay(day: string) {
-  return new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
+/** `March 3` (or `March 3, 2027`) for a stored `YYYY-MM-DD`; the day is already in the event's zone. */
+export function formatLastDay(day: string, options: { year?: boolean } = {}) {
+  return new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: options.year ? "numeric" : undefined, timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
 }

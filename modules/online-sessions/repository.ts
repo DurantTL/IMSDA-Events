@@ -6,6 +6,7 @@ import { isModuleEnabled } from "@/modules/event-modules/service";
 import {
   createSessionSchema,
   DEFAULT_ONLINE_FORMAT,
+  formatLastDay,
   formatSessionWhen,
   instantToLocal,
   isYouthEvent,
@@ -53,6 +54,7 @@ export type StaffSessionView = {
   closesMinutesAfter: number;
   links: Record<LinkKind, string | null>;
   recordingAvailableUntil: string | null;
+  recordingUntilLabel: string | null;
 };
 
 export type StaffOnlineSetup = {
@@ -102,6 +104,7 @@ export async function loadStaffOnlineSetup(eventId: string, now = new Date()): P
       closesMinutesAfter: row.closesMinutesAfter,
       links: { join: row.joinUrlHint, host: row.hostUrlHint, recording: event.youth ? null : row.recordingUrlHint },
       recordingAvailableUntil: event.youth ? null : row.recordingAvailableUntil,
+      recordingUntilLabel: !event.youth && row.recordingAvailableUntil ? formatLastDay(row.recordingAvailableUntil, { year: true }) : null,
     })),
   };
 }
@@ -128,9 +131,15 @@ export async function saveOnlineSettings(eventId: string, actorUserId: string, b
 
 type Window = { startsAt: Date; endsAt: Date };
 
-function readTimes(local: { startsAt: string; endsAt: string }, timeZone: string): Window {
-  const startsAt = localToInstant(local.startsAt, timeZone);
-  const endsAt = localToInstant(local.endsAt, timeZone);
+/**
+ * The instants to store. A time that is left out, or sent back unchanged, keeps the stored instant: in the repeated
+ * autumn hour the same wall-clock time names two instants.
+ */
+function readTimes(local: { startsAt?: string; endsAt?: string }, timeZone: string, current?: Window): Window {
+  const read = (value: string | undefined, stored: Date | undefined) =>
+    stored && (value === undefined || value === instantToLocal(stored, timeZone)) ? stored : value ? localToInstant(value, timeZone) : null;
+  const startsAt = read(local.startsAt, current?.startsAt);
+  const endsAt = read(local.endsAt, current?.endsAt);
   if (!startsAt || !endsAt) throw new OnlineSessionError("INVALID", "Enter a real date and time.");
   if (endsAt <= startsAt) throw new OnlineSessionError("INVALID", "The session must end after it starts.");
   return { startsAt, endsAt };
@@ -208,10 +217,7 @@ export async function updateOnlineSession(eventId: string, sessionId: string, ac
     const current = await tx.onlineSession.findFirst({ where: { id: sessionId, eventId }, select: staffSessionSelect });
     if (!current) throw new OnlineSessionError("NOT_FOUND", "That session no longer exists.");
     const event = await loadEvent(tx, eventId);
-    const times = readTimes({
-      startsAt: input.startsAt ?? instantToLocal(current.startsAt, event.timezone),
-      endsAt: input.endsAt ?? instantToLocal(current.endsAt, event.timezone),
-    }, event.timezone);
+    const times = readTimes(input, event.timezone, { startsAt: current.startsAt, endsAt: current.endsAt });
 
     const saved: Record<LinkKind, string | null> = { join: current.joinUrlHint, host: current.hostUrlHint, recording: current.recordingUrlHint };
     const changes: Record<LinkKind, string | null | undefined> = { join: input.joinUrl, host: input.hostUrl, recording: input.recordingUrl };

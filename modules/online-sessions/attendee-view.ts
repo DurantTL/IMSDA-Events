@@ -6,9 +6,10 @@ import { isModuleEnabled } from "@/modules/event-modules/service";
 import {
   DEFAULT_ONLINE_FORMAT,
   formatLastDay,
-  formatOpensAt,
+  formatOpens,
   formatSessionWhen,
   isYouthEvent,
+  joinClosesAt,
   joinOpensAt,
   ONLINE_MODULE_KEY,
   onlineEventFormatLabels,
@@ -27,12 +28,16 @@ export type AttendeeSessionView = {
   whenLabel: string;
   join: { state: "OPEN" | "OPENS" | "ENDED" | "NO_LINK"; label: string };
   recording: { label: string } | null;
+  /** When this session's card can change (joining opens, the session ends, joining closes), so the page can refresh. */
+  changesAt: string[];
 };
 
 export type AttendeeOnlineView = {
   formatLabel: string;
   fallbackInstructions: string | null;
   sessions: AttendeeSessionView[];
+  /** The server's clock when this was read, so the page's timer does not depend on the device's clock. */
+  readAt: string;
 };
 
 const attendeeSessionSelect = {
@@ -69,6 +74,7 @@ export async function loadAttendeeOnlineView(target: OnlineViewTarget, now = new
   return {
     formatLabel: onlineEventFormatLabels[settings?.format ?? DEFAULT_ONLINE_FORMAT],
     fallbackInstructions: settings?.fallbackInstructions ?? null,
+    readAt: now.toISOString(),
     sessions: rows.map((row) => {
       const phase = sessionPhase(row, now);
       const hasJoin = row.joinUrlHint !== null;
@@ -78,11 +84,12 @@ export async function loadAttendeeOnlineView(target: OnlineViewTarget, now = new
           ? { state: "NO_LINK", label: "Link not added yet" }
           : phase === "OPEN"
             ? { state: "OPEN", label: "Join" }
-            : { state: "OPENS", label: `Opens at ${formatOpensAt(joinOpensAt(row), now, event.timezone)}` };
+            : { state: "OPENS", label: formatOpens(joinOpensAt(row), now, event.timezone) };
       const recording = !youth && row.recordingUrlHint !== null && row.recordingAvailableUntil && recordingAvailable(row, now, event.timezone)
         ? { label: `Watch recording until ${formatLastDay(row.recordingAvailableUntil)}` }
         : null;
-      return { id: row.id, title: row.title, description: row.description, whenLabel: formatSessionWhen(row, event.timezone), join, recording };
+      const changesAt = [joinOpensAt(row), row.endsAt, joinClosesAt(row)].map((instant) => instant.toISOString());
+      return { id: row.id, title: row.title, description: row.description, whenLabel: formatSessionWhen(row, event.timezone), join, recording, changesAt };
     }),
   };
 }

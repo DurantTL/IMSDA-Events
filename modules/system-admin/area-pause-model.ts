@@ -90,13 +90,12 @@ const CLUB_PORTAL_EXACT = ["/api/public/club-applications"] as const;
 const CLUB_EVENT_REGISTRATION = /^\/api\/attendee\/clubs\/[^/]+\/events\//;
 
 /**
- * Routes that use POST but only read (so a pause must not block them), under the paused club prefixes. Each was
- * checked: the roster export builds a preview or CSV (the audit row it writes records the download), and the
+ * Routes that use POST but only read, so a pause must not block them. Each was checked: opening a saved online
+ * session link (#86) changes no registration; the roster export builds a preview or CSV (the audit row it writes records the download), and the
  * birth-dates route shows audited birth dates. Saved export formats (`/roster/export/formats`) WRITE, so they are
  * not listed. `/api/attendee/roster-unlock` is account security and is not under any paused prefix.
  */
 const READ_ONLY_POSTS = [
-  // Opening a saved online session link (#86) reads only.
   /^\/api\/(?:public\/manage|attendee\/registrations)\/[^/]+\/online-sessions\/[^/]+$/,
   /^\/api\/attendee\/clubs\/[^/]+\/roster\/export$/,
   /^\/api\/attendee\/clubs\/[^/]+\/roster\/birth-dates$/,

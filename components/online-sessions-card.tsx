@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { AttendeeOnlineView } from "@/modules/online-sessions/attendee-view";
 import styles from "@/components/online-sessions-card.module.css";
 
@@ -14,8 +15,25 @@ export function OnlineSessionsCard({ view, endpointBase, disabledReason }: {
   endpointBase: string;
   disabledReason?: string;
 }) {
+  const router = useRouter();
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
+
+  // What shows was read when the page loaded: read it again when joining opens or closes and when the tab comes back.
+  // The server still checks every click.
+  useEffect(() => {
+    const readAt = Date.parse(view.readAt);
+    const next = Math.min(...view.sessions.flatMap((session) => session.changesAt.map((at) => Date.parse(at))).filter((at) => at > readAt));
+    const timer = Number.isFinite(next)
+      ? window.setTimeout(() => router.refresh(), Math.min(next - readAt + 1000, 2_147_000_000))
+      : undefined;
+    const onVisible = () => { if (document.visibilityState === "visible") router.refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [view, router]);
 
   async function open(sessionId: string, kind: "join" | "recording") {
     setBusy(`${sessionId}:${kind}`);
@@ -34,6 +52,7 @@ export function OnlineSessionsCard({ view, endpointBase, disabledReason }: {
         return;
       }
       setProblem({ id: sessionId, text: data.message ?? "The link could not be opened. Try again." });
+      if (response.status === 409) router.refresh();
     } catch {
       setProblem({ id: sessionId, text: "The link could not be opened. Check your connection and try again." });
     } finally {

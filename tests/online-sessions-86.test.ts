@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 vi.mock("@/lib/env", () => ({ getServerEnv: () => ({ SECRET_ENCRYPTION_KEY: "a-synthetic-key-for-online-session-tests-only", APP_BASE_URL: "https://events.example.test" }) }));
 vi.mock("@/lib/logger", async (original) => ({ ...(await original<Record<string, unknown>>()), logError: mocks.logError }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.audit }));
@@ -234,6 +235,39 @@ describe("staff writes", () => {
     // An unrelated edit of a youth event's older row still saves.
     await updateOnlineSession("event-1", "session-1", "u1", { title: "Renamed" });
     expect(mocks.update).toHaveBeenCalled();
+  });
+});
+
+describe("review fixes", () => {
+  it("treats a fragment, an empty query and a trailing slash as the same link", () => {
+    for (const other of ["https://meet.example.test/j/1#host", "https://meet.example.test/j/1?", "https://MEET.example.test/j/1/"]) {
+      expect(sameLink("https://meet.example.test/j/1", other), other).toBe(true);
+    }
+    expect(sameLink("https://meet.example.test/j/1", "https://meet.example.test/j/1?pwd=host")).toBe(false);
+  });
+
+  it("says Opens on for another day and keeps the card's change times", async () => {
+    const early = await loadAttendeeOnlineView({ eventId: "event-1" }, new Date("2027-03-01T15:00:00Z"));
+    expect(early?.sessions[0].join.label).toBe("Opens March 2 at 11:00 AM CST");
+    expect(early?.readAt).toBe("2027-03-01T15:00:00.000Z");
+    expect(early?.sessions[0].changesAt).toHaveLength(3);
+  });
+
+  it("refuses a web address in a title on create and edit", async () => {
+    const title = "Join http://meet.example.test/j/1";
+    await expect(createOnlineSession("event-1", "u1", { title, startsAt: "2027-03-02T18:00", endsAt: "2027-03-02T19:00" })).rejects.toThrow();
+    await expect(updateOnlineSession("event-1", "session-1", "u1", { title })).rejects.toThrow();
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it.each([["omitted", false], ["sent back unchanged", true]])("keeps the stored instants in the repeated autumn hour when times are %s", async (_label, resend) => {
+    // 1:30 AM happens twice on November 7, 2027 in Central time; these are the second one.
+    const startsAt = new Date("2027-11-07T07:30:00Z");
+    const endsAt = new Date("2027-11-07T07:45:00Z");
+    mocks.sessions = [sessionRow(sealed(), { startsAt, endsAt, recordingAvailableUntil: "2027-11-30" })];
+    await updateOnlineSession("event-1", "session-1", "u1", { title: "Renamed", ...(resend ? { startsAt: "2027-11-07T01:30", endsAt: "2027-11-07T01:45" } : {}) });
+    expect(mocks.update.mock.calls[0][0].data).toMatchObject({ startsAt, endsAt });
   });
 });
 
