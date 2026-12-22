@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   sendDueMonthlyRecordReminders: vi.fn(),
   sendDueClubDraftReminders: vi.fn(),
   sendDueClubCalendarReminders: vi.fn(),
+  sendDueHeldSignupNotices: vi.fn(),
   deleteExpiredClubLedgerReceipts: vi.fn(),
   healthRecordsEnabled: vi.fn(),
 }));
@@ -62,6 +63,7 @@ vi.mock("@/modules/club-reports/monthly-reminders", () => ({ sendDueMonthlyRecor
 vi.mock("@/modules/club-registrations/draft-reminders", () => ({ sendDueClubDraftReminders: mocks.sendDueClubDraftReminders }));
 vi.mock("@/modules/club-ledger/receipts", () => ({ deleteExpiredClubLedgerReceipts: mocks.deleteExpiredClubLedgerReceipts }));
 vi.mock("@/modules/club-calendar/reminders", () => ({ sendDueClubCalendarReminders: mocks.sendDueClubCalendarReminders }));
+vi.mock("@/modules/parent-signups/held-notice", () => ({ sendDueHeldSignupNotices: mocks.sendDueHeldSignupNotices }));
 
 vi.mock("@/modules/communications/message-file-sweep", () => ({ sweepMessageFiles: mocks.sweepMessageFiles }));
 vi.mock("@/modules/communications/message-file-config", () => ({ messageFileSweepDeletes: mocks.messageFileSweepDeletes }));
@@ -93,6 +95,7 @@ beforeEach(() => {
   mocks.sendDueClubDraftReminders.mockResolvedValue({ status: "RAN", events: 0, reminded: 0, noRecipient: 0, skippedEmailOff: 0, skippedQuietHours: 0, failed: 0, delivered: 0 });
   mocks.deleteExpiredClubLedgerReceipts.mockResolvedValue({ deleted: 0, failed: 0, wouldDelete: 0 });
   mocks.sendDueClubCalendarReminders.mockResolvedValue({ status: "RAN", clubs: 0, reminded: 0, noRecipient: 0, failed: 0, delivered: 0 });
+  mocks.sendDueHeldSignupNotices.mockResolvedValue({ events: 0, queued: 0, failed: 0 });
   mocks.healthRecordsEnabled.mockReturnValue(false);
   mocks.refreshDueCalendarFeeds.mockResolvedValue({ due: 0, refreshed: 0, failed: 0 });
   mocks.sweepHostedCheckouts.mockResolvedValue({ withdrawn: 0, deleted: 0, failed: 0 });
@@ -383,6 +386,7 @@ describe("the sweep records every remaining step for the System report (#1377)",
     mocks.sendDueMonthlyRecordReminders.mockRejectedValueOnce(new Error("synthetic"));
     mocks.sendDueClubDraftReminders.mockRejectedValueOnce(new Error("synthetic"));
     mocks.sendDueClubCalendarReminders.mockRejectedValueOnce(new Error("synthetic"));
+    mocks.sendDueHeldSignupNotices.mockRejectedValueOnce(new Error("synthetic"));
     mocks.runHealthSnapshotSweep.mockRejectedValueOnce(new Error("synthetic"));
     mocks.pruneAlertFeed.mockRejectedValueOnce(new Error("synthetic"));
     mocks.pruneExpiredCommunityContent.mockResolvedValueOnce({ removedPosts: 5 });
