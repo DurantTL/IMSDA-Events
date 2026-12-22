@@ -21,6 +21,8 @@ export type EventDeletionCounts = {
   /** Data import runs recorded against the event. */
   imports: number;
   merchandiseOrders: number;
+  /** Day pass orders (#1706), paid or not. They hold a buyer's name and email and may record money taken, so any one blocks. */
+  dayPassOrders: number;
   /** Club-entered registration drafts (guests, responses, honor selections, roster ages). */
   clubRegistrationDrafts: number;
   /**
@@ -86,6 +88,7 @@ export function eventDeletionBlockers(counts: EventDeletionCounts) {
   if (counts.informationFormResponses > 0) blockers.push(plural(counts.informationFormResponses, "information form response"));
   if (counts.imports > 0) blockers.push(plural(counts.imports, "import run"));
   if (counts.merchandiseOrders > 0) blockers.push(plural(counts.merchandiseOrders, "merchandise order"));
+  if (counts.dayPassOrders > 0) blockers.push(plural(counts.dayPassOrders, "day pass order"));
   if (counts.clubRegistrationDrafts > 0) blockers.push(plural(counts.clubRegistrationDrafts, "club registration draft"));
   if (counts.staffRegistrationDrafts > 0) blockers.push(plural(counts.staffRegistrationDrafts, "unfinished phone or paper registration"));
   if (counts.visitingClubRequests > 0) blockers.push(plural(counts.visitingClubRequests, "visiting club request"));

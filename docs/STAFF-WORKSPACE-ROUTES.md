@@ -156,6 +156,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/more/constituency-session/churches` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/constituency-session/churches/page.tsx` |
 | `/more/constituency-session/quorum` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/constituency-session/quorum/page.tsx` |
 | `/more/constituency-session/submissions` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/constituency-session/submissions/page.tsx` |
+| `/more/day-passes` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/day-passes/page.tsx` |
 | `/more/debrief` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/debrief/page.tsx` |
 | `/more/emergency-plan` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/emergency-plan/page.tsx` |
 | `/more/emergency-plan/print` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/emergency-plan/print/page.tsx` |

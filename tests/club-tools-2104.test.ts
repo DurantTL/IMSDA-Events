@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     clubScoringItem: { count: vi.fn() },
     clubUnitScore: { findMany: vi.fn() },
     clubDocument: { aggregate: vi.fn() },
+    clubQuiz: { count: vi.fn() },
   },
   health: vi.fn(),
 }));
@@ -142,12 +143,13 @@ describe("the page's data", () => {
     mocks.prisma.clubScoringItem.count.mockResolvedValue(3);
     mocks.prisma.clubUnitScore.findMany.mockResolvedValue([{ meetingNoteId: "n1" }, { meetingNoteId: "n2" }]);
     mocks.prisma.clubDocument.aggregate.mockResolvedValue({ _count: { _all: 2 }, _sum: { byteSize: 3 * 1024 * 1024 } });
+    mocks.prisma.clubQuiz.count.mockResolvedValue(3);
     mocks.prisma.masterGuideCandidate.count.mockResolvedValueOnce(2).mockResolvedValueOnce(1);
     mocks.health.mockResolvedValue({ counts: { flagged: 2, people: 9 }, notChecked: [] });
   });
 
   it("gives a director a tile and status for each turned-on feature, and the rest as available", async () => {
-    mocks.enabled = ["club-calendar", "club-units", "club-messages", "completion-certificates", "master-guide-tracking", "roster-health-flags", "club-equipment", "club-unit-scoring", "club-documents"];
+    mocks.enabled = ["club-calendar", "club-units", "club-messages", "completion-certificates", "master-guide-tracking", "roster-health-flags", "club-equipment", "club-unit-scoring", "club-documents", "club-quizzes"];
     const view = await loadClubTools("club-1", director);
     const status = Object.fromEntries(view.on.map((tile) => [tile.key, tile.status]));
     expect(status["club-calendar"]).toBe("Next: Meeting on Dec 12, 2026");
@@ -159,6 +161,7 @@ describe("the page's data", () => {
     expect(status["club-equipment"]).toBe("5 items, 1 overdue");
     expect(status["club-unit-scoring"]).toBe("3 scoring items, 2 meetings scored this year");
     expect(status["club-documents"]).toBe("2 files, 3 MB used");
+    expect(status["club-quizzes"]).toBe("3 quizzes");
     expect(view.available.sort()).toEqual((["card-payments", "club-ledger", "fill-in-letters", "requirement-tracking", "roster-charts", "staff-training-records"] as ClubOptionalFeatureKey[]).sort());
   });
 

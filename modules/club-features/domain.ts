@@ -9,7 +9,7 @@
 
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
-export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments", "club-ledger", "requirement-tracking", "club-equipment", "club-unit-scoring", "club-documents"] as const;
+export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments", "club-ledger", "requirement-tracking", "club-equipment", "club-unit-scoring", "club-documents", "club-quizzes"] as const;
 export type ClubOptionalFeatureKey = (typeof CLUB_OPTIONAL_FEATURE_KEYS)[number];
 
 /** One line for each switch on Club settings. The full explanation is `description`, shown on the Club tools tile. */
@@ -29,6 +29,7 @@ export const clubSwitchLines: Record<ClubOptionalFeatureKey, string> = {
   "club-equipment": "What the club owns, who has borrowed it and what is overdue.",
   "club-unit-scoring": "Score units at meetings and see unit totals and rankings.",
   "club-documents": "Keep your club's bylaws, budgets and plans as files.",
+  "club-quizzes": "Write multiple-choice quizzes and practice them. Practice scores are not saved.",
 };
 
 export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { title: string; description: string }> = {
@@ -87,6 +88,10 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   "club-documents": {
     title: "Club documents",
     description: "Lets your director and deputy upload, download and delete your club's own files (bylaws, budgets, plans) as PDF, PNG, JPEG or WebP, up to 10 MB each and 100 MB in all. Files are kept until you delete them. Only your director and deputy, or conference staff acting as your director, can see them: no other club, registrar, reporter or Area Coordinator can. Every upload, download and delete is recorded, without the file's contents. Don't upload medical or children's records. It adds a Documents page to your club.",
+  },
+  "club-quizzes": {
+    title: "Quizzes",
+    description: "Lets your director and deputy write multiple-choice quizzes in your club's own words, with an optional time limit, and practice them from the signed-in club pages. A practice run is scored automatically and shown at the end. It is practice only: no score, answer or name is saved, nothing counts toward the Pathfinder Bible Experience (PBE) or any result, and nobody outside your club can see your quizzes. There are no links to share and no child logins. It adds a Quizzes page to your club.",
   },
   "staff-training-records": {
     title: "Staff training records",

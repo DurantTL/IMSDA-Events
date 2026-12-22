@@ -33,7 +33,7 @@ export default async function WalletPassesPage({ searchParams }: { searchParams:
           <p>This event: <strong>{enabled ? "On" : "Off"}</strong></p>
           <p>Apple Wallet: <strong>{ready.includes("APPLE") ? "Ready" : "Not set up"}</strong></p>
           <p>Google Wallet: <strong>{ready.includes("GOOGLE") ? "Ready" : "Not set up"}</strong></p>
-          {!enabled && <p>A system administrator turns it on under <Link className="text-button" href={`/more/features?event=${encodeURIComponent(event.slug)}`}>Event features</Link>.</p>}
+          {!enabled && <p>A system administrator turns it on under <Link className="text-button" href={`/more/features?event=${encodeURIComponent(event.id)}`}>Event features</Link>.</p>}
           {user.globalRole === "SYSTEM_ADMIN" && <p><Link className="text-button" href="/admin/settings?tab=alerts">Add or change the wallet accounts</Link></p>}
         </div>
       </section>

@@ -45,6 +45,9 @@ jobs:
   help-walkthroughs:
     name: Help walkthroughs (real browser)
     runs-on: ubuntu-latest
+    concurrency:
+      group: pr-lane-walkthroughs
+      queue: max
     timeout-minutes: 40
     services:
       postgres:

@@ -357,6 +357,11 @@ const pages: PageSpec[] = [
   { ...club("unit-scoring", "/unit-scoring"), expectText: /Unit scoring/ },
   // Optional club documents (#1708): switched on for the club by this script's seed.
   { ...club("documents", "/documents"), expectText: /Club documents/ },
+  // Optional club quizzes (#1702): switched on for the club, with one synthetic quiz, by this script's seed.
+  { ...club("quizzes", "/quizzes"), expectText: /Quizzes/ },
+  { ...club("quiz-new", "/quizzes/new"), expectText: /New quiz/ },
+  { ...club("quiz-edit", `/quizzes/${P}_quiz`), expectText: /Edit quiz/ },
+  { ...club("quiz-practice", `/quizzes/${P}_quiz/practice`), expectText: /Practice/ },
   // Club tools (#2104): the units switch above is on for this club, so the tab has a tile; a registrar sees the tab only for features that role can open.
   { ...club("tools", "/tools"), expectText: /Club tools/ },
   clubRole("registrar", "tools", "/tools", /Club tools/),
@@ -477,6 +482,9 @@ const pages: PageSpec[] = [
   staff("issued-assets-checkout", `/check-in/assets?attendee=${P}_reg_attendee_3_0`),
   staff("issued-assets-closeout", "/more/issued-assets/closeout"),
   staff("merchandise", "/more/merchandise"),
+  // Day passes (#1706): the staff page with a pass, a held order and a paid order, and the public order page.
+  { ...staff("day-passes", "/more/day-passes"), expectText: /Hold time/ },
+  { name: "public-day-passes", path: "/events/womens-retreat-2026/day-passes", role: "visitor", expectText: /Day passes for/ },
   // The optional Camp store (#94): the items table with its stock actions (switched on in seedCampStore).
   { ...staff("camp-store", `/more/camp-store?event=${clubEventId}`, "system-admin"), expectText: /Camp store/ },
   staff("kitchen-report", "/more/kitchen-report"),
@@ -1929,6 +1937,43 @@ async function seedEmergencyPlan(prisma: PrismaClient) {
  * long name and church, one alternate standing in for another) so the list, filters and edit form render real content. The delegate rows and the module row
  * are the audit's own; the end of the run removes them whether or not MOBILE_LAYOUT_CLEANUP is set.
  */
+/**
+ * Day passes (#1706): turns the module on for the audit's event with a hold time, two passes (one with a long name) and two
+ * orders (one unpaid and held, one paid), so the staff page and the public order page render real content. The rows and the
+ * module row are the audit's own; the end of the run removes them whether or not MOBILE_LAYOUT_CLEANUP is set.
+ */
+let dayPassModuleCreated = false;
+async function seedDayPasses(prisma: PrismaClient) {
+  if (!(await prisma.eventModule.findUnique({ where: { eventId_moduleKey: { eventId, moduleKey: "day-passes" } }, select: { id: true } }))) {
+    await prisma.eventModule.create({ data: { eventId, moduleKey: "day-passes" } });
+    dayPassModuleCreated = true;
+  }
+  await prisma.dayPassSettings.upsert({ where: { eventId }, create: { eventId, holdMinutes: 45, maxUnpaidPerEmail: 6 }, update: {} });
+  const validOn = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+  validOn.setUTCHours(0, 0, 0, 0);
+  const types = [
+    { id: `${P}_daypass_1`, name: "Saturday day pass", priceCents: 1500, quantityLimit: 40, unpaidHoldLimit: 20 },
+    { id: `${P}_daypass_2`, name: "Sabbath afternoon and evening program day pass for visiting families and friends", priceCents: 2000, quantityLimit: 6, unpaidHoldLimit: 3 },
+  ];
+  for (const type of types) await prisma.dayPassType.upsert({ where: { id: type.id }, create: { ...type, eventId, validOn }, update: {} });
+  const line = (index: number, quantity: number) => ({ eventId, typeId: types[index]!.id, nameSnapshot: types[index]!.name, validOnSnapshot: validOn, unitPriceCentsSnapshot: types[index]!.priceCents, quantity, lineTotalCents: types[index]!.priceCents * quantity });
+  const orders = [
+    { id: `${P}_daypassorder_1`, code: "DP-AUDIT1", name: "Pat Sample", status: "PENDING" as const, hold: new Date(Date.now() + 40 * 60_000), index: 0, quantity: 3 },
+    { id: `${P}_daypassorder_2`, code: "DP-AUDIT2", name: "Jordan Placeholder-Longname Example", status: "PAID" as const, hold: new Date(Date.now() - 60 * 60_000), index: 1, quantity: 2 },
+    { id: `${P}_daypassorder_3`, code: "DP-AUDIT3", name: null, status: "CANCELLED" as const, hold: new Date(Date.now() - 2 * 60 * 60_000), index: 0, quantity: 1 },
+  ];
+  for (const order of orders) {
+    if (await prisma.dayPassOrder.findUnique({ where: { id: order.id }, select: { id: true } })) continue;
+    await prisma.dayPassOrder.create({ data: {
+      id: order.id, eventId, confirmationCode: order.code, buyerName: order.name, buyerEmail: order.name ? `${order.id.toLowerCase()}@example.test` : null, status: order.status,
+      ...(order.name ? {} : { buyerClearedAt: new Date() }),
+      totalCents: types[order.index]!.priceCents * order.quantity, holdExpiresAt: order.hold, clientRequestId: `${order.id}_request`, requestFingerprint: "audit",
+      ...(order.status === "PAID" ? { paymentMethod: "CASH" as const, paidAt: new Date() } : {}),
+      lines: { create: [line(order.index, order.quantity)] },
+    } });
+  }
+}
+
 let constituencyModuleCreated = false;
 async function seedConstituencyDelegates(prisma: PrismaClient) {
   if (!(await prisma.eventModule.findUnique({ where: { eventId_moduleKey: { eventId, moduleKey: "constituency-session" } }, select: { id: true } }))) {
@@ -2012,6 +2057,7 @@ async function cleanupSynthetic(prisma: PrismaClient) {
   await prisma.clubDocument.deleteMany({ where: orgs });
   await prisma.clubEquipmentLoan.deleteMany({ where: orgs });
   await prisma.clubEquipmentItem.deleteMany({ where: orgs });
+  await prisma.clubQuiz.deleteMany({ where: orgs });
   await prisma.clubLedgerEntry.deleteMany({ where: orgs });
   await prisma.clubCalendarItem.deleteMany({ where: orgs });
   await prisma.clubCharge.deleteMany({ where: orgs });
@@ -2388,6 +2434,23 @@ async function seedSynthetic(prisma: PrismaClient) {
     update: {},
     create: { id: `${P}_club_document`, organizationId: clubA, displayName: "Synthetic club bylaws.pdf", contentType: "application/pdf", byteSize: 123456, checksum: "0".repeat(64), storageKey: `club-documents/${clubA}/${P}-synthetic.pdf` },
   });
+  // #1702: quizzes are switched on for the audit club with one synthetic quiz of two made-up questions (undone in cleanupSynthetic).
+  await prisma.clubOptionalFeature.upsert({
+    where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-quizzes" } },
+    update: {},
+    create: { organizationId: clubA, featureKey: "club-quizzes" },
+  });
+  await prisma.clubQuiz.upsert({
+    where: { id: `${P}_quiz` },
+    update: {},
+    create: {
+      id: `${P}_quiz`, organizationId: clubA, title: "Synthetic practice quiz", timeLimitMinutes: 10,
+      questions: { create: [
+        { id: `${P}_quiz_q1`, position: 0, prompt: "Synthetic question one: which colour is the sky on a clear day?", choices: ["Blue", "Green", "Red"], correctIndex: 0 },
+        { id: `${P}_quiz_q2`, position: 1, prompt: "Synthetic question two: how many days are in a week?", choices: ["Five", "Seven", "Nine", "Eleven"], correctIndex: 1 },
+      ] },
+    },
+  });
   // #1693: the club ledger is switched on for the audit club (undone in cleanupSynthetic).
   await prisma.clubOptionalFeature.upsert({
     where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-ledger" } },
@@ -2560,6 +2623,7 @@ async function seedSynthetic(prisma: PrismaClient) {
   await seedLauncherModule(prisma);
   await seedEmergencyPlan(prisma);
   await seedConstituencyDelegates(prisma);
+  await seedDayPasses(prisma);
   await seedHubContent(prisma);
   await seedIssuedAssets(prisma);
   await seedKitchenCounts(prisma);
@@ -5683,6 +5747,13 @@ async function main() {
     if (constituencyModuleCreated) {
       await prisma.eventModule.deleteMany({ where: { eventId, moduleKey: "constituency-session" } }).catch((error: Error) => console.error(`Could not remove the synthetic constituency session module row: ${error.message}`));
       await prisma.auditLog.deleteMany({ where: { eventId, action: { startsWith: "EVENT_MODULE_" }, entityId: "constituency-session" } }).catch(() => undefined);
+    }
+    await prisma.dayPassOrder.deleteMany({ where: { id: { startsWith: `${P}_daypassorder_` } } }).catch((error: Error) => console.error(`Could not remove the synthetic day pass orders: ${error.message}`));
+    await prisma.dayPassType.deleteMany({ where: { id: { startsWith: `${P}_daypass_` } } }).catch((error: Error) => console.error(`Could not remove the synthetic day passes: ${error.message}`));
+    if (dayPassModuleCreated) {
+      await prisma.dayPassSettings.deleteMany({ where: { eventId } }).catch((error: Error) => console.error(`Could not remove the synthetic day pass settings: ${error.message}`));
+      await prisma.eventModule.deleteMany({ where: { eventId, moduleKey: "day-passes" } }).catch((error: Error) => console.error(`Could not remove the synthetic day pass module row: ${error.message}`));
+      await prisma.auditLog.deleteMany({ where: { eventId, action: { startsWith: "EVENT_MODULE_" }, entityId: "day-passes" } }).catch(() => undefined);
     }
     if (emergencyPlanCreated) {
       await prisma.emergencyPlan.deleteMany({ where: { eventId } }).catch((error: Error) => console.error(`Could not remove the synthetic emergency plan: ${error.message}`));
