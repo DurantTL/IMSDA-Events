@@ -1,0 +1,174 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import styles from "@/components/club-honors-grid-preview.module.css";
+import { HonorCombobox, type HonorComboboxOption } from "@/components/honor-combobox";
+import { SubmitButton } from "@/components/submit-button";
+import { summarizeHonorsGrid, type GridPreview, type GridRosterMember } from "@/modules/honors/grid-import-domain";
+
+type Result = { preview: GridPreview; members: GridRosterMember[] };
+
+const count = (value: number, one: string, many: string) => `${value} ${value === 1 ? one : many}`;
+
+/**
+ * Upload an honors grid and see how its names and honors match the roster and
+ * the catalog. The director can settle anything not matched exactly. This page
+ * never saves a record.
+ */
+export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organizationId: string; honorOptions: HonorComboboxOption[] }) {
+  const [result, setResult] = useState<Result | null>(null);
+  const [personChoices, setPersonChoices] = useState<Record<string, string>>({});
+  const [honorChoices, setHonorChoices] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const honorNames = useMemo(() => new Map(honorOptions.map((honor) => [honor.id, honor.name])), [honorOptions]);
+  const members = useMemo(
+    () => [...(result?.members ?? [])].sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName)),
+    [result],
+  );
+  const memberNames = useMemo(() => new Map(members.map((member) => [member.memberId, `${member.firstName} ${member.lastName}`])), [members]);
+  const summary = result
+    ? summarizeHonorsGrid(result.preview, { people: personChoices, honors: honorChoices }, result.members)
+    : null;
+
+  async function check(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const body = new FormData(event.currentTarget);
+    setBusy(true);
+    setError("");
+    setResult(null);
+    setPersonChoices({});
+    setHonorChoices({});
+    try {
+      const response = await fetch(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/honors/import-preview`, { method: "POST", body });
+      const answer = await response.json().catch(() => ({})) as Partial<Result> & { message?: string };
+      if (!response.ok || !answer.preview || !answer.members) throw new Error(answer.message ?? "The spreadsheet could not be checked.");
+      setResult({ preview: answer.preview, members: answer.members });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The spreadsheet could not be checked.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const unmatchedHonors = result?.preview.honors.filter((honor) => !honor.honorId) ?? [];
+  const unmatchedPeople = result?.preview.people.filter((person) => !person.memberId) ?? [];
+  const matchedHonors = result?.preview.honors.filter((honor) => honor.honorId) ?? [];
+  const matchedPeople = result?.preview.people.filter((person) => person.memberId) ?? [];
+  const skippedTabs = result?.preview.sheets.filter((sheet) => !sheet.read) ?? [];
+
+  return (
+    <div className="club-roster-stack">
+      <section className="public-manage-card" aria-labelledby="honors-grid-heading">
+        <p><Link className="secondary-button" href={`/account/clubs/${encodeURIComponent(organizationId)}/honors`}>Back to Honors</Link></p>
+        <h2 id="honors-grid-heading">Check an honors spreadsheet</h2>
+        <p>
+          Upload an Excel or CSV grid with names down one side, honors across the top, and an X where someone has the honor.
+          This only shows what would match. Nothing is saved.
+        </p>
+        <form className={styles.upload} onSubmit={check}>
+          <label>
+            Spreadsheet (.xlsx or .csv, up to 2 MB)
+            <input accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" name="file" required type="file" />
+          </label>
+          <SubmitButton label="Check spreadsheet" submitting={busy} submittingLabel="Checking…" />
+        </form>
+        {error && <div className="inline-notice error" role="alert">{error}</div>}
+      </section>
+
+      {result && summary && (
+        <>
+          <section className="public-manage-card" aria-labelledby="honors-grid-summary">
+            <h2 id="honors-grid-summary">What the spreadsheet holds</h2>
+            <div role="status">
+              <p>{count(result.preview.people.length, "person", "people")}, {count(result.preview.honors.length, "honor", "honors")} and {count(summary.totalMarks, "mark", "marks")}.</p>
+              <ul>
+                <li>{count(summary.newRecords, "new honor record", "new honor records")}</li>
+                <li>{summary.alreadyCompleted} already completed</li>
+                <li>{summary.inProgress} marked in progress now</li>
+                <li>{summary.notIncluded} left out until the name or honor is matched</li>
+              </ul>
+            </div>
+            {skippedTabs.length > 0 && <p>No honors grid was found on: <span translate="no">{skippedTabs.map((sheet) => sheet.name).join(", ")}</span>.</p>}
+            {result.preview.otherValues.length > 0 && (
+              <p>These cells are not an X, so they are not counted: <span translate="no">{result.preview.otherValues.join(", ")}</span>.</p>
+            )}
+          </section>
+
+          {unmatchedHonors.length > 0 && (
+            <section className="public-manage-card" aria-labelledby="honors-grid-honors">
+              <h2 id="honors-grid-honors">Honors to match ({unmatchedHonors.length})</h2>
+              <p>Pick the honor each column means, or leave it blank to leave it out. Likely choices are listed first.</p>
+              <ul className={styles.list}>
+                {unmatchedHonors.map((honor) => (
+                  <li className={styles.item} key={honor.key}>
+                    <strong translate="no">{honor.label}</strong>
+                    <HonorCombobox
+                      allLabel="Leave it out"
+                      label={`Honor for ${honor.label}`}
+                      onChange={(value) => setHonorChoices((previous) => ({ ...previous, [honor.key]: value }))}
+                      options={[
+                        ...honorOptions.filter((option) => honor.suggestions.includes(option.id)),
+                        ...honorOptions.filter((option) => !honor.suggestions.includes(option.id)),
+                      ]}
+                      value={honorChoices[honor.key] ?? ""}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {unmatchedPeople.length > 0 && (
+            <section className="public-manage-card" aria-labelledby="honors-grid-people">
+              <h2 id="honors-grid-people">Names to match ({unmatchedPeople.length})</h2>
+              <p>Only people already on this year&apos;s roster can be chosen. Nobody is added from a spreadsheet.</p>
+              <ul className={styles.list}>
+                {unmatchedPeople.map((person) => (
+                  <li className={styles.item} key={person.key}>
+                    <strong translate="no">{person.label}</strong>
+                    <select
+                      aria-label={`Roster member for ${person.label}`}
+                      onChange={(event) => setPersonChoices((previous) => ({ ...previous, [person.key]: event.target.value }))}
+                      value={personChoices[person.key] ?? ""}
+                    >
+                      <option value="">Leave this person out</option>
+                      {person.suggestions.length > 0 && (
+                        <optgroup label="Likely">
+                          {person.suggestions.map((id) => <option key={id} value={id}>{memberNames.get(id)}</option>)}
+                        </optgroup>
+                      )}
+                      <optgroup label="Roster">
+                        {members.filter((member) => !person.suggestions.includes(member.memberId)).map((member) => (
+                          <option key={member.memberId} value={member.memberId}>{memberNames.get(member.memberId)}</option>
+                        ))}
+                      </optgroup>
+                    </select>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section className="public-manage-card" aria-labelledby="honors-grid-matched">
+            <h2 id="honors-grid-matched">Matched automatically</h2>
+            <details className={styles.matched}>
+              <summary>{count(matchedHonors.length, "honor", "honors")}</summary>
+              <ul>
+                {matchedHonors.map((honor) => <li key={honor.key} translate="no">{honor.label}: {honorNames.get(honor.honorId!)}</li>)}
+              </ul>
+            </details>
+            <details className={styles.matched}>
+              <summary>{count(matchedPeople.length, "person", "people")}</summary>
+              <ul>
+                {matchedPeople.map((person) => <li key={person.key} translate="no">{person.label}: {memberNames.get(person.memberId!)}</li>)}
+              </ul>
+            </details>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
