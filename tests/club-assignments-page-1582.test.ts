@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({ resolveClubOversight: vi.fn(), listClubAssignm
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/club-rosters/event-oversight", () => ({ resolveClubOversight: mocks.resolveClubOversight }));
 vi.mock("@/modules/club-registrations/assignments-repository", () => ({ listClubAssignments: mocks.listClubAssignments }));
+vi.mock("@/modules/parent-signups/review", () => ({ listStaffSubmissions: async () => ({ items: [], multipleTeams: false, teamsByClub: {} }) }));
+vi.mock("@/components/parent-signup-queue", () => ({ ParentSignupQueue: () => null }));
 vi.mock("@/components/club-assignments-workspace", () => ({ ClubAssignmentsWorkspace: () => null }));
 vi.mock("@/components/event-clubs-views-strip", () => ({ EventClubsViewsStrip: () => null }));
 vi.mock("@/components/access-restricted", () => ({ AccessRestricted: () => null }));

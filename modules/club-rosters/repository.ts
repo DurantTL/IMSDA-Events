@@ -276,6 +276,31 @@ export async function listRosterDuplicates(organizationId: string, clubYear: str
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
+/**
+ * Roster people a parent's sign-up may be about (#485): the same name, whatever the birth date. `exact` marks a birth
+ * date match, the roster's own duplicate rule. A date that is locked counts as no match.
+ */
+export async function findRosterNameMatches(organizationId: string, clubYear: string, firstName: string, lastName: string, birthDate: string) {
+  const members = await getPrisma().clubRosterMember.findMany({
+    where: { organizationId, clubYear, status: { not: "REMOVED" } },
+    select: memberSelect,
+  });
+  return matchRosterNames(members, firstName, lastName, birthDate);
+}
+
+/** The same matching over rows a caller has already read, so a list of sign-ups reads the roster once. */
+export function matchRosterNames(
+  members: ReadonlyArray<{ id: string; sealedBirthDate: string | null; person: { firstName: string; lastName: string } | null }>,
+  firstName: string,
+  lastName: string,
+  birthDate: string,
+) {
+  const key = nameKey(firstName, lastName);
+  return members
+    .filter((member) => member.person && nameKey(member.person.firstName, member.person.lastName) === key)
+    .map((member) => ({ id: member.id, exact: member.sealedBirthDate ? openBirthDateOrNull(member.sealedBirthDate) === birthDate : false }));
+}
+
 export type RosterAddOptions = {
   /** "YMMS": brought over from YMMS (#842); kept apart from "IMPORT", which "move import to another year" moves. */
   source?: "DIRECTOR" | "REGISTRATION" | "YMMS";
@@ -572,6 +597,9 @@ export async function eraseRosterRow(tx: Prisma.TransactionClient, memberId: str
     where: { status: "OPEN", ...(samePerson ? { OR: [sameRow, samePerson] } : sameRow) },
     data: { status: "REVOKED", revokedAt: now, tokenHash: null },
   });
+  // A parent's sign-up or completion invitation about this person (#485), with its private links, goes with them.
+  await tx.clubParentInvitation.deleteMany({ where: samePerson ? { OR: [sameRow, samePerson] } : sameRow });
+  await tx.clubParentSubmission.deleteMany({ where: samePerson ? { OR: [sameRow, samePerson] } : sameRow });
   // The person leaves any unit and any counselor, captain or scribe label (#1690).
   await tx.clubUnit.updateMany({ where: { counselorMemberId: memberId }, data: { counselorMemberId: null } });
   await tx.clubUnit.updateMany({ where: { captainMemberId: memberId }, data: { captainMemberId: null } });
@@ -724,6 +752,9 @@ async function removeRosterMemberRow(organizationId: string, memberId: string, a
               externalIdentities: true,
               notes: true,
               attendeeAccountLinks: true,
+              // Attendee event tools (#87): shared cards and networking profiles belong to the Person.
+              exhibitorLeads: true,
+              networkingProfiles: true,
               userLinks: true,
               clubRosterMemberships: true,
               // Other clubs' class completions keep the Person (#566): the
@@ -762,9 +793,11 @@ async function removeRosterMemberRow(organizationId: string, memberId: string, a
       const openElsewhere = await tx.clubOrderNeed.count({ where: { personId: member.personId, status: "NEEDED" } });
       // One-to-one, so it cannot be part of `_count`.
       const anonymizationRecords = await tx.personAnonymization.count({ where: { personId: member.personId } });
+      // Holds a Person id with no foreign key (#87).
+      const networkingReports = await tx.networkingReport.count({ where: { reportedPersonId: member.personId } });
       if (person) {
         const { heldRegistrations, registrationEvents, healthSnapshots, ...others } = person._count;
-        const otherUses = Object.values(others).reduce((sum, count) => sum + count, 0) + openElsewhere + anonymizationRecords;
+        const otherUses = Object.values(others).reduce((sum, count) => sum + count, 0) + openElsewhere + anonymizationRecords + networkingReports;
         const sealedCopies = healthSnapshots ?? 0;
         if (otherUses === 0 && heldRegistrations === 0 && registrationEvents === 0 && orderedNeeds === 0 && sealedCopies === 0) {
           await blankTransferText(tx, member.personId);

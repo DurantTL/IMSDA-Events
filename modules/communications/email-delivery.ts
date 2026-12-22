@@ -40,6 +40,7 @@ import {
   appendEmailPlainTextFooter,
   emailIsClubLinked,
   emailIsClubEmail,
+  CLUB_CALENDAR_FAMILY_WHY_LINE,
   CLUB_CALENDAR_STAFF_WHY_LINE,
   emailLayoutContent,
   plainTextToEmailBodyHtml,
@@ -65,6 +66,7 @@ import {
   prepareClubMadeFormLinkBodyForDelivery,
   retireClubMadeFormLinkForMessage,
 } from "@/modules/club-made-forms/link-email";
+import { PARENT_SIGNUP_RECEIVED_TEMPLATE_KEY, prepareParentStatusLinkBodyForDelivery } from "@/modules/parent-signups/email";
 import {
   STAFF_DRAFT_LINK_TEMPLATE_KEY,
   prepareStaffDraftLinkBodyForDelivery,
@@ -786,6 +788,11 @@ async function skipIfYouthConsentRemoved(prisma: DeliveryPrisma, message: Claime
 /** A club calendar reminder queued for a registrar or reporter (#1999); only the server writes this metadata. */
 function isStaffCalendarReminder(metadata: unknown) {
   return !!metadata && typeof metadata === "object" && !Array.isArray(metadata) && (metadata as Record<string, unknown>).staffRecipient === true;
+}
+
+/** A club calendar reminder queued for a parent or guardian (#1999); only the server writes this metadata. */
+function isFamilyCalendarReminder(metadata: unknown) {
+  return !!metadata && typeof metadata === "object" && !Array.isArray(metadata) && (metadata as Record<string, unknown>).familyRecipient === true;
 }
 
 function announcementIdOf(metadata: unknown) {
@@ -1754,7 +1761,7 @@ async function runDeliveryLoop(
         recipientEmail: message.recipientEmail,
         replyToEmail: message.replyToEmailSnapshot,
         eventScoped: message.eventId !== null,
-        whyLineOverride: message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY && isStaffCalendarReminder(message.metadata) ? CLUB_CALENDAR_STAFF_WHY_LINE : null,
+        whyLineOverride: message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY ? (isFamilyCalendarReminder(message.metadata) ? CLUB_CALENDAR_FAMILY_WHY_LINE : isStaffCalendarReminder(message.metadata) ? CLUB_CALENDAR_STAFF_WHY_LINE : null) : null,
       });
       // Only a row with an HTML snapshot is flattened; a pre-HTML text-only row goes out word for word. Every text part
       // ends with the same footer block as the HTML (#1443), continuing the unsubscribe block when there is one.
@@ -1993,6 +2000,10 @@ async function prepareAccountEmailBody(
       now: input.now,
     });
   }
+  // A parent sign-up's private status link (#485): the token is minted here, at delivery.
+  if (input.templateKey === PARENT_SIGNUP_RECEIVED_TEMPLATE_KEY) {
+    return prepareParentStatusLinkBodyForDelivery({ messageId: input.messageId, bodyText: input.bodyText });
+  }
   // A Health Record private link (#611): the token is minted here, at delivery.
   if (input.templateKey === HEALTH_RECORD_LINK_TEMPLATE_KEY) {
     return prepareHealthRecordLinkBodyForDelivery({
@@ -2036,6 +2047,10 @@ async function prepareAccountEmailBody(
   }
   // Club-made form reply alert (#2099): the form's name, the club and a sign-in link; no sentinel, never rewrite anything in it.
   if (input.templateKey === "CLUB_MADE_FORM_REPLY") {
+    return { bodyText: input.bodyText };
+  }
+  // Parent sign-up not approved, and the held sign-ups notice (#485): no sentinel; never rewrite anything in it.
+  if (input.templateKey === "PARENT_SIGNUP_DECLINED" || input.templateKey === "PARENT_SIGNUPS_HELD") {
     return { bodyText: input.bodyText };
   }
   // Baptism follow-up notice (#1680): names, the club, the event and its dates only, no sentinel; never rewrite anything in it.

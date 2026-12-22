@@ -18,6 +18,7 @@ import {
   ListChecks,
   Mail,
   Megaphone,
+  Images,
   MessagesSquare,
   Package,
   MoreHorizontal,
@@ -44,6 +45,7 @@ import {
   Wrench,
   CreditCard,
   Download,
+  Handshake,
   Video,
 } from "lucide-react";
 import { kitchenCountsPath, type EventPermission } from "@/modules/access/permissions";
@@ -149,7 +151,7 @@ export const staffPageTitles = {
   eventFeatures: "Event features",
   systemManagement: "System management",
   honorsRosters: "Honors Weekend rosters",
-  honorsInstructors: "Honors Weekend instructors",
+  honorsInstructors: "Instructors",
   honors: "Honors Weekend classes",
   honorsSchedule: "Honors Weekend schedule board",
   clubPacket: "Club packet",
@@ -176,6 +178,8 @@ export const staffPageTitles = {
   baptismFollowUp: "Baptism follow-up",
   recognitions: "Recognitions",
   walletPasses: "Wallet passes",
+  exhibitors: "Exhibitors",
+  networking: "Networking",
   constituencySession: "Constituency session",
   onlineSessions: "Online sessions",
   constituencyCheckIn: "Delegate check-in",
@@ -273,6 +277,8 @@ const subpageRules: readonly SubpageRule[] = [
   ["/more/event-staffing", "prefix", staffPageTitles.eventStaffing],
   ["/more/recognitions", "prefix", staffPageTitles.recognitions],
   ["/more/wallet-passes", "prefix", staffPageTitles.walletPasses],
+  ["/more/exhibitors", "prefix", staffPageTitles.exhibitors],
+  ["/more/networking", "prefix", staffPageTitles.networking],
   ["/more/online-sessions", "prefix", staffPageTitles.onlineSessions],
   ["/more/constituency-session/check-in", "exact", staffPageTitles.constituencyCheckIn],
   ["/more/constituency-session/quorum", "exact", staffPageTitles.constituencyQuorum],
@@ -824,6 +830,7 @@ export function buildMoreDirectoryCards({
     { key: "camp-store", group: "content-sales", allowed: has("CONFIGURE_EVENT"), href: `/more/camp-store${eventQuery}`, icon: Store, title: "Camp store", description: "List what the camp store sells and keep count of its stock. No sales or money are recorded.", cta: "Open camp store" },
     { key: "promo-codes", group: "content-sales", allowed: has("MANAGE_FINANCE"), href: `/more/promo-codes${eventQuery}`, icon: TicketPercent, title: "Promo codes", description: "Create bounded registration discounts, schedule dates, and review use limits.", cta: "Manage discounts" },
     { key: "community", group: "content-sales", allowed: has("MANAGE_COMMUNICATIONS"), href: `/community${eventQuery}`, icon: MessagesSquare, title: "Attendee community", description: "Open or pause discussion, review attendee reports, and moderate posts and replies.", cta: "Moderate community" },
+    { key: "event-photos", group: "content-sales", allowed: has("MANAGE_COMMUNICATIONS"), href: `/community${eventQuery}`, icon: Images, title: "Event photos", description: "Approve photos attendees share and decide takedown requests.", cta: "Review photos" },
     { key: "staff", group: "people-access", allowed: has("MANAGE_STAFF"), href: `/staff${eventQuery}`, icon: UserCog, title: "Staff", description: "Add staff and choose what each person can do for this event.", cta: "Manage team" },
     // On a CLUB-audience event (#481), system admins reach the
     // churches-and-clubs directory (the sidebar's "Clubs and churches" link
@@ -859,6 +866,8 @@ export function buildMoreDirectoryCards({
     { key: "debrief", group: "people-access", allowed: clubEvent && (clubOversight || has("MANAGE_FORMS")), href: `/more/debrief${eventQuery}`, icon: ClipboardCheck, title: "Event debrief", description: "Ask the event's staff and the Area Coordinators a few questions the morning after the event, and keep the answers for next year.", cta: "Open event debrief" },
     { key: "baptism-follow-up", group: "people-access", allowed: clubEvent && clubOversight, href: `/more/baptism-follow-up${eventQuery}`, icon: HeartHandshake, title: "Baptism follow-up", description: "Set who is emailed when a club names someone for baptism on its registration, and see which names were passed on.", cta: "Open baptism follow-up" },
     { key: "recognitions", group: "people-access", allowed: clubEvent && has("MANAGE_REGISTRATION"), href: `/more/recognitions${eventQuery}`, icon: Award, title: "Recognitions", description: "Mark who earned a pin, patch or star, undo a mark, and see totals and a hand-out list for each club.", cta: "Open recognitions" },
+    { key: "exhibitors", group: "people-access", allowed: has("CONFIGURE_EVENT"), href: `/more/exhibitors${eventQuery}`, icon: Store, title: "Exhibitors", description: "Add exhibitors, print their booth QR codes and see how many people chose to share their contact card.", cta: "Open exhibitors" },
+    { key: "networking", group: "people-access", allowed: has("CONFIGURE_EVENT"), href: `/more/networking${eventQuery}`, icon: Handshake, title: "Networking", description: "Set meeting spots, handle reports from attendee networking and see counts.", cta: "Open networking" },
     // The constituency session delegate list (#2047): a system administrator only, on any event where the module is on.
     { key: "constituency-session", group: "people-access", allowed: isSystemAdmin, href: `/more/constituency-session${eventQuery}`, icon: Vote, title: "Constituency session", description: "The delegate list for the conference constituency session: import it, search and filter by church, area and type, and add, edit or remove a delegate.", cta: "Open delegates" },
     { key: "wallet-passes", group: "content-sales", allowed: has("CONFIGURE_EVENT"), href: `/more/wallet-passes${eventQuery}`, icon: WalletCards, title: "Wallet passes", description: "An optional Apple Wallet or Google Wallet button beside each ticket. See whether it is ready for this event.", cta: "Open wallet passes" },

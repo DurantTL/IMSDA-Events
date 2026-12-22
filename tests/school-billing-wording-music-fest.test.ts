@@ -19,9 +19,11 @@ import { starterEventTemplates } from "@/modules/event-templates/starters";
 import { calculateRosterLineItems, getFormTemplate, registrationFormDefinitionSchema, type RegistrationFormDefinition } from "@/modules/forms/definition";
 
 /**
- * School-billed wording on the public Music Fest form: the summary and review
- * name the school, not a church, and never call an unpriced roster free. A
- * church-billed control keeps its church wording. Synthetic data only.
+ * School-billed wording: the summary and review name the school, not a church,
+ * and never call an unpriced roster free (Outdoor School, and a Music Fest form
+ * without billing wording of its own). A church-billed control keeps its church
+ * wording. The Music Fest template's own wording is in
+ * music-festival-billing-note.test.ts. Synthetic data only.
  */
 
 /** The words a reader sees, without the markup's class names. */
@@ -31,13 +33,21 @@ const SCHOOL_EVENT = "The school will be billed after the event. No payment is d
 const pricingDate = "2027-01-15";
 
 const musicStarter = starterEventTemplates.find((entry) => entry.starterKey === "music_festival")!;
+// The template carries no prices, so add a by-type fee to keep the school-billed price wording covered.
+const template = structuredClone(getFormTemplate("music_festival")!.definition) as RegistrationFormDefinition;
+template.sections.at(-1)!.fields.push({
+  id: "mf_fee", key: "registration_fee", label: "Music Festival fee", helpText: "", type: "CALCULATED", scope: "ATTENDEE", required: false, options: [],
+  attendeeTypePricesCents: { STUDENT_DORM: 5000, STUDENT_DAY: 4000, TEACHER_SPONSOR: 0 },
+  conditional: { fieldKey: "registrant_group", operator: "EQUALS", value: "Adventist school" },
+});
+const musicDefinition = { ...template, billingNote: undefined };
 const musicFest = withAttendeeTypeOptions(
-  getFormTemplate("music_festival")!.definition,
+  musicDefinition as RegistrationFormDefinition,
   musicStarter.attendeeTypes!.map((type) => ({ ...type, id: type.code })) as never,
 );
 const outdoorSchool = getFormTemplate("outdoor_school")!.definition;
 
-const school = { responsible_organization: "Sample Academy", contact_name: "Pat Teacher", email: "school@example.test", phone: "(515) 555-0100" };
+const school = { registrant_group: "Adventist school", responsible_organization: "Sample Academy", contact_name: "Pat Teacher", email: "school@example.test", phone: "(515) 555-0100" };
 const dorm = { participant_type: "STUDENT_DORM", first_name: "Robin", last_name: "Sample" };
 const day = { participant_type: "STUDENT_DAY", first_name: "Lee", last_name: "Sample" };
 const teacher = { participant_type: "TEACHER_SPONSOR", first_name: "Ada", last_name: "Sponsor" };
@@ -161,7 +171,7 @@ describe("Music Fest order summary and review wording", () => {
   it("uses the same wording on the confirmation's price notice", () => {
     const source = readFileSync("components/public-registration-form.tsx", "utf8");
     expect(source).toContain("priceForBilledOrganization(confirmation.perPerson ??");
-    expect(source).toContain("{!waitlisted && billed.kind !== \"SCHOOL\" && <p className=\"public-registration-review-waitlist\">No payment is due online.</p>}");
+    expect(source).toContain("{!waitlisted && billed.kind === \"CHURCH\" && <p className=\"public-registration-review-waitlist\">No payment is due online.</p>}");
     expect(source).toContain("<ChurchInvoiceNotice terms={shownInvoiceTerms} price={perPerson} billed={billed} className=\"public-registration-summary-lines\" />");
     expect(source).toContain("<ChurchInvoiceNotice terms={shownInvoiceTerms} price={perPerson} billed={billed} className=\"public-registration-review-lines\" />");
   });

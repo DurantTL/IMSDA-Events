@@ -15,6 +15,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { BrandLink } from "@/components/brand-link";
+import { PhotoPermissionPanel } from "@/components/photo-permission-panel";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { accountPromptVisible } from "@/modules/forms/account-prompt";
 import { RegistrationAccountPrompt } from "@/components/registration-account-prompt";
@@ -321,6 +322,8 @@ export default async function PublicManagePage({
 
           {responsibleAdults && <PublicResponsibleAdult token={token} view={responsibleAdults} readOnly={responsibleAdultAccess?.attendeeEditPolicy === "VERIFY_EVERY_EDIT"} />}
 
+          <PhotoPermissionPanel endpoint={`/api/public/manage/${encodeURIComponent(token)}/photo-permission`} />
+
           {view.answerEditing.fields.length > 0 && (
             <section className="public-manage-card">
               <AttendeeRegistrationAnswersForm
@@ -353,7 +356,8 @@ export default async function PublicManagePage({
               <h2>{view.payment.label}</h2>
               <p>{view.payment.detail}</p>
             </div>
-            {view.perPerson && <PerPersonPriceNotice price={view.perPerson} className="public-manage-order-breakdown" />}
+            {/* A form's own billing wording is already the line above; show the price block only when it adds something. */}
+            {view.perPerson && view.perPerson.notice !== view.payment.detail && <PerPersonPriceNotice price={view.perPerson} className="public-manage-order-breakdown" />}
             {view.order && view.order.discountAmountCents > 0 && (
               <div className="public-manage-order-breakdown">
                 <p className="public-registration-eyebrow">Saved order</p>

@@ -15,7 +15,7 @@
  *   item it left behind were recomputed together;
  * - a value sealed under a key that is not loaded is counted as unreadable and
  *   does not stop the run;
- * - every registered sealed column (all 19) has a synthetic row that is sealed under the old key and
+ * - every registered sealed column (all 22) has a synthetic row that is sealed under the old key and
  *   rotated, so a column missing from the rotation fails this script;
  * - rotation keeps each row's `updatedAt`, and a concurrent edit makes a write skip instead of being
  *   rolled back;
@@ -116,6 +116,8 @@ async function cleanup() {
     await tx.attendeeAccountToken.deleteMany({ where: OWN });
     await tx.attendeeStepUpCode.deleteMany({ where: OWN });
     await tx.clubRosterMember.deleteMany({ where: OWN });
+    await tx.clubParentSubmission.deleteMany({ where: OWN });
+    await tx.clubParentIntake.deleteMany({ where: OWN });
     await tx.backgroundCheckEntry.deleteMany({ where: OWN });
     await tx.clubFormSubmission.deleteMany({ where: OWN });
     await tx.clubPaymentConnection.deleteMany({ where: OWN });
@@ -229,6 +231,20 @@ async function main() {
       await tx.clubRosterMember.create({
         data: { id: `${P}roster`, organizationId: `${P}club`, clubYear: "2026-2027", attendeeType: "YOUTH", source: "DIRECTOR", sealedBirthDate: sealBirthDate("2012-05-17") },
       });
+      // Parent sign-up (#485): the link and key as `modules/parent-signups/intake.ts` seals them, and a child's birth date.
+      await tx.clubParentIntake.create({
+        data: {
+          id: `${P}intake`, eventId: `${P}event`, organizationId: `${P}club`,
+          sealedToken: secretBox.sealData("synthetic-parent-link-token", "parent-signup:link"),
+          sealedKey: secretBox.sealData("ABCD2345", "parent-signup:key"),
+        },
+      });
+      await tx.clubParentSubmission.create({
+        data: {
+          id: `${P}parent_sub`, intakeId: `${P}intake`, eventId: `${P}event`, organizationId: `${P}club`, childFirstName: "Sample", childLastName: "Child",
+          sealedBirthDate: sealBirthDate("2015-04-03"), parentName: "Sample Parent", parentEmail: "parent@rotation.example.test", parentPhone: "(515) 555-0100",
+        },
+      });
       await tx.backgroundCheckEntry.create({
         data: {
           id: `${P}bgc`, uploadId: `${P}upload`, line: 1, firstName: "Sample", lastName: "Person", identityKey: `${P}identity`,
@@ -286,6 +302,7 @@ async function main() {
     });
     const feedBefore = await prisma.calendarFeed.findMany({ where: OWN, select: { id: true, updatedAt: true }, orderBy: { id: "asc" } });
     const entryBefore = await prisma.calendarEntry.findUniqueOrThrow({ where: { id: `${P}entry_0` }, select: { updatedAt: true } });
+    const intakeBefore = await prisma.clubParentIntake.findUniqueOrThrow({ where: { id: `${P}intake` }, select: { updatedAt: true } });
     const formBefore = await prisma.clubFormSubmission.findUniqueOrThrow({ where: { id: `${P}form` }, select: { updatedAt: true } });
 
     // The sealed health copy trigger: nothing but rotation's own write gets through.
@@ -334,7 +351,7 @@ async function main() {
 
     // Every registered column has a row that is readable and still on the old key.
     const everyColumn = await scanSealedColumns(store, { batchSize: 2 });
-    assert.equal(everyColumn.length, 19);
+    assert.equal(everyColumn.length, 22);
     for (const scan of everyColumn) assert.ok(scan.older >= 1, `${scan.label} has a synthetic row on the old key`);
 
     const dry = await rotateSealedColumns(store, { apply: false, columns: both, batchSize: 2 });
@@ -419,6 +436,7 @@ async function main() {
       formBefore.updatedAt.getTime(),
       "a form submission's updatedAt is unchanged",
     );
+    assert.equal((await prisma.clubParentIntake.findUniqueOrThrow({ where: { id: `${P}intake` } })).updatedAt.getTime(), intakeBefore.updatedAt.getTime(), "a parent sign-up link's updatedAt is unchanged");
     assert.notEqual((await prisma.healthRecordSnapshotField.findUniqueOrThrow({ where: { id: `${P}sfield` } })).sealedValue, fieldValue);
 
     // With the previous key removed, everything still opens with the new key alone.
@@ -445,7 +463,7 @@ async function main() {
     const { resetDataKeyringForTests, ensureDataKeyLoaded } = await import("../lib/data-key/keyring");
     const dataColumns = SEALED_COLUMNS.filter((entry) => entry.keyring === "data");
     const signInColumns = SEALED_COLUMNS.filter((entry) => entry.keyring === "sign-in");
-    assert.equal(dataColumns.length, 11, "eleven personal-data columns");
+    assert.equal(dataColumns.length, 14, "fourteen personal-data columns");
     const signInBefore = await prisma.userMfaEnrollment.findUniqueOrThrow({ where: { id: `${P}user_mfa` } });
     const stepUpBefore = await prisma.attendeeStepUpCode.findUniqueOrThrow({ where: { id: `${P}step_SIGN_IN` } });
     process.env.DATA_KEY_SOURCE = "dev-env";
@@ -492,6 +510,13 @@ async function main() {
     assert.ok(movedHealth.sealedValue.startsWith("d1.1."), "the sealed health copy moved too");
     const movedBirth = await prisma.clubRosterMember.findUniqueOrThrow({ where: { id: `${P}roster` } });
     assert.equal(secretBox.openData(movedBirth.sealedBirthDate ?? "", "club-roster:birth-date"), "2012-05-17");
+
+    // The parent sign-up values open with the data key under the purposes their module uses.
+    const movedIntake = await prisma.clubParentIntake.findUniqueOrThrow({ where: { id: `${P}intake` } });
+    assert.equal(secretBox.openData(movedIntake.sealedToken ?? "", "parent-signup:link"), "synthetic-parent-link-token");
+    assert.equal(secretBox.openData(movedIntake.sealedKey ?? "", "parent-signup:key"), "ABCD2345");
+    const movedSignup = await prisma.clubParentSubmission.findUniqueOrThrow({ where: { id: `${P}parent_sub` } });
+    assert.equal(secretBox.openData(movedSignup.sealedBirthDate ?? "", "club-roster:birth-date"), "2015-04-03");
 
     const signInAfter = await prisma.userMfaEnrollment.findUniqueOrThrow({ where: { id: `${P}user_mfa` } });
     assert.equal(signInAfter.sealedSecret, signInBefore.sealedSecret, "a sign-in value is untouched");

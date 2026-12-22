@@ -6,6 +6,15 @@ import { formatCents } from "@/modules/payments/format-cents";
 import { AccountComingSoonNotice } from "@/components/account-coming-soon-notice";
 import { isChurchTickMode, normalizeTickCode, personPromoView, ticksToRewrite } from "@/modules/promo-codes/church-tick";
 import { PhoneInput } from "@/components/phone-input";
+import { RosterTable, type RosterTableCell, type RosterTablePasteReport } from "@/components/roster-table";
+import {
+  applyRosterPaste,
+  newRosterRowResponses,
+  rosterTableColumnLabels,
+  rosterTableColumns,
+  rosterTableFields,
+} from "@/modules/forms/roster-table";
+import tableStyles from "@/components/roster-table.module.css";
 import { useConfirm } from "@/components/use-confirm";
 import { usePinAfterScroll } from "@/components/use-pin-after-scroll";
 import { isCodeLikeAnswer } from "@/modules/forms/review-answer-code";
@@ -41,7 +50,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PerPersonPriceNotice } from "@/components/per-person-price-notice";
 import { ChurchInvoiceNotice, ChurchInvoiceReviewFacts } from "@/components/church-invoice-notice";
 import { churchInvoiceTerms, invoiceRecipientName, termsMatchPrice } from "@/modules/club-registrations/church-invoice-terms";
-import { billedOrganization, priceForBilledOrganization } from "@/modules/club-registrations/billed-organization";
+import { billedOrganization, hasShownAmount, priceForBilledOrganization } from "@/modules/club-registrations/billed-organization";
 import { DateGuidance } from "@/components/date-guidance";
 import { PUBLIC_DATE_GUIDANCE, parseTypedDate } from "@/modules/forms/typed-date";
 import { RegistrationAccountPrompt } from "@/components/registration-account-prompt";
@@ -90,6 +99,7 @@ import { signatureFields } from "@/modules/signatures/fields";
 import { TranslateHint } from "@/components/translate-hint";
 import { planAttendeeRemoval, withoutAttendee } from "@/modules/forms/attendee-removal";
 import { RegistrationPasskeyOffer } from "@/components/registration-passkey-offer";
+import { PhotoPermissionPanel } from "@/components/photo-permission-panel";
 import { confirmationEmailHeadline } from "@/modules/forms/confirmation-email-status";
 import { confirmationDetailRows, isTeamConfirmation } from "@/modules/forms/confirmation-details";
 import { hasAddressValue, isPlainAddressObject, type AddressValue } from "@/modules/forms/address";
@@ -348,6 +358,8 @@ export type PublicRegistrationFormProps = {
   disableDrafts?: boolean;
   /** Server decision: offer a passkey on the confirmation (#219). */
   passkeyOffer?: boolean;
+  /** Server decision (#314): the event has Event photos on, so the confirmation may ask the optional parent question. */
+  askPhotoPermission?: boolean;
   /** True when the visitor is signed in as an attendee: the confirmation may offer a reviewed profile update (#1512). */
   attendeeSignedIn?: boolean;
   /**
@@ -581,6 +593,7 @@ export function PublicRegistrationForm({
   topContent,
   disableDrafts = false,
   passkeyOffer = false,
+  askPhotoPermission = false,
   attendeeSignedIn = false,
   club,
   group,
@@ -753,6 +766,16 @@ export function PublicRegistrationForm({
   // auto-height iframe cannot host a fixed full-screen layer): there the active
   // card is inline, like a single attendee on a phone.
   const useSheet = isPhone && !embedded && attendees.length >= 2;
+  // The table (opt-in per form) replaces the cards on wider screens. A club's roster, and a group with per-person
+  // extras, need the cards. Both views edit the same answers, so switching loses nothing.
+  const tableFields = useMemo(
+    () => (club || group?.renderAttendeeExtras ? null : rosterTableFields(definition)),
+    [club, definition, group?.renderAttendeeExtras],
+  );
+  const [preferCards, setPreferCards] = useState(false);
+  // The last paste: what it reported, and the rows before and after it for "Undo paste".
+  const [pasteReport, setPasteReport] = useState<(Omit<RosterTablePasteReport, "canUndo"> & { before: RosterAttendee[]; after: RosterAttendee[]; startCellId?: string }) | null>(null);
+  const pasteCountRef = useRef(0);
   const phoneSheetActive = useSheet && sheetOpen && !confirmation
     && rosterEnabled && roster.maxAttendees > 1
     && attendees.some((attendee) => attendee.clientId === activeAttendeeId);
@@ -1032,6 +1055,8 @@ export function PublicRegistrationForm({
     : null;
   // A school-billed form names the school, not a church, wherever the bill is mentioned. Display only.
   const billed = useMemo(() => billedOrganization(definition, { eventName: event.name }), [definition, event.name]);
+  // A form with its own billing wording and nothing priced (a home school family) talks about the invoice, not a price.
+  const invoiceOnly = deferredOrganizationBilling && billed.kind === "NOTE" && !hasShownAmount(perPerson);
   const displayedPromoCode = activeQuote?.promoCode ?? null;
   const visibleFieldKeys = useMemo(() => {
     const visible = new Set<string>();
@@ -1670,6 +1695,124 @@ export function PublicRegistrationForm({
     window.requestAnimationFrame(() => document.getElementById(`public_attendee_${safeId(clientId)}`)?.focus());
   }
 
+  function addTableRow() {
+    if (!tableFields || attendees.length >= roster.maxAttendees) return;
+    setDraftDirty(true);
+    const clientId = crypto.randomUUID();
+    const nextNumber = attendees.length + 1;
+    setAttendees((current) => [...current, {
+      clientId,
+      responses: newRosterRowResponses(tableFields, current[current.length - 1]) as FormResponses,
+    }]);
+    setIssues([]);
+    setError("");
+    setIdempotencyKey(null);
+    setPasteReport(null);
+    setRosterAnnouncement(`${roster.attendeeLabel} ${nextNumber} added.`);
+    window.requestAnimationFrame(() => document.getElementById(`public_attendee_${safeId(clientId)}`)
+      ?.closest("[data-row]")?.querySelector<HTMLElement>("[data-column] :is(input, select, textarea)")?.focus());
+  }
+
+  function pasteIntoTable(columnKeys: string[][], attendeeIndex: number, key: string, text: string) {
+    if (!tableFields) return;
+    const result = applyRosterPaste<RosterAttendee>({
+      fields: tableFields,
+      columnKeys,
+      isChoiceFull: (field, option, others) => {
+        const limit = field.choiceLimits?.[option];
+        if (getAvailabilityMode(field) !== "CAPACITY" || limit === undefined) return false;
+        const taken = others.filter((responses) => (
+          responses[field.key] === option && isFieldVisible(field, { ...registrationResponses, ...responses })
+        )).length;
+        return (choiceUsage[field.key]?.[option]?.total ?? 0) + taken >= limit;
+      },
+      labels: rosterTableColumnLabels(tableFields),
+      registrationResponses,
+      attendees,
+      startRow: attendeeIndex,
+      startKey: key,
+      text,
+      maxAttendees: roster.maxAttendees,
+      createId: () => crypto.randomUUID(),
+    });
+    if (result.blankPastEnd) {
+      reportRefusedPaste("blank-past-end");
+      return;
+    }
+    setDraftDirty(true);
+    setIdempotencyKey(null);
+    setAttendees(result.attendees);
+    setTouchedAttendeeIds((current) => new Set([...current, ...result.changedIds]));
+    const changed = new Set(result.changedIds);
+    setIssues((current) => current.filter((issue) => {
+      const match = /^attendees\.(\d+)\./.exec(issue.path ?? "");
+      return !match || !changed.has(result.attendees[Number(match[1])]?.clientId ?? "");
+    }));
+    setError("");
+    pasteCountRef.current += 1;
+    const startField = tableFields.find((field) => field.key === key);
+    const startCellId = startField && attendees[attendeeIndex]
+      ? controlId(startField, `attendee_${attendees[attendeeIndex].clientId}`)
+      : undefined;
+    setPasteReport({ ...result, id: pasteCountRef.current, before: attendees, after: result.attendees, startCellId });
+  }
+
+  function reportRefusedPaste(refused: "unclear" | "blank-past-end") {
+    pasteCountRef.current += 1;
+    setPasteReport({
+      id: pasteCountRef.current, refused, added: 0, skipped: [], rowsLeftOut: 0, valuesLeftOut: 0,
+      replaced: 0, removed: 0, typeAdvice: "", before: attendees, after: [],
+    });
+  }
+
+  function undoPaste() {
+    if (!pasteReport || attendees !== pasteReport.after) return;
+    setDraftDirty(true);
+    setIdempotencyKey(null);
+    setAttendees(pasteReport.before);
+    setIssues([]);
+    setError("");
+    setPasteReport(null);
+    setRosterAnnouncement("Paste undone.");
+    // The Undo button goes away with the report, so focus returns to the cell the paste started in.
+    const { startCellId } = pasteReport;
+    if (startCellId) window.requestAnimationFrame(() => document.getElementById(startCellId)?.focus());
+  }
+
+  function tableCell(attendeeIndex: number, field: RegistrationFormField): RosterTableCell {
+    const context = attendeeFieldContext(attendees[attendeeIndex]!, attendeeIndex);
+    const id = controlId(field, context.idContext);
+    const issue = issueFor(field, context);
+    const value = context.values[field.key];
+    const excused = isFieldOptionalByCondition(field, context.visibilityResponses);
+    const typed = issue ? { message: "", invalid: false } : typedFieldNote(field, value, undefined, Boolean(typedTouched[id]));
+    const lineItem = field.type === "CALCULATED"
+      ? context.calculation.lineItems.find((item) => item.key === `attendees.${attendeeIndex}.${field.key}`)
+      : undefined;
+    return {
+      id,
+      applies: isFieldVisible(field, context.visibilityResponses),
+      value,
+      required: field.required && !excused,
+      error: issue?.message ?? "",
+      note: typed.message,
+      invalid: Boolean(issue) || typed.invalid,
+      options: field.type === "SELECT" || field.type === "RADIO"
+        ? field.options.map((option) => {
+          const details = choiceDetails(field, option);
+          return {
+            value: option,
+            label: `${field.optionLabels?.[option] ?? option}${details ? ` — ${details}` : ""}`,
+            disabled: choiceState(field, option).full && value !== option,
+          };
+        })
+        : [],
+      calculated: baseCalculation.previewFailed
+        ? "Calculated on submit"
+        : lineItem ? <span translate="no">{formatCents(lineItem.amountCents)}</span> : "Included",
+    };
+  }
+
   function downloadRosterCsvTemplate() {
     const csv = createAttendeeRosterCsvTemplate(definition);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
@@ -1765,6 +1908,7 @@ export function PublicRegistrationForm({
     setIssues([]);
     setError("");
     setIdempotencyKey(null);
+    setPasteReport(null);
     setRosterAnnouncement(`${roster.attendeeLabel} ${index + 1} removed.`);
     window.requestAnimationFrame(() => {
       if (focusId) document.getElementById(`public_attendee_${safeId(focusId)}`)?.focus();
@@ -2162,7 +2306,11 @@ export function PublicRegistrationForm({
             })}
           </div>
           {selectAsRadioCards && !field.required && typeof currentValue === "string" && currentValue !== "" && (
-            <button className="public-registration-clear-choice" type="button" onClick={() => context.setValue(field.key, "")}>Clear selection</button>
+            <button className="public-registration-clear-choice" type="button" onClick={() => {
+              context.setValue(field.key, "");
+              // The button goes away with the answer, so focus returns to the question (accessibility).
+              window.requestAnimationFrame(() => document.getElementById(controlId(field, context.idContext))?.focus());
+            }}>Clear selection</button>
           )}
           {fieldSupport(field, context)}
         </fieldset>
@@ -2596,6 +2744,10 @@ export function PublicRegistrationForm({
     const rosterCountSentence = teamRoster && teamSizeText
       ? <>{teamSizeText} Add any coaches too; coaches do not count toward the team ({roster.maxAttendees} people at most). Each person’s details are kept separate.</>
       : <>Add between {roster.minAttendees} and {roster.maxAttendees} {rosterPeople}. Each person’s details are kept separate.</>;
+    const stepTableFields = manageRoster && !isPhone
+      ? tableFields?.filter((field) => allowedFieldKeys.has(field.key)) ?? null
+      : null;
+    const tableView = stepTableFields !== null && !preferCards;
     const titleId = manageRoster
       ? "public_registration_roster_attendees_title"
       : "public_registration_roster_choices_title";
@@ -2625,6 +2777,32 @@ export function PublicRegistrationForm({
         </header>
 
         <p className="sr-only" aria-live="polite">{rosterAnnouncement}</p>
+        {stepTableFields && (
+          <div className={tableStyles.switch}>
+            <button type="button" className="text-button" onClick={() => { setPreferCards(!preferCards); setPasteReport(null); }}>
+              {tableView ? "Show one card per person" : "Show as a table"}
+            </button>
+          </div>
+        )}
+        {tableView ? (
+          <RosterTable
+            attendees={attendees}
+            fields={stepTableFields}
+            labels={rosterTableColumnLabels(tableFields!)}
+            cell={tableCell}
+            rowName={(index) => attendeeName(attendees[index]!, index, roster.attendeeLabel)}
+            rowAnchorId={(clientId) => `public_attendee_${safeId(clientId)}`}
+            caption={`${roster.attendeeLabel} table`}
+            canRemove={attendees.length > roster.minAttendees}
+            report={pasteReport && { ...pasteReport, canUndo: attendees === pasteReport.after }}
+            onChange={(index, key, value) => setAttendeeFieldValue(index, key, value)}
+            onBlur={(id) => setTypedTouched((current) => (current[id] ? current : { ...current, [id]: true }))}
+            onPaste={(index, key, text) => pasteIntoTable(rosterTableColumns(stepTableFields).map((column) => column.fields.map((field) => field.key)), index, key, text)}
+            onPasteUnclear={() => reportRefusedPaste("unclear")}
+            onUndoPaste={undoPaste}
+            onRemove={removeAttendee}
+          />
+        ) : (
         <div className="public-registration-attendee-list">
           {attendees.map((attendee, attendeeIndex) => {
             const context = attendeeFieldContext(attendee, attendeeIndex);
@@ -2836,6 +3014,7 @@ export function PublicRegistrationForm({
             );
           })}
         </div>
+        )}
 
         {manageRoster && (
           <footer className="public-registration-roster-footer">
@@ -2845,7 +3024,7 @@ export function PublicRegistrationForm({
                 className="public-registration-add-attendee"
                 type="button"
                 disabled={attendees.length >= roster.maxAttendees}
-                onClick={addAttendee}
+                onClick={tableView ? addTableRow : addAttendee}
               >
                 <Plus size={18} aria-hidden="true" />
                 {attendees.length >= roster.maxAttendees ? "Roster limit reached" : roster.addButtonLabel}
@@ -2947,7 +3126,9 @@ export function PublicRegistrationForm({
       ) {
         return [];
       }
-      const answer = formatPublicRegistrationAnswer(values[field.key]);
+      // Choices with their own names (attendee types) are stored as codes: show the name the registrant picked.
+      const value = values[field.key];
+      const answer = formatPublicRegistrationAnswer(typeof value === "string" ? field.optionLabels?.[value] ?? value : value);
       return answer ? [{ field, answer }] : [];
     });
   }
@@ -3152,10 +3333,10 @@ export function PublicRegistrationForm({
 
         <section className="public-registration-review-card public-registration-review-order">
           <p className="public-registration-eyebrow">
-            {joiningWaitlist ? "Estimated cost" : deferredOrganizationBilling ? (shownInvoiceTerms ? "Rate and invoice" : "Price") : group ? "Estimated price" : "Price & fees"}
+            {joiningWaitlist ? "Estimated cost" : invoiceOnly ? "Invoice" : deferredOrganizationBilling ? (shownInvoiceTerms ? "Rate and invoice" : "Price") : group ? "Estimated price" : "Price & fees"}
           </p>
           <h3>
-            {joiningWaitlist ? "If space becomes available" : deferredOrganizationBilling ? (shownInvoiceTerms ? "Rate per person" : "Price per person") : group ? "Estimated total" : "Registration total"}
+            {joiningWaitlist ? "If space becomes available" : invoiceOnly ? "Billing" : deferredOrganizationBilling ? (shownInvoiceTerms ? "Rate per person" : "Price per person") : group ? "Estimated total" : "Registration total"}
           </h3>
           {deferredOrganizationBilling ? (
             <>
@@ -3637,7 +3818,7 @@ export function PublicRegistrationForm({
               <>
                 <PerPersonPriceNotice price={freeTeamEvent ? noCostPrice(confirmation.perPerson ?? perPersonPrice({ lineItems: confirmation.lineItems, roster: rosterEnabled })) : priceForBilledOrganization(confirmation.perPerson ?? perPersonPrice({ lineItems: confirmation.lineItems, roster: rosterEnabled }), billed)} className="public-registration-review-waitlist" />
                 {/* The school sentence already says no payment is due online. */}
-                {!waitlisted && billed.kind !== "SCHOOL" && <p className="public-registration-review-waitlist">No payment is due online.</p>}
+                {!waitlisted && billed.kind === "CHURCH" && <p className="public-registration-review-waitlist">No payment is due online.</p>}
               </>
             )}
             {group && !waitlisted && !teamConfirmation && <p className="public-registration-review-waitlist"><strong>{group.billingNotice}</strong>{group.noCost ? "" : " No payment is due online. The total below is an estimate."}</p>}
@@ -3675,6 +3856,8 @@ export function PublicRegistrationForm({
                 <p>{merchandiseNotChargedNotice}</p>
               </section>
             )}
+            {/* The optional event photo question (#314): nothing shows unless the event has Event photos on. */}
+            {askPhotoPermission && confirmation.managePath && !staffSubmit && <PhotoPermissionPanel endpoint={`/api/public${confirmation.managePath}/photo-permission`} />}
             {confirmation.managePath && !staffSubmit && (
               <div className="public-registration-manage-link">
                 <a {...eventsSiteNavigation} href={confirmation.managePath}>
@@ -3990,7 +4173,7 @@ export function PublicRegistrationForm({
 
           {currentStep.isReview && (<>
             <section className="public-registration-submit-card">
-              <div><ShieldCheck size={21} aria-hidden="true" /><span><strong>Server-verified registration</strong><small>{staffSubmit ? "Pricing and remaining capacity are checked again when you send it." : "Pricing and remaining capacity are checked again when you submit."}</small></span></div>
+              <div><ShieldCheck size={21} aria-hidden="true" /><span><strong>Server-verified registration</strong><small>{staffSubmit ? "Pricing and remaining capacity are checked again when you send it." : invoiceOnly ? "Remaining capacity is checked again when you submit." : "Pricing and remaining capacity are checked again when you submit."}</small></span></div>
               {cardSelected && !joiningWaitlist && !deferredOrganizationBilling && <p>Submitting saves the registration first. Your private registration page will then offer secure Square checkout when online payments are configured.</p>}
               {!club && !staffSubmit && <SecurityCheck config={securityCheck} action={securityCheckAction} handleRef={securityCheckRef} />}
               <SubmitButton
@@ -4033,7 +4216,7 @@ export function PublicRegistrationForm({
               <div className="is-total"><span>{joiningWaitlist ? "Estimated if promoted" : group ? "Estimated total" : "Total"}</span><strong translate="no">{formatCents((joiningWaitlist ? calculation.subtotalCents : calculation.totalCents) ?? 0)}</strong></div>
             </div>
           )}
-          <small className="public-registration-pricing-date">{`Pricing verified for ${formatPricingDate(pricingDate)}`}</small>
+          {!invoiceOnly && <small className="public-registration-pricing-date">{`Pricing verified for ${formatPricingDate(pricingDate)}`}</small>}
           <div className="public-registration-summary-note">{joiningWaitlist ? <Clock3 size={15} aria-hidden="true" /> : <LockKeyhole size={15} aria-hidden="true" />}<span>{joiningWaitlist ? "This estimate is not charged while you are on the waitlist." : group ? `${group.billingNotice}${group.noCost ? "" : " No payment is due online."}` : deferredOrganizationBilling ? "No payment is due online." : "Final pricing and availability are confirmed securely on submission."}</span></div>
         </aside>
       </form>

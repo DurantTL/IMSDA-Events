@@ -29,13 +29,21 @@ export async function saveEventWebsiteSettings(eventId: string, input: EventWebs
     // but a newly chosen one must be on the page. A stored item whose section was since renamed or removed does not
     // block the save; the page leaves it out.
     if (input.isEnabled) {
-      const sections = await tx.eventContentSection.findMany({ where: { eventId }, select: { kind: true, title: true, placement: true } });
+      const sections = await tx.eventContentSection.findMany({ where: { eventId, pageId: null }, select: { kind: true, title: true, placement: true } });
       const titles = new Set(sections.filter(canBeMenuSection).map((section) => section.title));
       const stored = await tx.eventWebsite.findUnique({ where: { eventId }, select: { menu: true } });
-      const kept = new Set(parseEventWebsiteMenu(stored?.menu).filter((item) => item.type === "SECTION").map((item) => item.value));
+      const storedMenu = parseEventWebsiteMenu(stored?.menu);
+      const kept = new Set(storedMenu.filter((item) => item.type === "SECTION").map((item) => item.value));
+      const keptPages = new Set(storedMenu.filter((item) => item.type === "PAGE").map((item) => item.value));
+      const pageIds = input.menu.some((item) => item.type === "PAGE")
+        ? new Set((await tx.eventWebsitePage.findMany({ where: { eventId }, select: { id: true } })).map((page) => page.id))
+        : new Set<string>();
       input.menu.forEach((item, index) => {
         if (item.type === "SECTION" && !titles.has(item.value) && !kept.has(item.value)) {
           throw new EventWebsiteError("That section is no longer on the event page. Choose another section or remove the item.", index);
+        }
+        if (item.type === "PAGE" && !pageIds.has(item.value) && !keptPages.has(item.value)) {
+          throw new EventWebsiteError("That page is no longer on the event website. Choose another page or remove the item.", index);
         }
       });
     }

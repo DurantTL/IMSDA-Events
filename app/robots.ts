@@ -26,6 +26,7 @@ export default function robots(): MetadataRoute.Robots {
         "/more",
         "/no-access",
         "/overview",
+        "/parent-signup/",
         "/people",
         "/register/",
         "/registration-builder",

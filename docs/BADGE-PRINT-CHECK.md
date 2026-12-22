@@ -98,3 +98,23 @@ existing Avery merges keep mapping the first three). Attendee type is the same
 label the badge prints. When the page's "Show attendee type" box is off the link
 adds `type=0`; the column stays in the file with empty values so the header
 never changes under a saved Avery merge.
+
+## Camp Meeting wristband labels (#683)
+
+Avery Presta 94203 (`template=avery-presta-94203`) prints one wristband label for every registered attendee under 12 on
+the event's first day: 4 columns x 20 rows on US letter, labels 1.75 x 0.5 in, 0.3 in side margins and column gaps, 0.5 in
+top and bottom, no row gap, 0.04 in inner padding. The QR code is on the left and the name on the right; no birth date
+prints. The QR code holds the registration's confirmation code in uppercase and nothing else; it is the `reg_id` of the
+café scanner's meal tickets CSV (`/api/events/:id/exports/meal-tickets`). The automated checks cover the grid arithmetic
+and the first, 80th and 81st label positions. Before camp, print one test sheet at Scale 100, check the labels sit on
+the die-cuts, and scan a printed code with the café's device and confirm it reads as the registration's code (the scanner takes only meals tied to a day for now).
+
+## Single name label (#894)
+
+`/check-in/name-label?event=...&attendee=...` is one label for a Brother QL-820NWB with a DK-1202 roll (62 x 100 mm),
+printed from the browser through AirPrint (iPad, iPhone) or Mopria (Android). It opens from "Print name label" on the
+check-in desk's selected person and on a scanner result, not from the staff-run station. The printed page is
+`@page { size: 62mm 100mm; margin: 0 }`, and the label shows only the name, the attendee type and the event. The page
+only reads: printing it checks no one in and writes nothing, so a print that was cancelled or failed is printed again.
+Physical check still needed: print one label on the real printer from the exact tablet and browser, and confirm the
+paper size is offered and the label is not cut or scaled.

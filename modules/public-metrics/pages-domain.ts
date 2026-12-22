@@ -32,6 +32,7 @@ export const publicRoutePatterns: readonly RoutePattern[] = [
   route("/events", "/events"),
   route("/events/[slug]", `/events/${seg}`),
   route("/events/[slug]/forms/[form]", `/events/${seg}/forms/${seg}`),
+  route("/events/[slug]/pages/[page]", `/events/${seg}/pages/${seg}`),
   route("/calendar", "/calendar"),
   route("/clubs", "/clubs"),
   route("/clubs/forms", "/clubs/forms"),
@@ -47,6 +48,7 @@ export const publicRoutePatterns: readonly RoutePattern[] = [
   route("/embed/calendar", "/embed/calendar"),
   route("/embed/[event]/[form]", `/embed/${seg}/${seg}`),
   route("/event-preview/[link]", `/event-preview/${seg}`),
+  route("/event-preview/[link]/pages/[page]", `/event-preview/${seg}/pages/${seg}`),
   route("/health-records/[link]", `/health-records/${seg}`),
   route("/manage/[link]", `/manage/${seg}`),
   route("/pay/[method]/[link]", `/pay/${seg}/.+`),
@@ -69,6 +71,7 @@ export const publicRoutePatterns: readonly RoutePattern[] = [
   route("/account/verify-email", "/account/verify-email"),
   route("/account/two-step", "/account/two-step(/recover)?"),
   route("/account/events/[slug]", `/account/events/${seg}`),
+  route("/account/events/[slug]/photos", `/account/events/${seg}/photos`),
 ];
 
 const cleanPath = (path: string) => {

@@ -649,6 +649,11 @@ export const formTemplateDefinitionSchema = z.object({
   title: z.string().trim().min(3, "Form title must be at least 3 characters.").max(120),
   description: z.string().trim().max(500).default(""),
   confirmationMessage: z.string().trim().min(3).max(500),
+  /**
+   * On an event billed after it ends, short plain text that replaces the built-in "The school/church will be billed"
+   * sentences and invoice timing everywhere the registrant sees them. Unset, the built-in wording is used.
+   */
+  billingNote: z.string().trim().min(3).max(300).optional(),
   sections: z.array(formSectionSchema).min(1, "Add at least one section.").max(12),
   attendeeRoster: z.object({
     enabled: z.boolean(),
@@ -656,6 +661,8 @@ export const formTemplateDefinitionSchema = z.object({
     maxAttendees: z.number().int().min(1).max(50).default(8),
     attendeeLabel: z.string().trim().min(2).max(40).default("Attendee"),
     addButtonLabel: z.string().trim().min(2).max(80).default("Add another attendee"),
+    /** Offer a spreadsheet-like table (with paste) for typing the roster on wider screens; phones keep the cards. */
+    tableEntry: z.boolean().optional(),
   }).optional(),
   /**
    * At least one of these fields must be answered with something (#606): a positive number for a NUMBER
@@ -830,7 +837,10 @@ export function resolveResponsibleOrganization(responses: Record<string, unknown
   const explicit = typeof responses.responsible_organization === "string"
     ? responses.responsible_organization.trim()
     : "";
-  if (explicit) return explicit;
+  if (explicit && explicit !== DIRECTORY_NOT_LISTED_VALUE) return explicit;
+  // A "Not listed" school names the one typed beside it, never the choice itself.
+  const explicitOther = typeof responses.responsible_organization_other === "string" ? responses.responsible_organization_other.trim() : "";
+  if (explicitOther) return explicitOther;
   const clubName = typeof responses.club_name === "string" ? responses.club_name.trim() : "";
   if (clubName && clubName !== "Other" && clubName !== DIRECTORY_NOT_LISTED_VALUE) return clubName;
   const clubNameOther = typeof responses.club_name_other === "string" ? responses.club_name_other.trim() : "";
@@ -869,6 +879,7 @@ export type AttendeeRosterConfig = {
   maxAttendees: number;
   attendeeLabel: string;
   addButtonLabel: string;
+  tableEntry?: boolean;
 };
 
 export type FormTemplate = {

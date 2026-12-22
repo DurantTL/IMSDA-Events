@@ -52,7 +52,7 @@ describe("second step after the password (decision 2026-09-23)", () => {
     mocks.listDirectedClubs.mockResolvedValue([]);
     mocks.instructorCount.mockResolvedValue(1);
     await expect(accountNeedsSecondStep("account-1", "session-1")).resolves.toBe("VERIFY");
-    expect(mocks.instructorCount).toHaveBeenCalledWith({ where: { attendeeAccountId: "account-1", acceptedAt: { not: null }, revokedAt: null, classes: { some: {} } } });
+    expect(mocks.instructorCount).toHaveBeenCalledWith({ where: { attendeeAccountId: "account-1", acceptedAt: { not: null }, revokedAt: null, OR: [{ classes: { some: {} } }, { tracks: { some: {} } }] } });
     mocks.instructorCount.mockResolvedValue(0);
     await expect(accountNeedsSecondStep("account-1", "session-1")).resolves.toBe("OK");
   });

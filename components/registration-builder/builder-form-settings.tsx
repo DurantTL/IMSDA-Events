@@ -2,6 +2,7 @@
 import { AlertTriangle } from "lucide-react";
 import { localId, blankPreviewAttendees } from "./builder-types";
 import { useLoadedBuilder } from "./builder-context";
+import styles from "./builder-form-settings.module.css";
 
 export function BuilderRosterSettings() {
   const { definition, setPreviewAttendees, attendeeFields, hasAttendeeNameFields, roster, canEdit, replaceDefinition } = useLoadedBuilder();
@@ -41,14 +42,26 @@ export function BuilderRosterSettings() {
               <label>Person label<input autoComplete="off" name="builder-rb-field-3" disabled={!canEdit} value={roster.attendeeLabel} maxLength={40} onChange={(event) => replaceDefinition({ ...definition, attendeeRoster: { ...roster, attendeeLabel: event.target.value } })} /></label>
               <label>Add-button text<input autoComplete="off" name="builder-rb-field-4" disabled={!canEdit} value={roster.addButtonLabel} maxLength={80} onChange={(event) => replaceDefinition({ ...definition, attendeeRoster: { ...roster, addButtonLabel: event.target.value } })} /></label>
             </div>
+            <label className={styles.tableEntry}>
+              <input type="checkbox" disabled={!canEdit} checked={roster.tableEntry === true} onChange={(event) => replaceDefinition({ ...definition, attendeeRoster: { ...roster, tableEntry: event.target.checked ? true : undefined } })} />
+              <span>Offer a table for typing the list<small>On wider screens, people can type one person per row or paste from a spreadsheet. Phones and narrow windows keep one card per person. Forms that ask for files, signatures, addresses or several choices per person always use cards.</small></span>
+            </label>
           </>}
         </section>
   );
 }
 
-export function BuilderConfirmationEditor() {
+export function BuilderConfirmationEditor({ billing = true }: { billing?: boolean }) {
   const { definition, canEdit, replaceDefinition } = useLoadedBuilder();
   return (
-    <section className="panel confirmation-editor"><label>Confirmation message<textarea autoComplete="off" name="builder-rb-note-19" disabled={!canEdit} value={definition.confirmationMessage} rows={3} maxLength={500} onChange={(event) => replaceDefinition({ ...definition, confirmationMessage: event.target.value })} /></label></section>
+    <section className="panel confirmation-editor">
+      <label>Confirmation message<textarea autoComplete="off" name="builder-rb-note-19" disabled={!canEdit} value={definition.confirmationMessage} rows={3} maxLength={500} onChange={(event) => replaceDefinition({ ...definition, confirmationMessage: event.target.value })} /></label>
+      {billing && (
+        <label className={styles.billingNote}>Billing wording (events billed afterwards)
+          <textarea autoComplete="off" name="builder-rb-billing-note" disabled={!canEdit} value={definition.billingNote ?? ""} rows={2} maxLength={300} onChange={(event) => replaceDefinition({ ...definition, billingNote: event.target.value.trim() ? event.target.value : undefined })} />
+          <small>Optional. Says who sends the invoice and when. It replaces “The church or school is billed” wherever the registrant sees it. Leave empty for the usual wording.</small>
+        </label>
+      )}
+    </section>
   );
 }

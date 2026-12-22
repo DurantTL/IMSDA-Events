@@ -564,6 +564,8 @@ export function resolveAmendmentAttendeeType(
     );
   }
   if (selector && selected) return { attendeeType: selected.label, attendeeTypeDefinitionId: selected.id };
+  // The amended answers hide the type question, so a type chosen under the earlier answers no longer applies.
+  if (selector && !isFieldVisible(selector, responses)) return { attendeeType: attendeeType(responses), attendeeTypeDefinitionId: null };
   // No selector on a general event: the legacy `attendee_type` answer decides the type every time it is present, so an
   // amendment from "Adult" to "Teen" re-types the attendee. Exact match only; a blank, unknown or ambiguous answer clears the
   // type (fail closed). An attendee whose answer is absent keeps whatever type they have, wherever it came from.
@@ -886,7 +888,7 @@ async function personIsOnlyThisAttendee(tx: Prisma.TransactionClient, personId: 
           registrationEvents: true,
           externalIdentities: true,
           notes: true,
-          attendeeAccountLinks: true,
+          attendeeAccountLinks: true, exhibitorLeads: true, networkingProfiles: true,
           userLinks: true,
           matchCandidatesAsA: true,
           matchCandidatesAsB: true,
@@ -924,6 +926,7 @@ async function personIsOnlyThisAttendee(tx: Prisma.TransactionClient, personId: 
   ]);
   if (rejected > 0 || remembered > 0 || imported > 0) return false;
   if (registrationEvents !== 1) return false;
+  if (await tx.networkingReport.count({ where: { reportedPersonId: personId } }) > 0) return false;
   const holder = await tx.registrationAttendee.findFirst({ where: { personId }, select: { id: true } });
   return holder?.id === attendeeId;
 }

@@ -114,13 +114,18 @@ export function churchInvoiceTerms(
 /**
  * The organization the invoice goes to: the same reading the staff invoice
  * uses (`resolveResponsibleOrganization`), so a "Not listed" church shows the
- * name typed beside it. Null when nothing resolves.
+ * name typed beside it. Null when nothing resolves. On a form with its own
+ * billing wording, a registration with no organization (a home or public school
+ * family) is invoiced to the contact named on it.
  */
 export function invoiceRecipientName(
-  _definition: RegistrationFormDefinition,
+  definition: RegistrationFormDefinition,
   responses: Record<string, unknown>,
 ): string | null {
-  return resolveResponsibleOrganization(responses);
+  const organization = resolveResponsibleOrganization(responses);
+  if (organization || !definition.billingNote) return organization;
+  const contact = typeof responses.contact_name === "string" ? responses.contact_name.trim() : "";
+  return contact || null;
 }
 
 /**

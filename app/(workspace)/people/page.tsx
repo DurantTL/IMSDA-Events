@@ -152,6 +152,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
         {/* Reviewed bulk actions on the registrations this filter shows (#182): the page carries the current search. */}
         <li><a href={bulkActionsHref}><Tags aria-hidden="true" size={16} /> Bulk actions</a></li>
         <li><ExportLink href={`/api/events/${event.id}/exports/registrations${locationId ? `?location=${encodeURIComponent(locationId)}` : ""}`}><Download aria-hidden="true" size={16} /> Download CSV</ExportLink></li>
+        <li><ExportLink href={`/api/events/${event.id}/exports/order-quantities${locationId ? `?location=${encodeURIComponent(locationId)}` : ""}`}><Download aria-hidden="true" size={16} /> Order quantities</ExportLink></li>
       </>}
     />
     <PeopleWorkspace filtersAfterSearch={<>

@@ -6,7 +6,7 @@ import { calendarDateSchema, eventNameSchema, eventSlugSchema } from "@/modules/
 import { carriedLookNotes, type SourceRegistrationLook } from "@/modules/registration-themes/carry";
 import type { EventWebsiteMenuItem } from "@/modules/events/website";
 import { mealPriceCount, type MealDefinitions } from "@/modules/meals/clone-domain";
-import { isEventModuleKey, type EventModuleKey } from "@/modules/event-modules/catalog";
+import { isEventModuleKey, MODULE_KEYS_NOT_CLONED, type EventModuleKey } from "@/modules/event-modules/catalog";
 import type { CreationFlagKey } from "@/modules/event-features/creation";
 import { privateLinkReasonLabels, privateLinkValue, stripPrivateLinks, type PrivateLinkContext, type PrivateLinkMatch } from "@/modules/event-clones/private-links";
 
@@ -171,6 +171,20 @@ export type SourceCommunitySettings = {
   retentionDays: number;
 };
 
+export type SourceContentSection = {
+  kind: "RICH_TEXT" | "RESOURCE_LINKS" | "NOTICE" | "STEPS" | "CHECKLIST";
+  title: string;
+  body: string;
+  position: number;
+  /** Info cards (#652). Absent on older sources, which read as no tone, public page, no items. */
+  tone?: "INFO" | "DEADLINE" | "REQUIREMENT" | "SUCCESS" | "HELP" | null;
+  placement?: "PUBLIC_PAGE" | "REGISTRATION_FORM" | "BOTH";
+  items?: Array<{ title: string; text: string }>;
+  links: Array<{ label: string; description: string; url: string; position: number }>;
+  /** Links that point at an uploaded file: not copied. */
+  assetLinkCount: number;
+};
+
 export type SourceConfiguration = {
   /** Identity, for the preview header and provenance. */
   event: { id: string; name: string; slug: string; startsOn: string; endsOn: string; isPublished: boolean };
@@ -193,19 +207,9 @@ export type SourceConfiguration = {
   };
   /** The event website switch and menu (#2288), carried with the content sections. */
   website?: { isEnabled: boolean; menu: EventWebsiteMenuItem[] } | null;
-  contentSections: Array<{
-    kind: "RICH_TEXT" | "RESOURCE_LINKS" | "NOTICE" | "STEPS" | "CHECKLIST";
-    title: string;
-    body: string;
-    position: number;
-    /** Info cards (#652). Absent on older sources, which read as no tone, public page, no items. */
-    tone?: "INFO" | "DEADLINE" | "REQUIREMENT" | "SUCCESS" | "HELP" | null;
-    placement?: "PUBLIC_PAGE" | "REGISTRATION_FORM" | "BOTH";
-    items?: Array<{ title: string; text: string }>;
-    links: Array<{ label: string; description: string; url: string; position: number }>;
-    /** Links that point at an uploaded file: not copied. */
-    assetLinkCount: number;
-  }>;
+  contentSections: SourceContentSection[];
+  /** Extra pages of the event website (#2312), copied unpublished with their sections. Absent when there are none. */
+  websitePages?: Array<{ id: string; title: string; slug: string; position: number; contentSections: SourceContentSection[] }>;
   registrationForms: Array<{
     formId: string;
     name: string;
@@ -509,7 +513,7 @@ export function sanitizeSourceForClone(
     hotelRate: optionalText("eventDetails", "Lodging rate", config.eventDetails.hotelRate),
   };
 
-  const contentSections = config.contentSections.map((section) => ({
+  const sanitizeSections = (sections: SourceContentSection[]) => sections.map((section) => ({
     ...section,
     body: text("contentSections", `Section "${section.title}" text`, section.body),
     // An entry whose title was only a private link has nothing left to show.
@@ -524,6 +528,13 @@ export function sanitizeSourceForClone(
       return [{ ...link, description: text("contentSections", `Section "${section.title}" link "${link.label}" description`, link.description) }];
     }),
   }));
+  const contentSections = sanitizeSections(config.contentSections);
+  const websitePages = config.websitePages?.map((page) => ({
+    ...page,
+    // An address is made of letters, numbers and hyphens only; the title is free text.
+    title: text("contentSections", `Event website page "${page.title}" title`, page.title).trim() || page.slug,
+    contentSections: sanitizeSections(page.contentSections),
+  }));
 
   const website = config.website
     ? {
@@ -533,6 +544,7 @@ export function sanitizeSourceForClone(
         if (!label) return [];
         // A heading the copy leaves behind has nothing to link to.
         if (item.type === "SECTION" && !contentSections.some((section) => section.title === item.value && !isEmptyAfterClone(section))) return [];
+        if (item.type === "PAGE" && !websitePages?.some((page) => page.id === item.value)) return [];
         if (item.type === "URL" && url("contentSections", `Event website menu item "${item.label}"`, item.value) === null) return [];
         return [{ ...item, label }];
       }),
@@ -577,7 +589,7 @@ export function sanitizeSourceForClone(
     requirementNote: text("honors", `Class ${offering.honorName} requirement`, offering.requirementNote ?? "").trim(),
   }));
 
-  return { config: { ...config, eventDetails, contentSections, website, registrationForms, messageTemplates, honorOfferings }, findings };
+  return { config: { ...config, eventDetails, contentSections, ...(websitePages ? { websitePages } : {}), website, registrationForms, messageTemplates, honorOfferings }, findings };
 }
 
 // ---------------------------------------------------------------------------
@@ -712,7 +724,7 @@ export const cloneAlwaysReset = [
   "Publication: the new event is an unpublished draft.",
   "Event dates, registration open and close dates, and the event capacity are entered below (or marked as none).",
   "The seminar preference deadline and lock are cleared.",
-  "Public content sections are copied unpublished.",
+  "Public content sections and extra website pages are copied unpublished.",
   "Copied registration forms are new drafts; publish them after review.",
   "Choice capacity limits in copied forms, class capacities, and per-club limits are entered below (or marked as no limit).",
   "Promo codes are copied inactive with usage reset to zero; each date window is entered below.",
@@ -763,8 +775,9 @@ export function buildClonePlan(
     skippedMessages.push({ label: plural(config.messageTemplatesWithoutPublishedVersion, "message template"), reason: "No published version to copy." });
   }
 
-  const assetLinks = config.contentSections.reduce((total, section) => total + section.assetLinkCount, 0);
-  const linkCount = config.contentSections.reduce((total, section) => total + section.links.length, 0);
+  const allSections = [...config.contentSections, ...(config.websitePages ?? []).flatMap((page) => page.contentSections)];
+  const assetLinks = allSections.reduce((total, section) => total + section.assetLinkCount, 0);
+  const linkCount = allSections.reduce((total, section) => total + section.links.length, 0);
   const moduleCount = 4 + (config.moduleToggles.community ? 1 : 0) + (config.moduleToggles.teamSettings ? 1 : 0);
   const privateLinkNote = (key: CloneDomainKey) => {
     const count = findings.filter((finding) => finding.domain === key).length;
@@ -782,6 +795,7 @@ export function buildClonePlan(
     contentSections: [
       linkCount > 0 ? `${plural(linkCount, "web link")} copied.` : "No web links.",
       ...(assetLinks > 0 ? [`${plural(assetLinks, "link")} to uploaded files will be skipped.`] : []),
+      ...((config.websitePages?.length ?? 0) > 0 ? [`${plural(config.websitePages!.length, "extra website page")} copied unpublished.`] : []),
       ...privateLinkNote("contentSections"),
     ],
     registrationForms: [
@@ -845,7 +859,7 @@ export function buildClonePlan(
   const toggles = config.moduleToggles;
   const features: ClonePlanFeatures = {
     audience: config.eventDetails.audience,
-    sourceModules: sourceModuleKeys.filter(isEventModuleKey),
+    sourceModules: sourceModuleKeys.filter(isEventModuleKey).filter((key) => !MODULE_KEYS_NOT_CLONED.has(key)),
     flags: {
       waitlistEnabled: toggles.waitlistEnabled,
       autoPromoteWaitlist: toggles.waitlistEnabled ? toggles.autoPromoteWaitlist : false,
