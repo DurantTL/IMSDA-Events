@@ -1,5 +1,5 @@
 import { CsvImportError, parseCsvMatrix } from "@/modules/imports/csv-parser";
-import { readXlsxMatrices, XlsxReadError } from "@/modules/imports/xlsx-reader";
+import { readXlsxMatrices, XlsxReadError, XlsxSizeError } from "@/modules/imports/xlsx-reader";
 import { HonorsGridError, type GridSheet } from "@/modules/honors/grid-import-domain";
 
 export const HONORS_GRID_MAX_BYTES = 2_000_000;
@@ -29,10 +29,11 @@ function readCsv(bytes: Uint8Array): GridSheet[] {
 
 function readWorkbook(bytes: Uint8Array): GridSheet[] {
   try {
-    return readXlsxMatrices(bytes, { tabNames: true, maxSheets: MAX_SHEETS, maxCellLength: GRID_MAX_CELL_LENGTH, maxTotalBytes: MAX_INFLATED_BYTES });
+    return readXlsxMatrices(bytes, { tabNames: true, maxSheets: MAX_SHEETS, maxCellLength: GRID_MAX_CELL_LENGTH, maxTotalBytes: MAX_INFLATED_BYTES, maxRows: GRID_MAX_ROWS, maxColumns: GRID_MAX_COLUMNS, maxTotalCells: GRID_MAX_CELLS });
   } catch (error) {
     // A damaged file can also run the reader off the end of its bytes (RangeError).
     if (error instanceof XlsxReadError && error.message.includes(" tabs.")) throw new HonorsGridError(error.message);
+    if (error instanceof XlsxSizeError) throw new HonorsGridError(TOO_BIG);
     if (error instanceof XlsxReadError || error instanceof RangeError) throw new HonorsGridError(UNREADABLE);
     throw error;
   }

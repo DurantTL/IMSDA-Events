@@ -76,6 +76,8 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
   const honorLabels = new Map(result?.preview.honors.map((honor) => [honor.key, honor.label]));
   const unmatchedHonors = result?.preview.honors.filter((honor) => !honor.honorId) ?? [];
   const unmatchedPeople = result?.preview.people.filter((person) => !person.memberId) ?? [];
+  const sameName = (person: GridPreview["people"][number]) => unmatchedPeople.filter((other) => other.repeated && other.label === person.label);
+  const rowNumber = (person: GridPreview["people"][number]) => sameName(person).indexOf(person) + 1;
   const matchedHonors = result?.preview.honors.filter((honor) => honor.honorId) ?? [];
   const matchedPeople = result?.preview.people.filter((person) => person.memberId) ?? [];
   const skippedTabs = result?.preview.sheets.filter((sheet) => !sheet.read) ?? [];
@@ -97,6 +99,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
               aria-describedby={error ? "honors-grid-error" : undefined}
               aria-invalid={error ? true : undefined}
               name="file"
+              onChange={() => setError("")}
               type="file"
             />
           </label>
@@ -110,13 +113,13 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
           <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-summary">
             <h2 id="honors-grid-summary">What the spreadsheet holds</h2>
             <div role="status">
-              <p>{count(result.preview.people.length, "person", "people")}, {count(result.preview.honors.length, "honor", "honors")} and {count(summary.totalMarks, "mark", "marks")}.</p>
+              <p>{`${count(result.preview.people.length, "person", "people")}, ${count(result.preview.honors.length, "honor", "honors")} and ${count(summary.totalMarks, "mark", "marks")}.`}</p>
               <ul>
-                <li>{count(summary.newRecords, "new honor record", "new honor records")}</li>
-                <li>{summary.alreadyCompleted} already completed</li>
-                <li>{summary.inProgress} marked in progress now</li>
-                <li>{summary.notIncluded} left out until the name or honor is matched</li>
-                {summary.duplicates > 0 && <li>{count(summary.duplicates, "repeat", "repeats")} of the same person and honor, counted once</li>}
+                <li>{`${count(summary.newRecords, "new honor record", "new honor records")}`}</li>
+                <li>{`${summary.alreadyCompleted} already completed`}</li>
+                <li>{`${summary.inProgress} marked in progress now`}</li>
+                <li>{`${summary.notIncluded} left out until the name or honor is matched`}</li>
+                {summary.duplicates > 0 && <li>{`${count(summary.duplicates, "repeat", "repeats")} of the same person and honor, counted once`}</li>}
               </ul>
             </div>
             {skippedTabs.length > 0 && <p>No honors grid was found on: <span translate="no">{skippedTabs.map((sheet) => sheet.name).join(", ")}</span>.</p>}
@@ -142,10 +145,9 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
                               className={honorChoices[honor.key] === id ? "primary-button" : "secondary-button"}
                               key={id}
                               onClick={() => setHonorChoices((previous) => ({ ...previous, [honor.key]: id }))}
-                              translate="no"
                               type="button"
                             >
-                              {honorNames.get(id)}
+                              <span translate="no">{honorNames.get(id)}</span>
                             </button>
                           ))}
                         </div>
@@ -175,23 +177,22 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
                       <strong translate="no">{person.label}</strong>
                       {person.repeated && <span className={styles.note}>This name is on more than one row, so choose who each row is.</span>}
                       {person.mergedTabs && <span className={styles.note}>Found on several tabs and listed once. Check it is one person.</span>}
-                      <span className={styles.note}>{person.honorKeys.map((key) => honorLabels.get(key)).join(", ")}</span>
+                      <span className={styles.note} translate="no">{person.honorKeys.map((key) => honorLabels.get(key)).join(", ")}</span>
                     </span>
                     <select
-                      aria-label={`Roster member for ${person.label}`}
+                      aria-label={person.repeated ? `Roster member for ${person.label}, row ${rowNumber(person)} of ${sameName(person).length}` : `Roster member for ${person.label}`}
                       onChange={(event) => setPersonChoices((previous) => ({ ...previous, [person.key]: event.target.value }))}
-                      translate="no"
                       value={personChoices[person.key] ?? ""}
                     >
                       <option value="">Leave this person out</option>
                       {person.suggestions.length > 0 && (
                         <optgroup label="Likely">
-                          {person.suggestions.map((id) => <option key={id} value={id}>{memberNames.get(id)}</option>)}
+                          {person.suggestions.map((id) => <option key={id} translate="no" value={id}>{memberNames.get(id)}</option>)}
                         </optgroup>
                       )}
                       <optgroup label="Roster">
                         {members.filter((member) => !person.suggestions.includes(member.memberId)).map((member) => (
-                          <option key={member.memberId} value={member.memberId}>{memberNames.get(member.memberId)}</option>
+                          <option key={member.memberId} translate="no" value={member.memberId}>{memberNames.get(member.memberId)}</option>
                         ))}
                       </optgroup>
                     </select>

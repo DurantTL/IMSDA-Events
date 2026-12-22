@@ -23,9 +23,15 @@ export type XlsxReadOptions = {
   maxSheets?: number;
   /** Cut every cell to this many characters as it is read. */
   maxCellLength?: number;
+  /** Stop reading (with `XlsxSizeError`) past these, so an oversized workbook is never built in full. */
+  maxRows?: number;
+  maxColumns?: number;
+  maxTotalCells?: number;
   /** A smaller ceiling on everything inflated from the file. */
   maxTotalBytes?: number;
 };
+
+type SheetLimits = { maxLength: number; maxRows: number; maxColumns: number; cellsLeft: number };
 
 export class XlsxReadError extends Error {
   constructor(message: string) {
@@ -72,7 +78,7 @@ function listZip(bytes: Buffer): ZipEntry[] {
 }
 
 function readZipEntry(bytes: Buffer, entry: ZipEntry, budget: { left: number }): string {
-  if (entry.uncompressedSize > MAX_ENTRY_BYTES) throw new XlsxReadError("That Excel file is too large to read.");
+  if (entry.uncompressedSize > MAX_ENTRY_BYTES) throw new XlsxSizeError("That Excel file is too large to read.");
   const at = entry.offset;
   if (at + 30 > bytes.length || bytes.readUInt32LE(at) !== 0x04034b50) throw new XlsxReadError("That Excel file could not be read.");
   const start = at + 30 + bytes.readUInt16LE(at + 26) + bytes.readUInt16LE(at + 28);
@@ -87,7 +93,7 @@ function readZipEntry(bytes: Buffer, entry: ZipEntry, budget: { left: number }):
     }
   } else throw new XlsxReadError("That Excel file could not be read.");
   budget.left -= data.length;
-  if (budget.left < 0) throw new XlsxReadError("That Excel file is too large to read.");
+  if (budget.left < 0) throw new XlsxSizeError("That Excel file is too large to read.");
   return data.toString("utf8");
 }
 
@@ -107,6 +113,9 @@ function safeCodePoint(code: number, fallback: string) {
 }
 
 const TRUNCATED = XLSX_TRUNCATED_MESSAGE;
+
+/** The workbook is larger than this reader, or its caller, will take. */
+export class XlsxSizeError extends XlsxReadError {}
 
 type Tag = { start: number; openEnd: number; selfClosing: boolean };
 
@@ -182,7 +191,7 @@ function sharedStringsOf(xml: string | null, maxLength: number): string[] {
   const strings: string[] = [];
   for (const item of elements(xml, "si")) {
     strings.push(textOf(item.inner).slice(0, maxLength));
-    if (strings.length > 200_000) throw new XlsxReadError("That Excel file is too large to read.");
+    if (strings.length > 200_000) throw new XlsxSizeError("That Excel file is too large to read.");
   }
   return strings;
 }
@@ -203,19 +212,21 @@ function attribute(attributes: string, name: string) {
   return end < 0 ? undefined : attributes.slice(start, end);
 }
 
-function matrixFromSheetXml(xml: string, shared: string[], maxLength: number): string[][] {
+function matrixFromSheetXml(xml: string, shared: string[], limits: SheetLimits): string[][] {
+  const { maxLength } = limits;
   const matrix: string[][] = [];
   for (const rowElement of elements(xml, "row")) {
-    if (matrix.length > XLSX_MAX_ROWS + 1) throw new XlsxReadError(`A sheet has more than ${XLSX_MAX_ROWS.toLocaleString("en-US")} rows. Export fewer entries at a time.`);
+    if (matrix.length > XLSX_MAX_ROWS + 1) throw new XlsxSizeError(`A sheet has more than ${XLSX_MAX_ROWS.toLocaleString("en-US")} rows. Export fewer entries at a time.`);
     const row: string[] = [];
     let next = 0;
     let cells = 0;
     for (const cell of elements(rowElement.inner, "c")) {
       cells += 1;
-      if (cells > MAX_CELLS_PER_ROW) throw new XlsxReadError("A sheet has too many columns to read.");
+      if (cells > MAX_CELLS_PER_ROW) throw new XlsxSizeError("A sheet has too many columns to read.");
       const reference = attribute(cell.attributes, "r");
       const index = reference ? columnIndex(reference) : next;
-      if (index < 0 || index >= MAX_CELLS_PER_ROW) continue;
+      // The health import drops cells past the last column; a caller with its own limit is told instead.
+      if (index < 0 || (index >= MAX_CELLS_PER_ROW && limits.maxColumns === Number.MAX_SAFE_INTEGER)) continue;
       const type = attribute(cell.attributes, "t") ?? "n";
       let value = "";
       if (type === "inlineStr") value = textOf(cell.inner);
@@ -227,9 +238,21 @@ function matrixFromSheetXml(xml: string, shared: string[], maxLength: number): s
           else value = decodeXml(v.inner);
         }
       }
+      if (index >= limits.maxColumns) {
+        // An empty formatted cell far to the right is nothing; a value there is too much.
+        if (value.trim() === "") continue;
+        throw new XlsxSizeError("A sheet has too many columns to read.");
+      }
+      if (value === "" && limits.maxColumns !== Number.MAX_SAFE_INTEGER) continue;
       while (row.length < index) row.push("");
       row[index] = value.length > maxLength ? value.slice(0, maxLength) : value;
       next = index + 1;
+    }
+    if (limits.maxRows !== Number.MAX_SAFE_INTEGER) {
+      // Only rows that say something are kept and counted, so blank formatted rows cost nothing.
+      if (!row.some((cell) => cell && cell.trim() !== "")) continue;
+      limits.cellsLeft -= row.length;
+      if (matrix.length >= limits.maxRows || limits.cellsLeft < 0) throw new XlsxSizeError("That Excel file is too large to read.");
     }
     matrix.push(row);
   }
@@ -271,10 +294,16 @@ export function readXlsxMatrices(bytes: Uint8Array, options: XlsxReadOptions = {
   if (sheetPaths.length === 0) throw new XlsxReadError("That Excel file has no sheets.");
   if (options.maxSheets && sheetPaths.length > options.maxSheets) throw new XlsxReadError(`That workbook has more than ${options.maxSheets} tabs.`);
   const shared = sharedStringsOf(read("xl/sharedStrings.xml"), maxLength);
+  const limits: SheetLimits = {
+    maxLength,
+    maxRows: options.maxRows ?? Number.MAX_SAFE_INTEGER,
+    maxColumns: options.maxColumns ?? Number.MAX_SAFE_INTEGER,
+    cellsLeft: options.maxTotalCells ?? Number.MAX_SAFE_INTEGER,
+  };
   const part = (name: string) => {
     const text = read(name) ?? "";
     return text.length > MAX_WORKBOOK_PART_CHARS ? "" : text;
   };
   const tabNames = options.tabNames ? tabNamesByPath(part("xl/workbook.xml"), part("xl/_rels/workbook.xml.rels")) : new Map<string, string>();
-  return sheetPaths.map((path, index) => ({ name: tabNames.get(path) ?? `Sheet ${index + 1}`, matrix: matrixFromSheetXml(read(path) ?? "", shared, maxLength) }));
+  return sheetPaths.map((path, index) => ({ name: tabNames.get(path) ?? `Sheet ${index + 1}`, matrix: matrixFromSheetXml(read(path) ?? "", shared, limits) }));
 }

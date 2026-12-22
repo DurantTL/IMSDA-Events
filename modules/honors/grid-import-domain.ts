@@ -18,7 +18,9 @@ const HEADER_SEARCH_ROWS = 15;
 const MAX_SUGGESTIONS = 5;
 const MAX_OTHER_VALUES = 20;
 /** Longer titles are matched exactly or not at all: the loose search grows with the length of what it is given. */
-const MAX_LOOSE_SEARCH_LENGTH = 60;
+const MAX_LOOSE_SEARCH_LENGTH = 40;
+/** And only this many titles are searched loosely, so one file's work stays small. */
+const MAX_LOOSE_SEARCHES = 40;
 
 export type GridSheet = { name: string; matrix: string[][] };
 export type GridHonorOption = HonorSearchable & { id: string };
@@ -81,13 +83,15 @@ function honorIndex(honors: readonly GridHonorOption[]) {
   return index;
 }
 
-function matchHonor(label: string, index: Map<string, string[]>, honors: readonly GridHonorOption[]) {
+function matchHonor(label: string, index: Map<string, string[]>, honors: readonly GridHonorOption[], budget: { left: number }) {
   const exact = index.get(normalizeGridText(label)) ?? [];
   if (exact.length === 1) return { honorId: exact[0]!, suggestions: [] as string[] };
   const typed = normalizeGridText(label);
-  const loose = typed && typed.length <= MAX_LOOSE_SEARCH_LENGTH
-    ? searchHonors(honors, typed).slice(0, MAX_SUGGESTIONS).map((match) => match.option.id)
-    : [];
+  let loose: string[] = [];
+  if (typed && typed.length <= MAX_LOOSE_SEARCH_LENGTH && budget.left > 0) {
+    budget.left -= 1;
+    loose = searchHonors(honors, typed).slice(0, MAX_SUGGESTIONS).map((match) => match.option.id);
+  }
   return { honorId: null, suggestions: [...new Set([...exact, ...loose])].slice(0, MAX_SUGGESTIONS) };
 }
 
@@ -160,10 +164,11 @@ function chooseLayout(across: Candidate, down: Candidate, rosterKeys: ReadonlySe
   if (down.score === 0) return across;
   if (across.score === 0) return down;
   if (headerHas(across, new Set([...NAME_HEADERS, ...FIRST_HEADERS, ...LAST_HEADERS]))) return across;
-  if (headerHas(down, HONOR_HEADERS)) return down;
+  // Roster names say more than a header word: a banner reading "Honors" can sit over either layout.
   const namesAcross = rosterNamesIn(across, rosterKeys);
   const namesDown = rosterNamesIn(down, rosterKeys);
   if (namesAcross !== namesDown) return namesAcross > namesDown ? across : down;
+  if (headerHas(down, HONOR_HEADERS)) return down;
   if (across.score !== down.score) return across.score > down.score ? across : down;
   throw new HonorsGridError("It isn't clear which way this sheet runs. Put the word Name above the names, or Honor above the honor names, and upload it again.");
 }
@@ -213,8 +218,7 @@ function readSheet(matrix: string[][], index: Map<string, string[]>, rosterKeys:
       if (isGridMark(value)) columns.push(column);
       else if (value && otherValues.size < MAX_OTHER_VALUES) otherValues.add(value.slice(0, 40));
     }
-    // A row with no marks adds nothing (and section titles such as a class name have none).
-    if (columns.length > 0) people.push({ label, columns });
+    people.push({ label, columns });
   }
   return { honorLabels, people, otherValues: [...otherValues] };
 }
@@ -232,6 +236,7 @@ export function buildHonorsGridPreview(
   const index = honorIndex(honors);
   const rosterKeys = new Set(roster.map((member) => normalizeGridText(formatPersonName(member))));
   const honorByKey = new Map<string, GridHonor>();
+  const searches = { left: MAX_LOOSE_SEARCHES };
   const otherValues = new Set<string>();
   const read: GridPreview["sheets"] = [];
   const rows: Array<{ name: string; label: string; tab: number; honorKeys: string[] }> = [];
@@ -248,7 +253,7 @@ export function buildHonorsGridPreview(
       keyByColumn.set(column, key);
       if (!honorByKey.has(key)) {
         if (honorByKey.size >= GRID_MAX_HONORS) throw new HonorsGridError(`That file has more than ${GRID_MAX_HONORS} honors. Split it into smaller files.`);
-        honorByKey.set(key, { key, label, ...matchHonor(label, index, honors) });
+        honorByKey.set(key, { key, label, ...matchHonor(label, index, honors, searches) });
       }
     }
     for (const person of grid.people) {
@@ -266,6 +271,8 @@ export function buildHonorsGridPreview(
   }
   const personByKey = new Map<string, { label: string; name: string; tabs: Set<number>; honorKeys: Set<string> }>();
   rows.forEach((row, position) => {
+    // A row with no marks adds nothing (section titles have none), but it has already counted toward a repeated name.
+    if (row.honorKeys.length === 0) return;
     const key = repeatedNames.has(row.name) ? `${row.name} #${position + 1}` : row.name;
     let entry = personByKey.get(key);
     if (!entry) {

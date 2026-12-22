@@ -98,6 +98,16 @@ describe("honors spreadsheet preview", () => {
     expect(() => preview([["", "Birds"], ["Knot Tying", "X"]])).toThrow(/which way/);
   });
 
+  it("reads across the top under a banner that says Honors", () => {
+    const result = preview([["", "Honors", "", ""], ["", "Birds", "Knot Tying", "Camping Skills I"], ["Sam Sample", "X", "", ""], ["Jordan Example", "", "X", ""]]);
+    expect(result.people.map((person) => person.memberId)).toEqual(["m1", "m3"]);
+  });
+
+  it("counts an unmarked row toward a repeated name", () => {
+    const result = preview([["Name", "Birds"], ["Sam Sample", ""], ["Sam Sample", "X"]]);
+    expect(result.people.map((person) => [person.memberId, person.repeated])).toEqual([[null, true]]);
+  });
+
   it("skips rows with no marks and a numbering column", () => {
     const result = preview([["#", "Pathfinder names", "Birds"], ["", "Friend", ""], ["1", "Jordan Example", "X"]]);
     expect(result.people).toHaveLength(1);
@@ -106,10 +116,10 @@ describe("honors spreadsheet preview", () => {
 
   it("stays quick with many long, unmatched titles", () => {
     const catalog = Array.from({ length: 900 }, (_, index) => ({ id: `h${index}`, code: `C${index}`, name: `Synthetic Wilderness Skill Number ${index}` }));
-    const header = ["Name", "Synthetic Wilderness Skill Number 1", ...Array.from({ length: 60 }, (_, index) => `${"abcdefgh ".repeat(20)}${index}`)];
+    const header = ["Name", "Synthetic Wilderness Skill Number 1", ...Array.from({ length: 298 }, (_, index) => `abcdefgh ijklmnop qrstuvwx ${index}`)];
     const started = performance.now();
     const result = buildHonorsGridPreview([{ name: "Sheet 1", matrix: [header, ["Sam Sample", ...header.slice(1).map(() => "X")]] }], catalog, roster);
-    expect(result.honors).toHaveLength(61);
+    expect(result.honors).toHaveLength(299);
     expect(performance.now() - started).toBeLessThan(3_000);
   });
 
@@ -173,6 +183,15 @@ describe("reading an honors spreadsheet file", () => {
     expect(() => csv("a\n".repeat(2_001))).toThrow(/too big/);
     expect(() => csv(`${"a,".repeat(299)}b\n${"c\n".repeat(400)}`)).toThrow(/too big/);
     expect(csv(`Name,${"n".repeat(5_000)}\n`)[0]!.matrix[0]![1]).toHaveLength(200);
+  });
+
+  it("stops reading a workbook that is too large, and ignores blank formatted cells", () => {
+    const sheet = (rows: string) => ({ "xl/workbook.xml": "<workbook/>", "xl/worksheets/sheet1.xml": `<worksheet><sheetData>${rows}</sheetData></worksheet>` });
+    const many = Array.from({ length: 2_001 }, (_, index) => `<row r="${index + 1}">${cell(`A${index + 1}`, "a")}</row>`).join("");
+    expect(() => readHonorsGridFile(zip(sheet(many)))).toThrow(/too big/);
+    expect(() => readHonorsGridFile(zip(sheet(`<row r="1">${cell("KP1", "far")}</row>`)))).toThrow(/too big/);
+    const blank = Array.from({ length: 3_000 }, (_, index) => `<row r="${index + 2}"><c r="KP${index + 2}" s="1"/></row>`).join("");
+    expect(readHonorsGridFile(zip(sheet(`<row r="1">${cell("A1", "Name")}</row>${blank}`)))[0]!.matrix).toEqual([["Name"]]);
   });
 
   it("refuses a workbook with too many tabs", () => {
