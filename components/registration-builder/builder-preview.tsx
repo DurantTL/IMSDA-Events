@@ -2,12 +2,13 @@
 // Run test submission button.
 import { Money } from "@/components/exact-value";
 import { pluralAttendeeLabel } from "@/modules/forms/attendee-label";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ClipboardCheck, Plus, Settings2, ShieldCheck, Trash2 } from "lucide-react";
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { SearchableSelect } from "@/components/searchable-select";
 import type { AddressValue } from "@/modules/forms/address";
 import { getAvailabilityMode, isFieldVisible, resolveFieldPrices, fieldPriceWindows, type RegistrationFormField } from "@/modules/forms/definition";
+import { withDirectoryOptions } from "@/modules/organizations/directory-form-options";
 import { type PreviewValue, localId } from "./builder-types";
 import { useLoadedBuilder } from "./builder-context";
 import { fieldlessIssues, lastFailedTestReasons, nextContinueBlock, previewStepIssues } from "./preview-continue";
@@ -16,7 +17,9 @@ import { RegistrationBannerStrip, RegistrationBrandingProvider, RegistrationLogo
 import { registrationThemePreviewClassName } from "@/components/registration-theme-scope";
 
 export function BuilderPreview() {
-  const { selectedVersion, definition, responses, setResponses, previewAttendees, setPreviewAttendees, dirty, busy, testIssues, setTestIssues, setTestIssuesRaw, continueBlock, setContinueBlock, pricingPreviewDate, setPreviewStepId, previewRef, policyVersions, roster, calculation, previewSteps, previewStepIndex, previewStep, isHistorical, hasValidTest, testRequired, runTest, eventName, information, registrationThemeStyle, registrationThemeImages } = useLoadedBuilder();
+  const { selectedVersion, definition: draft, directory, responses, setResponses, previewAttendees, setPreviewAttendees, dirty, busy, testIssues, setTestIssues, setTestIssuesRaw, continueBlock, setContinueBlock, pricingPreviewDate, setPreviewStepId, previewRef, policyVersions, roster, calculation, previewSteps, previewStepIndex, previewStep, isHistorical, hasValidTest, testRequired, runTest, eventName, information, registrationThemeStyle, registrationThemeImages } = useLoadedBuilder();
+  // The preview offers the live directory names, as the public form will.
+  const definition = useMemo(() => (directory ? withDirectoryOptions(draft, directory) : draft), [draft, directory]);
   const stepIssues = (step: NonNullable<typeof previewStep>) => previewStepIssues({ definition, roster, responses, attendees: previewAttendees, choiceUsage: selectedVersion.choiceUsage ?? {}, step });
   const currentStepId = previewStep?.id ?? null;
   const blockedRef = useRef(continueBlock);

@@ -5,6 +5,7 @@
 import { notSavedMessage, savedMessage } from "@/components/form-message";
 import { useEffect, useRef } from "react";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
+import { stripDirectoryOptions } from "@/modules/organizations/directory-form-options";
 import { withExplicitSensitiveFlags } from "@/modules/forms/field-flags";
 import { recordTemplateCleanupCreated } from "@/components/template-cleanup-checklist";
 import { clearEditDraft, getBrowserEditDraftStorage } from "@/lib/local-edit-draft";
@@ -103,7 +104,7 @@ export function useBuilderActions({ eventId, eventSlug }: Pick<BuilderWorkspaceP
     setBusy("save"); setError(""); setNotice("");
     retryRef.current = () => void latest.current.saveDraft();
     try {
-      const response = await submitJson(`/api/events/${eventId}/forms/${selectedForm.id}`, { definition: withExplicitSensitiveFlags(definition), expectedUpdatedAt: selectedVersion.updatedAt }, { method: "PATCH" });
+      const response = await submitJson(`/api/events/${eventId}/forms/${selectedForm.id}`, { definition: withExplicitSensitiveFlags(stripDirectoryOptions(definition)), expectedUpdatedAt: selectedVersion.updatedAt }, { method: "PATCH" });
       // A restart: the edits stay in the editor, nothing reloads, and Try again saves them (#1263).
       if (response.unavailable) { setError(unavailableMessage(response)); return; }
       const result = response.body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -261,7 +262,7 @@ export function useBuilderActions({ eventId, eventSlug }: Pick<BuilderWorkspaceP
     }))) return;
     setBusy("restore"); setError(""); setNotice("");
     try {
-      const response = await submitJson(`/api/events/${eventId}/forms/${selectedForm.id}`, { definition: withExplicitSensitiveFlags(version.definition), expectedUpdatedAt }, { method: "PATCH" });
+      const response = await submitJson(`/api/events/${eventId}/forms/${selectedForm.id}`, { definition: withExplicitSensitiveFlags(stripDirectoryOptions(version.definition)), expectedUpdatedAt }, { method: "PATCH" });
       if (response.unavailable) { setError(unavailableMessage(response)); retryRef.current = () => void latest.current.restoreVersion(version); return; }
       const result = response.body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
       if (!response.ok) throw new Error(result.message ?? "Unable to restore this version.");

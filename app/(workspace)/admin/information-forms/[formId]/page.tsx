@@ -9,6 +9,7 @@ import { generalInformationConfig } from "@/components/registration-builder/info
 import { getCurrentSession } from "@/modules/access/current-session";
 import { parseFormsHubReturn } from "@/modules/forms-hub/return";
 import { AdminSectionHeaderFor } from "@/components/admin-section-header";
+import { getOrganizationDirectory } from "@/modules/organizations/directory-options";
 
 export const metadata: Metadata = { title: "Information form" };
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ export default async function AdminInformationFormPage({ params, searchParams }:
       <BuilderPhoneNotice backHref={hubBack?.href ?? "/admin/information-forms"} backLabel={hubBack?.label ?? "Back to information forms"} builderName="information form builder" />
       <div className="builder-phone-hidden">
         <BuilderDeviceHint />
-        <RegistrationBuilderWorkspace key={form.id} eventId="" eventSlug="" eventName={config.ownerLabel} initialForms={[form]} templates={[]} information={config} canEditNotifications={false} canSaveAsTemplate={false} />
+        <RegistrationBuilderWorkspace directory={await getOrganizationDirectory()} key={form.id} eventId="" eventSlug="" eventName={config.ownerLabel} initialForms={[form]} templates={[]} information={config} canEditNotifications={false} canSaveAsTemplate={false} />
       </div>
     </section>
   );

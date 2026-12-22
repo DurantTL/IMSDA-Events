@@ -12,6 +12,7 @@ import { ListPage } from "@/components/page-templates/list-page";
 import { PageHeader } from "@/components/page-header";
 import { parseFormsHubReturn } from "@/modules/forms-hub/return";
 import { resolveEventContext } from "@/modules/events/selection";
+import { getOrganizationDirectory } from "@/modules/organizations/directory-options";
 
 export const metadata: Metadata = { title: "Information forms" };
 export const dynamic = "force-dynamic";
@@ -58,7 +59,7 @@ export default async function InformationFormsPage({ searchParams }: { searchPar
       <BuilderPhoneNotice backHref={hubBack?.href ?? listHref} backLabel={hubBack?.label ?? "Back to information forms"} builderName="information form builder" />
       <div className="builder-phone-hidden">
         <BuilderDeviceHint />
-        <RegistrationBuilderWorkspace key={form.id} eventId={event.id} eventSlug={event.slug} eventName={event.name} initialForms={[form]} templates={[]} information={config} canEditNotifications={false} canSaveAsTemplate={false} />
+        <RegistrationBuilderWorkspace directory={await getOrganizationDirectory()} key={form.id} eventId={event.id} eventSlug={event.slug} eventName={event.name} initialForms={[form]} templates={[]} information={config} canEditNotifications={false} canSaveAsTemplate={false} />
       </div>
     </section>
   );
