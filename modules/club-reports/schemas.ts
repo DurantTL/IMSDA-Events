@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { pointItems, type PointItemKey } from "@/modules/club-reports/domain";
+import { anyClubClassLevels, type AnyClubClassLevel } from "@/modules/club-rosters/domain";
 
 const count = z.number().int().min(0, "Counts can't be negative.").max(999).nullable();
-const classLevel = z.enum(["FRIEND", "COMPANION", "EXPLORER", "RANGER", "VOYAGER", "GUIDE", "TLT", "BASIC_STAFF_TRAINING", "MASTER_GUIDE"]);
+const classLevel = z.enum(anyClubClassLevels as [AnyClubClassLevel, ...AnyClubClassLevel[]]);
 
 const pointsShape = Object.fromEntries(
   pointItems.map((item) => [item.key, z.number().int().min(0).max(1000).optional()]),
@@ -19,7 +20,7 @@ export const clubReportInputSchema = z.object({
   investitureDate: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter the investiture date."), z.literal(""), z.null()])
     .default(null)
     .transform((value) => value || null),
-  classLevels: z.array(classLevel).max(8).default([]).transform((levels) => [...new Set(levels)]),
+  classLevels: z.array(classLevel).max(anyClubClassLevels.length).default([]).transform((levels) => [...new Set(levels)]),
   points: z.object(pointsShape).strict(),
   honors: z.array(z.object({
     name: z.string().trim().max(80),
