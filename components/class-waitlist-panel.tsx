@@ -139,13 +139,13 @@ export function ClassWaitlistPanel({
   };
 
   return (
-    <div className="class-waitlist" role="region" aria-label="Class waitlists">
+    <div className={`class-waitlist ${styles.panel}`} role="region" aria-label="Class waitlists">
       {confirmDialog}
       <h3>Class waitlists</h3>
       {notice && <div className="inline-notice success" role="status">{notice}</div>}
       {error && <div className="inline-notice error" role="alert">{error}</div>}
       {entries.length > 0 && (
-        <ul className="class-waitlist-entries">
+        <ul className={`class-waitlist-entries ${styles.entries}`}>
           {entries.map((entry) => {
             const { name, className, sessionName } = label(entry.attendeeId, entry.offeringId);
             const where = sessionName ? `${className} (${sessionName})` : className;

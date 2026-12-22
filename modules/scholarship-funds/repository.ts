@@ -16,6 +16,8 @@ import {
   type FundExportData,
   type FundSummary,
 } from "@/modules/scholarship-funds/domain";
+import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
+import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
 
 /**
  * Event scholarship funds (#398). One fund per event, created the first time
@@ -57,7 +59,7 @@ export async function withSerializableRetry<T>(work: (tx: Client) => Promise<T>)
 }
 
 function today() {
-  return new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+  return new Date(`${calendarDateInEventTimeZone(new Date(), CONFERENCE_TIME_ZONE)}T00:00:00.000Z`);
 }
 
 async function actorName(tx: Client, actorUserId: string) {
