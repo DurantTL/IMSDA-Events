@@ -419,6 +419,7 @@ describe("registration moves (staff approve each one)", () => {
     // The person's class picks, locked before the move is checked (#2071): one class.
     db.honorEnrollment.findMany.mockResolvedValue([{ offeringId: "class-1" }]);
     // No active meal selections (#210): a person with one is not moved until it is cancelled.
+    db.registrationLedgerEntry.createMany.mockResolvedValue({ count: 1 });
     db.eventMealSelection.count.mockResolvedValue(0);
     for (const name of ["registrationAdjustment", "honorEnrollment", "registrationCapacityReservation"]) {
       db[name]!.updateMany!.mockResolvedValue({ count: 1 });

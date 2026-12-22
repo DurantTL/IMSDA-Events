@@ -8,7 +8,10 @@
 export const ledgerEntryKinds = ["CHARGE", "DISCOUNT", "CREDIT"] as const;
 export type LedgerEntryKind = (typeof ledgerEntryKinds)[number];
 
-export const ledgerSourceTypes = ["REGISTRATION_SUBMISSION", "AMENDMENT", "PROMO_REDEMPTION", "STAFF_PRICE_OVERRIDE", "SHARED_COACH_SEAT"] as const;
+export const ledgerSourceTypes = [
+  "REGISTRATION_SUBMISSION", "AMENDMENT", "PROMO_REDEMPTION", "STAFF_PRICE_OVERRIDE", "SHARED_COACH_SEAT",
+  "STAFF_ADJUSTMENT", "CARD_SURCHARGE", "PAYMENT_CHOICE", "MEMBER_TRANSFER", "STAFF_TOTAL_EDIT", "IMPORT_UPDATE",
+] as const;
 export type LedgerSourceType = (typeof ledgerSourceTypes)[number];
 
 export type LedgerOrigin = "LIVE" | "BACKFILL";
@@ -177,6 +180,11 @@ export type BackfillRegistration = {
   submissionSnapshot?: unknown;
   existingKeys: ReadonlySet<string>;
   existingSumCents: number;
+  /**
+   * Stored entries for later changes (adjustments, surcharges, transfers and so on). A total read after they were made
+   * already holds them, so an opening charge worked out from it leaves them out.
+   */
+  existingChanges?: ReadonlyArray<{ amountCents: number; createdAt: Date }>;
 };
 
 export type BackfillPlan = {
@@ -263,9 +271,10 @@ export function planRegistrationBackfill(registration: BackfillRegistration): Ba
     const after = snapshotTotalCents(amendment.afterSnapshot);
     const key = ledgerEntryKey({ sourceType: "AMENDMENT", sourceId: amendment.id, kind: "CHARGE" });
     const creditKey = ledgerEntryKey({ sourceType: "AMENDMENT", sourceId: amendment.id, kind: "CREDIT" });
-    const alreadyThere = registration.existingKeys.has(key) || registration.existingKeys.has(creditKey);
+    // An operation with either kind of entry is recorded: a live entry can differ from the snapshots' change in size and
+    // sign (meal lines carry part of it), so it is never rebuilt.
+    if (registration.existingKeys.has(key) || registration.existingKeys.has(creditKey)) continue;
     if (before === null || after === null) {
-      if (alreadyThere) continue;
       return empty(`Amendment ${amendment.id} has no before and after totals in its snapshots, so the history cannot be rebuilt.`);
     }
     const delta = amendmentDeltaEntry(before, after);
@@ -306,7 +315,12 @@ export function planRegistrationBackfill(registration: BackfillRegistration): Ba
       discountCents = redemption ? numberField(original, "discountAmountCents") ?? redemption.discountAmountCents : 0;
       source = "original submission snapshot";
     } else {
-      openingTotalCents = firstBefore ?? registration.totalCents;
+      // Changes already in the total the opening is read from: all of them for today's total, and only those made
+      // before the first amendment for that amendment's "before" total.
+      const alreadyIn = (registration.existingChanges ?? [])
+        .filter((change) => firstBefore === null || change.createdAt.getTime() < amendments[0].createdAt.getTime())
+        .reduce((sum, change) => sum + change.amountCents, 0);
+      openingTotalCents = (firstBefore ?? registration.totalCents) - alreadyIn;
       discountCents = redemption ? firstBeforeDiscount ?? redemption.discountAmountCents : 0;
       source = firstBefore === null ? "Registration.totalAmount" : "first amendment snapshot";
     }

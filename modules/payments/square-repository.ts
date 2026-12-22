@@ -1,5 +1,7 @@
 import "server-only";
 
+import { systemActor } from "@/modules/ledger/domain";
+import { appendTotalChange } from "@/modules/ledger/entries";
 import { randomUUID } from "node:crypto";
 import {
   Prisma,
@@ -1069,6 +1071,15 @@ async function applyProviderPayment(
       },
       select: { totalAmount: true },
     });
+    await appendTotalChange(tx, {
+      eventId: attempt.eventId,
+      registrationId: attempt.registrationId,
+      previousTotalCents: moneyToCents(registration.totalAmount) - attempt.surchargeCents,
+      finalTotalCents: moneyToCents(registration.totalAmount),
+      sourceType: "CARD_SURCHARGE",
+      sourceId: attempt.id,
+      actor: systemActor("Card payment"),
+    });
     await tx.auditLog.create({
       data: {
         eventId: attempt.eventId,
@@ -1999,6 +2010,15 @@ async function applyRefundWebhook(
         where: { id: payment.registrationId },
         data: { totalAmount: { decrement: surchargeCents / 100 } },
         select: { totalAmount: true },
+      });
+      await appendTotalChange(tx, {
+        eventId: payment.eventId,
+        registrationId: payment.registrationId,
+        previousTotalCents: moneyToCents(registration.totalAmount) + surchargeCents,
+        finalTotalCents: moneyToCents(registration.totalAmount),
+        sourceType: "CARD_SURCHARGE",
+        sourceId: refund.id,
+        actor: systemActor("Card refund"),
       });
       await tx.auditLog.create({
         data: {

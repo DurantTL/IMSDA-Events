@@ -1,5 +1,5 @@
 import { phoneToStore } from "@/lib/field-validation";
-import { appendSubmissionCharge, staffLedgerActor } from "@/modules/ledger/entries";
+import { appendSubmissionCharge, appendTotalChange, staffLedgerActor } from "@/modules/ledger/entries";
 import { getPrisma } from "@/lib/prisma";
 import { refreshBackgroundCheckMatchesForRegistrations } from "@/modules/background-checks/refresh-after-write";
 import { decideEventCapacity } from "@/modules/events/lifecycle";
@@ -576,6 +576,24 @@ export async function updateRegistration(
           phone: nextPhone || null,
         },
       });
+    }
+
+    if (input.totalAmountCents !== undefined) {
+      // Locked, so the ledger records the change from the total this edit really replaces.
+      const [current] = await tx.$queryRaw<Array<{ totalAmount: { toString(): string } }>>`
+        SELECT "totalAmount" FROM "Registration" WHERE "id" = ${registrationId} FOR NO KEY UPDATE
+      `;
+      if (current) {
+        await appendTotalChange(tx, {
+          eventId,
+          registrationId,
+          previousTotalCents: moneyToCents(current.totalAmount),
+          finalTotalCents: input.totalAmountCents,
+          sourceType: "STAFF_TOTAL_EDIT",
+          sourceId: crypto.randomUUID(),
+          actor: await staffLedgerActor(tx, actorUserId),
+        });
+      }
     }
 
     await tx.registration.update({

@@ -1,4 +1,5 @@
 import { recordAttendeeClassChanges, withClassChangeKick } from "@/modules/honors/class-change-log";
+import { appendTotalChange, staffLedgerActor } from "@/modules/ledger/entries";
 import { isSerializationFailure, pauseBeforeRetry } from "@/lib/prisma-errors";
 import { isNotificationEnabled } from "@/modules/notifications/settings";
 import { recordAlertFeedItem } from "@/modules/notifications/feed";
@@ -1632,6 +1633,21 @@ async function approveRegistrationMoveOnce(tx: Prisma.TransactionClient, moveId:
   // `updatedAt` moves on both, so an amendment review opened before this move is refused as stale.
   await tx.registration.update({ where: { id: fromRegistrationId }, data: { totalAmount: fromTotalAfter / 100, updatedAt: now } });
   await tx.registration.update({ where: { id: toRegistrationId }, data: { totalAmount: toTotalAfter / 100, updatedAt: now } });
+  if (shiftCents !== 0) {
+    const ledgerActor = await staffLedgerActor(tx, actor.userId);
+    for (const side of [
+      { registrationId: fromRegistrationId, previousTotalCents: fromTotalBefore, finalTotalCents: fromTotalAfter },
+      { registrationId: toRegistrationId, previousTotalCents: toTotalBefore, finalTotalCents: toTotalAfter },
+    ]) {
+      await appendTotalChange(tx, {
+        ...side,
+        eventId: move.eventId,
+        sourceType: "MEMBER_TRANSFER",
+        sourceId: `${moveId}:${side.registrationId}`,
+        actor: ledgerActor,
+      });
+    }
+  }
   // A coach on several teams counts once per club (#2080): a coach who moved away from a team that held their seat is
   // counted on their next team of the sending club, and one who arrives where they already count is not counted twice. Their
   // charge is not moved: like everyone moved here, their base price stays on the old registration until staff adjust, so a
