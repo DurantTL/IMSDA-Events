@@ -49,6 +49,10 @@ export type EventDeletionCounts = {
   acknowledgmentWithdrawals: number;
   /** Append-only typed-name signature rows (#1265). Counts only; any one blocks the deletion. */
   signatureEvidence: number;
+  /** Visiting club requests sent for this event (#835, #2292). Counts only; any one blocks the deletion. */
+  visitingClubRequests: number;
+  /** Private links sent to visiting directors for this event (#835), used or not. Any one blocks the deletion. */
+  visitingClubInvites: number;
 };
 
 export type EventDeletionFacts = {
@@ -87,6 +91,8 @@ export function eventDeletionBlockers(counts: EventDeletionCounts) {
   if (counts.dayPassOrders > 0) blockers.push(plural(counts.dayPassOrders, "day pass order"));
   if (counts.clubRegistrationDrafts > 0) blockers.push(plural(counts.clubRegistrationDrafts, "club registration draft"));
   if (counts.staffRegistrationDrafts > 0) blockers.push(plural(counts.staffRegistrationDrafts, "unfinished phone or paper registration"));
+  if (counts.visitingClubRequests > 0) blockers.push(plural(counts.visitingClubRequests, "visiting club request"));
+  if (counts.visitingClubInvites > 0) blockers.push(plural(counts.visitingClubInvites, "visiting club private link"));
   if (counts.communityPosts > 0) blockers.push(plural(counts.communityPosts, "community post"));
   if (counts.announcements > 0) blockers.push(plural(counts.announcements, "announcement"));
   if (counts.messages > 0) blockers.push(plural(counts.messages, "message"));

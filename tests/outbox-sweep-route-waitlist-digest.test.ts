@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   sendDueMonthlyRecordReminders: vi.fn(),
   sendDueClubDraftReminders: vi.fn(),
   sendDueClubCalendarReminders: vi.fn(),
+  sendDueClubPaymentPlanEmails: vi.fn(),
   deleteExpiredClubLedgerReceipts: vi.fn(),
   healthRecordsEnabled: vi.fn(),
 }));
@@ -61,6 +62,7 @@ vi.mock("@/modules/honors/watch-emails", () => ({ sendDueHonorWatchSummaries: mo
 vi.mock("@/modules/club-reports/monthly-reminders", () => ({ sendDueMonthlyRecordReminders: mocks.sendDueMonthlyRecordReminders }));
 vi.mock("@/modules/club-registrations/draft-reminders", () => ({ sendDueClubDraftReminders: mocks.sendDueClubDraftReminders }));
 vi.mock("@/modules/club-ledger/receipts", () => ({ deleteExpiredClubLedgerReceipts: mocks.deleteExpiredClubLedgerReceipts }));
+vi.mock("@/modules/club-payments/plan-emails", () => ({ sendDueClubPaymentPlanEmails: mocks.sendDueClubPaymentPlanEmails }));
 vi.mock("@/modules/club-calendar/reminders", () => ({ sendDueClubCalendarReminders: mocks.sendDueClubCalendarReminders }));
 
 vi.mock("@/modules/communications/message-file-sweep", () => ({ sweepMessageFiles: mocks.sweepMessageFiles }));
@@ -92,6 +94,7 @@ beforeEach(() => {
   mocks.sendDueMonthlyRecordReminders.mockResolvedValue({ status: "NOT_DUE", reportMonth: null, reminded: 0, noRecipient: 0, failed: 0, summaries: 0, delivered: 0 });
   mocks.sendDueClubDraftReminders.mockResolvedValue({ status: "RAN", events: 0, reminded: 0, noRecipient: 0, skippedEmailOff: 0, skippedQuietHours: 0, failed: 0, delivered: 0 });
   mocks.deleteExpiredClubLedgerReceipts.mockResolvedValue({ deleted: 0, failed: 0, wouldDelete: 0 });
+  mocks.sendDueClubPaymentPlanEmails.mockResolvedValue({ status: "RAN", dueSent: 0, reminded: 0, failed: 0, delivered: 0 });
   mocks.sendDueClubCalendarReminders.mockResolvedValue({ status: "RAN", clubs: 0, reminded: 0, noRecipient: 0, failed: 0, delivered: 0 });
   mocks.healthRecordsEnabled.mockReturnValue(false);
   mocks.refreshDueCalendarFeeds.mockResolvedValue({ due: 0, refreshed: 0, failed: 0 });
@@ -383,6 +386,7 @@ describe("the sweep records every remaining step for the System report (#1377)",
     mocks.sendDueMonthlyRecordReminders.mockRejectedValueOnce(new Error("synthetic"));
     mocks.sendDueClubDraftReminders.mockRejectedValueOnce(new Error("synthetic"));
     mocks.sendDueClubCalendarReminders.mockRejectedValueOnce(new Error("synthetic"));
+    mocks.sendDueClubPaymentPlanEmails.mockRejectedValueOnce(new Error("synthetic"));
     mocks.runHealthSnapshotSweep.mockRejectedValueOnce(new Error("synthetic"));
     mocks.pruneAlertFeed.mockRejectedValueOnce(new Error("synthetic"));
     mocks.pruneExpiredCommunityContent.mockResolvedValueOnce({ removedPosts: 5 });
@@ -390,7 +394,7 @@ describe("the sweep records every remaining step for the System report (#1377)",
 
     const response = await POST(request());
     expect(response.status).toBe(200);
-    for (const job of ["alert-scan", "deadline-reminder-preparation", "location-waitlist-digest", "class-waitlist-sweep", "instructor-class-emails", "honor-watch-summaries", "monthly-record-reminders", "club-draft-reminders", "club-calendar-reminders"]) {
+    for (const job of ["alert-scan", "deadline-reminder-preparation", "location-waitlist-digest", "class-waitlist-sweep", "instructor-class-emails", "honor-watch-summaries", "monthly-record-reminders", "club-draft-reminders", "club-calendar-reminders", "club-payment-plan-emails"]) {
       expect(recorded()).toContainEqual([job, "FAILED", undefined]);
     }
     expect(recorded()).toContainEqual(["health-snapshot-sweep", "FAILED", undefined]);

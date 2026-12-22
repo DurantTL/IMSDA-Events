@@ -82,6 +82,7 @@ allow("a token prefix, signing or key-derivation label, or stored reference pref
   "modules/access/passwords.ts", "modules/checkin/attendee-pass-token.ts", "modules/checkin/club-pass-token.ts",
   "modules/communications/email-preferences.ts", "modules/payments/hosted-return-presentation.ts",
   "modules/public-access/repository.ts", "modules/rate-limit/domain.ts", "modules/staff-invitations/link.ts", "lib/secret-box.ts",
+  "modules/access/derived-link-token.ts",
 );
 allow("a key-derivation label written with a dot", /^imsda\.dataKeyring$/, "lib/data-key/keyring.ts");
 allow("a placeholder token swapped out of a page before it is sent", /^__IMSDA_PRIVATE_MANAGE_(LINK|API)__$/, "modules/communications/manage-link.ts");

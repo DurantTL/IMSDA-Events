@@ -1768,6 +1768,39 @@ export async function checkVisitingClubLinkRateLimit(request: Request, token: st
   ], configuration);
 }
 
+/**
+ * A request through an event's shared visiting club link (#2292). Many directors use one link, some from one network,
+ * so the tight limit is per account and the per-client one leaves room for a rush.
+ */
+export async function checkVisitingClubSharedSubmitRateLimit(request: Request, accountId: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  return evaluate([
+    { policy: "visiting-club.shared-submit.client", limit: 120, windowSeconds: oneHour, identifierHashes: [client] },
+    {
+      policy: "visiting-club.shared-submit.account",
+      limit: 10,
+      windowSeconds: oneHour,
+      identifierHashes: [hashRateLimitIdentifier("visiting-club-account", accountId, configuration)],
+    },
+  ], configuration);
+}
+
+/** Opening the shared link (#2292). No per-link limit: every director opens the same one. */
+export async function checkVisitingClubSharedLinkRateLimit(request: Request, accountId: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  return evaluate([
+    { policy: "visiting-club.shared-link.client", limit: 600, windowSeconds: fifteenMinutes, identifierHashes: [client] },
+    {
+      policy: "visiting-club.shared-link.account",
+      limit: 60,
+      windowSeconds: fifteenMinutes,
+      identifierHashes: [hashRateLimitIdentifier("visiting-club-account", accountId, configuration)],
+    },
+  ], configuration);
+}
+
 /** An administrator's "Send verification email": a few per account per hour, and a ceiling per administrator. */
 export async function checkAdminVerificationEmailRateLimit(actorUserId: string, accountId: string) {
   const configuration = getRateLimitConfiguration();
@@ -1981,4 +2014,62 @@ export async function checkClubMadeFormCsvRateLimit(request: Request, actorKey: 
     { policy: "club-made-form.csv.actor", limit: 30, windowSeconds: oneHour, identifierHashes: [actor] },
     { policy: "club-made-form.csv.form", limit: 100, windowSeconds: oneDay, identifierHashes: [form] },
   ], configuration);
+}
+
+/** Requests one outside API key may make (#124). */
+export const externalApiKeyBudget = { limit: 120, windowSeconds: 60 } as const;
+
+export async function checkExternalApiKeyRateLimit(apiKeyId: string) {
+  const configuration = getRateLimitConfiguration();
+  const key = hashRateLimitIdentifier("external-api-key", apiKeyId, configuration);
+  return evaluate([{
+    policy: "external-api.key",
+    ...externalApiKeyBudget,
+    identifierHashes: [key],
+  }], configuration);
+}
+
+/**
+ * How often a refused API request is written to the audit log: per key and reason, with every unrecognised key counted
+ * together, so the number of buckets and entries stays small whatever is sent.
+ */
+export async function checkExternalApiFailureRecordRateLimit(apiKeyId: string | null, reason: string) {
+  const configuration = getRateLimitConfiguration();
+  const subject = hashRateLimitIdentifier("external-api-failure", `${apiKeyId ?? "unknown"}:${reason}`, configuration);
+  return evaluate([{
+    policy: "external-api.failure-record",
+    limit: 3,
+    windowSeconds: fifteenMinutes,
+    identifierHashes: [subject],
+  }], configuration);
+}
+
+/**
+ * How often a successful API read (once per key, event and resource) or a refused API check-in (a few per key) is
+ * written to the audit log (#238).
+ */
+export async function checkExternalApiAccessRecordRateLimit(apiKeyId: string, subject: string, limit: number) {
+  const configuration = getRateLimitConfiguration();
+  const hashed = hashRateLimitIdentifier("external-api-access", `${apiKeyId}:${subject}`, configuration);
+  return evaluate([{
+    policy: "external-api.access-record",
+    limit,
+    windowSeconds: fifteenMinutes,
+    identifierHashes: [hashed],
+  }], configuration);
+}
+
+/**
+ * Failed API authentications from one address (#238), found the same way as for other public routes. Only failures are
+ * counted, so a good key is never held back by someone else's bad ones.
+ */
+export async function checkExternalApiFailedAuthRateLimit(request: Request) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  return evaluate([{
+    policy: "external-api.failed-auth.client",
+    limit: 30,
+    windowSeconds: fifteenMinutes,
+    identifierHashes: [client],
+  }], configuration);
 }

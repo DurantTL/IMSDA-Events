@@ -35,6 +35,8 @@ const emptyCounts: EventDeletionCounts = {
   acknowledgmentEvidence: 0,
   acknowledgmentWithdrawals: 0,
   signatureEvidence: 0,
+  visitingClubRequests: 0,
+  visitingClubInvites: 0,
 };
 
 function facts(overrides: { isPublished?: boolean; counts?: Partial<EventDeletionCounts> } = {}): EventDeletionFacts {
@@ -67,6 +69,8 @@ describe("event deletion rules (#620)", () => {
     ["community posts", { communityPosts: 1 }],
     ["announcements", { announcements: 1 }],
     ["messages", { messages: 1 }],
+    ["visiting club requests", { visitingClubRequests: 1 }],
+    ["visiting club private links", { visitingClubInvites: 1 }],
   ] as const)("refuses even a system administrator when the event has %s, and points to unpublishing", (_label, counts) => {
     const decision = decideEventDeletion(admin, facts({ isPublished: true, counts }));
     expect(decision.allowed).toBe(false);

@@ -1,6 +1,9 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
+import { calendarDateIn } from "@/modules/calendar/domain";
+import { planTotals } from "@/modules/club-payments/plan-domain";
 import { getPrisma } from "@/lib/prisma";
 import { getServerEnv } from "@/lib/env";
 import { formatPersonName } from "@/lib/person-name";
@@ -46,7 +49,9 @@ export type ClubChargeErrorCode =
   | "PAYMENT_UNAVAILABLE"
   | "PAYMENT_IN_PROGRESS"
   | "PAYMENT_FAILED"
-  | "PAYMENT_UNCERTAIN";
+  | "PAYMENT_UNCERTAIN"
+  | "DATE_IN_PAST"
+  | "DATE_TOO_FAR";
 
 export class ClubChargeError extends Error {
   constructor(public readonly code: ClubChargeErrorCode, message: string) {
@@ -55,11 +60,11 @@ export class ClubChargeError extends Error {
   }
 }
 
-function whoColumns(actor: ClubPaymentActor) {
+export function whoColumns(actor: ClubPaymentActor) {
   return "accountId" in actor ? { accountId: actor.accountId, userId: null } : { accountId: null, userId: actor.userId };
 }
 
-function auditFields(actor: ClubPaymentActor) {
+export function auditFields(actor: ClubPaymentActor) {
   return "accountId" in actor
     ? { metadata: { actorAttendeeAccountId: actor.accountId } as Record<string, string> }
     : {
@@ -68,7 +73,7 @@ function auditFields(actor: ClubPaymentActor) {
     };
 }
 
-function payUrlFor(token: string): string {
+export function payUrlFor(token: string): string {
   return new URL(clubChargePayPath(token), getServerEnv().APP_BASE_URL).toString();
 }
 
@@ -90,13 +95,40 @@ export type ClubChargeRow = {
   quote: ClubChargeQuote;
 };
 
+/** Where one plan email stands: still waiting to go, sent, or not deliverable. */
+export type PlanEmailStatus = { state: "QUEUED" | "SENT" | "UNDELIVERED"; at: string };
+
+export type ClubPaymentPlanPart = ClubChargeRow & { sequence: number; dueDate: string; dueEmail: PlanEmailStatus | null; reminderEmail: PlanEmailStatus | null };
+
+export type ClubPaymentPlanRow = {
+  id: string;
+  description: string;
+  totalCents: number;
+  payerPaysCardFee: boolean;
+  payerEmail: string | null;
+  partCount: number;
+  memberName: string | null;
+  createdAt: string;
+  cancelledAt: string | null;
+  /** The price paid (less refunds), what was refunded, and the price still waiting; cancelled parts are in none. */
+  paidCents: number;
+  refundedCents: number;
+  leftCents: number;
+  parts: ClubPaymentPlanPart[];
+};
+
 export type ClubChargesPage = {
   state: ClubPaymentCardState;
   /** The company the live connection is with, so the page names it rather than assuming one. */
   provider: ClubPaymentProviderKey | null;
   /** Whether a new charge can be made now: an approved connection and the feature on. */
   canCreate: boolean;
+  /** Single charges; the parts of a payment plan are under `plans`. */
   charges: ClubChargeRow[];
+  /** Payment plans (#2289), newest first. */
+  plans: ClubPaymentPlanRow[];
+  /** Today's date in Central time, the earliest due date a new plan may use. */
+  today: string;
   roster: { id: string; name: string }[];
 };
 
@@ -114,24 +146,32 @@ export async function loadClubChargesPage(
   const prisma = getPrisma();
   await reconcileStaleClubAttempts({ organizationId }, { now });
   const connection = await getLiveConnection(organizationId);
-  const [rows, members] = await Promise.all([
+  const [rows, planRows, members] = await Promise.all([
     prisma.clubCharge.findMany({
-      where: { organizationId },
+      where: { organizationId, planId: null },
       orderBy: { createdAt: "desc" },
       take: 200,
+      select: chargeRowSelect,
+    }),
+    prisma.clubPaymentPlan.findMany({
+      where: { organizationId },
+      orderBy: { createdAt: "desc" },
+      take: 100,
       select: {
         id: true,
         description: true,
-        amountCents: true,
+        totalCents: true,
         payerPaysCardFee: true,
-        status: true,
+        payerEmail: true,
+        partCount: true,
+        cancelledAt: true,
         createdAt: true,
-        paidAt: true,
-        paidCents: true,
-        refundedCents: true,
-        lastRefundedAt: true,
         rosterMember: { select: { person: { select: { firstName: true, lastName: true } } } },
-        cardAttempts: { where: { activeChargeKey: { not: null } }, select: { id: true }, take: 1 },
+        charges: {
+          where: { organizationId },
+          orderBy: { planSequence: "asc" },
+          select: { ...chargeRowSelect, planSequence: true, dueDate: true, dueEmailSentAt: true, lateReminderSentAt: true, dueEmailMessageId: true, lateReminderMessageId: true },
+        },
       },
     }),
     prisma.clubRosterMember.findMany({
@@ -139,28 +179,82 @@ export async function loadClubChargesPage(
       select: { id: true, person: { select: { firstName: true, lastName: true } } },
     }),
   ]);
+  const messageIds = planRows.flatMap((plan) => plan.charges.flatMap((part) => [part.dueEmailMessageId, part.lateReminderMessageId])).filter((id): id is string => Boolean(id));
+  const messages = messageIds.length === 0 ? [] : await prisma.messageOutbox.findMany({ where: { id: { in: messageIds } }, select: { id: true, status: true, providerDeliveryStatus: true } });
+  const messageById = new Map(messages.map((message) => [message.id, message]));
+  const emailStatus = (messageId: string | null, at: Date | null) => planEmailStatus(messageId ? messageById.get(messageId) ?? null : null, at);
   return {
     state: cardStateFor(connection?.status ?? null),
     provider: connection?.provider ?? null,
     canCreate: connection?.status === "APPROVED",
-    charges: rows.map((row) => ({
-      id: row.id,
-      description: row.description,
-      amountCents: row.amountCents,
-      payerPaysCardFee: row.payerPaysCardFee,
-      status: row.status,
-      memberName: row.rosterMember?.person ? formatPersonName(row.rosterMember.person) : null,
-      createdAt: row.createdAt.toISOString(),
-      paidAt: row.paidAt ? row.paidAt.toISOString() : null,
-      refundState: chargeRefundState(row),
-      refundedCents: row.refundedCents,
-      refundedAt: row.lastRefundedAt ? row.lastRefundedAt.toISOString() : null,
-      paymentInProgress: row.cardAttempts.length > 0,
-      quote: quoteClubCharge(row),
-    })),
+    charges: rows.map(toChargeRow),
+    plans: planRows.map((plan) => {
+      return {
+        id: plan.id,
+        description: plan.description,
+        totalCents: plan.totalCents,
+        payerPaysCardFee: plan.payerPaysCardFee,
+        payerEmail: plan.payerEmail,
+        partCount: plan.partCount,
+        memberName: plan.rosterMember?.person ? formatPersonName(plan.rosterMember.person) : null,
+        createdAt: plan.createdAt.toISOString(),
+        cancelledAt: plan.cancelledAt ? plan.cancelledAt.toISOString() : null,
+        ...planTotals(plan.charges),
+        parts: plan.charges.map((part) => ({
+          ...toChargeRow(part),
+          sequence: part.planSequence ?? 0,
+          dueDate: part.dueDate ?? "",
+          dueEmail: emailStatus(part.dueEmailMessageId, part.dueEmailSentAt),
+          reminderEmail: emailStatus(part.lateReminderMessageId, part.lateReminderSentAt),
+        })),
+      };
+    }),
+    today: calendarDateIn(now),
     roster: members
       .flatMap((member) => (member.person ? [{ id: member.id, name: formatPersonName(member.person) }] : []))
       .sort((left, right) => left.name.localeCompare(right.name, "en-US")),
+  };
+}
+
+const UNDELIVERED_REPORTS = new Set(["BOUNCED", "FAILED", "COMPLAINED", "SUPPRESSED"]);
+
+function planEmailStatus(message: { status: string; providerDeliveryStatus: string | null } | null, at: Date | null): PlanEmailStatus | null {
+  // A cancelled message (paid, or replaced and to be sent again) says nothing about the address.
+  if (!message || !at || message.status === "CANCELLED") return null;
+  const undelivered = message.status === "FAILED" || message.status === "SUPPRESSED" || UNDELIVERED_REPORTS.has(message.providerDeliveryStatus ?? "");
+  return { state: undelivered ? "UNDELIVERED" : message.status === "PENDING" || message.status === "PROCESSING" ? "QUEUED" : "SENT", at: at.toISOString() };
+}
+
+const chargeRowSelect = {
+  id: true,
+  description: true,
+  amountCents: true,
+  payerPaysCardFee: true,
+  status: true,
+  createdAt: true,
+  paidAt: true,
+  paidCents: true,
+  refundedCents: true,
+  lastRefundedAt: true,
+  rosterMember: { select: { person: { select: { firstName: true, lastName: true } } } },
+  cardAttempts: { where: { activeChargeKey: { not: null } }, select: { id: true }, take: 1 },
+} satisfies Prisma.ClubChargeSelect;
+
+function toChargeRow(row: Prisma.ClubChargeGetPayload<{ select: typeof chargeRowSelect }>): ClubChargeRow {
+  return {
+    id: row.id,
+    description: row.description,
+    amountCents: row.amountCents,
+    payerPaysCardFee: row.payerPaysCardFee,
+    status: row.status,
+    memberName: row.rosterMember?.person ? formatPersonName(row.rosterMember.person) : null,
+    createdAt: row.createdAt.toISOString(),
+    paidAt: row.paidAt ? row.paidAt.toISOString() : null,
+    refundState: chargeRefundState(row),
+    refundedCents: row.refundedCents,
+    refundedAt: row.lastRefundedAt ? row.lastRefundedAt.toISOString() : null,
+    paymentInProgress: row.cardAttempts.length > 0,
+    quote: quoteClubCharge(row),
   };
 }
 
@@ -177,19 +271,7 @@ export async function createClubCharge(
   const token = createOpaqueToken();
   const who = whoColumns(actor);
   const id = await prisma.$transaction(async (tx) => {
-    const club = await tx.organization.findUnique({ where: { id: organizationId }, select: { type: true, isActive: true } });
-    if (!club || club.type !== "CLUB" || !club.isActive) throw new ClubChargeError("NOT_FOUND", "That page could not be found.");
-    const feature = await tx.clubOptionalFeature.findUnique({
-      where: { organizationId_featureKey: { organizationId, featureKey: CARD_PAYMENTS_FEATURE_KEY } },
-      select: { id: true },
-    });
-    if (!feature) throw new ClubChargeError("NOT_FOUND", "That page could not be found.");
-    const connection = await tx.clubPaymentConnection.findFirst({ where: { organizationId, status: "APPROVED" }, select: { id: true } });
-    if (!connection) throw new ClubChargeError("CARD_NOT_AVAILABLE", "Your club can't take card payments right now. The conference has to approve your connection first.");
-    if (input.rosterMemberId) {
-      const member = await tx.clubRosterMember.findFirst({ where: { id: input.rosterMemberId, organizationId, status: "ACTIVE" }, select: { id: true } });
-      if (!member) throw new ClubChargeError("MEMBER_NOT_FOUND", "That person isn't on your club's roster.");
-    }
+    await assertCanMakeCharges(tx, organizationId, input.rosterMemberId);
     const created = await tx.clubCharge.create({
       data: {
         organizationId,
@@ -221,6 +303,26 @@ export async function createClubCharge(
 }
 
 type Tx = Parameters<Parameters<ReturnType<typeof getPrisma>["$transaction"]>[0]>[0];
+
+/**
+ * The checks before a club may make anything to be paid by card (a charge, or a payment plan): an active club with the
+ * feature on and an approved connection, and the roster member, if one is named, on this club's roster.
+ */
+export async function assertCanMakeCharges(tx: Tx, organizationId: string, rosterMemberId: string | undefined): Promise<void> {
+  const club = await tx.organization.findUnique({ where: { id: organizationId }, select: { type: true, isActive: true } });
+  if (!club || club.type !== "CLUB" || !club.isActive) throw new ClubChargeError("NOT_FOUND", "That page could not be found.");
+  const feature = await tx.clubOptionalFeature.findUnique({
+    where: { organizationId_featureKey: { organizationId, featureKey: CARD_PAYMENTS_FEATURE_KEY } },
+    select: { id: true },
+  });
+  if (!feature) throw new ClubChargeError("NOT_FOUND", "That page could not be found.");
+  const connection = await tx.clubPaymentConnection.findFirst({ where: { organizationId, status: "APPROVED" }, select: { id: true } });
+  if (!connection) throw new ClubChargeError("CARD_NOT_AVAILABLE", "Your club can't take card payments right now. The conference has to approve your connection first.");
+  if (rosterMemberId) {
+    const member = await tx.clubRosterMember.findFirst({ where: { id: rosterMemberId, organizationId, status: "ACTIVE" }, select: { id: true } });
+    if (!member) throw new ClubChargeError("MEMBER_NOT_FOUND", "That person isn't on your club's roster.");
+  }
+}
 
 /** Locks one of this club's charges for the rest of the transaction. Another club's charge is "not found". */
 async function lockOwnCharge(tx: Tx, organizationId: string, chargeId: string) {
