@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ClubClassLevel } from "@/modules/club-rosters/domain";
+import type { AnyClubClassLevel } from "@/modules/club-rosters/domain";
 import { fieldPriceWindows, registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { isEventMessageTemplateKey, validateMessageTemplate } from "@/modules/communications/templates";
 import { calendarDateSchema, eventNameSchema, eventSlugSchema } from "@/modules/events/schemas";
@@ -305,7 +305,7 @@ export type SourceConfiguration = {
     capacity: number;
     minimumAge: number | null;
     /** Class level and prerequisite honors (#832), copied as they are. */
-    minimumClassLevel?: ClubClassLevel | null;
+    minimumClassLevel?: AnyClubClassLevel | null;
     prerequisiteHonorIds?: string[];
     perClubLimit: number | null;
     teacherName: string;

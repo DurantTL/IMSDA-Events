@@ -1,4 +1,4 @@
-import { clubBaptizedLabels, clubClassLevelLabels, rosterTltCell, clubRosterGenderLabels, clubSchoolGradeLabels } from "@/modules/club-rosters/domain";
+import { clubBaptizedLabels, anyClubClassLevelLabels, rosterTltCell, clubRosterGenderLabels, clubSchoolGradeLabels } from "@/modules/club-rosters/domain";
 import { contactColumnField, guardianColumnParts, type RosterExportColumn } from "@/modules/club-rosters/export-columns";
 import type { ContactValues, GuardianRecord } from "@/modules/club-rosters/guardians-domain";
 import type { RosterMemberRecord } from "@/modules/club-rosters/repository";
@@ -56,7 +56,7 @@ function rosterExportCell(
     case "gender":
       return member.gender ? clubRosterGenderLabels[member.gender] : "";
     case "classLevel":
-      return member.classLevel ? clubClassLevelLabels[member.classLevel] : "";
+      return member.classLevel ? anyClubClassLevelLabels[member.classLevel] : "";
     case "isTlt":
       return rosterTltCell(member);
     case "schoolGrade":

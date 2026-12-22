@@ -8,7 +8,7 @@
  */
 
 import { calendarDateIn } from "@/modules/calendar/domain";
-import { ageOn, clubClassLevelLabels, clubRosterAttendeeTypeLabels, clubSchoolGradeLabels, type ClubClassLevel, type ClubSchoolGrade } from "@/modules/club-rosters/domain";
+import { ageOn, anyClubClassLevelLabels, clubRosterAttendeeTypeLabels, clubSchoolGradeLabels, type AnyClubClassLevel, type ClubSchoolGrade } from "@/modules/club-rosters/domain";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
 export const CLUB_ROSTER_CHARTS_FEATURE_KEY = "roster-charts";
@@ -53,7 +53,7 @@ const NOT_SET = "NOT_SET";
 /** Members by class level, in the order a Pathfinder moves through the classes; people with no class listed last. */
 export function countByClassLevel(members: readonly ChartMember[]): CountRow[] {
   const counts = tally(members.map((member) => member.classLevel ?? NOT_SET));
-  return ordered(counts, Object.keys(clubClassLevelLabels) as ClubClassLevel[], clubClassLevelLabels, { key: NOT_SET, label: "No class set" });
+  return ordered(counts, Object.keys(anyClubClassLevelLabels) as AnyClubClassLevel[], anyClubClassLevelLabels, { key: NOT_SET, label: "No class set" });
 }
 
 /** Youth members by school grade, kindergarten up; a youth with no grade is counted as "Grade not set". Other member types have no grade. */

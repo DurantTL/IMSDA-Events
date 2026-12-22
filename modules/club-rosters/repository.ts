@@ -9,7 +9,7 @@ import { personIsMarkedNonDriver, rosterMemberIdsMarkedNonDriver } from "@/modul
 import { lockClubOrders } from "@/modules/club-orders/repository";
 import { BIRTH_DATE_LOCKED_ACTION_MESSAGE, openBirthDateOrLocked, openBirthDateOrNull, sealBirthDate } from "@/modules/club-rosters/birth-dates";
 import type { ClubDirectContact } from "@/modules/club-rosters/domain";
-import { ageOn, birthDateProblem, calendarDateOf, canBeApprovedDriver, clubYearFor, defaultRosterRole, guardianEditableYears, isDefaultYouthRole, rosterIsTltFor } from "@/modules/club-rosters/domain";
+import { ageOn, birthDateProblem, calendarDateOf, canBeApprovedDriver, clubYearFor, defaultRosterRole, guardianEditableYears, isDefaultYouthRole, rosterClassProblem, rosterIsTltFor } from "@/modules/club-rosters/domain";
 import { contactProblem, guardianSetEmailProblem, guardianSetPhoneProblem } from "@/modules/club-rosters/guardians-domain";
 import { deleteGuardiansForMember, deleteMemberContact, deleteParentsForMember, replaceGuardians, replaceMemberContact, replaceParents } from "@/modules/club-rosters/guardians-repository";
 import type { RosterMemberInput, RosterMemberUpdate } from "@/modules/club-rosters/schemas";
@@ -26,6 +26,7 @@ export type RosterErrorCode =
   | "MEMBER_NOT_FOUND"
   | "DUPLICATE_MEMBER"
   | "BIRTH_DATE_INVALID"
+  | "CLASS_NOT_ALLOWED"
   | "MEMBER_REMOVED"
   | "GENDER_REQUIRED"
   | "GUARDIANS_PRIOR_YEAR"
@@ -297,21 +298,25 @@ export async function addRosterMemberInTransaction(
 ) {
   assertBirthDate(input.birthDate, options.now ?? new Date());
   await assertNotDuplicate(tx, organizationId, clubYear, input.firstName, input.lastName, input.birthDate);
+  // The class list follows the club's kind (#841), and the schema fills a blank youth role with the Pathfinder
+  // default, which an Adventurer club's replaces with "Adventurer" (#1517).
+  const defaultedRole = input.attendeeType === "YOUTH" && input.role === defaultRosterRole("YOUTH");
+  const clubKind = defaultedRole || input.classLevel || input.isTlt
+    ? (await tx.organization.findUnique({ where: { id: organizationId }, select: { clubKind: true } }))?.clubKind
+    : undefined;
+  const classProblem = rosterClassProblem(clubKind, input);
+  if (classProblem) throw new RosterOperationError("CLASS_NOT_ALLOWED", classProblem);
   const person = await tx.person.create({
     data: { firstName: input.firstName, lastName: input.lastName },
     select: { id: true },
   });
-  // The schema fills a blank youth role with the Pathfinder default; an Adventurer club's reads "Adventurer" (#1517).
-  const clubKind = input.attendeeType === "YOUTH" && input.role === defaultRosterRole("YOUTH")
-    ? (await tx.organization.findUnique({ where: { id: organizationId }, select: { clubKind: true } }))?.clubKind
-    : undefined;
   const member = await tx.clubRosterMember.create({
     data: {
       organizationId,
       clubYear,
       personId: person.id,
       attendeeType: input.attendeeType,
-      role: clubKind ? defaultRosterRole("YOUTH", clubKind) : input.role,
+      role: defaultedRole ? defaultRosterRole("YOUTH", clubKind) : input.role,
       classLevel: input.classLevel,
       // The TLT flag (#1851) is a youth member's own.
       isTlt: rosterIsTltFor(input.attendeeType, input.isTlt),
@@ -413,9 +418,14 @@ export async function updateRosterMember(
     // A photo is for adults only (#1640): a type that is no longer adult, or a birth date under 18, deletes it after the edit commits.
     const newAge = input.birthDate === undefined ? null : ageOn(input.birthDate, calendarDateOf(now));
     photoNoLongerAllowed = !canRosterMemberHavePhoto({ attendeeType: finalType, reportedAge: input.birthDate === undefined ? member.reportedAge : newAge });
-    const clubKind = input.role !== undefined || input.attendeeType !== undefined
+    const classChosen = (input.classLevel != null && input.classLevel !== member.classLevel) || (input.isTlt === true && !member.isTlt);
+    const clubKind = input.role !== undefined || input.attendeeType !== undefined || classChosen
       ? (await tx.organization.findUnique({ where: { id: organizationId }, select: { clubKind: true } }))?.clubKind
       : undefined;
+    if (classChosen) {
+      const classProblem = rosterClassProblem(clubKind, { attendeeType: finalType, classLevel: input.classLevel, isTlt: input.isTlt }, member);
+      if (classProblem) throw new RosterOperationError("CLASS_NOT_ALLOWED", classProblem);
+    }
     let role = input.role === undefined
       ? undefined
       : input.role.trim() || defaultRosterRole(finalType, clubKind);

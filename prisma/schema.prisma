@@ -117,6 +117,14 @@ enum ClubClassLevel {
   /// Basic Staff Training (#1851), a Master Guide prerequisite.
   BASIC_STAFF_TRAINING
   MASTER_GUIDE
+  /// Adventurer class levels (#841): a roster member's current class in an Adventurer club only. They never appear in
+  /// class completions, honor minimum levels or monthly reports, and nothing advances one into a Pathfinder class.
+  LITTLE_LAMB
+  EAGER_BEAVER
+  BUSY_BEE
+  SUNBEAM
+  BUILDER
+  HELPING_HAND
 }
 
 enum ExternalSystem {

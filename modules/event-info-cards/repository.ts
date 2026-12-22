@@ -1,6 +1,6 @@
 import "server-only";
 
-import { clubClassLevelLabels } from "@/modules/club-rosters/domain";
+import { anyClassLabel } from "@/modules/club-rosters/domain";
 import { cache } from "react";
 import { getPrisma } from "@/lib/prisma";
 import { logWarn } from "@/lib/logger";
@@ -124,7 +124,7 @@ async function loadAutoEventInfoCards(eventSlug: string): Promise<EventInfoCards
       teacherName: offering.teacherName,
       capacity: offering.capacity,
       minimumAge: offering.minimumAge,
-      minimumClassLevelLabel: offering.minimumClassLevel ? clubClassLevelLabels[offering.minimumClassLevel] : null,
+      minimumClassLevelLabel: anyClassLabel(offering.minimumClassLevel) || null,
       prerequisiteNames: offering.prerequisites.map((row) => row.honor.name).sort((a, b) => a.localeCompare(b)),
       perClubLimit: offering.perClubLimit,
       additionalCostCents: offering.additionalCostCents,
