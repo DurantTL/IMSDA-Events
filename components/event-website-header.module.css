@@ -20,10 +20,10 @@
 .list > li[hidden], .moreMenu[hidden] { display: none; }
 .list a, .nav .moreButton, .moreMenu a, .panelNav a { display: inline-flex; align-items: center; gap: 4px; min-width: 44px; min-height: 44px; border: 0; border-bottom: 3px solid transparent; background: none; padding: 3px 8px 0; color: var(--imsda-navy); font: inherit; font-size: var(--type-public-body); font-weight: 700; text-decoration: none; white-space: nowrap; }
 .list a:hover, .list a[aria-current], .nav .moreButton:hover, .nav .moreButton[data-current], .nav .moreButton[aria-expanded="true"] { border-bottom-color: var(--imsda-gold); }
-.header .nav .moreButton { border-radius: 0; font-size: var(--type-public-body); cursor: pointer; }
+.header .nav .moreButton { border-radius: 0; font-size: var(--type-public-body); text-decoration: none; cursor: pointer; }
 .moreItem { position: relative; }
 .moreMenu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; display: grid; min-width: 260px; max-width: min(340px, 80vw); margin: 0; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); box-shadow: var(--shadow); padding: 6px; list-style: none; }
-.moreMenu a { display: block; width: 100%; padding-block: 10px; border-bottom: 0; border-left: 3px solid transparent; padding: 0 12px; white-space: normal; overflow-wrap: anywhere; }
+.moreMenu a { display: block; width: 100%; border-bottom: 0; border-left: 3px solid transparent; padding: 10px 12px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
 .moreMenu a svg { vertical-align: -2px; }
 .moreMenu a:hover, .moreMenu a[aria-current] { border-left-color: var(--imsda-gold); background: var(--imsda-navy-soft); }
 
@@ -59,7 +59,7 @@
   .panel[data-open="true"] { display: flex; }
   .panelNav { display: block; }
   .panelNav ul { display: grid; margin: 0; padding: 0; list-style: none; }
-  .panelNav a { display: block; width: 100%; padding-block: 10px; border-bottom: 0; border-left: 3px solid transparent; border-radius: var(--radius-sm); padding: 0 12px; white-space: normal; overflow-wrap: anywhere; }
+  .panelNav a { display: block; width: 100%; border-bottom: 0; border-left: 3px solid transparent; border-radius: var(--radius-sm); padding: 10px 12px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
   .panelNav a svg { vertical-align: -2px; }
   .panelNav a:hover, .panelNav a[aria-current] { border-left-color: var(--imsda-gold); background: var(--imsda-navy-soft); }
   .account { border-top: 1px solid var(--line); padding-top: 4px; }
