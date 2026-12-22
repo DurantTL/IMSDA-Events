@@ -133,11 +133,12 @@ attendee profile snapshots, which belongs to a retention decision.
 After the commit, the person's uploaded form files (#151) are deleted too, but
 only on registrations where every other holder or attendee, now and in the
 recorded history, is also anonymized (or there is none). The history is the
-transfer, substitution and amendment snapshots and approved club transfers. No
-record says whether a changed attendee name was a spelling fix or a different
-person, so an attendee row recorded under two names is also left alone. A name
-edited in place outside those records (staff editing a registration that did not
-come from a public form) cannot be detected. Files on the other registrations are
+transfer, substitution and amendment snapshots and approved club transfers.
+Contact edits (staff, private manage link or attendee account) and import
+updates rewrite names in place, so any registration with one is left alone, as
+is an attendee row recorded under two names. A club roster rename changes the
+person record itself and leaves nothing on the registration, so it cannot be
+detected. Files on the other registrations are
 counted, and the screen lists those registrations for staff to check by hand,
 also after the person is anonymized. A record merged with the person counts as
 someone else until it is anonymized; the screen warns about such records. A file

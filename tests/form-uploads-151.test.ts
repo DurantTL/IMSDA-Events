@@ -19,6 +19,9 @@ const db = vi.hoisted(() => ({
   registrations: [] as Row[],
   operations: [] as Row[],
   moves: [] as Row[],
+  edits: [] as Row[],
+  imports: [] as Row[],
+  currentAttendees: [] as Row[],
   formerPeople: [] as Row[],
   /** Runs just before a row is locked for deletion, to stand in for something happening during a run. */
   beforeLock: null as ((id: string) => void) | null,
@@ -73,6 +76,9 @@ function fakeClient() {
     },
     registrationOperation: { findMany: async ({ where }: { where: Row }) => db.operations.filter((row) => matches(row, where)) },
     memberTransferRegistrationMove: { findMany: async ({ where }: { where: Row }) => db.moves.filter((row) => matches(row, where)) },
+    auditLog: { findMany: async ({ where }: { where: Row }) => db.edits.filter((row) => matches(row, where)) },
+    importRecord: { findMany: async ({ where }: { where: Row }) => db.imports.filter((row) => matches(row, where)) },
+    registrationAttendee: { findMany: async ({ where }: { where: Row }) => db.currentAttendees.filter((row) => matches(row, where)) },
     person: {
       findMany: async ({ where }: { where: Row }) => db.registrations
         .flatMap((row) => [row.accountHolderPerson as Row, ...(row.attendees as Row[]).map((item) => item.person as Row)])
@@ -197,6 +203,9 @@ beforeEach(() => {
   db.operations.length = 0;
   db.moves.length = 0;
   db.formerPeople.length = 0;
+  db.edits.length = 0;
+  db.imports.length = 0;
+  db.currentAttendees.length = 0;
   db.beforeLock = null;
   db.versions.length = 0;
   db.versions.push(...formVersions());
@@ -685,6 +694,9 @@ describe("files of an anonymized person", () => {
     db.operations.length = 0;
     db.moves.length = 0;
     db.formerPeople.length = 0;
+    db.edits.length = 0;
+    db.imports.length = 0;
+    db.currentAttendees.length = 0;
     db.registrations.push(
       registration("reg_held_with_other", person, person, other),
       registration("reg_only", person, person),
@@ -710,6 +722,14 @@ describe("files of an anonymized person", () => {
     ["a transfer from another contact", () => operation("reg_only", [["a1", "person_1"]], [["a1", "person_1"]], ["person_2", "person_1"])],
     ["an attendee row recorded under two names", () => operation("reg_only", [["a1", "person_1", "Avery"]], [["a1", "person_1", "Jordan"]])],
     ["a snapshot that cannot be read", () => db.operations.push({ registrationId: "reg_only", beforeSnapshot: {}, afterSnapshot: {} })],
+    ["a staff contact edit", () => db.edits.push({ entityType: "Registration", entityId: "reg_only", action: "REGISTRATION_UPDATED" })],
+    ["a contact edit from the private link", () => db.edits.push({ entityType: "Registration", entityId: "reg_only", action: "PUBLIC_REGISTRATION_CONTACT_UPDATED" })],
+    ["a contact edit from an attendee account", () => db.edits.push({ entityType: "Registration", entityId: "reg_only", action: "ATTENDEE_ACCOUNT_REGISTRATION_CONTACT_UPDATED" })],
+    ["an import update", () => db.imports.push({ status: "UPDATED", committedEntityId: "reg_only" })],
+    ["an attendee renamed since the last snapshot", () => {
+      operation("reg_only", [["a1", "person_1"]], [["a1", "person_1"]]);
+      db.currentAttendees.push({ id: "a1", registrationId: "reg_only", profileSnapshot: { firstName: "Jordan", lastName: "Sample" } });
+    }],
     ["a member moved away by a club transfer", () => db.moves.push({ status: "APPROVED", fromRegistrationId: "reg_only", transfer: { personId: "person_2" } })],
   ])("deletes nothing automatically on a registration with %s", async (_label, history) => {
     seed(true);
@@ -779,6 +799,9 @@ describe("files of an anonymized person", () => {
     db.operations.length = 0;
     db.moves.length = 0;
     db.formerPeople.length = 0;
+    db.edits.length = 0;
+    db.imports.length = 0;
+    db.currentAttendees.length = 0;
     db.registrations.push(registration("reg_two_records", record, who("person_merged", true)));
     expect(await deleteExpiredFormUploads(beforeEventEnds)).toEqual({ deleted: 1, remaining: 0 });
     expect(left()).toEqual(["reg_merged_only"]);

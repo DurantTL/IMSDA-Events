@@ -444,17 +444,30 @@ async function pastRegistrationIds(personId: string) {
   ];
 }
 
+/** Audit actions of edits that rewrite a registration's contact name in place, with no snapshot of who it was before. */
+const IN_PLACE_EDIT_ACTIONS = [
+  "REGISTRATION_UPDATED",
+  "PUBLIC_REGISTRATION_CONTACT_UPDATED",
+  "ATTENDEE_ACCOUNT_REGISTRATION_CONTACT_UPDATED",
+];
+
+function attendeeSnapshotName(profileSnapshot: unknown) {
+  const profile = record(profileSnapshot);
+  return [profile.firstName, profile.lastName].map((part) => (typeof part === "string" ? part.trim().toLowerCase() : "")).join("|");
+}
+
 /**
  * Of these registrations, the ones whose recorded history shows someone else: another person in a transfer, substitution or
- * amendment snapshot or a club transfer who is not `personId` or anonymized. There is no record that says an edit to an
- * attendee's name was a spelling fix rather than a different person, so an attendee row recorded under two names also
- * counts, as does a snapshot that cannot be read. Such files are left for staff, because deleting cannot be undone.
+ * amendment snapshot or a club transfer who is not `personId` or anonymized. A contact edit (staff, private link or
+ * attendee account) or an import update rewrites names in place, and no record says whether that, or a changed attendee
+ * name, was a spelling fix or a different person, so any of those also counts, as does a snapshot that cannot be read.
+ * Such files are left for staff, because deleting cannot be undone.
  */
 async function sharedByHistory(ids: string[], personId?: string) {
   const shared = new Set<string>();
   if (ids.length === 0) return shared;
   const client = getPrisma();
-  const [operations, moves] = await Promise.all([
+  const [operations, moves, edits, imports, current] = await Promise.all([
     client.registrationOperation.findMany({
       where: { registrationId: { in: ids } },
       select: { registrationId: true, beforeSnapshot: true, afterSnapshot: true },
@@ -463,9 +476,30 @@ async function sharedByHistory(ids: string[], personId?: string) {
       where: { status: "APPROVED", fromRegistrationId: { in: ids } },
       select: { fromRegistrationId: true, transfer: { select: { personId: true } } },
     }),
+    client.auditLog.findMany({
+      where: { entityType: "Registration", entityId: { in: ids }, action: { in: IN_PLACE_EDIT_ACTIONS } },
+      select: { entityId: true },
+    }),
+    client.importRecord.findMany({
+      where: { status: "UPDATED", committedEntityId: { in: ids } },
+      select: { committedEntityId: true },
+    }),
+    client.registrationAttendee.findMany({
+      where: { registrationId: { in: ids } },
+      select: { id: true, registrationId: true, profileSnapshot: true },
+    }),
   ]);
+  for (const edit of edits) shared.add(edit.entityId!);
+  for (const row of imports) shared.add(row.committedEntityId!);
   const past = new Map<string, Set<string>>();
   const names = new Map<string, string>();
+  const noteName = (registrationId: string, attendeeId: unknown, profileSnapshot: unknown) => {
+    const name = attendeeSnapshotName(profileSnapshot);
+    if (name === "|") return;
+    const key = `${registrationId}:${String(attendeeId)}`;
+    if ((names.get(key) ?? name) !== name) shared.add(registrationId);
+    names.set(key, name);
+  };
   const note = (registrationId: string, value: unknown) => {
     if (typeof value !== "string" || value === "") shared.add(registrationId);
     else past.set(registrationId, (past.get(registrationId) ?? new Set()).add(value));
@@ -482,15 +516,12 @@ async function sharedByHistory(ids: string[], personId?: string) {
       for (const entry of snapshot.attendees) {
         const attendee = record(entry);
         note(id, attendee.personId);
-        const profile = record(attendee.profileSnapshot);
-        const name = [profile.firstName, profile.lastName].map((part) => (typeof part === "string" ? part.trim().toLowerCase() : "")).join("|");
-        if (name === "|") continue;
-        const key = `${id}:${String(attendee.id)}`;
-        if ((names.get(key) ?? name) !== name) shared.add(id);
-        names.set(key, name);
+        noteName(id, attendee.id, attendee.profileSnapshot);
       }
     }
   }
+  // An attendee renamed since the last snapshot.
+  for (const attendee of current) noteName(attendee.registrationId, attendee.id, attendee.profileSnapshot);
   for (const move of moves) note(move.fromRegistrationId!, move.transfer.personId);
   const others = [...new Set([...past.values()].flatMap((people) => [...people]))].filter((id) => id !== personId);
   const anonymized = new Set(others.length === 0 ? [] : (await client.person.findMany({
