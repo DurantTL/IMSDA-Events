@@ -41,8 +41,8 @@ describe("ledger entries are append-only in code", () => {
     expect(offenders.map((file) => path.relative(root, file))).toEqual([]);
   });
 
-  it("never changes a payment allocation from code: the database triggers write them", () => {
-    const written = /paymentAllocation\s*\.\s*(create|createMany|update|updateMany|upsert|delete|deleteMany)\b/;
+  it("never changes an allocation or a dispute history row from code", () => {
+    const written = /(?:paymentAllocation|refundAllocation|paymentDisputeStateChange(?!\s*\.\s*createMany))\s*\.\s*(create|createMany|update|updateMany|upsert|delete|deleteMany)\b/;
     const offenders = files.filter((file) => !file.includes(`${path.sep}tests${path.sep}`) && !file.endsWith("verify-ledger-shadow.ts") && written.test(readFileSync(file, "utf8")));
     expect(offenders.map((file) => path.relative(root, file))).toEqual([]);
   });
