@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   sendDueMonthlyRecordReminders: vi.fn(),
   sendDueClubDraftReminders: vi.fn(),
   sendDueClubCalendarReminders: vi.fn(),
+  sendDueHeldSignupNotices: vi.fn(),
   sendDueClubPaymentPlanEmails: vi.fn(),
   deleteExpiredClubLedgerReceipts: vi.fn(),
   healthRecordsEnabled: vi.fn(),
@@ -68,6 +69,7 @@ vi.mock("@/modules/club-registrations/draft-reminders", () => ({ sendDueClubDraf
 vi.mock("@/modules/club-ledger/receipts", () => ({ deleteExpiredClubLedgerReceipts: mocks.deleteExpiredClubLedgerReceipts }));
 vi.mock("@/modules/club-payments/plan-emails", () => ({ sendDueClubPaymentPlanEmails: mocks.sendDueClubPaymentPlanEmails }));
 vi.mock("@/modules/club-calendar/reminders", () => ({ sendDueClubCalendarReminders: mocks.sendDueClubCalendarReminders }));
+vi.mock("@/modules/parent-signups/held-notice", () => ({ sendDueHeldSignupNotices: mocks.sendDueHeldSignupNotices }));
 
 vi.mock("@/modules/communications/message-file-sweep", () => ({ sweepMessageFiles: mocks.sweepMessageFiles }));
 vi.mock("@/modules/communications/message-file-config", () => ({ messageFileSweepDeletes: mocks.messageFileSweepDeletes }));
@@ -102,6 +104,7 @@ beforeEach(() => {
   mocks.deleteExpiredClubLedgerReceipts.mockResolvedValue({ deleted: 0, failed: 0, wouldDelete: 0 });
   mocks.sendDueClubPaymentPlanEmails.mockResolvedValue({ status: "RAN", dueSent: 0, reminded: 0, failed: 0, delivered: 0 });
   mocks.sendDueClubCalendarReminders.mockResolvedValue({ status: "RAN", clubs: 0, reminded: 0, noRecipient: 0, failed: 0, delivered: 0 });
+  mocks.sendDueHeldSignupNotices.mockResolvedValue({ events: 0, queued: 0, failed: 0 });
   mocks.healthRecordsEnabled.mockReturnValue(false);
   mocks.refreshDueCalendarFeeds.mockResolvedValue({ due: 0, refreshed: 0, failed: 0 });
   mocks.sweepHostedCheckouts.mockResolvedValue({ withdrawn: 0, deleted: 0, failed: 0 });
@@ -393,6 +396,7 @@ describe("the sweep records every remaining step for the System report (#1377)",
     mocks.sendDueMonthlyRecordReminders.mockRejectedValueOnce(new Error("synthetic"));
     mocks.sendDueClubDraftReminders.mockRejectedValueOnce(new Error("synthetic"));
     mocks.sendDueClubCalendarReminders.mockRejectedValueOnce(new Error("synthetic"));
+    mocks.sendDueHeldSignupNotices.mockRejectedValueOnce(new Error("synthetic"));
     mocks.sendDueClubPaymentPlanEmails.mockRejectedValueOnce(new Error("synthetic"));
     mocks.runHealthSnapshotSweep.mockRejectedValueOnce(new Error("synthetic"));
     mocks.pruneAlertFeed.mockRejectedValueOnce(new Error("synthetic"));
@@ -401,7 +405,7 @@ describe("the sweep records every remaining step for the System report (#1377)",
 
     const response = await POST(request());
     expect(response.status).toBe(200);
-    for (const job of ["alert-scan", "deadline-reminder-preparation", "location-waitlist-digest", "class-waitlist-sweep", "instructor-class-emails", "honor-watch-summaries", "monthly-record-reminders", "club-draft-reminders", "club-calendar-reminders", "club-payment-plan-emails"]) {
+    for (const job of ["alert-scan", "deadline-reminder-preparation", "location-waitlist-digest", "class-waitlist-sweep", "instructor-class-emails", "honor-watch-summaries", "monthly-record-reminders", "club-draft-reminders", "club-calendar-reminders", "parent-signup-notices", "club-payment-plan-emails"]) {
       expect(recorded()).toContainEqual([job, "FAILED", undefined]);
     }
     expect(recorded()).toContainEqual(["health-snapshot-sweep", "FAILED", undefined]);

@@ -62,10 +62,17 @@ export function assetInlineUrl(eventId: string, assetId: string) {
   return `/api/events/${encodeURIComponent(eventId)}/assets/${encodeURIComponent(assetId)}?disposition=inline`;
 }
 
+type UsedSection = { title: string; isPublished: boolean; page?: { title: string } | null };
+
+/** A section's heading, with its page's name when it is on an extra page (#2312). */
+function sectionLabel(section: Pick<UsedSection, "title" | "page">) {
+  return section.page ? `${section.title} (page: ${section.page.title})` : section.title;
+}
+
 function summarizeUsage(asset: {
-  links: Array<{ section: { title: string; isPublished: boolean } }>;
+  links: Array<{ section: UsedSection }>;
   /** Pictures shown by the #816 blocks (banner, photos, gallery, speakers). */
-  blockRefs?: Array<{ section: { title: string; isPublished: boolean } }>;
+  blockRefs?: Array<{ section: UsedSection }>;
   badgeBackgroundEvents: Array<{ id: string }>;
   themeLogoVersions?: Array<{ id: string }>;
   themeHeroVersions?: Array<{ id: string }>;
@@ -73,7 +80,7 @@ function summarizeUsage(asset: {
   const published = new Set<string>();
   const draft = new Set<string>();
   for (const link of [...asset.links, ...(asset.blockRefs ?? [])]) {
-    (link.section.isPublished ? published : draft).add(link.section.title);
+    (link.section.isPublished ? published : draft).add(sectionLabel(link.section));
   }
   return {
     publishedSectionTitles: [...published],
@@ -89,11 +96,11 @@ function usageSelect(eventId: string) {
   return {
     links: {
       where: { section: { eventId } },
-      select: { section: { select: { title: true, isPublished: true } } },
+      select: { section: { select: { title: true, isPublished: true, page: { select: { title: true } } } } },
     },
     blockRefs: {
       where: { section: { eventId } },
-      select: { section: { select: { title: true, isPublished: true } } },
+      select: { section: { select: { title: true, isPublished: true, page: { select: { title: true } } } } },
     },
     badgeBackgroundEvents: { select: { id: true } },
     themeLogoVersions: { where: { eventId, status: "PUBLISHED" }, select: { id: true } },
@@ -259,6 +266,7 @@ export async function removeEventAsset(
                   title: true,
                   body: true,
                   isPublished: true,
+                  page: { select: { title: true } },
                   _count: { select: { links: true } },
                 },
               },
@@ -266,7 +274,7 @@ export async function removeEventAsset(
           },
           blockRefs: {
             where: { section: { eventId } },
-            select: { section: { select: { title: true, kind: true, isPublished: true } } },
+            select: { section: { select: { title: true, kind: true, isPublished: true, page: { select: { title: true } } } } },
           },
           badgeBackgroundEvents: { select: { id: true } },
           themeLogoVersions: { where: { eventId, status: "PUBLISHED" }, select: { id: true } },
@@ -282,7 +290,7 @@ export async function removeEventAsset(
       // cannot be dropped for staff, so a draft block refuses the delete too.
       const blockRefs = asset.blockRefs ?? [];
       if (blockRefs.length > 0) {
-        const titles = [...new Set(blockRefs.map((ref) => ref.section.title))];
+        const titles = [...new Set(blockRefs.map((ref) => sectionLabel(ref.section)))];
         const names = titles.map((title) => `"${title}"`).join(", ");
         if (blockRefs.some((ref) => ref.section.kind === "CUSTOM_HTML")) {
           throw new EventAssetError(
@@ -297,7 +305,7 @@ export async function removeEventAsset(
       }
 
       const publishedSectionTitles = [...new Set(
-        asset.links.filter((link) => link.section.isPublished).map((link) => link.section.title),
+        asset.links.filter((link) => link.section.isPublished).map((link) => sectionLabel(link.section)),
       )];
       if (publishedSectionTitles.length > 0) {
         throw new EventAssetError("ASSET_IN_USE", namePublishedUse(publishedSectionTitles));
@@ -326,7 +334,7 @@ export async function removeEventAsset(
       const draftSections = new Map<string, { title: string; kind: string; body: string; total: number; removing: number }>();
       for (const link of draftLinks) {
         const entry = draftSections.get(link.section.id) ?? {
-          title: link.section.title,
+          title: sectionLabel(link.section),
           kind: link.section.kind,
           body: link.section.body,
           total: link.section._count.links,
@@ -398,6 +406,14 @@ export async function findEventAssetForStaff(eventId: string, assetId: string) {
   });
 }
 
+/**
+ * A section a visitor can read: on the event page, or on a published extra page while the event website is on (#2312).
+ */
+const publiclyReachablePage = [
+  { pageId: null },
+  { page: { isPublished: true, event: { website: { isEnabled: true } } } },
+];
+
 /** The registration look versions whose logo and banner the public view may serve (#283). */
 function themeVersionAccess(eventSlug: string) {
   return {
@@ -430,9 +446,9 @@ export async function findPublishedEventAsset(eventSlug: string, assetId: string
       id: assetId,
       event: { slug: eventSlug, isPublished: true, archivedAt: null },
       OR: [
-        { links: { some: { section: { isPublished: true, event: { slug: eventSlug } } } } },
+        { links: { some: { section: { isPublished: true, event: { slug: eventSlug }, OR: publiclyReachablePage } } } },
         // A picture a published content block shows (#816).
-        { blockRefs: { some: { section: { isPublished: true, event: { slug: eventSlug } } } } },
+        { blockRefs: { some: { section: { isPublished: true, event: { slug: eventSlug }, OR: publiclyReachablePage } } } },
         {
           merchandiseArtworkProducts: {
             some: {

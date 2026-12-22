@@ -61,6 +61,8 @@ async function getHandler(request: Request, context: RouteContext) {
 }
 
 async function deleteHandler(request: Request, context: RouteContext) {
+  // The page editor the delete came from, when it is an extra page (#2312), so it gets its own sections back.
+  const pageId = new URL(request.url).searchParams.get("page");
   const originError = rejectCrossOriginRequest(request);
   if (originError) return originError;
   try {
@@ -71,7 +73,7 @@ async function deleteHandler(request: Request, context: RouteContext) {
     // sections back too; saving its stale copy would re-link the deleted file.
     const [assets, sections] = await Promise.all([
       listEventAssets(eventId),
-      listEventContentSections(eventId),
+      pageId ? listEventContentSections(eventId, pageId) : listEventContentSections(eventId),
     ]);
     return Response.json({
       assets,

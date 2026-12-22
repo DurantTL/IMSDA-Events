@@ -88,15 +88,18 @@ function heroVariantUrl(url: string, width: number) {
 export function EventHeroBanner({
   section,
   assetUrl,
+  registerHref = "#registration-options-title",
 }: {
   section: EventBlockSection;
   assetUrl: (assetId: string) => string;
+  /** Where a "register" button leads; an extra page (#2312) passes the event page's options. */
+  registerHref?: string;
 }) {
   const data = parseBlockData("HERO", section.data);
   if (!data) return null;
   const titleId = `event-hero-title-${section.id}`;
   const buttonHref = data.button
-    ? data.button.target === "REGISTER" ? "#registration-options-title" : data.button.url
+    ? data.button.target === "REGISTER" ? registerHref : data.button.url
     : null;
   return (
     <section className="event-hero-banner" aria-labelledby={titleId}>

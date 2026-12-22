@@ -19,6 +19,8 @@ export type SealedModel =
   | "attendeeStepUpCode"
   | "securityCheckCode"
   | "clubRosterMember"
+  | "clubParentIntake"
+  | "clubParentSubmission"
   | "backgroundCheckEntry"
   | "clubFormSubmission"
   | "calendarFeed"
@@ -156,6 +158,44 @@ export const SEALED_COLUMNS: readonly SealedColumn[] = [
     keyring: "data",
     model: "clubRosterMember",
     schemaModel: "ClubRosterMember",
+    preserve: ["updatedAt"],
+    column: "sealedBirthDate",
+    nullable: true,
+    purposeColumns: [],
+    purpose: () => "club-roster:birth-date",
+    sourceFiles: ["modules/club-rosters/birth-dates.ts"],
+  },
+  {
+    // A parent sign-up's link and registration key (#485): sealed so the director can see them again.
+    label: "ClubParentIntake.sealedToken",
+    keyring: "data",
+    model: "clubParentIntake",
+    schemaModel: "ClubParentIntake",
+    preserve: ["updatedAt"],
+    column: "sealedToken",
+    nullable: true,
+    purposeColumns: [],
+    purpose: () => "parent-signup:link",
+    sourceFiles: ["modules/parent-signups/intake.ts"],
+  },
+  {
+    label: "ClubParentIntake.sealedKey",
+    keyring: "data",
+    model: "clubParentIntake",
+    schemaModel: "ClubParentIntake",
+    preserve: ["updatedAt"],
+    column: "sealedKey",
+    nullable: true,
+    purposeColumns: [],
+    purpose: () => "parent-signup:key",
+    sourceFiles: ["modules/parent-signups/intake.ts"],
+  },
+  {
+    // A child's birth date on a parent sign-up (#485): sealed with the roster's helper.
+    label: "ClubParentSubmission.sealedBirthDate",
+    keyring: "data",
+    model: "clubParentSubmission",
+    schemaModel: "ClubParentSubmission",
     preserve: ["updatedAt"],
     column: "sealedBirthDate",
     nullable: true,
