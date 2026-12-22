@@ -1,0 +1,24 @@
+/* Online sessions (#86), staff setup. Every control is at least 44px. */
+.stack { display: grid; gap: 16px; }
+.form { display: grid; gap: 12px; max-width: 640px; margin-top: 12px; }
+.field { display: grid; gap: 4px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; }
+.field input, .field select, .field textarea { min-height: 44px; padding: 8px 12px; font: inherit; font-weight: 400; max-width: 100%; width: 100%; }
+.pair { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.heading { margin: 0 0 8px; font-size: max(var(--type-staff-floor, 0px), 1rem); }
+.title { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.9375rem); overflow-wrap: anywhere; }
+.help { margin: 4px 0 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 400; }
+.line { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 400; overflow-wrap: anywhere; }
+.checklist { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.card { border: 1px solid var(--line); border-radius: var(--radius-card); padding: 12px; display: grid; gap: 8px; }
+.links { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.links li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.links button, .actions button { min-height: 44px; min-width: 44px; padding: 8px 14px; }
+.shown { flex: 1 1 100%; min-height: 44px; padding: 8px 12px; font: inherit; max-width: 100%; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.error { flex: 1 1 100%; }
+
+@media (max-width: 639px) {
+  .pair { grid-template-columns: minmax(0, 1fr); }
+  .actions > button { flex: 1 1 100%; }
+}
