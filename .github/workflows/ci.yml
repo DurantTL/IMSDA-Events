@@ -263,6 +263,9 @@ jobs:
       - run: npm run test:retry-failed
       # Real-database check of module requests: one pending per event and module under concurrent submits, approve enables in one transaction, decline needs a reason, audit holds ids only, and free text cannot become an email placeholder (#741).
       - run: npm run test:module-requests
+      - run: npm run test:exhibitor-leads-and-networking
+      # Real-database check of the optional Online sessions module (#86): links are sealed, join and recording open only for the holder of an active registration inside the window, youth events refuse recordings, and sessions go with their event.
+      - run: npm run test:online-sessions
       # Real-database check of the optional Club teachers tool (#1681): who may switch it, on with no rule changes nothing for clubs, a warning that never blocks unless "require" is on, adults and staff of the club only, off keeps the teachers, and an event without the tool is untouched.
       - run: npm run test:club-teachers
       # Real-database check of the optional Camporee scoring tool (#1676): off by default, who may switch it (the shared helper Club teachers uses), scored events, scores for registered clubs and Pathfinders only, ties, ribbons only for clubs that said yes, award counts, publishing by staff only, audited changes after publishing, and a director seeing only their own club.
@@ -379,6 +382,8 @@ jobs:
       # Real-database check of the form 89 club import: current-year default, 48 in 48 listed,
       # one import per club and year, and moving an import to another year with no new people (#541).
       - run: npm run test:club-imports
+      # Real-database check of the YMMS move (#842): no one added twice, in either club year, and blanks only filled.
+      - run: npm run test:ymms-import
       # Real-database check of new club applications (#817): a public submission waits and creates nothing; the notice goes to the configured address with only the club, church and director names and a link; system administrators and Area Coordinators see the queue and attachment but only administrators decide; the director's Sterling Volunteers status and possible duplicates are flagged; approving makes the club and its director invite exactly once even when approvals race; declining emails the reason; a private link stores only its token hash and works once; audit rows hold ids only.
       - run: npm run test:new-club-application
       # Real-database round trip of club order fulfillment: idempotent need

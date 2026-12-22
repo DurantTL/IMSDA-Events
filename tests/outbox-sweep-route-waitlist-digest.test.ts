@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   messageFileSweepDeletes: vi.fn(),
   pruneAlertFeed: vi.fn(),
   deleteExpiredFormUploads: vi.fn(),
+  applyAttendeeToolRetention: vi.fn(),
   reconcileDeadlineReminders: vi.fn(),
   sweepClassWaitlists: vi.fn(),
   publishDueEventPageSections: vi.fn(),
@@ -55,6 +56,7 @@ vi.mock("@/modules/public-metrics/repository", () => ({ prunePublicMetrics: mock
 vi.mock("@/modules/calendar/feeds", () => ({ refreshDueCalendarFeeds: mocks.refreshDueCalendarFeeds }));
 vi.mock("@/modules/event-locations/waitlist-digest", () => ({ sendDueLocationWaitlistDigests: mocks.sendDueLocationWaitlistDigests }));
 vi.mock("@/modules/form-uploads/repository", () => ({ deleteExpiredFormUploads: mocks.deleteExpiredFormUploads }));
+vi.mock("@/modules/attendee-event-retention/sweep", () => ({ applyAttendeeToolRetention: mocks.applyAttendeeToolRetention }));
 vi.mock("@/modules/notifications/feed", () => ({ pruneAlertFeed: mocks.pruneAlertFeed }));
 vi.mock("@/modules/calendar/deadline-reminders", () => ({ reconcileDeadlineReminders: mocks.reconcileDeadlineReminders }));
 vi.mock("@/modules/events/page-schedule-sweep", () => ({ publishDueEventPageSections: mocks.publishDueEventPageSections }));
@@ -88,6 +90,7 @@ beforeEach(() => {
   mocks.pruneExpiredCommunityContent.mockResolvedValue({ removedPosts: 0 });
   mocks.pruneAlertFeed.mockResolvedValue(0);
   mocks.deleteExpiredFormUploads.mockResolvedValue({ deleted: 0, remaining: 0 });
+  mocks.applyAttendeeToolRetention.mockResolvedValue({ sharedCards: 0, meetings: 0, profiles: 0, reports: 0 });
   mocks.reconcileDeadlineReminders.mockResolvedValue({ prepared: 0, updated: 0, withdrawn: 0 });
   mocks.publishDueEventPageSections.mockResolvedValue({ events: 0, published: 0, failed: 0 });
   mocks.sweepClassWaitlists.mockResolvedValue({ classes: 0, offered: 0, lapsed: 0, failed: 0, budgetExhausted: false });
@@ -377,7 +380,7 @@ describe("the sweep records every remaining step for the System report (#1377)",
     expect(recorded()).toContainEqual(["club-draft-reminders", "SUCCEEDED", { status: "RAN", events: 2, reminded: 4, noRecipient: 1, skippedEmailOff: 1, failed: 0, delivered: 7 }]);
     expect(recorded()).toContainEqual(["club-calendar-reminders", "SUCCEEDED", { status: "RAN", clubs: 2, reminded: 3, noRecipient: 1, failed: 0, delivered: 9 }]);
     expect(recorded()).toContainEqual(["health-snapshot-sweep", "SUCCEEDED", { enabled: true, taken: 6, sealFailed: 1, deleted: 4, heldSkipped: 2 }]);
-    expect(recorded()).toContainEqual(["retention-cleanup", "SUCCEEDED", { community: 5, alertFeed: 6, analytics: 7, formUploads: 2 }]);
+    expect(recorded()).toContainEqual(["retention-cleanup", "SUCCEEDED", { community: 5, alertFeed: 6, analytics: 7, formUploads: 2, sharedCards: 0, meetings: 0, profiles: 0, reports: 0 }]);
     expect(JSON.stringify(recorded())).not.toContain("secret-key-name");
   });
 

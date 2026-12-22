@@ -38,6 +38,9 @@ const cardKeys: Record<EventModuleKey, string> = {
   "wallet-passes": "wallet-passes",
   "day-passes": "day-passes",
   "camp-store": "camp-store",
+  "exhibitor-leads": "exhibitors",
+  networking: "networking",
+  "online-sessions": "online-sessions",
 };
 
 describe("event module catalog (#741)", () => {

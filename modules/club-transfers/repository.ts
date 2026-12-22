@@ -14,7 +14,7 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { isAccountEmailConfigured, getAccountEmailSender } from "@/modules/communications/account-email";
-import { clubYearFor } from "@/modules/club-rosters/domain";
+import { clubYearFor, rosterClassProblem } from "@/modules/club-rosters/domain";
 import { eraseRosterRow } from "@/modules/club-rosters/repository";
 import { removeRosterMemberPhotoQuietly } from "@/modules/profile-photos/member-photos";
 import type { StaffTransferActor, TransferActor } from "@/modules/club-transfers/access";
@@ -615,6 +615,12 @@ async function completeTransfer(
   // sending row is erased, and only then is the receiving row written. No
   // copy stays behind at the sending club.
   await eraseRosterRow(tx, sending.id, now);
+  // A class the receiving club's kind doesn't have (#841) does not move with the member.
+  const receivingKind = sending.classLevel || sending.isTlt
+    ? (await tx.organization.findUnique({ where: { id: transfer.toOrganizationId }, select: { clubKind: true } }))?.clubKind
+    : undefined;
+  const classMoves = !rosterClassProblem(receivingKind, { attendeeType: sending.attendeeType, classLevel: sending.classLevel });
+  const tltMoves = !rosterClassProblem(receivingKind, { attendeeType: sending.attendeeType, isTlt: sending.isTlt });
   const attribution = transferActorAttribution(actor);
   const receiving = await tx.clubRosterMember.create({
     data: {
@@ -623,9 +629,9 @@ async function completeTransfer(
       personId,
       attendeeType: sending.attendeeType,
       role: sending.role,
-      classLevel: sending.classLevel,
+      classLevel: classMoves ? sending.classLevel : null,
       // The TLT flag (#1851) moves with the member, like the class.
-      isTlt: sending.isTlt,
+      isTlt: tltMoves && sending.isTlt,
       // Grade, school type and church membership (#1664, #1668) move with the member, like the class.
       schoolGrade: sending.schoolGrade,
       schoolType: sending.schoolType,

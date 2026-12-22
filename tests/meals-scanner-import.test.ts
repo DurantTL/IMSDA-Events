@@ -7,6 +7,7 @@ import {
   eventLocalDate, eventLocalDateTime, parseScannerFile, parseScannerInstant, planScannerImport, sha256Hex,
   type ImportTicket, type PlanInput, type ScannerPlan, type ScannerSource,
 } from "@/modules/meals/scanner-import";
+import { scannerGuestName, scannerTicketCsvRows } from "@/modules/meals/domain";
 import { buildServedReport, servedDrillDown, servedReportCsv } from "@/modules/meals/served-report";
 
 const fixture = (name: string) => readFileSync(`tests/fixtures/cafe-scanner/${name}`, "utf8");
@@ -324,5 +325,25 @@ describe("meals served against tickets sold", () => {
     expect(csv.startsWith("﻿")).toBe(true);
     expect(csv).toContain("Any day · Lunch");
     expect(csv).not.toMatch(/Alex|Casey|Drew|Eli|Blake|SYN-/);
+  });
+});
+
+describe("blank guest name round trip (#683)", () => {
+  it("a ticket with no name is exported under its code and matches that name in transactions.csv", () => {
+    const exportedName = scannerTicketCsvRows([{
+      number: 9, confirmationCode: "reg-nameless", guestName: "", mealType: "LUNCH", serviceDate: "2026-10-15", ageGroup: "ADULT", unitPriceCents: 800, payer: "ATTENDEE",
+    }])[0]![2]!;
+    expect(exportedName).toBe("REG-NAMELESS");
+    const text = [
+      "timestamp,scannedValue,mealType,result,failureReason,stationName,entitlementId,entitlementPersonName,person.firstName,person.lastName,person.personId,person.personType",
+      `2026-10-15T18:00:00.000Z,REG-NAMELESS,LUNCH,SUCCESS,,Station 1,1,${exportedName},REG-NAMELESS,,REG-NAMELESS,GUEST`,
+    ].join("\n");
+    const result = planScannerImport({
+      file: parseScannerFile(text), fileSha256: sha256Hex(text), timeZone: TZ,
+      tickets: [ticket(9, "REG-NAMELESS", scannerGuestName("", "REG-NAMELESS"), "LUNCH", "2026-10-15")],
+      inactiveNumbers: new Set(), otherEventNumbers: new Set(), ...emptyState(),
+    });
+    expect(result.redemptions.map((row) => row.ticketNumber)).toEqual([9]);
+    expect(result.counts.review).toBe(0);
   });
 });

@@ -33,7 +33,7 @@ describe("Event setup groups (#1586)", () => {
     const byTitle = Object.fromEntries(view.groups.map((group) => [group.title, group.cards.map((card) => card.title)]));
     expect(byTitle["Basics"]).toEqual(["Event settings", "Event features", "Emergency plan", "Public content"]);
     expect(byTitle["Registration"]).toEqual(["Registration forms", "Attendee setup", "Tags", "Information forms"]);
-    expect(byTitle["Program"]).toEqual(["Honors Weekend classes", "Seminar assignments", "Meals"]);
+    expect(byTitle["Program"]).toEqual(["Honors Weekend classes", "Seminar assignments", "Meals", "Online sessions"]);
     expect(byTitle["Lodging and items"]).toEqual(["Lodging", "Lodging assignments", "Lodging requests", "Issued assets"]);
     expect(byTitle["Sales"]).toEqual(["Merchandise", "Promo codes"]);
     // People and clubs are split by meaning, not by count.

@@ -286,6 +286,9 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
 /** The why line for a club calendar reminder sent to a registrar or reporter (#1999); the director's is in EMAIL_WHY_LINES. */
 export const CLUB_CALENDAR_STAFF_WHY_LINE = "You got this because your club's director or deputy turned on calendar reminders for registrars and reporters, and something on its calendar is coming up. You can stop them from the link in this email.";
 
+/** The why line for a club calendar reminder sent to a parent or guardian (#1999). */
+export const CLUB_CALENDAR_FAMILY_WHY_LINE = "You got this because you are a parent or guardian on a club's roster, and the club's director or deputy turned on calendar reminders for families. You can stop them from the link in this email.";
+
 const GENERIC_WHY = "You got this because of something you did on {product}.";
 const PRODUCT = "{product}";
 

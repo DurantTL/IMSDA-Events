@@ -45,6 +45,8 @@ import {
   Wrench,
   CreditCard,
   Download,
+  Handshake,
+  Video,
 } from "lucide-react";
 import { kitchenCountsPath, type EventPermission } from "@/modules/access/permissions";
 import { canManageClubAssignments } from "@/modules/club-registrations/assignments-access";
@@ -177,7 +179,10 @@ export const staffPageTitles = {
   recognitions: "Recognitions",
   walletPasses: "Wallet passes",
   dayPasses: "Day passes",
+  exhibitors: "Exhibitors",
+  networking: "Networking",
   constituencySession: "Constituency session",
+  onlineSessions: "Online sessions",
   constituencyCheckIn: "Delegate check-in",
   constituencyQuorum: "Quorum dashboard",
   constituencyChurches: "Church setup",
@@ -274,6 +279,9 @@ const subpageRules: readonly SubpageRule[] = [
   ["/more/recognitions", "prefix", staffPageTitles.recognitions],
   ["/more/wallet-passes", "prefix", staffPageTitles.walletPasses],
   ["/more/day-passes", "prefix", staffPageTitles.dayPasses],
+  ["/more/exhibitors", "prefix", staffPageTitles.exhibitors],
+  ["/more/networking", "prefix", staffPageTitles.networking],
+  ["/more/online-sessions", "prefix", staffPageTitles.onlineSessions],
   ["/more/constituency-session/check-in", "exact", staffPageTitles.constituencyCheckIn],
   ["/more/constituency-session/quorum", "exact", staffPageTitles.constituencyQuorum],
   ["/more/constituency-session/churches", "exact", staffPageTitles.constituencyChurches],
@@ -812,6 +820,7 @@ export function buildMoreDirectoryCards({
     { key: "attendee-configuration", group: "setup", allowed: Boolean(attendeeConfigurationPermission && has(attendeeConfigurationPermission)), href: `/more/attendee-configuration${eventQuery}`, icon: Tags, title: "Attendee setup", description: "Define the attendee types and per-type pricing this event registers.", cta: "Open attendee setup" },
     { key: "tags", group: "setup", allowed: Boolean(tagsPermission && has(tagsPermission)), href: `/more/tags${eventQuery}`, icon: Tag, title: "Tags", description: "Create and color-code the tags staff use to mark and filter registrations.", cta: "Manage tags" },
     { key: "honors", group: "setup", allowed: has("CONFIGURE_EVENT"), href: `/more/honors${eventQuery}`, icon: Award, title: "Honors Weekend classes", description: "Name this site's sessions and set the honor classes, seats, and age limits it offers.", cta: "Set up classes" },
+    { key: "online-sessions", group: "setup", allowed: has("CONFIGURE_EVENT"), href: `/more/online-sessions${eventQuery}`, icon: Video, title: "Online sessions", description: "List the event's online sessions and add their join links for registered attendees.", cta: "Open online sessions" },
     { key: "meals", group: "content-sales", allowed: has("CONFIGURE_EVENT") || has("MANAGE_FINANCE") || has("VIEW_REPORTS"), href: `/more/meals${eventQuery}`, icon: UtensilsCrossed, title: "Meals", description: "Set up meal services, plans and prices, take walk-up orders, and download meal tickets for the café scanner.", cta: "Open meals" },
     { key: "lodging", group: "setup", allowed: has("CONFIGURE_EVENT"), href: `/more/lodging${eventQuery}`, icon: BedDouble, title: "Lodging", description: "See rooms, beds and sites night by night, set capacity, mark units unavailable, and place holds.", cta: "Open lodging" },
     { key: "issued-assets", group: "setup", allowed: has("CONFIGURE_EVENT"), href: `/more/issued-assets${eventQuery}`, icon: KeyRound, title: "Issued assets", description: "Set up keys, keycards, wristbands and welcome packets, add numbered ranges like K-201 to K-260, and see what is in stock.", cta: "Set up assets" },
@@ -858,6 +867,8 @@ export function buildMoreDirectoryCards({
     { key: "debrief", group: "people-access", allowed: clubEvent && (clubOversight || has("MANAGE_FORMS")), href: `/more/debrief${eventQuery}`, icon: ClipboardCheck, title: "Event debrief", description: "Ask the event's staff and the Area Coordinators a few questions the morning after the event, and keep the answers for next year.", cta: "Open event debrief" },
     { key: "baptism-follow-up", group: "people-access", allowed: clubEvent && clubOversight, href: `/more/baptism-follow-up${eventQuery}`, icon: HeartHandshake, title: "Baptism follow-up", description: "Set who is emailed when a club names someone for baptism on its registration, and see which names were passed on.", cta: "Open baptism follow-up" },
     { key: "recognitions", group: "people-access", allowed: clubEvent && has("MANAGE_REGISTRATION"), href: `/more/recognitions${eventQuery}`, icon: Award, title: "Recognitions", description: "Mark who earned a pin, patch or star, undo a mark, and see totals and a hand-out list for each club.", cta: "Open recognitions" },
+    { key: "exhibitors", group: "people-access", allowed: has("CONFIGURE_EVENT"), href: `/more/exhibitors${eventQuery}`, icon: Store, title: "Exhibitors", description: "Add exhibitors, print their booth QR codes and see how many people chose to share their contact card.", cta: "Open exhibitors" },
+    { key: "networking", group: "people-access", allowed: has("CONFIGURE_EVENT"), href: `/more/networking${eventQuery}`, icon: Handshake, title: "Networking", description: "Set meeting spots, handle reports from attendee networking and see counts.", cta: "Open networking" },
     // The constituency session delegate list (#2047): a system administrator only, on any event where the module is on.
     { key: "constituency-session", group: "people-access", allowed: isSystemAdmin, href: `/more/constituency-session${eventQuery}`, icon: Vote, title: "Constituency session", description: "The delegate list for the conference constituency session: import it, search and filter by church, area and type, and add, edit or remove a delegate.", cta: "Open delegates" },
     { key: "wallet-passes", group: "content-sales", allowed: has("CONFIGURE_EVENT"), href: `/more/wallet-passes${eventQuery}`, icon: WalletCards, title: "Wallet passes", description: "An optional Apple Wallet or Google Wallet button beside each ticket. See whether it is ready for this event.", cta: "Open wallet passes" },

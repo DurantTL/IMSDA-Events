@@ -342,6 +342,12 @@ describe("café scanner CSV (#916)", () => {
     expect(csv.charCodeAt(0)).not.toBe(0xfeff);
   });
 
+  it("writes reg_id in uppercase and falls back to it when a ticket has no guest name (#683)", () => {
+    const [row] = scannerTicketCsvRows([ticket({ confirmationCode: "reg-ab12cd34", guestName: "  " })]);
+    expect(row![1]).toBe("REG-AB12CD34");
+    expect(row![2]).toBe("REG-AB12CD34");
+  });
+
   it("quotes a name with a comma, and is byte-identical when written twice", () => {
     const tickets = [ticket({ guestName: "Guest, Test" })];
     expect(scannerCsv(tickets)).toContain(',"Guest, Test",');

@@ -21,6 +21,7 @@ import {
   clubCalendarKindLabels,
   type AgendaEntry,
 } from "@/modules/club-calendar/domain";
+import { CLUB_SERIES_FREQUENCIES, clubSeriesFrequencyLabels, type ClubSeriesFrequency, type ClubSeriesScope } from "@/modules/club-calendar/series";
 import type { ClubCalendarView } from "@/modules/club-calendar/repository";
 import styles from "./club-calendar.module.css";
 import { useBranding } from "@/components/branding-provider";
@@ -46,10 +47,27 @@ async function request(url: string, init: RequestInit) {
   if (!response.ok) throw new RequestError(result.message ?? "That could not be saved.", result.issues);
 }
 
-type FieldKey = "kind" | "title" | "date" | "startTime" | "endTime" | "location" | "notes";
-const FIELD_LABELS: Record<FieldKey, string> = { kind: "Type", title: "Title", date: "Date", startTime: "Start time", endTime: "End time", location: "Location", notes: "Notes" };
+type FieldKey = "kind" | "title" | "date" | "startTime" | "endTime" | "location" | "notes" | "repeat" | "until";
+const FIELD_LABELS: Record<FieldKey, string> = { kind: "Type", title: "Title", date: "Date", startTime: "Start time", endTime: "End time", location: "Location", notes: "Notes", repeat: "Repeats", until: "Repeat until" };
 type Values = Record<FieldKey, string>;
-const emptyValues = (date = ""): Values => ({ kind: "MEETING", title: "", date, startTime: "", endTime: "", location: "", notes: "" });
+const emptyValues = (date = ""): Values => ({ kind: "MEETING", title: "", date, startTime: "", endTime: "", location: "", notes: "", repeat: "NONE", until: "" });
+
+/** A choice between changing one meeting and the rest of its series (#1999). */
+function ScopeChoice({ idBase, legend, noun, scope, onChange }: { idBase: string; legend: string; noun: string; scope: ClubSeriesScope; onChange: (scope: ClubSeriesScope) => void }) {
+  return (
+    <fieldset className={styles.fieldset}>
+      <legend>{legend}</legend>
+      <label className={styles.check}>
+        <input checked={scope === "this"} name={`${idBase}-scope`} onChange={() => onChange("this")} type="radio" value="this" />
+        This {noun} only
+      </label>
+      <label className={styles.check}>
+        <input checked={scope === "following"} name={`${idBase}-scope`} onChange={() => onChange("following")} type="radio" value="following" />
+        This {noun} and the rest of the series
+      </label>
+    </fieldset>
+  );
+}
 
 function ItemForm({ organizationId, entry, defaultDate, onDone }: { organizationId: string; entry?: AgendaEntry; defaultDate: string; onDone?: () => void }) {
   const router = useRouter();
@@ -63,6 +81,7 @@ function ItemForm({ organizationId, entry, defaultDate, onDone }: { organization
   const [failed, setFailed] = useState("");
   const [saved, setSaved] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [scope, setScope] = useState<ClubSeriesScope>("this");
   const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary, clearField: clearSummaryField } = useFormErrorSummary();
   useUnsavedChangesGuard(dirty, entry ? "You have unsaved changes to this calendar item. Leave this page and discard them?" : "You have an unsaved calendar item. Leave this page and discard it?");
 
@@ -86,6 +105,8 @@ function ItemForm({ organizationId, entry, defaultDate, onDone }: { organization
     const found: Partial<Record<FieldKey, string>> = {};
     if (!values.title.trim()) found.title = "Enter a title.";
     if (!values.date) found.date = "Enter a date.";
+    const repeating = !entry && values.kind === "MEETING" && values.repeat !== "NONE";
+    if (repeating && !values.until) found.until = "Enter the date the meetings end.";
     if (Object.keys(found).length > 0) {
       report(found);
       return;
@@ -94,9 +115,13 @@ function ItemForm({ organizationId, entry, defaultDate, onDone }: { organization
     setBusy(true);
     try {
       const url = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/calendar${entry?.itemId ? `/${encodeURIComponent(entry.itemId)}` : ""}`;
-      await request(url, { method: entry ? "PATCH" : "POST", body: JSON.stringify(values) });
+      const { repeat, until, ...item } = values;
+      const body = entry
+        ? (entry.inSeries ? { ...item, scope } : item)
+        : (repeating ? { ...item, repeat: { frequency: repeat, until } } : item);
+      await request(url, { method: entry ? "PATCH" : "POST", body: JSON.stringify(body) });
       setDirty(false);
-      if (!entry) setValues(emptyValues(defaultDate));
+      if (!entry) { setValues(emptyValues(defaultDate)); setScope("this"); }
       setSaved(savedMessage());
       router.refresh();
       onDone?.();
@@ -104,7 +129,8 @@ function ItemForm({ organizationId, entry, defaultDate, onDone }: { organization
       const mapped: Partial<Record<FieldKey, string>> = {};
       if (caught instanceof RequestError) {
         for (const issue of caught.issues) {
-          const key = issue.path?.[0];
+          // A problem with the end date comes back under "repeat" > "until"; show it on that field.
+          const key = issue.path?.[0] === "repeat" && issue.path?.[1] === "until" ? "until" : issue.path?.[0];
           if (typeof key === "string" && key in FIELD_LABELS && !mapped[key as FieldKey]) mapped[key as FieldKey] = issue.message ?? "Check this field.";
         }
       }
@@ -157,6 +183,32 @@ function ItemForm({ organizationId, entry, defaultDate, onDone }: { organization
         <input {...props("location")} maxLength={CLUB_CALENDAR_LOCATION_MAX} onChange={(event) => set("location", event.target.value)} value={values.location} />
         {error("location")}
       </div>
+      {!entry && values.kind === "MEETING" ? (
+        <div className={styles.row}>
+          <div className={styles.field}>
+            <label htmlFor={fieldId("repeat")}>Repeats</label>
+            <select {...props("repeat")} onChange={(event) => set("repeat", event.target.value)} value={values.repeat}>
+              <option value="NONE">Does not repeat</option>
+              {CLUB_SERIES_FREQUENCIES.map((frequency: ClubSeriesFrequency) => <option key={frequency} value={frequency}>{clubSeriesFrequencyLabels[frequency]}</option>)}
+            </select>
+            {error("repeat")}
+          </div>
+          {values.repeat !== "NONE" ? (
+            <div className={styles.field}>
+              <label htmlFor={fieldId("until")}>Repeat until</label>
+              <input {...props("until")} onChange={(event) => set("until", event.target.value)} type="date" value={values.until} />
+              <small>Each date is its own item, so you can change or remove one later.</small>
+              {error("until")}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {entry?.inSeries ? (
+        <div className={styles.field}>
+          <ScopeChoice idBase={idBase} legend="This meeting repeats. Apply the changes to" noun="meeting" onChange={setScope} scope={scope} />
+          <small>Only the fields you change are applied to the later meetings. The date you set is for this meeting only; later meetings keep their own dates.</small>
+        </div>
+      ) : null}
       <div className={styles.field}>
         <label htmlFor={fieldId("notes")}>Notes (optional)</label>
         <textarea {...props("notes")} maxLength={CLUB_CALENDAR_NOTES_MAX} onChange={(event) => set("notes", event.target.value)} value={values.notes} />
@@ -182,11 +234,13 @@ function ClubEntryActions({ organizationId, entry }: { organizationId: string; e
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [scope, setScope] = useState<ClubSeriesScope>("this");
   async function remove() {
     setBusy(true);
     setError("");
     try {
-      await request(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/calendar/${encodeURIComponent(entry.itemId!)}`, { method: "DELETE" });
+      const query = entry.inSeries ? `?scope=${scope}` : "";
+      await request(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/calendar/${encodeURIComponent(entry.itemId!)}${query}`, { method: "DELETE" });
       setConfirming(false);
       router.refresh();
     } catch (caught) {
@@ -201,7 +255,7 @@ function ClubEntryActions({ organizationId, entry }: { organizationId: string; e
         <button aria-expanded={editing} className="secondary-button" onClick={() => setEditing((open) => !open)} type="button">
           <Pencil aria-hidden="true" size={16} /> {editing ? "Close editor" : "Edit"}<span className="sr-only">{` ${entry.title}`}</span>
         </button>
-        <button className={`secondary-button ${styles.removeButton}`} onClick={() => { setError(""); setConfirming(true); }} type="button">
+        <button className={`secondary-button ${styles.removeButton}`} onClick={() => { setError(""); setScope("this"); setConfirming(true); }} type="button">
           <Trash2 aria-hidden="true" size={16} /> Delete<span className="sr-only">{` ${entry.title}`}</span>
         </button>
       </div>
@@ -217,18 +271,20 @@ function ClubEntryActions({ organizationId, entry }: { organizationId: string; e
         open={confirming}
         title={`Delete ${entry.title}?`}
       >
-        <p>This removes the item from your club calendar. The change is recorded, but the item cannot be brought back; you would add it again.</p>
+        {entry.inSeries ? <ScopeChoice idBase={`delete-${entry.itemId}`} legend="This meeting repeats. Delete" noun="meeting" onChange={setScope} scope={scope} /> : null}
+        <p>This removes {entry.inSeries && scope === "following" ? "these items" : "the item"} from your club calendar. The change is recorded, but {entry.inSeries && scope === "following" ? "they cannot" : "it cannot"} be brought back; you would add {entry.inSeries && scope === "following" ? "them" : "it"} again.</p>
       </ConfirmDialog>
     </>
   );
 }
 
-function ReminderSettings({ organizationId, initial }: { organizationId: string; initial: { enabled: boolean; daysBefore: number; includeRegistrarsAndReporters: boolean } }) {
+function ReminderSettings({ organizationId, initial }: { organizationId: string; initial: { enabled: boolean; daysBefore: number; includeRegistrarsAndReporters: boolean; includeFamilies: boolean } }) {
   const { productName } = useBranding();
   const router = useRouter();
   const [enabled, setEnabled] = useState(initial.enabled);
   const [days, setDays] = useState(String(initial.daysBefore));
   const [staff, setStaff] = useState(initial.includeRegistrarsAndReporters);
+  const [families, setFamilies] = useState(initial.includeFamilies);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
   const [saved, setSaved] = useState("");
@@ -246,7 +302,7 @@ function ReminderSettings({ organizationId, initial }: { organizationId: string;
     }
     setBusy(true);
     try {
-      await request(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/calendar/reminders`, { method: "PUT", body: JSON.stringify({ enabled, daysBefore, includeRegistrarsAndReporters: staff }) });
+      await request(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/calendar/reminders`, { method: "PUT", body: JSON.stringify({ enabled, daysBefore, includeRegistrarsAndReporters: staff, includeFamilies: families }) });
       setDirty(false);
       setSaved(savedMessage());
       router.refresh();
@@ -275,6 +331,16 @@ function ReminderSettings({ organizationId, initial }: { organizationId: string;
           Also remind registrars and reporters
         </label>
         <small id="club-calendar-staff-help">They can stop these reminders from the link in each email.</small>
+      </div>
+      <div className={styles.field}>
+        <label className={styles.check}>
+          <input aria-describedby="club-calendar-families-help" checked={families} onChange={(event) => { setFamilies(event.target.checked); setDirty(true); setSaved(""); }} type="checkbox" />
+          Also remind parents and guardians
+        </label>
+        <small id="club-calendar-families-help">
+          Off unless you turn it on, and sent only while Send reminder emails is on. Goes to the parents and guardians on your club&apos;s roster, once for each item, with the item, date, time and place only. It starts with items whose
+          reminder comes after you save this; nothing is sent for items already due. If you later raise Days before, an item whose new reminder time has already passed is reminded at its earlier lead time instead of at once, and further raises keep the earliest of those times. Each person can stop these emails from the link in them.
+        </small>
       </div>
       <div className={styles.field}>
         <label htmlFor="club-calendar-days">Days before</label>
@@ -402,6 +468,7 @@ function dateText(entry: AgendaEntry) {
 
 function EntryRow({ organizationId, entry, canManage }: { organizationId: string; entry: AgendaEntry; canManage: boolean }) {
   const club = entry.source === "CLUB";
+  const registered = entry.source === "REGISTERED";
   const when = [dateText(entry), entry.timeLabel].filter(Boolean).join(", ");
   const link = entry.href
     ? (entry.href.startsWith("/")
@@ -409,7 +476,7 @@ function EntryRow({ organizationId, entry, canManage }: { organizationId: string
       : <a className={styles.entryLink} href={entry.href} rel="noreferrer">View {entry.title}</a>)
     : null;
   return (
-    <li className={`${styles.entry} ${club ? styles.club : styles.conference}`}>
+    <li className={`${styles.entry} ${club ? styles.club : registered ? styles.registered : styles.conference}`}>
       <p className={styles.label}>{entry.label}</p>
       <h3 className={styles.title}>{entry.title}</h3>
       <p className={styles.meta}>{when}</p>

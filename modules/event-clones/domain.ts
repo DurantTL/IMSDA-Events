@@ -1,12 +1,12 @@
 import { z } from "zod";
-import type { ClubClassLevel } from "@/modules/club-rosters/domain";
+import type { AnyClubClassLevel } from "@/modules/club-rosters/domain";
 import { fieldPriceWindows, registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { isEventMessageTemplateKey, validateMessageTemplate } from "@/modules/communications/templates";
 import { calendarDateSchema, eventNameSchema, eventSlugSchema } from "@/modules/events/schemas";
 import { carriedLookNotes, type SourceRegistrationLook } from "@/modules/registration-themes/carry";
 import type { EventWebsiteMenuItem } from "@/modules/events/website";
 import { mealPriceCount, type MealDefinitions } from "@/modules/meals/clone-domain";
-import { isEventModuleKey, type EventModuleKey } from "@/modules/event-modules/catalog";
+import { isEventModuleKey, MODULE_KEYS_NOT_CLONED, type EventModuleKey } from "@/modules/event-modules/catalog";
 import type { CreationFlagKey } from "@/modules/event-features/creation";
 import { privateLinkReasonLabels, privateLinkValue, stripPrivateLinks, type PrivateLinkContext, type PrivateLinkMatch } from "@/modules/event-clones/private-links";
 
@@ -308,7 +308,7 @@ export type SourceConfiguration = {
     capacity: number;
     minimumAge: number | null;
     /** Class level and prerequisite honors (#832), copied as they are. */
-    minimumClassLevel?: ClubClassLevel | null;
+    minimumClassLevel?: AnyClubClassLevel | null;
     prerequisiteHonorIds?: string[];
     perClubLimit: number | null;
     teacherName: string;
@@ -845,7 +845,7 @@ export function buildClonePlan(
   const toggles = config.moduleToggles;
   const features: ClonePlanFeatures = {
     audience: config.eventDetails.audience,
-    sourceModules: sourceModuleKeys.filter(isEventModuleKey),
+    sourceModules: sourceModuleKeys.filter(isEventModuleKey).filter((key) => !MODULE_KEYS_NOT_CLONED.has(key)),
     flags: {
       waitlistEnabled: toggles.waitlistEnabled,
       autoPromoteWaitlist: toggles.waitlistEnabled ? toggles.autoPromoteWaitlist : false,

@@ -5,13 +5,13 @@
  */
 
 import { requirementGaps, type RequirementGap } from "@/modules/honors/enrollment-domain";
-import type { ClubClassLevel } from "@/modules/club-rosters/domain";
+import type { AnyClubClassLevel, ClubClassLevel } from "@/modules/club-rosters/domain";
 
 type ViewOffering = {
   honorName?: string;
   perClubLimit: number | null;
   minimumAge: number | null;
-  minimumClassLevel?: ClubClassLevel | null;
+  minimumClassLevel?: AnyClubClassLevel | null;
   prerequisiteHonors?: ReadonlyArray<{ id: string; name: string }>;
   isActive: boolean;
 } & (

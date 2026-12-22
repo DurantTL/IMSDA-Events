@@ -2162,7 +2162,11 @@ export function PublicRegistrationForm({
             })}
           </div>
           {selectAsRadioCards && !field.required && typeof currentValue === "string" && currentValue !== "" && (
-            <button className="public-registration-clear-choice" type="button" onClick={() => context.setValue(field.key, "")}>Clear selection</button>
+            <button className="public-registration-clear-choice" type="button" onClick={() => {
+              context.setValue(field.key, "");
+              // The button goes away with the answer, so focus returns to the question (accessibility).
+              window.requestAnimationFrame(() => document.getElementById(controlId(field, context.idContext))?.focus());
+            }}>Clear selection</button>
           )}
           {fieldSupport(field, context)}
         </fieldset>

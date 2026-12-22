@@ -73,6 +73,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/admin/organizations/[organizationId]/church-clubs` | System management | Clubs | Clubs and churches | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/organizations/[organizationId]/church-clubs/page.tsx` |
 | `/admin/organizations/[organizationId]/club` | System management | Clubs | Clubs and churches | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/organizations/[organizationId]/club/page.tsx` |
 | `/admin/organizations/[organizationId]/club/honors` | System management | Clubs | Clubs and churches | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/organizations/[organizationId]/club/honors/page.tsx` |
+| `/admin/organizations/[organizationId]/club/ymms-import` | System management | Clubs | Clubs and churches | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/organizations/[organizationId]/club/ymms-import/page.tsx` |
 | `/admin/organizations/[organizationId]/directors` | System management | Clubs | Clubs and churches | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/organizations/[organizationId]/directors/page.tsx` |
 | `/admin/organizations/[organizationId]/location` | System management | Clubs | Clubs and churches | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/organizations/[organizationId]/location/page.tsx` |
 | `/admin/organizations/[organizationId]/pastor` | System management | Clubs | Clubs and churches | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/organizations/[organizationId]/pastor/page.tsx` |
@@ -100,6 +101,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/check-in-station` | Existing page link | Home | none (Help, Profile and pages no tab lists light Home and no tab) | - | More | Home menu | - | `app/check-in-station/page.tsx` |
 | `/check-in/assets` | Page link | Events (inside an event) | Check-in | Keys and items | bar: Check-in | Event menu | - | `app/(workspace)/check-in/assets/page.tsx` |
 | `/check-in/badges` | Page link | Events (inside an event) | Check-in | Name badges | bar: Check-in | Event menu | - | `app/(workspace)/check-in/badges/page.tsx` |
+| `/check-in/name-label` | Page link | Events (inside an event) | Check-in | Arrivals | bar: Check-in | Event menu | - | `app/(workspace)/check-in/name-label/page.tsx` |
 | `/check-in/passes` | Page link | Events (inside an event) | Check-in | Attendee passes | bar: Check-in | Event menu | - | `app/(workspace)/check-in/passes/page.tsx` |
 | `/communications` | Event sidebar | Events (inside an event) | Communications | Announcements and reminders | More, This event | Event menu | - | `app/(workspace)/communications/page.tsx` |
 | `/communications/scheduled` | Page link | Events (inside an event) | Communications | Announcements and reminders | More, This event | Event menu | - | `app/(workspace)/communications/scheduled/page.tsx` |
@@ -164,6 +166,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/more/event-scoring` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/event-scoring/page.tsx` |
 | `/more/event-settings` | Event sidebar | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/event-settings/page.tsx` |
 | `/more/event-staffing` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/event-staffing/page.tsx` |
+| `/more/exhibitors` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/exhibitors/page.tsx` |
 | `/more/features` | Event sidebar | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/features/page.tsx` |
 | `/more/health` | Event sidebar | Events (inside an event) | Reports | Operational health | More, This event | Event menu | - | `app/(workspace)/more/health/page.tsx` |
 | `/more/health-records/[organizationId]/[memberId]` | Event sidebar | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/health-records/[organizationId]/[memberId]/page.tsx` |
@@ -185,6 +188,8 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/more/lodging/requests` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/lodging/requests/page.tsx` |
 | `/more/meals` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/meals/page.tsx` |
 | `/more/merchandise` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/merchandise/page.tsx` |
+| `/more/networking` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/networking/page.tsx` |
+| `/more/online-sessions` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/online-sessions/page.tsx` |
 | `/more/program-assignments` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/program-assignments/page.tsx` |
 | `/more/program-assignments/[runId]` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/program-assignments/[runId]/page.tsx` |
 | `/more/promo-codes` | More directory | Events (inside an event) | Money | Promo codes | More, This event | Event menu | - | `app/(workspace)/more/promo-codes/page.tsx` |
@@ -222,7 +227,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/select-event` | Existing page link | Home | none (Help, Profile and pages no tab lists light Home and no tab) | - | More | Home menu | - | `app/select-event/page.tsx` |
 | `/staff` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/staff/page.tsx` |
 
-213 staff page definitions. Dynamic patterns count once. Alias routes remain aliases. The table does not enumerate query states, permissions or approved data fields; those remain with each owning issue and page guard.
+218 staff page definitions. Dynamic patterns count once. Alias routes remain aliases. The table does not enumerate query states, permissions or approved data fields; those remain with each owning issue and page guard.
 
 ## Query states that move a page to another tab or view
 

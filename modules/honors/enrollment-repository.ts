@@ -23,7 +23,7 @@ import {
   type RequirementWaivers,
   type SelectableOffering,
 } from "@/modules/honors/enrollment-domain";
-import { effectiveClassLevel, type ClubClassLevel } from "@/modules/club-rosters/domain";
+import { effectiveClassLevel, pathfinderClassLevel, type ClubClassLevel } from "@/modules/club-rosters/domain";
 import { completedHonorsByPerson } from "@/modules/honors/completed-honors";
 import { compareOfferingRows, offeringHonorsSelect, summarizeOfferingHonors } from "@/modules/honors/offering-honors";
 import { recordClassChanges } from "@/modules/honors/class-change-log";
@@ -85,7 +85,7 @@ export async function loadMemberRequirements(client: Prisma.TransactionClient, m
   const completedByPerson = await completedHonorsByPerson(client, personIds, honorIds);
   for (const member of members) {
     // A youth flagged TLT (#1851) meets a minimum of TLT or lower even with a blank class.
-    result.set(member.id, { classLevel: effectiveClassLevel(member), completedHonorIds: member.personId ? [...(completedByPerson.get(member.personId) ?? [])] : [] });
+    result.set(member.id, { classLevel: pathfinderClassLevel(effectiveClassLevel(member)), completedHonorIds: member.personId ? [...(completedByPerson.get(member.personId) ?? [])] : [] });
   }
   return result;
 }
