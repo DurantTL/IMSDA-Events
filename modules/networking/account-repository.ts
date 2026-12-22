@@ -171,11 +171,13 @@ export async function requestMeeting(account: Account, raw: unknown, now = new D
   const input = meetingRequestSchema.parse(raw);
   const { eventId } = input;
   await getPrisma().$transaction(async (tx) => {
-    const target = await tx.networkingProfile.findFirst({ where: { id: input.profileId, eventId, ...active }, select: { attendeeAccountId: true, displayName: true } });
+    const target = await tx.networkingProfile.findFirst({ where: { id: input.profileId, eventId, ...active }, select: { attendeeAccountId: true } });
     await lockAccounts(tx, [account.id, ...(target ? [target.attendeeAccountId] : [])]);
     const { event, profile } = await requireParticipant(tx, account, eventId);
     const other = target?.attendeeAccountId;
-    if (!other || !(await visibleByAccount(tx, eventId, account.id, [other])).has(other)) throw new NetworkingError("NOT_FOUND", PERSON_GONE_MESSAGE);
+    // Their profile as it is now, inside the locks.
+    const shown = other ? (await visibleByAccount(tx, eventId, account.id, [other])).get(other) : undefined;
+    if (!other || !shown) throw new NetworkingError("NOT_FOUND", PERSON_GONE_MESSAGE);
 
     if (!await tx.networkingSpot.findFirst({ where: { id: input.spotId, eventId, isActive: true }, select: { id: true } })) {
       throw new NetworkingError("INVALID", "Pick a place from the list.", "spotId");
@@ -197,7 +199,7 @@ export async function requestMeeting(account: Account, raw: unknown, now = new D
     // After the caps, so someone at their limit can't keep testing when the other person is busy.
     if (await timeTaken(tx, [account.id, other], { startsAt, endsAt })) throw new NetworkingError("CONFLICT", TIME_TAKEN_MESSAGE, "startsAt");
     await tx.networkingMeeting.create({
-      data: { eventId, requesterAccountId: account.id, inviteeAccountId: other, requesterName: profile.displayName, inviteeName: target.displayName, spotId: input.spotId, startsAt, endsAt },
+      data: { eventId, requesterAccountId: account.id, inviteeAccountId: other, requesterName: profile.displayName, inviteeName: shown.displayName, spotId: input.spotId, startsAt, endsAt },
     });
   });
 }
@@ -245,14 +247,15 @@ export async function blockOrReport(account: Account, raw: unknown) {
   const { eventId } = input;
   await getPrisma().$transaction(async (tx) => {
     const own = [{ requesterAccountId: account.id }, { inviteeAccountId: account.id }];
-    const meeting = input.meetingId
-      ? await tx.networkingMeeting.findFirst({ where: { id: input.meetingId, eventId, OR: own }, select: { requesterAccountId: true, inviteeAccountId: true, requesterName: true, inviteeName: true } })
-      : null;
+    const findMeeting = () => tx.networkingMeeting.findFirst({ where: { id: input.meetingId, eventId, OR: own }, select: { requesterAccountId: true, inviteeAccountId: true, requesterName: true, inviteeName: true } });
+    let meeting = input.meetingId ? await findMeeting() : null;
     const listed = input.profileId ? await tx.networkingProfile.findFirst({ where: { id: input.profileId, eventId }, select: { attendeeAccountId: true } }) : null;
     const sent = meeting?.requesterAccountId === account.id;
     const other = meeting ? (sent ? meeting.inviteeAccountId : meeting.requesterAccountId) : listed?.attendeeAccountId;
     if (!other || other === account.id) throw cannotReach();
     await lockAccounts(tx, [account.id, other]);
+    // Read again for the names: anonymizing clears them under the same locks.
+    if (meeting) meeting = await findMeeting();
 
     if (input.action === "report") {
       if (!await moduleEvent(tx, eventId)) throw new NetworkingError("UNAVAILABLE", UNAVAILABLE_MESSAGE);

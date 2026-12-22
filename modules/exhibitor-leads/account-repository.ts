@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { phoneToStore } from "@/lib/field-validation";
 import { findAdultSelfAtEvent } from "@/modules/event-adults/repository";
@@ -7,6 +8,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { CLEARED_LEAD_VALUES } from "@/modules/exhibitor-leads/anonymize";
 import { BOOTH_UNAVAILABLE_MESSAGE, boothTokenSchema, EXHIBITOR_MODULE_KEY, followUpInputSchema, leadsCsv, SHARE_REFUSED_MESSAGE, shareInputSchema, withdrawInputSchema, type FollowUpStatus, type LeadExportRow } from "@/modules/exhibitor-leads/domain";
 import { ExhibitorError } from "@/modules/exhibitor-leads/errors";
+import { lockExhibitorShareAccounts } from "@/modules/exhibitor-leads/locks";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 
 /**
@@ -25,16 +27,16 @@ function ownExhibitors(verifiedEmail: string) {
   return { isActive: true, contacts: { some: { email: verifiedEmail.trim().toLowerCase() } }, event: moduleOn };
 }
 
-async function liveBooth(token: string) {
+async function liveBooth(token: string, client: Prisma.TransactionClient = getPrisma()) {
   if (!boothTokenSchema.safeParse(token).success) return null;
-  return getPrisma().exhibitor.findFirst({
+  return client.exhibitor.findFirst({
     where: { boothToken: token, isActive: true, linkActive: true, event: moduleOn },
     select: { id: true, name: true, eventId: true, event: { select: { name: true } } },
   });
 }
 
-async function accountCard(accountId: string, verifiedEmail: string, displayName: string) {
-  const row = await getPrisma().attendeeAccount.findUnique({ where: { id: accountId }, select: { firstName: true, lastName: true, phone: true } });
+async function accountCard(accountId: string, verifiedEmail: string, displayName: string, client: Prisma.TransactionClient = getPrisma()) {
+  const row = await client.attendeeAccount.findUnique({ where: { id: accountId }, select: { firstName: true, lastName: true, phone: true } });
   const saved = [row?.firstName, row?.lastName].map((part) => part?.trim()).filter(Boolean).join(" ");
   return { name: saved || displayName.trim(), email: verifiedEmail, phone: row?.phone ?? "" };
 }
@@ -63,13 +65,17 @@ export async function loadBooth(account: Account, token: string) {
 /** Records the person's choice to share. The adult check runs again here; the page's answer is never trusted. */
 export async function shareContactCard(account: Account, raw: unknown) {
   const input = shareInputSchema.parse(raw);
-  const booth = await liveBooth(input.token);
-  if (!booth) throw new ExhibitorError("UNAVAILABLE", BOOTH_UNAVAILABLE_MESSAGE);
   const phone = input.phone ? phoneToStore(["phone"], input.phone, "") : "";
-  const card = await accountCard(account.id, account.verifiedEmail, account.displayName);
   await getPrisma().$transaction(async (tx) => {
+    // Everything this decides on is read after the locks.
+    await lockExhibitorShareAccounts(tx, [account.id]);
+    // Held to the end: a rename or a switched-off link waits (a rename is then refused).
+    await tx.$queryRaw`SELECT "id" FROM "Exhibitor" WHERE "boothToken" = ${input.token} FOR SHARE`;
+    const booth = await liveBooth(input.token, tx);
+    if (!booth) throw new ExhibitorError("UNAVAILABLE", BOOTH_UNAVAILABLE_MESSAGE);
     const self = await findAdultSelfAtEvent(tx, account, booth.eventId);
     if (!self) throw new ExhibitorError("NOT_ELIGIBLE", SHARE_REFUSED_MESSAGE);
+    const card = await accountCard(account.id, account.verifiedEmail, account.displayName, tx);
     const values = {
       personId: self.personId,
       sharedName: card.name,
@@ -77,9 +83,7 @@ export async function shareContactCard(account: Account, raw: unknown) {
       sharedPhone: phone || null,
       sharedChurch: input.church || null,
     };
-    // Held to the end: a rename waits for a first share (and is then refused), and a withdrawal and a share of the
-    // same card take turns.
-    await tx.$queryRaw`SELECT "id" FROM "Exhibitor" WHERE "id" = ${booth.id} FOR SHARE`;
+    // A withdrawal and a share of the same card take turns.
     await tx.$queryRaw`SELECT "id" FROM "ExhibitorLead" WHERE "exhibitorId" = ${booth.id} AND "attendeeAccountId" = ${account.id} FOR UPDATE`;
     const where = { exhibitorId_attendeeAccountId: { exhibitorId: booth.id, attendeeAccountId: account.id } };
     const existing = await tx.exhibitorLead.findUnique({ where, select: { withdrawnAt: true, sharedName: true, sharedEmail: true, sharedPhone: true, sharedChurch: true } });

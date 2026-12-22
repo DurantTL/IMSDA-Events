@@ -38,9 +38,12 @@ describe("anonymizing across a merge", () => {
       attendeeAccount: { findMany: vi.fn(async () => [{ id: "acct-1", email: "sign-in@example.org", firstName: "Avery", lastName: "Sample", displayName: "", personLink: { personId: "old" } }]) },
       exhibitorContact: { deleteMany: vi.fn() },
       exhibitorLead: { updateMany: vi.fn() },
+      $executeRaw: vi.fn(),
     };
     const now = new Date("2027-01-02T00:00:00Z");
     await clearExhibitorLeadsForPerson(tx as never, "old", now);
+    expect(tx.$executeRaw.mock.calls[0]![1]).toBe("exhibitor-share:acct-1");
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]!).toBeLessThan(tx.exhibitorLead.updateMany.mock.invocationCallOrder[0]!);
     const theirs = [{ personId: { in: ["kept", "old"] } }, { attendeeAccountId: { in: ["acct-1"] } }];
     expect(tx.exhibitorContact.deleteMany).toHaveBeenCalledWith({ where: { email: { in: ["kept@example.org", "old@example.org", "sign-in@example.org"] } } });
     expect(tx.exhibitorLead.updateMany.mock.calls[0]![0]).toEqual({ where: { OR: theirs, withdrawnAt: null }, data: { withdrawnAt: now } });

@@ -12,6 +12,7 @@ const db = vi.hoisted(() => ({
   exhibitor: { findFirst: vi.fn(), findMany: vi.fn() },
   exhibitorLead: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), upsert: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   $queryRaw: vi.fn(),
+  $executeRaw: vi.fn(),
   $transaction: vi.fn(),
 }));
 const audit = vi.hoisted(() => vi.fn());
@@ -144,6 +145,15 @@ describe("sharing", () => {
     await shareContactCard(account, input);
     expect(db.exhibitorLead.upsert.mock.calls[0]![0].create).toMatchObject({ sharedName: "Avery Sample", sharedEmail: "Avery@example.org", sharedPhone: null, sharedChurch: null, personId: "person-1" });
     expect(JSON.stringify(audit.mock.calls)).not.toMatch(/Avery|example\.org/);
+  });
+
+  it("locks the account before it checks the booth, the person and their card", async () => {
+    await shareContactCard(account, input);
+    const locked = db.$executeRaw.mock.invocationCallOrder[0]!;
+    expect(db.$executeRaw.mock.calls[0]![1]).toBe("exhibitor-share:acct-1");
+    for (const read of [db.exhibitor.findFirst, db.registrationAttendee.findMany, db.attendeeAccount.findUnique]) {
+      expect(read.mock.invocationCallOrder[0]!).toBeGreaterThan(locked);
+    }
   });
 
   it("moves the consent time only when what is shared changes", async () => {

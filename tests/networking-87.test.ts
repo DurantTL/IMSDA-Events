@@ -235,6 +235,14 @@ describe("safety and leaving", () => {
     expect(db.registrationAttendee.findMany).not.toHaveBeenCalled();
   });
 
+  it("names a report from the meeting as it reads inside the locks", async () => {
+    db.networkingProfile.findFirst.mockImplementation(async () => ({ displayName: "", personId: "person-b" }));
+    const meeting = { requesterAccountId: "acct-b", inviteeAccountId: "acct-a", requesterName: "Blake", inviteeName: "Avery" };
+    db.networkingMeeting.findFirst.mockResolvedValueOnce(meeting).mockResolvedValueOnce({ ...meeting, requesterName: "" });
+    await blockOrReport(account, { action: "report", eventId: "event-1", meetingId: "m1", reason: "Synthetic words" });
+    expect(db.networkingReport.create.mock.calls[0]![0].data).toMatchObject({ reportedName: "Someone who left networking" });
+  });
+
   it("takes no report from someone who never joined", async () => {
     db.networkingProfile.findFirst.mockImplementation(async ({ where }: { where: { id?: string } }) => (where.id ? theirs : null));
     await expect(blockOrReport(account, { action: "report", eventId: "event-1", profileId: "prof-b", reason: "Synthetic words" })).rejects.toMatchObject({ code: "NOT_FOUND" });
