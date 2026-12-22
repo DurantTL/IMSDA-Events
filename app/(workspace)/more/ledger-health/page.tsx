@@ -8,7 +8,7 @@ import { staffPageTitles } from "@/components/staff-navigation";
 import { paginate, parsePageParam } from "@/lib/pagination";
 import { getPrisma } from "@/lib/prisma";
 import { searchPageHref } from "@/lib/search-page-href";
-import { reconcileRegistrationLedger } from "@/modules/ledger/reconciliation";
+import { reconcilePaymentAllocations, reconcileRegistrationLedger } from "@/modules/ledger/reconciliation";
 import { resolveEventContext } from "@/modules/events/selection";
 import styles from "../health/operational-health.module.css";
 
@@ -24,7 +24,7 @@ function words(value: string) {
 }
 
 /**
- * Read-only shadow check (#117): the new append-only ledger against each registration's current total. Same permission
+ * Read-only shadow check (#117, #118): the new append-only records against each registration's current total and payments. Same permission
  * as the Payments page (MANAGE_FINANCE), checked here on the server. Nothing on this page writes.
  */
 export default async function LedgerCheckPage({
@@ -45,10 +45,14 @@ export default async function LedgerCheckPage({
     );
   }
 
-  const { checked, failing } = await reconcileRegistrationLedger(getPrisma(), { eventId: event.id });
+  const [{ checked, failing }, { failing: failingPayments }] = await Promise.all([
+    reconcileRegistrationLedger(getPrisma(), { eventId: event.id }),
+    reconcilePaymentAllocations(getPrisma(), { eventId: event.id }),
+  ]);
   const eventQuery = `event=${encodeURIComponent(event.id)}`;
   // Every registration that differs is listed, a page at a time (#1458).
   const slice = paginate(failing, parsePageParam(typeof params.page === "string" ? params.page : undefined), PAGE_SIZE);
+  const paymentSlice = paginate(failingPayments, parsePageParam(typeof params.paymentsPage === "string" ? params.paymentsPage : undefined), PAGE_SIZE);
 
   return (
     <section className={`page-stack ${styles.workspace}`}>
@@ -75,15 +79,46 @@ export default async function LedgerCheckPage({
         <div>
           <strong>Only registrations that differ are listed.</strong>
           <p>
-            Some changes are not recorded in the ledger yet: staff adjustments, card fees, payment-choice changes, club
-            transfers, direct total edits, and imports that update an existing registration. A registration changed that
-            way is expected to appear here until a later step covers it. A registration made before the ledger shows
-            &quot;No ledger entries&quot; until an administrator runs the one-time backfill.
+            A registration can differ if its total was changed before the ledger recorded that kind of change. A
+            registration made before the ledger shows &quot;No ledger entries&quot; until an administrator runs the
+            one-time backfill.
           </p>
         </div>
       </div>
 
-      {failing.length === 0 ? (
+      {failingPayments.length > 0 ? (
+        <section className={styles.section}>
+          <div className={styles.sectionHeading}>
+            <div className={styles.sectionTitle}>
+              <span className={styles.sectionIcon}><TriangleAlert aria-hidden="true" size={20} /></span>
+              <div>
+                <h2>Payments that differ</h2>
+                <p>What was paid does not match what the ledger counts toward the registration. Please tell your system administrator.</p>
+              </div>
+            </div>
+            <span className={styles.count}>{failingPayments.length} {failingPayments.length === 1 ? "item" : "items"}</span>
+          </div>
+          <ul className={styles.issueList}>
+            {paymentSlice.items.map((row) => (
+              <li className={styles.issue} key={row.registrationId}>
+                <div className={styles.issueMain}>
+                  <div className={styles.issueTitle}><strong><ExactValue>{row.confirmationCode}</ExactValue></strong></div>
+                  <p>
+                    Paid <Money cents={row.paidCents} /> · Ledger <Money cents={row.allocatedCents} /> · Difference <Money cents={row.differenceCents} />
+                  </p>
+                </div>
+                <Link className={styles.resolveLink} href={`/finance?${eventQuery}&registration=${encodeURIComponent(row.registrationId)}`}>
+                  Open registration
+                  <ArrowRight aria-hidden="true" size={14} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <ListPager hrefFor={(page) => `/more/ledger-health?${eventQuery}&paymentsPage=${page}`} label="Payments that differ, pages" noun="registrations" nounOne="registration" slice={paymentSlice} />
+        </section>
+      ) : null}
+
+      {failing.length === 0 && failingPayments.length > 0 ? null : failing.length === 0 ? (
         <div className={styles.healthyState} role="status">
           <HeartPulse aria-hidden="true" size={22} />
           <div>

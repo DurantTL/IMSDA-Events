@@ -372,6 +372,8 @@ const pages: PageSpec[] = [
   { ...club("ledger-summary", "/ledger/summary"), expectText: /Year-end summary/ },
   // Optional club messages (#1691): switched on for the club by this script's seed.
   { ...club("messages", "/messages"), expectText: /Club messages/ },
+  // #2289: the Charges page with a single charge, a payment plan and both forms.
+  { ...club("card-charges", "/card-payments/charges"), expectText: /Payment plans/ },
   // Area Coordinator.
   { ...area("overview", "/account/area-clubs/overview"), flow: "portal-navigation" },
   area("clubs", "/account/area-clubs/clubs"),
@@ -471,6 +473,8 @@ const pages: PageSpec[] = [
   staff("issued-assets-checkout", `/check-in/assets?attendee=${P}_reg_attendee_3_0`),
   staff("issued-assets-closeout", "/more/issued-assets/closeout"),
   staff("merchandise", "/more/merchandise"),
+  // The optional Camp store (#94): the items table with its stock actions (switched on in seedCampStore).
+  { ...staff("camp-store", `/more/camp-store?event=${clubEventId}`, "system-admin"), expectText: /Camp store/ },
   staff("kitchen-report", "/more/kitchen-report"),
   staff("kitchen-scanner-import", "/more/kitchen-report/scanner-import"),
   // Meal money closeout (#212): the money table, the exceptions and their review forms.
@@ -625,6 +629,7 @@ const pages: PageSpec[] = [
   // The queue's other views and one application on its own, with its Decision section (#1589 part B): the seeded waiting application at a church that already has a club.
   staff("club-applications-decided", "/admin/clubs/applications?status=decided", "system-admin"),
   staff("club-applications-links", "/admin/clubs/applications?status=links", "system-admin"),
+  staff("club-applications-visiting", "/admin/clubs/applications?status=visiting", "system-admin"),
   staff("club-application-record", `/admin/clubs/applications?application=${P}_application_0`, "system-admin"),
   staff("club-reports-summary", "/admin/clubs/summary", "system-admin"),
   staff("club-reports-summary-monthly", "/admin/clubs/summary?view=records", "system-admin"),
@@ -663,6 +668,7 @@ const pages: PageSpec[] = [
   // The invite lookup by email (#1804): the form before anything is looked up.
   staff("people-invite-lookup", "/admin/people/invite-lookup", "system-admin"),
   staff("system-settings", "/admin/settings", "system-admin"),
+  staff("system-api-keys", "/admin/api-keys", "system-admin"),
   staff("system-area-pauses", "/admin/pauses", "system-admin"),
   // Homepage & site content (#111): the editor, its preview of the draft, and the analytics view. seedHubContent fills both.
   staff("site-content", "/admin/site-content", "system-admin"),
@@ -1594,6 +1600,20 @@ async function seedBaptismFollowUp(prisma: PrismaClient): Promise<void> {
   });
 }
 
+/** Camp store (#94) switched on for the club weekend with one synthetic low-stock item, so the table and its actions show. */
+async function seedCampStore(prisma: PrismaClient): Promise<void> {
+  await prisma.eventModule.createMany({ data: [{ eventId: clubEventId, moduleKey: "camp-store" }], skipDuplicates: true });
+  await prisma.campStoreItem.createMany({
+    data: [{ id: "mobile_camp_store_item", eventId: clubEventId, name: "Synthetic camp mug with a fairly long item name", category: "Souvenirs", priceCents: 850, sku: "SYN-0001", lowStockLevel: 5, onHand: 3 }],
+    skipDuplicates: true,
+  });
+  // The movement that explains the count, so History is not empty.
+  await prisma.campStoreStockMovement.createMany({
+    data: [{ id: "mobile_camp_store_movement", eventId: clubEventId, itemId: "mobile_camp_store_item", type: "RECEIVED", quantityDelta: 3, balanceAfter: 3, clientRequestId: "mobile-camp-store-0001", createdByUserId: "mobile_synthetic_staff" }],
+    skipDuplicates: true,
+  });
+}
+
 /** Recognitions (#1683) switched on for the club weekend with one synthetic recognition, so the page shows the search list and the add form and not only the off notice. */
 async function seedRecognitions(prisma: PrismaClient): Promise<void> {
   await prisma.eventModule.createMany({ data: [{ eventId: clubEventId, moduleKey: "recognitions" }], skipDuplicates: true });
@@ -1942,6 +1962,9 @@ async function cleanupSynthetic(prisma: PrismaClient) {
   await prisma.clubEquipmentItem.deleteMany({ where: orgs });
   await prisma.clubLedgerEntry.deleteMany({ where: orgs });
   await prisma.clubCalendarItem.deleteMany({ where: orgs });
+  await prisma.clubCharge.deleteMany({ where: orgs });
+  await prisma.clubPaymentPlan.deleteMany({ where: orgs });
+  await prisma.clubPaymentConnection.deleteMany({ where: orgs });
   await prisma.clubCalendarReminderSetting.deleteMany({ where: orgs });
   await prisma.clubOptionalFeature.deleteMany({ where: orgs });
   await prisma.clubStaffTrainingRecord.deleteMany({ where: orgs });
@@ -2288,6 +2311,39 @@ async function seedSynthetic(prisma: PrismaClient) {
     update: {},
     create: { id: ledgerReceiptId, organizationId: clubA, kind: "INCOME", amountCents: 2500, occurredOn: new Date().toISOString().slice(0, 10), category: "Donation", description: "Synthetic donation", counterparty: "Synthetic Donor" },
   });
+  // #2289: card payments are switched on for the audit club with an approved connection (no token), one single charge and a
+  // payment plan with a partly refunded part and two unpaid ones (undone in cleanupSynthetic).
+  await prisma.clubOptionalFeature.upsert({
+    where: { organizationId_featureKey: { organizationId: clubA, featureKey: "card-payments" } },
+    update: {},
+    create: { organizationId: clubA, featureKey: "card-payments" },
+  });
+  await prisma.clubPaymentConnection.upsert({
+    where: { id: `${P}_payment_connection` },
+    update: {},
+    create: { id: `${P}_payment_connection`, organizationId: clubA, provider: "SQUARE", status: "APPROVED", providerAccountId: "synthetic-account", providerLocationId: "synthetic-location" },
+  });
+  await prisma.clubCharge.upsert({
+    where: { id: `${P}_charge` },
+    update: {},
+    create: { id: `${P}_charge`, organizationId: clubA, description: "Synthetic camporee patch", amountCents: 2500 },
+  });
+  const paymentPlan = await prisma.clubPaymentPlan.upsert({
+    where: { id: `${P}_payment_plan` },
+    update: {},
+    create: { id: `${P}_payment_plan`, organizationId: clubA, description: "Synthetic summer camp fee for one camper", totalCents: 9000, partCount: 3, payerEmail: "mobilecheck.payer.with.a.long.address@example.test" },
+  });
+  for (const sequence of [1, 2, 3]) {
+    const id = `${P}_plan_charge_${sequence}`;
+    await prisma.clubCharge.upsert({
+      where: { id },
+      update: {},
+      create: {
+        id, organizationId: clubA, description: paymentPlan.description, amountCents: 3000, planId: paymentPlan.id, planSequence: sequence, dueDate: `2027-0${sequence}-05`,
+        ...(sequence === 1 ? { status: "PAID" as const, paidAt: new Date(), paidCents: 3121, refundedCents: 500, lastRefundedAt: new Date() } : {}),
+      },
+    });
+  }
   // #1691: club messages are switched on for the audit club (undone in cleanupSynthetic).
   await prisma.clubOptionalFeature.upsert({
     where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-messages" } },
@@ -5474,6 +5530,7 @@ async function main() {
     await seedLeaderDirectory(prisma);
     await seedBaptismFollowUp(prisma);
     await seedRecognitions(prisma);
+    await seedCampStore(prisma);
     await seedEventStaffing(prisma);
     await seedInspections(prisma);
     pages.push(...await seedEventTemplatePages(prisma));

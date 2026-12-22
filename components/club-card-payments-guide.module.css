@@ -14,3 +14,5 @@
 .contact { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.9375rem); color: var(--ink); overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .actions > a { display: inline-flex; align-items: center; min-height: 44px; }
+/* The payment plans note under the guide on the Help page (#2289). */
+.planHelp { display: grid; gap: 6px; margin-top: 24px; }

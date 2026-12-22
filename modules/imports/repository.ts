@@ -1,6 +1,7 @@
 import "server-only";
 import { IMPORTED_SUBMISSION_KEY_PREFIX } from "@/modules/imports/submission-keys";
-import { appendSubmissionCharge, staffLedgerActor } from "@/modules/ledger/entries";
+import { appendSubmissionCharge, appendTotalChange, staffLedgerActor } from "@/modules/ledger/entries";
+import { moneyToCents } from "@/modules/payments/square-domain";
 import { recordRegistrationClassChanges, withClassChangeKick } from "@/modules/honors/class-change-log";
 
 import { createHash, randomUUID } from "node:crypto";
@@ -786,6 +787,16 @@ async function commitImportRunInner(eventId: string, importRunId: string, actorU
           await recordRegistrationClassChanges(tx, registration.id, "LEFT");
         }
         await tx.registration.update({ where: { id: registration.id }, data: { status: data.status, totalAmount: data.totalAmountCents / 100, submittedAt: data.submittedAt ? new Date(data.submittedAt) : null } });
+        await appendTotalChange(tx, {
+          eventId,
+          registrationId: registration.id,
+          previousTotalCents: moneyToCents(registration.totalAmount),
+          finalTotalCents: data.totalAmountCents,
+          sourceType: "IMPORT_UPDATE",
+          sourceId: record.id,
+          actor: ledgerActor,
+          pricingSnapshot: { importRunId },
+        });
         if (!data.attendees && registration.attendees[0]) {
           await tx.registrationAttendee.update({ where: { id: registration.attendees[0].id }, data: { attendeeType: data.attendeeType, profileSnapshot: { firstName: data.firstName, lastName: data.lastName, email: data.email || null, phone: data.phone || null, sourceId: data.sourceId } } });
         }

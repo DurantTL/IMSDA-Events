@@ -265,6 +265,17 @@ export function clubCalendarReminderFields(key: string, run: JobRun, readAt: Dat
   return ranFields(key, run, c.failed > 0 ? "watch" : "ok", c.failed > 0 ? `${text} A reminder that failed is tried again on the next sweep.` : text);
 }
 
+export function clubPaymentPlanEmailFields(key: string, run: JobRun, readAt: Date): Fields {
+  const problem = runProblem(key, run, readAt, "the payment plan emails");
+  if (problem) return problem;
+  const c = counts(run, ["dueSent", "reminded", "failed", "delivered"]);
+  if (run.summary?.status === "EMAIL_NOT_CONFIGURED") return { ...ranFields(key, run, "attention", "Email isn't set up, so payment plan links can't go out. Ask a system administrator."), needsSetup: true };
+  if (run.summary?.status === "NOT_DUE") return ranFields(key, run, "info", "Checked before 8 a.m. Central, when payment plan emails do not go out.");
+  if (run.summary?.status !== "RAN" || !c) return ranFields(key, run, "watch", COUNTS_MISSING);
+  const text = `${c.dueSent} due ${c.dueSent === 1 ? "payment" : "payments"} emailed, ${c.reminded} reminders, ${c.delivered} delivered, ${c.failed} failed.`;
+  return ranFields(key, run, c.failed > 0 ? "watch" : "ok", c.failed > 0 ? `${text} An email that failed is tried again on the next sweep.` : text);
+}
+
 /**
  * Sealed health copies. With health records switched off nothing new is sealed, which is a choice and not a problem, so
  * the row reads "Off" as a count-only note (never OK, never a warning). The sweep still deletes expired copies while off,

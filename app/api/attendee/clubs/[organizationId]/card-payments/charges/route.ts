@@ -21,7 +21,7 @@ async function getHandler(_request: Request, context: RouteContext) {
     const { access } = await requireClubPaymentsAccess(organizationId, { featureRequired: true });
     const page = await loadClubChargesPage(organizationId, access.capabilities);
     if (!page) return Response.json({ error: "NOT_FOUND", message: "That page could not be found." }, { status: 404, headers: privateHeaders });
-    return Response.json({ charges: page.charges, canCreate: page.canCreate }, { headers: privateHeaders });
+    return Response.json({ charges: page.charges, plans: page.plans, canCreate: page.canCreate }, { headers: privateHeaders });
   } catch (error) {
     return clubChargeApiError(error, "Reading club charges");
   }
