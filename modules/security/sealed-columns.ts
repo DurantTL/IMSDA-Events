@@ -27,7 +27,8 @@ export type SealedModel =
   | "clubPaymentConnection"
   | "healthRecordField"
   | "healthRecordSnapshotField"
-  | "platformSettings";
+  | "platformSettings"
+  | "walletProviderSetting";
 
 export type SealedRowFields = Record<string, unknown>;
 
@@ -318,6 +319,19 @@ export const SEALED_COLUMNS: readonly SealedColumn[] = [
     purposeColumns: [],
     purpose: () => "openai-image-key",
     sourceFiles: ["modules/image-generation/key-settings.ts"],
+  },
+  {
+    // Wallet pass signing certificate or service account (#267). A secret, not personal data, so the sign-in key.
+    label: "WalletProviderSetting.sealedCredentials",
+    keyring: "sign-in",
+    model: "walletProviderSetting",
+    schemaModel: "WalletProviderSetting",
+    preserve: ["updatedAt"],
+    column: "sealedCredentials",
+    nullable: true,
+    purposeColumns: [],
+    purpose: (row) => `wallet-provider:${text(row, "id")}`,
+    sourceFiles: ["modules/wallet/settings.ts"],
   },
 ];
 

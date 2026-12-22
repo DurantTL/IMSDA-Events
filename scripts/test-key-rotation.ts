@@ -15,7 +15,7 @@
  *   item it left behind were recomputed together;
  * - a value sealed under a key that is not loaded is counted as unreadable and
  *   does not stop the run;
- * - every registered sealed column (all 18) has a synthetic row that is sealed under the old key and
+ * - every registered sealed column (all 19) has a synthetic row that is sealed under the old key and
  *   rotated, so a column missing from the rotation fails this script;
  * - rotation keeps each row's `updatedAt`, and a concurrent edit makes a write skip instead of being
  *   rolled back;
@@ -95,6 +95,16 @@ async function restorePlatformRow() {
   platformBefore = undefined;
 }
 
+/** The wallet accounts also have fixed ids (#267): borrow the Google row and put back what was there. */
+const WALLET_ID = "GOOGLE";
+let walletBefore: { sealedCredentials: string | null } | null | undefined;
+async function restoreWalletRow() {
+  if (walletBefore === undefined) return;
+  if (walletBefore === null) await prisma.walletProviderSetting.deleteMany({ where: { id: WALLET_ID } });
+  else await prisma.walletProviderSetting.update({ where: { id: WALLET_ID }, data: walletBefore });
+  walletBefore = undefined;
+}
+
 async function cleanup() {
   await withoutChecks(async (tx) => {
     await tx.calendarEntry.deleteMany({ where: OWN });
@@ -131,7 +141,7 @@ async function main() {
   const { SEALED_COLUMNS } = await import("../modules/security/sealed-columns");
   const { rotateSealedColumns, scanSealedColumns } = await import("../modules/security/key-rotation");
   const { createPrismaSealedColumnStore } = await import("../modules/security/sealed-column-store");
-  const store = createPrismaSealedColumnStore({ idPrefix: P, alsoIds: [PLATFORM_ID] });
+  const store = createPrismaSealedColumnStore({ idPrefix: P, alsoIds: [PLATFORM_ID, WALLET_ID] });
   const column = (label: string) => {
     const found = SEALED_COLUMNS.find((entry) => entry.label === label);
     assert.ok(found, `${label} is in the registry`);
@@ -262,6 +272,13 @@ async function main() {
         update: { sealedDiscordWebhook: sealedDiscord, discordWebhookLast4: "mnop", sealedOpenAiKey: sealedOpenAi, openAiKeyLast4: "0000" },
         create: { id: PLATFORM_ID, sealedDiscordWebhook: sealedDiscord, discordWebhookLast4: "mnop", sealedOpenAiKey: sealedOpenAi, openAiKeyLast4: "0000" },
       });
+      walletBefore = await tx.walletProviderSetting.findUnique({ where: { id: WALLET_ID }, select: { sealedCredentials: true } });
+      const sealedWallet = secretBox.sealSecret("synthetic-wallet-credentials", `wallet-provider:${WALLET_ID}`);
+      await tx.walletProviderSetting.upsert({
+        where: { id: WALLET_ID },
+        update: { sealedCredentials: sealedWallet },
+        create: { id: WALLET_ID, sealedCredentials: sealedWallet },
+      });
       await tx.healthRecordSnapshot.create({
         data: {
           id: `${P}snap`, personId: `${P}person`, eventId: `${P}event`, trigger: "CHECK_IN", eventDate: "2027-01-10", ageBasis: "ADULT",
@@ -323,7 +340,7 @@ async function main() {
 
     // Every registered column has a row that is readable and still on the old key.
     const everyColumn = await scanSealedColumns(store, { batchSize: 2 });
-    assert.equal(everyColumn.length, 18);
+    assert.equal(everyColumn.length, 19);
     for (const scan of everyColumn) assert.ok(scan.older >= 1, `${scan.label} has a synthetic row on the old key`);
 
     const dry = await rotateSealedColumns(store, { apply: false, columns: both, batchSize: 2 });
@@ -503,6 +520,7 @@ async function main() {
       await cleanup();
     } finally {
       await restorePlatformRow();
+      await restoreWalletRow();
     }
     await prisma.$disconnect();
   }

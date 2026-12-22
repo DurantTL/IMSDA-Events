@@ -11,6 +11,7 @@ import { getClubMemberPhotosSwitch } from "@/modules/profile-photos/switch";
 import { getDiscordAlertSettingsView } from "@/modules/operations/discord-alert-settings";
 import { getAiImageSettingsView } from "@/modules/image-generation/key-settings";
 import { getMonthUsed } from "@/modules/image-generation/header-images";
+import { getWalletSettingsView } from "@/modules/wallet/settings";
 import { getPlatformSettings } from "@/modules/system-admin/platform-settings";
 import { AdminSectionHeaderFor } from "@/components/admin-section-header";
 import { FormPage } from "@/components/page-templates/form-page";
@@ -35,6 +36,7 @@ export default async function PlatformSettingsPage({ searchParams }: { searchPar
         initialClubMemberPhotos={await getClubMemberPhotosSwitch()}
         initialDiscordAlerts={await getDiscordAlertSettingsView()}
         initialAiImages={await getAiImageSettingsView(await getMonthUsed())}
+        initialWallet={await getWalletSettingsView()}
         environmentStatus={getEnvironmentStatusForViewer(user)}
         initialTab={initialTab}
       />
