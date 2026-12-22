@@ -150,6 +150,15 @@ const nextConfig: NextConfig = {
         headers: privateRegistrationHeaders,
       },
       {
+        // A parent sign-up link and status link (#485): never cached, never indexed, no referrer.
+        source: "/parent-signup/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
+        source: "/api/public/parent-signups/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
         // A church's private constituency session link (#2047): never cached, never indexed, no referrer.
         source: "/constituency/:path*",
         headers: privateRegistrationHeaders,

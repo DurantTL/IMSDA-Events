@@ -1,0 +1,85 @@
+.card {
+  display: grid;
+  gap: 12px;
+}
+
+.help {
+  margin: 4px 0 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.actions > a,
+.actions > button {
+  min-height: 44px;
+}
+
+.share {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.share dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.key {
+  font-size: var(--text-helper-min);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.qr {
+  width: 180px;
+  max-width: 100%;
+  padding: 12px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.item h3 {
+  margin: 0;
+  font-size: max(var(--type-staff-floor, 0px), 1rem);
+}
+
+.meta {
+  margin: 0;
+}
+
+.facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  max-width: 32rem;
+}

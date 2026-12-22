@@ -64,6 +64,7 @@ import {
   prepareClubMadeFormLinkBodyForDelivery,
   retireClubMadeFormLinkForMessage,
 } from "@/modules/club-made-forms/link-email";
+import { PARENT_SIGNUP_RECEIVED_TEMPLATE_KEY, prepareParentStatusLinkBodyForDelivery } from "@/modules/parent-signups/email";
 import {
   STAFF_DRAFT_LINK_TEMPLATE_KEY,
   prepareStaffDraftLinkBodyForDelivery,
@@ -1965,6 +1966,10 @@ async function prepareAccountEmailBody(
       now: input.now,
     });
   }
+  // A parent sign-up's private status link (#485): the token is minted here, at delivery.
+  if (input.templateKey === PARENT_SIGNUP_RECEIVED_TEMPLATE_KEY) {
+    return prepareParentStatusLinkBodyForDelivery({ messageId: input.messageId, bodyText: input.bodyText });
+  }
   // A Health Record private link (#611): the token is minted here, at delivery.
   if (input.templateKey === HEALTH_RECORD_LINK_TEMPLATE_KEY) {
     return prepareHealthRecordLinkBodyForDelivery({
@@ -2008,6 +2013,10 @@ async function prepareAccountEmailBody(
   }
   // Club-made form reply alert (#2099): the form's name, the club and a sign-in link; no sentinel, never rewrite anything in it.
   if (input.templateKey === "CLUB_MADE_FORM_REPLY") {
+    return { bodyText: input.bodyText };
+  }
+  // Parent sign-up not approved (#485): no sentinel; never rewrite anything in it.
+  if (input.templateKey === "PARENT_SIGNUP_DECLINED") {
     return { bodyText: input.bodyText };
   }
   // Baptism follow-up notice (#1680): names, the club, the event and its dates only, no sentinel; never rewrite anything in it.

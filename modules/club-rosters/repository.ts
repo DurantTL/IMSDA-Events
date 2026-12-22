@@ -274,6 +274,21 @@ export async function listRosterDuplicates(organizationId: string, clubYear: str
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
+/**
+ * Roster people a parent's sign-up may be about (#485): the same name, whatever the birth date. `exact` marks a birth
+ * date match, the roster's own duplicate rule. A date that is locked counts as no match.
+ */
+export async function findRosterNameMatches(organizationId: string, clubYear: string, firstName: string, lastName: string, birthDate: string) {
+  const key = nameKey(firstName, lastName);
+  const members = await getPrisma().clubRosterMember.findMany({
+    where: { organizationId, clubYear, status: { not: "REMOVED" } },
+    select: memberSelect,
+  });
+  return members
+    .filter((member) => member.person && nameKey(member.person.firstName, member.person.lastName) === key)
+    .map((member) => ({ id: member.id, exact: member.sealedBirthDate ? openBirthDateOrNull(member.sealedBirthDate) === birthDate : false }));
+}
+
 export type RosterAddOptions = {
   source?: "DIRECTOR" | "REGISTRATION";
   sourceRegistrationId?: string | null;
@@ -551,6 +566,8 @@ export async function eraseRosterRow(tx: Prisma.TransactionClient, memberId: str
     where: { status: "OPEN", ...(samePerson ? { OR: [sameRow, samePerson] } : sameRow) },
     data: { status: "REVOKED", revokedAt: now, tokenHash: null },
   });
+  // A parent's sign-up about this person (#485), with its private status link, goes with them.
+  await tx.clubParentSubmission.deleteMany({ where: samePerson ? { OR: [sameRow, samePerson] } : sameRow });
   // The person leaves any unit and any counselor, captain or scribe label (#1690).
   await tx.clubUnit.updateMany({ where: { counselorMemberId: memberId }, data: { counselorMemberId: null } });
   await tx.clubUnit.updateMany({ where: { captainMemberId: memberId }, data: { captainMemberId: null } });

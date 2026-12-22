@@ -12,6 +12,9 @@
 export const tokenRoutePrefixes: readonly (readonly string[])[] = [
   ["manage"],
   ["club-forms"],
+  // A parent sign-up link and a submission's private status link (#485). The longer prefix comes first.
+  ["parent-signup", "status"],
+  ["parent-signup"],
   // A club-made form's private link (#2098): `/club-made-forms/<token>`.
   ["club-made-forms"],
   // A club's private calendar feed for families (#1999): `/club-calendar/<token>/feed.ics`.
@@ -25,6 +28,8 @@ export const tokenRoutePrefixes: readonly (readonly string[])[] = [
   ["account", "visiting-club"],
   ["api", "public", "manage"],
   ["api", "public", "club-forms"],
+  ["api", "public", "parent-signups", "status"],
+  ["api", "public", "parent-signups"],
   ["api", "public", "club-made-forms"],
   ["api", "public", "health-records"],
   ["api", "public", "staff-invitations"],

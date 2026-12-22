@@ -45,6 +45,8 @@ page that replaced them.
 | `/clubs/register/[token]` | The person the invitation was emailed to | Link in an invitation email | New club application from an invitation |
 | `/club-forms/[token]` | The person given the private link | Private link from the club | Fill in a club form |
 | `/club-made-forms/[token]` | The parent given the private link | Private link from the club | Fill in a form the club made |
+| `/parent-signup/[token]` | A parent given the link and key | Link from the club's director | Sign a child up with a club for one event |
+| `/parent-signup/status/[token]` | The parent who signed up | Private link in the email | See or change that sign-up |
 | `/constituency/[token]` | A church's own contact, given the private link by the conference secretary's office | Private link from the secretary's office (made on Church setup, shown once) | Name the church's regular delegates and alternates for the constituency session; shows the church's allotment and only the names that church sent |
 | `/health-records/[token]` | The person given the private link, when health records are on | Private link from the club | Fill in a Health Record |
 | `/forms/[slug]` | Anyone | A link the conference shares, or an embed | A general information form |
@@ -132,6 +134,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/events/[eventId]` | The club's leaders | An event on Events | One event: registration, team list, actions |
 | `/account/clubs/[organizationId]/events/[eventId]/packet` | The club's leaders | The event's page | Club packet for the event |
 | `/account/clubs/[organizationId]/events/[eventId]/schedule` | The club's leaders | The event's page (print view) | Printable class schedule |
+| `/account/clubs/[organizationId]/events/[eventId]/parent-signups` | The club's director | The event's page | Approve or decline parent sign-ups |
 | `/account/clubs/[organizationId]/events/[eventId]/team-form` | The club's leaders | The event's page | The club's team form |
 | `/account/clubs/[organizationId]/events/[eventId]/team-form/blank` | The club's leaders | The event's page (print view) | Blank team form |
 | `/account/clubs/[organizationId]/forms` | Director, deputy | Club tabs: Records, Forms pill | Club forms, filled forms and private links |

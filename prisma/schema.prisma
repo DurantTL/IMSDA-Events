@@ -762,6 +762,10 @@ enum MessageTemplateKey {
   CLUB_CHARGE_LINK
   /// The receipt for a club charge paid by card (#2094), sent in the club's name once the signed webhook confirms the payment.
   CLUB_CHARGE_RECEIPT
+  /// A parent's sign-up was received; carries the private status link (#485).
+  PARENT_SIGNUP_RECEIVED
+  /// A parent's sign-up was declined (#485).
+  PARENT_SIGNUP_DECLINED
 }
 
 enum MessageTemplateStatus {
@@ -2488,6 +2492,7 @@ model Event {
   @@index([badgeBackgroundAssetId])
   @@index([archivedAt])
   @@index([mapSiteOrganizationId])
+  parentIntakes       ClubParentIntake[]
 }
 
 /// A feature turned on for one event (#741). A row means "enabled"; the
@@ -3691,6 +3696,7 @@ model Organization {
   @@index([affiliatedOrganizationId])
   @@index([normalizedName])
   @@index([guestEventId])
+  parentIntakes       ClubParentIntake[]
 }
 
 /**
@@ -7548,6 +7554,7 @@ model ClubRosterMember {
   @@index([organizationId, clubYear, status])
   @@index([personId])
   @@index([unitId])
+  parentSignups       ClubParentSubmission[]
 }
 
 /// A unit of a club for one club year (#1690, optional feature `club-units`): a name, and a counselor, captain and scribe
@@ -14416,4 +14423,77 @@ model ClubEquipmentLoan {
   @@index([organizationId, returnedAt])
   @@index([itemId])
   @@index([borrowerMemberId])
+}
+
+/// Parent sign-up for one club on one event (#485). Off until the club's director turns it on. The link token and the
+/// registration key are sealed so the director can see them again; the public side finds the row by the token's hash.
+model ClubParentIntake {
+  id                 String   @id @default(cuid())
+  eventId            String
+  organizationId     String
+  enabled            Boolean  @default(false)
+  tokenHash          String?  @unique
+  sealedToken        String?
+  sealedKey          String?
+  updatedByAccountId String?
+  updatedByUserId    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  event        Event                  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  submissions  ClubParentSubmission[]
+
+  @@unique([eventId, organizationId])
+  @@index([organizationId])
+}
+
+enum ClubParentSubmissionStatus {
+  PENDING
+  APPROVED
+  DECLINED
+}
+
+/// One child a parent signed up (#485). It holds no seat and is not billed: approval puts the person on the roster and
+/// the club's registration through the ordinary paths. `rosterMemberId` is set on approval (and can name the member a
+/// later completion invitation is for).
+model ClubParentSubmission {
+  id                      String                     @id @default(cuid())
+  intakeId                String
+  eventId                 String
+  organizationId          String
+  status                  ClubParentSubmissionStatus @default(PENDING)
+  rosterMemberId          String?
+  childFirstName          String
+  childLastName           String
+  /// Sealed like `ClubRosterMember.sealedBirthDate`.
+  sealedBirthDate         String
+  gender                  ClubRosterGender
+  parentName              String
+  parentEmail             String
+  parentPhone             String
+  answers                 Json                       @default("{}")
+  classOfferingIds        String[]                   @default([])
+  /// The classes the last approval put on the registration or draft.
+  appliedClassOfferingIds String[]                   @default([])
+  revision                Int                        @default(1)
+  statusTokenHash         String?                    @unique
+  /// The outbox message that carries the private status link.
+  statusMessageId         String?                    @unique
+  declineReason           String                     @default("")
+  staffOverrideReason     String                     @default("")
+  firstApprovedAt         DateTime?
+  decidedAt               DateTime?
+  decidedByAccountId      String?
+  decidedByUserId         String?
+  /// Held while a decision is being applied, so two can't run at once.
+  decidingAt              DateTime?
+  createdAt               DateTime                   @default(now())
+  updatedAt               DateTime                   @updatedAt
+
+  intake       ClubParentIntake  @relation(fields: [intakeId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember? @relation(fields: [rosterMemberId], references: [id], onDelete: SetNull)
+
+  @@index([eventId, organizationId, status])
+  @@index([rosterMemberId])
 }

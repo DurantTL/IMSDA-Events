@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { AccessRestricted } from "@/components/access-restricted";
+import { ParentSignupQueue } from "@/components/parent-signup-queue";
+import { listStaffSubmissions } from "@/modules/parent-signups/review";
 import { ClubAssignmentsWorkspace } from "@/components/club-assignments-workspace";
 import {
   canManageClubAssignments,
@@ -45,7 +47,7 @@ export default async function ClubAssignmentsPage({
       </>
     );
   }
-  const assignments = await listClubAssignments(event.id);
+  const [assignments, parentSignups] = await Promise.all([listClubAssignments(event.id), listStaffSubmissions(event.id)]);
   return (
     <>
       {strip}
@@ -55,6 +57,13 @@ export default async function ClubAssignmentsPage({
         initialAssignments={assignments}
         canSend={canSendClubAssignmentMessages(permissions)}
       />
+      {parentSignups.items.length > 0 && (
+        <section aria-labelledby="parent-signups-heading" className="public-manage-card">
+          <h2 id="parent-signups-heading">Parent sign-ups</h2>
+          <p className="field-help">Directors decide these. You can override a decision; the reason is recorded.</p>
+          <ParentSignupQueue eventId={event.id} items={parentSignups.items} mode="staff" multipleTeams={parentSignups.multipleTeams} teamsByClub={parentSignups.teamsByClub} />
+        </section>
+      )}
     </>
   );
 }

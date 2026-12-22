@@ -1,0 +1,237 @@
+/**
+ * Proves parent sign-up with director approval (#485) against a real PostgreSQL database: the link and key (off until
+ * turned on, one event only, old ones stop working), that waiting sign-ups take no seat and bill nothing, approval into
+ * a saved draft and into a submitted registration with a class, a parent's later changes, and a conference override.
+ * Uses fictitious rows it creates and removes itself.
+ *
+ *   npm run test:parent-signup
+ */
+import { loadEnvConfig } from "@next/env";
+import { randomUUID } from "node:crypto";
+import { PrismaClient, RegistrationFormStatus } from "@prisma/client";
+
+loadEnvConfig(process.cwd());
+// Synthetic values for this run only, when none are configured.
+process.env.SECRET_ENCRYPTION_KEY ||= "verify-parent-signup-synthetic-key-not-a-secret";
+process.env.APP_BASE_URL ||= "http://localhost:3000";
+
+const databaseHost = (() => {
+  try { return new URL(process.env.DATABASE_URL ?? "").hostname; } catch { return ""; }
+})();
+if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(databaseHost)) {
+  console.error(`Refusing to run: DATABASE_URL points at "${databaseHost || "nothing"}", not a local or CI database.`);
+  process.exit(1);
+}
+
+const prisma = new PrismaClient();
+const P = "psu";
+const staffUserId = `${P}_staff`;
+const eventId = `${P}_event`;
+const otherEventId = `${P}_other_event`;
+const versionOf = (id: string) => `${id}_formver`;
+const draftClub = `${P}_club_draft`;
+const registeredClub = `${P}_club_registered`;
+const actor = { userId: staffUserId, actAsId: `${P}_actas` };
+const now = new Date("2026-10-05T15:00:00Z");
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(`FAILED: ${message}`);
+}
+
+async function expectCode(promise: Promise<unknown>, code: string, message: string) {
+  const error = await promise.then(() => null, (caught: unknown) => caught);
+  assert(
+    error && typeof error === "object" && "code" in error && (error as { code: string }).code === code,
+    `${message}: expected ${code}, got ${String(error)}`,
+  );
+}
+
+async function cleanup() {
+  const eventIds = [eventId, otherEventId];
+  const registrationIds = (await prisma.registration.findMany({ where: { eventId: { in: eventIds } }, select: { id: true } })).map((row) => row.id);
+  await prisma.messageOutbox.deleteMany({ where: { OR: [{ registrationId: { in: registrationIds } }, { recipientEmail: { startsWith: `${P}-` } }] } });
+  // Amendment records are immutable by trigger; this script's own synthetic rows are removed with the trigger off for that transaction only.
+  await prisma.$transaction([
+    prisma.$executeRawUnsafe('ALTER TABLE "RegistrationOperation" DISABLE TRIGGER "RegistrationOperation_immutable"'),
+    prisma.registrationOperation.deleteMany({ where: { eventId: { in: eventIds } } }),
+    prisma.$executeRawUnsafe('ALTER TABLE "RegistrationOperation" ENABLE TRIGGER "RegistrationOperation_immutable"'),
+  ]);
+  await prisma.auditLog.deleteMany({ where: { OR: [{ eventId: { in: eventIds } }, { actorUserId: staffUserId }] } });
+  await prisma.clubRegistrationDraft.deleteMany({ where: { eventId: { in: eventIds } } });
+  await prisma.clubEventRegistration.deleteMany({ where: { eventId: { in: eventIds } } });
+  await prisma.registration.deleteMany({ where: { eventId: { in: eventIds } } });
+  await prisma.event.deleteMany({ where: { id: { in: eventIds } } });
+  await prisma.honor.deleteMany({ where: { id: `${P}_honor` } });
+  const people = (await prisma.clubRosterMember.findMany({ where: { organizationId: { in: [draftClub, registeredClub] } }, select: { personId: true } })).map((row) => row.personId);
+  await prisma.clubRosterMember.deleteMany({ where: { organizationId: { in: [draftClub, registeredClub] } } });
+  await prisma.organization.deleteMany({ where: { id: { in: [draftClub, registeredClub] } } });
+  await prisma.person.deleteMany({ where: { OR: [{ id: { in: people.filter((id): id is string => Boolean(id)) } }, { lastName: { startsWith: "Psu" } }] } });
+  await prisma.user.deleteMany({ where: { id: staffUserId } });
+}
+
+const field = (id: string, key: string, label: string, type: string, scope: "ATTENDEE" | "REGISTRATION", required = false) => (
+  { id: `${P}_${id}`, key, label, helpText: "", type, scope, required, options: [] }
+);
+
+async function main() {
+  const { registrationFormDefinitionSchema } = await import("../modules/forms/definition");
+  const { sealBirthDate } = await import("../modules/club-rosters/birth-dates");
+  const { clubAttendeeClientId } = await import("../modules/club-registrations/domain");
+  const club = await import("../modules/club-registrations/repository");
+  const intake = await import("../modules/parent-signups/intake");
+  const parents = await import("../modules/parent-signups/public");
+  const review = await import("../modules/parent-signups/review");
+  const { hashOpaqueToken } = await import("../modules/access/tokens");
+
+  await cleanup();
+  await prisma.user.create({ data: { id: staffUserId, email: `${P}-staff@example.test`, displayName: "Parent Sign-up Check Staff", globalRole: "SYSTEM_ADMIN" } });
+  for (const id of [draftClub, registeredClub]) {
+    await prisma.organization.create({ data: { id, type: "CLUB", name: id, normalizedName: id } });
+  }
+  for (const id of [eventId, otherEventId]) {
+    await prisma.event.create({
+      data: {
+        id, slug: id.replaceAll("_", "-"), name: "Parent sign-up check", startsAt: new Date("2026-12-05T15:00:00Z"), endsAt: new Date("2026-12-06T22:00:00Z"),
+        timezone: "America/Chicago", isPublished: true, registrationOpensOn: "2026-10-01", registrationClosesOn: "2026-11-30",
+        billingMode: "DEFERRED_ORGANIZATION_INVOICE", audience: "CLUB",
+      },
+    });
+    const definition = registrationFormDefinitionSchema.parse({
+      title: "Parent sign-up check registration", description: "Fictitious.", confirmationMessage: "Registered.",
+      attendeeRoster: { enabled: true, minAttendees: 1, maxAttendees: 50, attendeeLabel: "Club member", addButtonLabel: "Add" },
+      sections: [
+        { id: `${P}_contact`, title: "Contact", description: "", fields: [
+          field("c_first", "primary_contact_first_name", "First name", "TEXT", "REGISTRATION", true),
+          field("c_last", "primary_contact_last_name", "Last name", "TEXT", "REGISTRATION", true),
+          field("c_email", "email", "Email", "EMAIL", "REGISTRATION", true),
+        ] },
+        { id: `${P}_roster`, title: "Roster", description: "", fields: [
+          field("a_first", "first_name", "First name", "TEXT", "ATTENDEE", true),
+          field("a_last", "last_name", "Last name", "TEXT", "ATTENDEE", true),
+          field("a_age", "attendee_age", "Age", "NUMBER", "ATTENDEE", true),
+          field("a_shirt", "shirt_note", "Shirt note", "TEXT", "ATTENDEE"),
+          field("a_phone", "child_phone", "Phone for this child", "PHONE", "ATTENDEE"),
+        ] },
+      ],
+    });
+    await prisma.registrationForm.create({
+      data: {
+        id: `${id}_form`, eventId: id, createdByUserId: staffUserId, name: definition.title, slug: `${P}-form`, status: RegistrationFormStatus.PUBLISHED,
+        versions: { create: { id: versionOf(id), createdByUserId: staffUserId, versionNumber: 1, status: RegistrationFormStatus.PUBLISHED, publishedAt: new Date(), definition } },
+      },
+    });
+  }
+  const session = await prisma.honorSession.create({ data: { eventId, name: "Sabbath", normalizedName: "sabbath" } });
+  await prisma.honor.create({ data: { id: `${P}_honor`, code: "PSU-001", name: "Sign-up Honor", normalizedName: "sign-up honor psu" } });
+  const offeringId = `${P}_offering`;
+  await prisma.honorOffering.create({ data: { id: offeringId, eventId, honorId: `${P}_honor`, sessionId: session.id, span: "SINGLE_SESSION", capacity: 5 } });
+
+  // One club has already registered, with one person.
+  const person = await prisma.person.create({ data: { firstName: "Existing", lastName: "Psumember" } });
+  const member = await prisma.clubRosterMember.create({
+    data: { organizationId: registeredClub, clubYear: "2026-27", personId: person.id, attendeeType: "YOUTH", role: "Pathfinder", sealedBirthDate: sealBirthDate("2014-03-02"), gender: "FEMALE", source: "DIRECTOR" },
+  });
+  await club.submitClubRegistration(registeredClub, eventId, actor, {
+    versionId: versionOf(eventId), idempotencyKey: randomUUID(),
+    responses: { primary_contact_first_name: "Psu", primary_contact_last_name: "Psudirector", email: `${P}-director@example.test` },
+    attendees: [{ clientId: clubAttendeeClientId(member.id), responses: {} }],
+    website: "",
+  }, now);
+
+  // 1. Off until turned on; the link and key work for one club and one event only, and old ones stop working.
+  assert((await intake.getParentIntakeView(draftClub, eventId)).enabled === false, "sign-up is off by default");
+  async function turnOn(organizationId: string, targetEvent: string, action: "ENABLE" | "NEW_LINK" = "ENABLE") {
+    const view = await intake.setParentIntake(organizationId, targetEvent, actor, action);
+    assert(view.enabled && !view.unreadable, "turned on");
+    return { token: view.url.split("/").at(-1)!, key: view.key };
+  }
+  const first = await turnOn(draftClub, eventId);
+  const elsewhere = await turnOn(draftClub, otherEventId);
+  const second = await turnOn(registeredClub, eventId);
+  const child = (key: string, firstName: string, extra: Record<string, unknown> = {}) => ({
+    registrationKey: key, childFirstName: firstName, childLastName: "Psuchild", birthDate: "2015-05-04", gender: "MALE", answers: { shirt_note: "Small" },
+    classOfferingIds: [], parentName: "Psu Parent", parentEmail: `${P}-parent@example.test`, parentPhone: "(515) 555-0100", website: "", ...extra,
+  });
+  await expectCode(parents.submitParentSignup(first.token, child("", "Nokey"), now).catch((error) => { throw Object.assign(error, { code: error.code ?? "INVALID" }); }), "INVALID", "no key is refused");
+  await expectCode(parents.submitParentSignup(first.token, child("ZZZZ-ZZZZ", "Wrong"), now), "KEY_REFUSED", "a wrong key is refused");
+  await expectCode(parents.submitParentSignup(first.token, child(elsewhere.key, "Wrong"), now), "KEY_REFUSED", "another event's key is refused");
+  await expectCode(parents.submitParentSignup(first.token, child(second.key, "Wrong"), now), "KEY_REFUSED", "another club's key is refused");
+  const replaced = await turnOn(draftClub, eventId, "NEW_LINK");
+  await expectCode(parents.submitParentSignup(first.token, child(first.key, "Old"), now), "UNAVAILABLE", "the old link stops working");
+  await expectCode(parents.submitParentSignup(replaced.token, child(first.key, "Old"), now), "KEY_REFUSED", "the old key stops working");
+  console.log("ok  link and key: off by default, one club and event, replaced ones refused");
+
+  // 2. A waiting sign-up holds no seat and bills nothing.
+  const billed = () => prisma.registration.findMany({ where: { eventId }, select: { totalAmount: true, _count: { select: { attendees: true } } } });
+  const before = JSON.stringify(await billed());
+  const picks = { classOfferingIds: [offeringId] };
+  await parents.submitParentSignup(replaced.token, child(replaced.key, "Draftkid", picks), now);
+  await parents.submitParentSignup(replaced.token, child(replaced.key, "Draftkid", picks), now);
+  await parents.submitParentSignup(second.token, child(second.key, "Addedkid", picks), now);
+  assert(await prisma.clubParentSubmission.count({ where: { eventId } }) === 2, "the same child sent twice is one sign-up");
+  assert(JSON.stringify(await billed()) === before, "nothing is billed or seated while waiting");
+  assert(await prisma.honorEnrollment.count({ where: { offeringId } }) === 0, "no class seat while waiting");
+  assert(await prisma.clubRosterMember.count({ where: { organizationId: draftClub } }) === 0, "no roster entry while waiting");
+  console.log("ok  waiting: no seat, no bill, no roster entry, duplicates collapse");
+
+  const itemFor = async (organizationId: string) => (await review.getDirectorQueue(organizationId, eventId)).items[0]!;
+  const director = { kind: "DIRECTOR" as const, actor };
+
+  // 3. Approval before the club registers goes into its draft; after, into the registration.
+  const draftItem = await itemFor(draftClub);
+  assert(draftItem.kind === "NEW", "a child not on the roster is a new person");
+  await expectCode(review.decideSubmission({ eventId, organizationId: registeredClub }, draftItem.id, { decision: "APPROVE", revision: draftItem.revision, reason: "" }, director, now), "NOT_FOUND", "another club's sign-up is not found");
+  await review.decideSubmission({ eventId, organizationId: draftClub }, draftItem.id, { decision: "APPROVE", revision: draftItem.revision, reason: "" }, director, now);
+  const added = await prisma.clubRosterMember.findFirstOrThrow({ where: { organizationId: draftClub } });
+  const draft = await prisma.clubRegistrationDraft.findFirstOrThrow({ where: { eventId, organizationId: draftClub } });
+  const draftText = JSON.stringify(draft);
+  assert(draftText.includes(added.id) && draftText.includes(offeringId), "the child and the class are in the draft");
+  assert(JSON.stringify(await billed()) === before, "a draft bills nothing");
+
+  const addedItem = await itemFor(registeredClub);
+  await review.decideSubmission({ eventId, organizationId: registeredClub }, addedItem.id, { decision: "APPROVE", revision: addedItem.revision, reason: "" }, director, now);
+  const seated = () => prisma.registrationAttendee.count({ where: { registration: { eventId, clubRegistration: { organizationId: registeredClub } } } });
+  assert(await seated() === 2, "the child is added to the submitted registration");
+  assert(await prisma.honorEnrollment.count({ where: { offeringId } }) === 1, "with the class");
+  console.log("ok  approval: into the draft, and into the submitted registration with a class");
+
+  // 4. A parent's changes: contact details apply at once; a name change waits for the director.
+  const statusToken = `${P}-status-token-synthetic-0001`;
+  await prisma.clubParentSubmission.update({ where: { id: addedItem.id }, data: { statusTokenHash: hashOpaqueToken(statusToken) } });
+  const current = await parents.resolveParentStatus(statusToken, now);
+  const edit = { ...current.values, parentPhone: "(515) 555-0101" };
+  const contact = await parents.editParentSignup(statusToken, { ...edit, answers: { ...edit.answers, child_phone: "(515) 555-0102" } }, now);
+  assert(contact.needsApproval === false, "a phone change needs no approval");
+  assert((await itemFor(registeredClub)).status === "APPROVED", "still approved");
+  const renamed = await parents.resolveParentStatus(statusToken, now);
+  const major = await parents.editParentSignup(statusToken, { ...renamed.values, childFirstName: "Renamedkid" }, now);
+  assert(major.needsApproval === true, "a name change needs approval");
+  const waiting = await itemFor(registeredClub);
+  assert(waiting.status === "PENDING" && waiting.kind === "UPDATE", "back in the queue as an update");
+  const rosterNames = async () => (await prisma.clubRosterMember.findMany({ where: { organizationId: registeredClub }, select: { person: { select: { firstName: true } } } })).map((row) => row.person?.firstName);
+  assert(!(await rosterNames()).includes("Renamedkid"), "the registered version is unchanged until approved");
+  console.log("ok  changes: contact applies at once, name waits");
+
+  // 5. Staff override needs a reason; declining an approved child takes them off the event.
+  await review.decideSubmission({ eventId, organizationId: registeredClub }, waiting.id, { decision: "APPROVE", revision: waiting.revision, reason: "" }, director, now);
+  assert((await rosterNames()).includes("Renamedkid"), "the approved change is applied");
+  const decided = await itemFor(registeredClub);
+  const conference = { kind: "CONFERENCE" as const, userId: staffUserId };
+  await expectCode(review.decideSubmission({ eventId }, decided.id, { decision: "DECLINE", revision: decided.revision, reason: " " }, conference, now), "VALIDATION_FAILED", "an override needs a reason");
+  await review.decideSubmission({ eventId }, decided.id, { decision: "DECLINE", revision: decided.revision, reason: "Synthetic override reason" }, conference, now);
+  assert(await seated() === 1, "the override removes the child from the registration");
+  assert(await prisma.honorEnrollment.count({ where: { offeringId, registration: { clubRegistration: { organizationId: registeredClub } } } }) === 0, "and their class seat");
+  const audit = await prisma.auditLog.findFirstOrThrow({ where: { eventId, action: "PARENT_SIGNUP_OVERRIDDEN" } });
+  assert(audit.actorUserId === staffUserId && JSON.stringify(audit.metadata).includes("Synthetic override reason"), "the override is audited with its reason");
+  const logged = JSON.stringify(await prisma.auditLog.findMany({ where: { eventId, action: { startsWith: "PARENT_SIGNUP" } } }));
+  assert(!logged.includes("2015-05-04") && !logged.includes("Psuchild") && !logged.includes("Small"), "no name, birth date or answer in the audit trail");
+  console.log("ok  staff override: reason required, removed, audited");
+}
+
+main()
+  .then(cleanup)
+  .catch(async (error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

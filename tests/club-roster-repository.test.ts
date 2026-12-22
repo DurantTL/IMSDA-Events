@@ -111,6 +111,7 @@ function fakeDatabase() {
         return { count: before - db.guardians.length };
       },
     },
+    clubParentSubmission: { deleteMany: async () => ({ count: 0 }) },
     clubRosterParent: {
       findMany: async ({ where }: { where: { rosterMemberId: string } }) => db.parents.filter((row) => row.rosterMemberId === where.rosterMemberId),
       upsert: async ({ where, create, update }: { where: { rosterMemberId_position: { rosterMemberId: string; position: number } }; create: Row; update: Row }) => {
