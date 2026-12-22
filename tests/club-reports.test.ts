@@ -197,6 +197,23 @@ describe("saving a report", () => {
   });
 });
 
+describe("class levels on a report by club kind", () => {
+  const now = new Date("2026-11-05T15:00:00Z");
+  beforeEach(() => mocks.orgFindUnique.mockResolvedValue({ type: "CLUB", name: "Test Adventurers", clubKind: "ADVENTURER" }));
+
+  it("refuses a newly ticked Pathfinder class for an Adventurer club", async () => {
+    await expect(saveClubReport("club-1", "2026-10", input(), { accountId: "account-1" }, now))
+      .rejects.toMatchObject({ code: "CLUB_REPORT_INVALID_POINTS" });
+    expect(mocks.reportCreate).not.toHaveBeenCalled();
+  });
+
+  it("keeps levels already on the record beside new Adventurer ones", async () => {
+    mocks.reportFindUnique.mockResolvedValue({ id: "report-1", status: "DRAFT", firstSubmittedAt: null, classLevels: ["FRIEND"] });
+    await saveClubReport("club-1", "2026-10", input({ classLevels: ["FRIEND", "SUNBEAM"] }), { accountId: "account-1" }, now);
+    expect(mocks.reportUpdate.mock.calls[0][0].data.classLevels).toEqual(["FRIEND", "SUNBEAM"]);
+  });
+});
+
 describe("who may file", () => {
   const request = () => new Request("https://events.imsda.test/api/attendee/clubs/club-1/reports/2026-09", {
     method: "PUT",

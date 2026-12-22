@@ -75,8 +75,9 @@ export type ClubClassLevel = keyof typeof clubClassLevelLabels;
 export const clubClassLevels = Object.keys(clubClassLevelLabels) as ClubClassLevel[];
 
 /**
- * Adventurer class levels (#841), youngest first. A roster member's current class only: class completions, honor
- * minimum levels and monthly reports stay Pathfinder (`ClubClassLevel`) and ignore these.
+ * Adventurer class levels (#841), youngest first. A roster member's current class, and the class levels an
+ * Adventurer club ticks on its monthly report. Class completions and honor minimum levels stay Pathfinder
+ * (`ClubClassLevel`) and ignore these.
  */
 export const adventurerClassLevelLabels = {
   LITTLE_LAMB: "Little Lamb",
