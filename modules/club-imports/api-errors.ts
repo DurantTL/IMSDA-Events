@@ -4,10 +4,14 @@ import { AccessDeniedError } from "@/modules/access/authorization";
 import { ClubImportParseError } from "@/modules/club-imports/domain";
 import { ClubInviteError } from "@/modules/club-imports/invites";
 import { ImportYearMoveError } from "@/modules/club-imports/move-year-domain";
+import { YmmsImportError } from "@/modules/club-imports/ymms-files";
 
 export function clubImportApiError(error: unknown, action: string) {
   if (error instanceof ZodError) {
     return Response.json({ error: "INVALID_CLUB_IMPORT", message: error.issues[0]?.message, issues: error.issues }, { status: 400 });
+  }
+  if (error instanceof YmmsImportError) {
+    return Response.json({ error: error.code, message: error.message }, { status: error.status });
   }
   if (error instanceof SyntaxError || error instanceof ClubImportParseError) {
     return Response.json({

@@ -276,7 +276,8 @@ export async function listRosterDuplicates(organizationId: string, clubYear: str
 }
 
 export type RosterAddOptions = {
-  source?: "DIRECTOR" | "REGISTRATION";
+  /** "IMPORT": brought over from another system (#842). */
+  source?: "DIRECTOR" | "REGISTRATION" | "IMPORT";
   sourceRegistrationId?: string | null;
   now?: Date;
   /** The family's answer to the youth director contact box on the form (#1685), youth only. Recorded with who added them and when. */
