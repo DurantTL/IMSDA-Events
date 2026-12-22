@@ -752,6 +752,8 @@ enum MessageTemplateKey {
   MONTHLY_RECORD_REMINDER
   /// The counts-only summary of those reminders to Area Coordinators (#1895). Numbers only. No event.
   MONTHLY_RECORD_REMINDER_SUMMARY
+  /// The morning list of Monthly Records clubs submitted, to the addresses a Clubs Administrator typed. Club names and months only. No event.
+  MONTHLY_REPORT_SUBMITTED_SUMMARY
   /// To a club's director and deputy when an Area Coordinator returns Monthly Record items (#1701): club, month, item names, the coordinator's note and a sign-in link. No event.
   AREA_REVIEW_ITEMS_RETURNED
   /// To the Area Coordinator who returned items when the club resubmits the record (#1701): club, month, item names and a sign-in link. No event.
@@ -4161,6 +4163,7 @@ model ClubMonthlyReport {
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   itemReviews  ClubMonthlyReportItemReview[]
+  notices      MonthlyReportNotice[]
 
   @@unique([organizationId, reportMonth])
   @@index([clubYear, reportMonth])
@@ -9510,6 +9513,30 @@ model MonthlyRecordReminderSetting {
   enabled         Boolean  @default(true)
   updatedByUserId String?
   updatedAt       DateTime @updatedAt
+}
+
+/// Who gets the morning list of submitted Monthly Records. One row; an empty list (or no row) means it is off.
+model MonthlyReportNoticeSetting {
+  id              String   @id
+  recipients      String[]
+  /// The conference date a summary last went, so there is at most one a day.
+  lastSummaryDate String?
+  updatedByUserId String?
+  updatedAt       DateTime @updatedAt
+}
+
+/// One club submission waiting for, or listed in, the morning summary. `sentAt` is stamped with the email it went in.
+model MonthlyReportNotice {
+  id          String    @id @default(cuid())
+  reportId    String
+  resubmitted Boolean
+  submittedAt DateTime
+  sentAt      DateTime?
+
+  report ClubMonthlyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([sentAt, submittedAt])
+  @@index([reportId])
 }
 
 /// One reminder for one deadline at one reminder point, 14 or 2 days before it is

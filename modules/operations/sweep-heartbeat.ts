@@ -31,6 +31,7 @@ export const CLASS_WAITLIST_SWEEP_JOB = "class-waitlist-sweep";
 export const INSTRUCTOR_CLASS_EMAILS_JOB = "instructor-class-emails";
 export const HONOR_WATCH_SUMMARIES_JOB = "honor-watch-summaries";
 export const MONTHLY_RECORD_REMINDERS_JOB = "monthly-record-reminders";
+export const MONTHLY_REPORT_SUBMITTED_JOB = "monthly-report-submitted-summary";
 export const CLUB_DRAFT_REMINDERS_JOB = "club-draft-reminders";
 export const CLUB_CALENDAR_REMINDERS_JOB = "club-calendar-reminders";
 export const CLUB_PAYMENT_PLAN_EMAILS_JOB = "club-payment-plan-emails";
