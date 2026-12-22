@@ -265,7 +265,10 @@ export async function deleteEvent(input: {
           ...(await tx.messageFile.findMany({ where: { eventId: input.eventId }, select: { storageKey: true } })),
           // Files uploaded to form fields (#151) go with the event too; their rows cascade with it.
           ...(await tx.formUpload.findMany({ where: { eventId: input.eventId }, select: { storageKey: true } })),
-        ].map((asset) => asset.storageKey);
+          // Attendee event photos (#314): full and thumbnail files; their rows cascade with the event.
+          ...(await tx.eventPhoto.findMany({ where: { eventId: input.eventId }, select: { storageKey: true, thumbStorageKey: true } }))
+            .flatMap((photo) => [photo.storageKey, photo.thumbStorageKey].map((storageKey) => ({ storageKey }))),
+        ].flatMap((asset) => (asset.storageKey ? [asset.storageKey] : []));
         await removeEventOwnedRows(tx, input.eventId);
 
         // The event's own audit history is kept (its eventId becomes null when

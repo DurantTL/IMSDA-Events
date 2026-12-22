@@ -35,6 +35,7 @@ vi.mock("@/modules/club-registrations/draft-reminders", () => ({
     limits: { firstAfterDays: [1, 14], repeatEveryDays: [1, 14], maxReminders: [1, 3], staleAfterDays: [7, 90] },
   }),
 }));
+vi.mock("@/modules/event-photos/repository", () => ({ getStaffEventPhotos: vi.fn(async () => null) }));
 vi.mock("@/modules/community/repository", () => ({
   getStaffCommunity: async () => ({
     eventId: "evt_1",

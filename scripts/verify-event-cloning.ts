@@ -136,8 +136,11 @@ async function buildPopulatedSource(): Promise<Fixture> {
       { label: "Roster export", url: `https://events.example.test/api/events/${eventId}/exports/roster.csv?${marker}`, position: 3 },
     ] },
   } });
-  // The event website (#2288): the switch and menu travel with the page content.
+  // The event website (#2288): the switch and menu travel with the page content, and so do its extra pages (#2312).
+  const extraPage = await prisma.eventWebsitePage.create({ data: { eventId, title: "Packing list", slug: "packing-list", position: 0, isPublished: true } });
+  await prisma.eventContentSection.create({ data: { eventId, pageId: extraPage.id, kind: "RICH_TEXT", title: "What to bring", body: "A Bible.", position: 0, isPublished: true } });
   await prisma.eventWebsite.create({ data: { eventId, isEnabled: true, menu: [
+    { label: "Pack", type: "PAGE", value: extraPage.id },
     { label: "Welcome", type: "SECTION", value: "Welcome" },
     { label: "Office", type: "URL", value: "https://example.test/office" },
   ] } });
@@ -405,10 +408,13 @@ async function run() {
   const clonedAudit = cloneAudit.find((entry) => entry.action === "EVENT_CLONED")!;
   assert(!JSON.stringify(clonedAudit.metadata).includes("Synthetic Lodge") && !JSON.stringify(clonedAudit.metadata).includes("Synthetic Inn"), "the clone audit holds ids and counts only");
 
-  const sections = await prisma.eventContentSection.findMany({ where: { eventId: cloneId }, include: { links: true }, orderBy: { position: "asc" } });
+  const sections = await prisma.eventContentSection.findMany({ where: { eventId: cloneId, pageId: null }, include: { links: true }, orderBy: { position: "asc" } });
   assert(sections.length === 2 && sections.every((section) => !section.isPublished), "content sections are copied unpublished");
   const website = await prisma.eventWebsite.findUnique({ where: { eventId: cloneId } });
-  assert(website?.isEnabled === true && Array.isArray(website.menu) && website.menu.length === 2, "the event website setting and menu are copied with the page content");
+  assert(website?.isEnabled === true && Array.isArray(website.menu) && website.menu.length === 3, "the event website setting and menu are copied with the page content");
+  const clonedPages = await prisma.eventWebsitePage.findMany({ where: { eventId: cloneId }, include: { sections: true } });
+  assert(clonedPages.length === 1 && clonedPages[0]!.slug === "packing-list" && !clonedPages[0]!.isPublished && clonedPages[0]!.sections.length === 1 && !clonedPages[0]!.sections[0]!.isPublished, "extra website pages are copied unpublished with their sections");
+  assert((website!.menu as Array<{ type: string; value: string }>)[0]!.value === clonedPages[0]!.id, "the menu's page item points at the copied page");
   assert(sections[1]!.links.length === 1 && sections[1]!.links[0]!.url === "https://example.test/schedule" && sections.every((section) => section.links.every((link) => link.assetId === null)), "web links are copied and the uploaded-file link is skipped");
   assert(await prisma.eventAttendeeType.count({ where: { eventId: cloneId } }) === 2 && await prisma.eventAttendeeClassification.count({ where: { eventId: cloneId } }) === 1 && await prisma.eventTag.count({ where: { eventId: cloneId } }) === 2, "attendee types, categories, and tags are copied");
   assert(await prisma.registrationAttendeeClassification.count({ where: { classification: { eventId: cloneId } } }) === 0 && await prisma.attendeeTagAssignment.count({ where: { eventId: cloneId } }) === 0, "no attendee is classified or tagged on the clone");

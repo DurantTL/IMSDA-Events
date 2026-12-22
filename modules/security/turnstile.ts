@@ -26,6 +26,7 @@ export const TURNSTILE_ACTIONS = {
   clubApplication: "club-application",
   registrationRecovery: "registration-recovery",
   informationForm: "information-form",
+  parentSignup: "parent-signup",
   problemReport: "problem-report",
 } as const;
 

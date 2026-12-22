@@ -23,6 +23,7 @@ const cardKeys: Record<EventModuleKey, string> = {
   "seminar-assignments": "program-assignments",
   merchandise: "merchandise",
   "attendee-community": "community",
+  "event-photos": "event-photos",
   "public-content": "event-content",
   "emergency-plans": "emergency-plans",
   "club-teachers": "club-teachers",
@@ -71,7 +72,7 @@ describe("event module catalog (#741)", () => {
   });
 
   it("applies merchandise, community, and public content to any event; only public content is always on", () => {
-    for (const key of ["merchandise", "attendee-community", "public-content"] as const) {
+    for (const key of ["merchandise", "attendee-community", "event-photos", "public-content"] as const) {
       expect(moduleApplies(key, general)).toBe(true);
       expect(moduleApplies(key, club)).toBe(true);
     }

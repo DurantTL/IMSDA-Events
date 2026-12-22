@@ -656,6 +656,8 @@ export const formTemplateDefinitionSchema = z.object({
     maxAttendees: z.number().int().min(1).max(50).default(8),
     attendeeLabel: z.string().trim().min(2).max(40).default("Attendee"),
     addButtonLabel: z.string().trim().min(2).max(80).default("Add another attendee"),
+    /** Offer a spreadsheet-like table (with paste) for typing the roster on wider screens; phones keep the cards. */
+    tableEntry: z.boolean().optional(),
   }).optional(),
   /**
    * At least one of these fields must be answered with something (#606): a positive number for a NUMBER
@@ -869,6 +871,7 @@ export type AttendeeRosterConfig = {
   maxAttendees: number;
   attendeeLabel: string;
   addButtonLabel: string;
+  tableEntry?: boolean;
 };
 
 export type FormTemplate = {

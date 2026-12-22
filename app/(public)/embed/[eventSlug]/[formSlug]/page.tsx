@@ -6,6 +6,7 @@ import { BrandLink } from "@/components/brand-link";
 import { passkeyOfferForPage } from "@/modules/attendee-accounts/passkey-offer-eligibility";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { PublicRegistrationForm } from "@/components/public-registration-form";
+import { eventPhotosEventId } from "@/modules/event-photos/access";
 import { getPublicRegistrationExperience } from "@/modules/forms/public-repository";
 import { RegistrationThemeScope } from "@/components/registration-theme-scope";
 import { publicRegistrationBrandingImages } from "@/components/registration-branding-urls";
@@ -68,6 +69,7 @@ export default async function EmbeddedRegistrationPage({
     <RegistrationThemeScope style={themeStyle} images={themeImages}>
     <div className="public-registration-embed">
       <PublicRegistrationForm
+        askPhotoPermission={(await eventPhotosEventId(eventSlug)) !== null}
         event={{
           ...experience.event,
           startsAt: serializeDate(experience.event.startsAt),

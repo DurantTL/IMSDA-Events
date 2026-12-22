@@ -1568,6 +1568,79 @@ async function seedDebriefPages(prisma: PrismaClient): Promise<PageSpec[]> {
   return [{ name: "area-debrief-fill", path: `/events/${clubEventSlug}/forms/debrief`, role: "area" }];
 }
 
+/**
+ * Parent sign-up (#485): the director's event card and queue, the three public pages (new, completion link, status) and the
+ * staff panel, on an upcoming club event of its own, plus the staff panel for the ended club weekend. Its rows go with the
+ * event and the clubs.
+ */
+async function seedParentSignupPages(prisma: PrismaClient): Promise<PageSpec[]> {
+  const { hashOpaqueToken } = await import("../modules/access/tokens");
+  const { sealData } = await import("../lib/secret-box");
+  const { sealBirthDate } = await import("../modules/club-rosters/birth-dates");
+  const eventFor = `${P}_parent_event`;
+  const day = 24 * 60 * 60 * 1000;
+  const date = (offset: number) => new Date(Date.now() + offset * day);
+  const event = {
+    name: "Mobilecheck Parent Sign-up Weekend", startsAt: date(40), endsAt: date(41), timezone: "America/Chicago", isPublished: true,
+    registrationOpensOn: date(-10).toISOString().slice(0, 10), registrationClosesOn: date(30).toISOString().slice(0, 10),
+  };
+  await prisma.event.upsert({
+    where: { id: eventFor },
+    update: event,
+    create: { id: eventFor, slug: `${P}-parent-signup`, billingMode: "DEFERRED_ORGANIZATION_INVOICE", audience: "CLUB", ...event },
+  });
+  const formId = `${P}_parent_form`;
+  if (!(await prisma.registrationForm.findUnique({ where: { id: formId } }))) {
+    const copy = await prisma.registrationFormVersion.findUniqueOrThrow({ where: { id: `${P}_formver` }, select: { definition: true } });
+    await prisma.registrationForm.create({
+      data: {
+        id: formId, eventId: eventFor, createdByUserId: "usr_system_admin", name: "Mobilecheck parent sign-up", slug: "club", status: "PUBLISHED",
+        versions: { create: { id: `${P}_parent_formver`, createdByUserId: "usr_system_admin", versionNumber: 1, status: "PUBLISHED", publishedAt: new Date(), definition: copy.definition as Prisma.InputJsonValue } },
+      },
+    });
+  }
+  const linkToken = `${P}-parent-link-token-0123456789-abcdefghij`;
+  const inviteToken = `${P}-parent-invite-token-0123456789-abcdefgh`;
+  const statusToken = `${P}-parent-status-token-0123456789-abcdefgh`;
+  const submissions: string[] = [];
+  for (const [index, eventForRow] of [eventFor, clubEventId].entries()) {
+    const intakeData = { enabled: true, tokenHash: hashOpaqueToken(index === 0 ? linkToken : `${linkToken}-ended`), sealedToken: sealData(index === 0 ? linkToken : `${linkToken}-ended`, "parent-signup:link"), sealedKey: sealData("ABCD2345", "parent-signup:key") };
+    const intake = await prisma.clubParentIntake.upsert({
+      where: { eventId_organizationId: { eventId: eventForRow, organizationId: clubA } },
+      update: intakeData,
+      create: { eventId: eventForRow, organizationId: clubA, ...intakeData },
+    });
+    for (const [status, childFirstName, childLastName] of [["PENDING", "Maximiliana-Josephine", "Quillfeather-Hargreaves-Montenegro"], ["DECLINED", "Sam", "Ng"]] as const) {
+      const id = `${P}_parent_${index}_${status.toLowerCase()}`;
+      submissions.push(id);
+      const data = {
+        intakeId: intake.id, eventId: eventForRow, organizationId: clubA, status, childFirstName, childLastName,
+        sealedBirthDate: sealBirthDate("2015-03-02"), gender: "FEMALE" as const, parentName: "Alexandria Mobilecheck-Guardiansdottir",
+        parentEmail: `${P}.a-very-long-parent-address-for-wrapping@example.test`, parentPhone: "(515) 555-0100",
+        declineReason: status === "DECLINED" ? "We could not reach you to confirm the details." : "",
+        decidedAt: status === "DECLINED" ? new Date() : null,
+        statusTokenHash: index === 0 && status === "PENDING" ? hashOpaqueToken(statusToken) : null,
+      };
+      await prisma.clubParentSubmission.upsert({ where: { id }, update: data, create: { id, ...data } });
+    }
+    if (index === 0) {
+      const member = await prisma.clubRosterMember.findFirstOrThrow({ where: { organizationId: clubA, personId: `${P}_person_a_02` }, select: { id: true } });
+      const invitation = { intakeId: intake.id, eventId: eventForRow, organizationId: clubA, rosterMemberId: member.id, status: "INVITED" as const, expiresAt: date(14), tokenHash: hashOpaqueToken(inviteToken) };
+      await prisma.clubParentInvitation.upsert({ where: { id: `${P}_parent_invite` }, update: invitation, create: { id: `${P}_parent_invite`, ...invitation } });
+    }
+  }
+  const director = (name: string, suffix: string, expectText: RegExp): PageSpec => ({ ...club(`parent-signup-${name}`, suffix), expectText });
+  return [
+    director("director-card", `/events/${eventFor}`, /Parent sign-up/),
+    director("director-queue", `/events/${eventFor}/parent-signups`, /Maximiliana-Josephine/),
+    { name: "public-parent-signup-new", path: `/parent-signup/${linkToken}`, role: "visitor", expectText: /Mobilecheck Parent Sign-up Weekend/ },
+    { name: "public-parent-signup-invite", path: `/parent-signup/invite/${inviteToken}`, role: "visitor", expectText: /Mobilecheck Parent Sign-up Weekend/i },
+    { name: "public-parent-signup-status", path: `/parent-signup/status/${statusToken}`, role: "visitor", expectText: /Pending approval/ },
+    { ...staff("parent-signup-staff", `/more/club-assignments?event=${eventFor}`, "system-admin"), expectText: /Parent sign-ups/ },
+    { ...staff("parent-signup-staff-ended", `/more/club-assignments?event=${clubEventId}`, "system-admin"), expectText: /Parent sign-ups/ },
+  ];
+}
+
 /** Baptism follow-up (#1680) switched on for the club weekend with one synthetic event lead address, so the page shows the form and not only the off notice. */
 async function seedBaptismFollowUp(prisma: PrismaClient): Promise<void> {
   await prisma.eventModule.createMany({ data: [{ eventId: clubEventId, moduleKey: "baptism-follow-up" }], skipDuplicates: true });
@@ -2008,6 +2081,7 @@ async function cleanupSynthetic(prisma: PrismaClient) {
   await cleanupStationEvent(prisma).catch((error: Error) => console.error(`Could not remove the synthetic station event: ${error.message}`));
   await cleanupStaffInviteEvent(prisma).catch((error: Error) => console.error(`Could not remove the synthetic staff invitation event: ${error.message}`));
   await cleanupInformationForm(prisma).catch((error: Error) => console.error(`Could not remove the synthetic information form: ${error.message}`));
+  await prisma.event.deleteMany({ where: { id: `${P}_parent_event` } }).catch((error: Error) => console.error(`Could not remove the synthetic parent sign-up event: ${error.message}`));
   await prisma.$transaction([
     prisma.$executeRaw`SELECT set_config('imsda.event_deletion', 'on', true)`,
     prisma.assetDepositCover.deleteMany({ where: { issuanceId: mine } }),
@@ -5605,6 +5679,7 @@ async function main() {
     pages.push(...staffInvitePages(await seedStaffInviteEvent(prisma)));
     pages.push(...await seedInformationForm(prisma));
     pages.push(...await seedDebriefPages(prisma));
+    pages.push(...await seedParentSignupPages(prisma));
     await seedBudgetSheet(prisma);
     await seedLeaderDirectory(prisma);
     await seedBaptismFollowUp(prisma);

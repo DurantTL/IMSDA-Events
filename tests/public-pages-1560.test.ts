@@ -43,6 +43,8 @@ describe("route patterns", () => {
     expect(normalizePublicRoute("/events/summer-camporee-2027")).toBe("/events/[slug]");
     expect(normalizePublicRoute("/events/summer-camporee-2027/?utm_source=x#top")).toBe("/events/[slug]");
     expect(normalizePublicRoute("/manage/AbCd1234SyntheticToken")).toBe("/manage/[link]");
+    expect(normalizePublicRoute("/events/summer-camporee-2027/pages/packing-list")).toBe("/events/[slug]/pages/[page]");
+    expect(normalizePublicRoute("/event-preview/AbCd1234SyntheticToken/pages/packing-list")).toBe("/event-preview/[link]/pages/[page]");
     expect(normalizePublicRoute("/pay/club/AbCd1234")).toBe("/pay/[method]/[link]");
     expect(normalizePublicRoute("/register/some-event/general")).toBe("/register/[event]/general");
     expect(normalizePublicRoute("/")).toBe("/");

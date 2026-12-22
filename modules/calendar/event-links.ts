@@ -172,7 +172,7 @@ export async function linkNewEventToCalendarEntry(tx: Tx, input: { entryId: stri
   const entry = await linkInTransaction(tx, input.entryId, input.eventId, input.actorUserId, "created");
   const description = entry.description.trim();
   if (description) {
-    const last = await tx.eventContentSection.aggregate({ where: { eventId: input.eventId }, _max: { position: true } });
+    const last = await tx.eventContentSection.aggregate({ where: { eventId: input.eventId, pageId: null }, _max: { position: true } });
     await tx.eventContentSection.create({
       data: { eventId: input.eventId, kind: "RICH_TEXT", title: "About this event", body: description, position: (last._max.position ?? -1) + 1, isPublished: false },
     });

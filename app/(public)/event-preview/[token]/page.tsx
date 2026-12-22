@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PublicEventLandingView } from "@/components/public-event-landing-view";
 import { getAutoEventInfoCards } from "@/modules/event-info-cards/repository";
@@ -34,6 +35,7 @@ export default async function EventPreviewPage({ params }: PreviewPageProps) {
   const hubContent = await getPublishedHubContent();
   const autoCards = landing.event.audience === "CLUB" ? await getAutoEventInfoCards(landing.event.slug) : null;
   const draftTitles = landing.contentSections.filter((section) => !section.isPublished).map((section) => section.title);
+  const base = `/event-preview/${encodeURIComponent(token)}`;
   const assetBase = `/api/public/event-preview/${encodeURIComponent(token)}/assets`;
   return (
     <PublicEventLandingView
@@ -43,11 +45,22 @@ export default async function EventPreviewPage({ params }: PreviewPageProps) {
       contact={brandingContactLink(await loadBranding())}
       assetUrl={(assetId) => `${assetBase}/${encodeURIComponent(assetId)}`}
       preview
+      pageHref={(slug) => `${base}/pages/${encodeURIComponent(slug)}`}
       banner={(
         <p className={styles.banner} role="status">
           <strong>Preview</strong> — includes changes that are not published yet; this link expires {expiryLabel(link.expiresAt)}.
           {landing.website && !landing.website.isEnabled && <> The event website is off, so visitors still see the standard page.</>}
           {draftTitles.length > 0 && <> Not published yet: {draftTitles.join(", ")}.</>}
+          {(landing.website?.pages.length ?? 0) > 0 && (
+            <span className={styles.pages}>
+              Pages:
+              {landing.website!.pages.map((page) => (
+                <Link key={page.id} href={`${base}/pages/${encodeURIComponent(page.slug)}`} prefetch={false}>
+                  {page.title}{page.isPublished ? "" : " (not published)"}
+                </Link>
+              ))}
+            </span>
+          )}
         </p>
       )}
     />
