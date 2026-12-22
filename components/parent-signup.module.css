@@ -83,3 +83,16 @@
   gap: 4px;
   max-width: 32rem;
 }
+
+.confirm {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+
+.confirm input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}

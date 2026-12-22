@@ -8,11 +8,15 @@ import { registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import {
   classifySubmission,
   directorDecisionSchema,
+  invitationSubmissionSchema,
+  mergeClassChoices,
+  withoutBlanks,
   isContactField,
   normalizeRegistrationKey,
   parentFields,
   staffOverrideSchema,
 } from "@/modules/parent-signups/domain";
+import { invitationExpiry } from "@/modules/parent-signups/invitations";
 
 const mocks = vi.hoisted(() => ({
   role: "DIRECTOR",
@@ -127,5 +131,47 @@ describe("how a sign-up reads against the roster", () => {
       { label: "shirt", current: "Medium", proposed: "Small" },
       { label: "Classes", current: "Knots", proposed: "Birds" },
     ]);
+  });
+});
+
+describe("completion invitations", () => {
+  const valid = { parentName: "Pat Sample", parentEmail: "pat@example.test", parentPhone: "(515) 555-0100", relationship: "Mother", guardian: true };
+
+  it("drops any child, event or club identifier a caller adds", () => {
+    const parsed = invitationSubmissionSchema.parse({ ...valid, rosterMemberId: "other-child", eventId: "other-event", organizationId: "other-club", childFirstName: "Other", gender: "MALE" });
+    for (const key of ["rosterMemberId", "eventId", "organizationId", "childFirstName", "gender"]) expect(parsed).not.toHaveProperty(key);
+  });
+
+  it("requires the parent or guardian tick and a relationship", () => {
+    expect(invitationSubmissionSchema.safeParse({ ...valid, guardian: false }).success).toBe(false);
+    expect(invitationSubmissionSchema.safeParse({ ...valid, relationship: "" }).success).toBe(false);
+  });
+
+  it("never lets a blank answer replace one on file", () => {
+    expect(withoutBlanks({ shirt_note: "", box: false, other: [], kept: "Small" })).toEqual({ kept: "Small" });
+  });
+
+  it("keeps a class in a session the parent left blank, and lets them take back their own", () => {
+    const session = (id: string) => id.split("-")[0]!;
+    expect(mergeClassChoices(["pm-b"], ["am-a", "pm-a"], [], session)).toEqual(["pm-b", "am-a"]);
+    expect(mergeClassChoices([], ["am-a"], ["am-a"], session)).toEqual([]);
+    expect(mergeClassChoices(["ALL-x"], ["am-a"], [], session)).toEqual(["ALL-x"]);
+  });
+
+  it("expires after fourteen days, or at the end of the closing day if that is sooner", () => {
+    const now = new Date("2026-10-05T15:00:00Z");
+    expect(invitationExpiry(now, null, "America/Chicago").toISOString()).toBe("2026-10-19T15:00:00.000Z");
+    const early = invitationExpiry(now, "2026-10-07", "America/Chicago");
+    expect(early.getTime()).toBeGreaterThanOrEqual(Date.parse("2026-10-08T04:59:59Z"));
+    expect(early.getTime()).toBeLessThan(Date.parse("2026-10-08T05:00:00Z"));
+  });
+
+  it.each(["DEPUTY", "REGISTRAR"])("refuses a %s making or cancelling a link", async (role) => {
+    mocks.role = role;
+    const create = await import("@/app/api/attendee/clubs/[organizationId]/events/[eventId]/parent-invitations/route");
+    const revoke = await import("@/app/api/attendee/clubs/[organizationId]/events/[eventId]/parent-invitations/[invitationId]/route");
+    const params = { params: Promise.resolve({ organizationId: "club-1", eventId: "event-1", invitationId: "invite-1" }) };
+    expect((await create.POST(post({ rosterMemberId: "member-1" }), params)).status).toBe(403);
+    expect((await revoke.DELETE(post({}), params)).status).toBe(403);
   });
 });

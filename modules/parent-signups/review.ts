@@ -9,10 +9,11 @@ import { ageOn, clubYearFor } from "@/modules/club-rosters/domain";
 import { getTeamSettings } from "@/modules/club-teams/settings-repository";
 import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { loadOfferings } from "@/modules/honors/enrollment-repository";
-import { applySubmission, findPlacement, matchRosterMember, removeFromEvent } from "@/modules/parent-signups/apply";
+import { applySubmission, classSessionKeys, findPlacement, matchRosterMember, removeFromEvent } from "@/modules/parent-signups/apply";
 import {
   classifySubmission,
   comparableAnswer,
+  mergeClassChoices,
   parentFields,
   type SubmissionDifference,
   type SubmissionKind,
@@ -31,7 +32,9 @@ export type ReviewItem = {
   childName: string;
   birthDate: string | null;
   age: number | null;
-  gender: "FEMALE" | "MALE";
+  /** Sent through a completion invitation. */
+  invited: boolean;
+  relationship: string;
   parentName: string;
   parentEmail: string;
   parentPhone: string;
@@ -71,10 +74,13 @@ async function buildItems(rows: Row[], eventId: string, options: { hideBirthDate
   const fields = form ? parentFields(form.definition) : [];
   const classNames = new Map(offerings.map((offering) => [offering.id, offering.sessionName ? `${offering.honorName} (${offering.sessionName})` : offering.honorName]));
   const clubNames = new Map(clubs.map((club) => [club.id, club.name]));
+  const sessionKeyOf = await classSessionKeys(eventId);
 
   return Promise.all(rows.map(async (row) => {
-    const birthDate = openBirthDateOrNull(row.sealedBirthDate);
-    const match = birthDate ? await matchRosterMember(row, clubYear, birthDate) : { memberId: null, sameName: [] };
+    const supplied = openBirthDateOrNull(row.sealedBirthDate);
+    const match = row.invitationId
+      ? { memberId: row.rosterMemberId, sameName: [] as string[] }
+      : supplied ? await matchRosterMember(row, clubYear, supplied) : { memberId: null, sameName: [] };
     const members = await getPrisma().clubRosterMember.findMany({
       where: { id: { in: [...(match.memberId ? [match.memberId] : []), ...match.sameName] } },
       select: { id: true, gender: true, sealedBirthDate: true, person: { select: { firstName: true, lastName: true } } },
@@ -82,6 +88,16 @@ async function buildItems(rows: Row[], eventId: string, options: { hideBirthDate
     const member = members.find((candidate) => candidate.id === match.memberId) ?? null;
     const placement = member ? await findPlacement(row.organizationId, eventId, member.id) : null;
     const answers = recordFromJson(row.answers);
+    // An invitation's sign-up holds no roster value: show the roster's own.
+    const invited = row.invitationId !== null;
+    const onFile = invited ? member : null;
+    const child = {
+      firstName: onFile ? onFile.person?.firstName ?? "" : row.childFirstName,
+      lastName: onFile ? onFile.person?.lastName ?? "" : row.childLastName,
+      birthDate: (onFile ? openBirthDateOrNull(onFile.sealedBirthDate) : null) ?? supplied,
+      gender: (onFile ? onFile.gender : row.gender) ?? "",
+    };
+    const birthDate = child.birthDate;
     const diff = classifySubmission({
       member: member ? {
         firstName: member.person?.firstName ?? "",
@@ -89,7 +105,12 @@ async function buildItems(rows: Row[], eventId: string, options: { hideBirthDate
         birthDate: openBirthDateOrNull(member.sealedBirthDate),
         gender: member.gender,
       } : null,
-      proposed: { firstName: row.childFirstName, lastName: row.childLastName, birthDate: birthDate ?? "", gender: row.gender, answers, classOfferingIds: row.classOfferingIds },
+      proposed: {
+        ...child,
+        birthDate: birthDate ?? "",
+        answers,
+        classOfferingIds: placement ? mergeClassChoices(row.classOfferingIds, placement.classOfferingIds, row.appliedClassOfferingIds, sessionKeyOf) : row.classOfferingIds,
+      },
       registered: placement ? { answers: placement.responses, classOfferingIds: placement.classOfferingIds } : null,
       fields,
       classNames,
@@ -100,10 +121,11 @@ async function buildItems(rows: Row[], eventId: string, options: { hideBirthDate
       status: row.status,
       organizationId: row.organizationId,
       clubName: clubNames.get(row.organizationId) ?? "",
-      childName: formatPersonName({ firstName: row.childFirstName, lastName: row.childLastName }),
+      childName: formatPersonName({ firstName: child.firstName, lastName: child.lastName }),
       birthDate: options.hideBirthDates ? null : birthDate,
       age: birthDate ? ageOn(birthDate, ageDate) : null,
-      gender: row.gender,
+      invited,
+      relationship: row.relationship,
       parentName: row.parentName,
       parentEmail: row.parentEmail,
       parentPhone: row.parentPhone,
@@ -214,7 +236,7 @@ export async function decideSubmission(
     : { decidedByAccountId: null, decidedByUserId: actor.userId };
   const messageIds: Array<string | null> = [];
   try {
-    let applied: { memberId: string; appliedClassOfferingIds: string[] } | null = null;
+    let applied: { memberId: string; appliedClassOfferingIds: string[]; added: boolean } | null = null;
     if (decision.decision === "APPROVE") {
       applied = await applySubmission(submission, actor, {
         conferenceOverride: override,
@@ -222,7 +244,7 @@ export async function decideSubmission(
         ...(decision.teamKey ? { teamKey: decision.teamKey } : {}),
         ...(decision.draftKey ? { draftKey: decision.draftKey } : {}),
       }, now);
-    } else if (override && submission.firstApprovedAt && submission.rosterMemberId) {
+    } else if (override && submission.addedToEvent && submission.rosterMemberId) {
       await removeFromEvent(submission.organizationId, submission.eventId, submission.rosterMemberId, actor, true, now);
     }
 
@@ -235,7 +257,7 @@ export async function decideSubmission(
       if (applied) {
         await tx.clubParentSubmission.update({
           where: { id: submission.id },
-          data: { rosterMemberId: applied.memberId, appliedClassOfferingIds: applied.appliedClassOfferingIds, firstApprovedAt: submission.firstApprovedAt ?? now },
+          data: { rosterMemberId: applied.memberId, appliedClassOfferingIds: applied.appliedClassOfferingIds, firstApprovedAt: submission.firstApprovedAt ?? now, addedToEvent: submission.addedToEvent || applied.added },
         });
       }
       const settled = await tx.clubParentSubmission.updateMany({
@@ -245,7 +267,7 @@ export async function decideSubmission(
           decidedAt: now,
           declineReason: decision.decision === "DECLINE" ? decision.reason : "",
           staffOverrideReason: override ? decision.reason : "",
-          ...(override && decision.decision === "DECLINE" ? { appliedClassOfferingIds: [] } : {}),
+          ...(override && decision.decision === "DECLINE" && submission.addedToEvent ? { appliedClassOfferingIds: [], addedToEvent: false } : {}),
           ...actorColumns,
         },
       });

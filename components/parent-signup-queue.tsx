@@ -77,7 +77,7 @@ function Entry({ item, props }: { item: ReviewItem; props: Props }) {
         {item.onRegistration ? " · On the registration" : ""}
       </p>
       <p className={styles.meta}>
-        From <span translate="no">{item.parentName}</span> · <span translate="no">{item.parentEmail}</span> · <span translate="no">{item.parentPhone}</span>
+        From <span translate="no">{item.parentName}</span>{item.invited ? ` (${item.relationship}, completion link)` : ""} · <span translate="no">{item.parentEmail}</span> · <span translate="no">{item.parentPhone}</span>
       </p>
       {item.differences.length > 0 && (
         <ul aria-label="What would change" className={styles.facts}>

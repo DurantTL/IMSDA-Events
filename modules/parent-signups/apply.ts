@@ -19,9 +19,9 @@ import { ageOn, clubYearFor } from "@/modules/club-rosters/domain";
 import { addRosterMember, findRosterNameMatches, removeRosterMember, updateRosterMember } from "@/modules/club-rosters/repository";
 import { getTeamSettings } from "@/modules/club-teams/settings-repository";
 import { processQueuedMessageIdsAfterCommit } from "@/modules/communications/messaging-repository";
-import { getRegistrationHonorsCatalog, setClassSelections } from "@/modules/honors/enrollment-repository";
+import { getRegistrationHonorsCatalog, loadOfferings, setClassSelections } from "@/modules/honors/enrollment-repository";
 import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
-import { sameChoices, comparableAnswer } from "@/modules/parent-signups/domain";
+import { classSessionKey, comparableAnswer, mergeClassChoices, sameChoices, withoutBlanks } from "@/modules/parent-signups/domain";
 import { ParentSignupError } from "@/modules/parent-signups/errors";
 
 /**
@@ -44,12 +44,20 @@ export type SubmissionToApply = {
   rosterMemberId: string | null;
   childFirstName: string;
   childLastName: string;
-  sealedBirthDate: string;
-  gender: "FEMALE" | "MALE";
+  sealedBirthDate: string | null;
+  gender: "FEMALE" | "MALE" | null;
+  invitationId: string | null;
   answers: unknown;
   classOfferingIds: string[];
   appliedClassOfferingIds: string[];
 };
+
+/** How the event's classes fall into sessions, for merging a parent's choices with what is there. */
+export async function classSessionKeys(eventId: string) {
+  const offerings = await loadOfferings(getPrisma(), eventId);
+  const keys = new Map(offerings.map((offering) => [offering.id, classSessionKey(offering)]));
+  return (id: string) => keys.get(id) ?? id;
+}
 
 /** The roster person a sign-up is about, and others with the same name the director may choose instead. */
 export async function matchRosterMember(
@@ -157,7 +165,7 @@ async function applyToRegistration(
 ): Promise<string[]> {
   const { organizationId, eventId } = submission;
   const workspace = await registeredWorkspace(organizationId, eventId, teamKey, now);
-  const answers = recordFromJson(submission.answers);
+  const answers = withoutBlanks(recordFromJson(submission.answers));
   const clientId = clubAttendeeClientId(person.memberId);
   const seated = workspace.registration.status === "SUBMITTED" || workspace.registration.status === "CONFIRMED";
   const classesUsable = seated && !workspace.teams.multiple;
@@ -181,10 +189,9 @@ async function applyToRegistration(
 
   // Classes first: the class save is all or nothing, so a refusal leaves the registration as it was.
   const current = (await getPrisma().honorEnrollment.findMany({ where: { registrationAttendeeId: attendee.attendeeId }, select: { offeringId: true } })).map((row) => row.offeringId);
-  const wantsClasses = classesUsable
-    && (submission.classOfferingIds.length > 0 || submission.appliedClassOfferingIds.length > 0)
-    && !sameChoices(submission.classOfferingIds, current);
-  if (wantsClasses) await setClasses(organizationId, eventId, actor, attendee.attendeeId, submission.classOfferingIds, now);
+  const merged = mergeClassChoices(submission.classOfferingIds, current, submission.appliedClassOfferingIds, await classSessionKeys(eventId));
+  const wantsClasses = classesUsable && !sameChoices(merged, current);
+  if (wantsClasses) await setClasses(organizationId, eventId, actor, attendee.attendeeId, merged, now);
 
   const changed = attendee.firstName !== person.firstName
     || attendee.lastName !== person.lastName
@@ -241,19 +248,21 @@ async function changeDraft(
 async function applyToDraft(submission: SubmissionToApply, actor: ClubRegistrationActor, draftKey: string, memberId: string, now: Date): Promise<string[]> {
   const { organizationId, eventId } = submission;
   const clientId = clubAttendeeClientId(memberId);
+  const sessionKeyOf = await classSessionKeys(eventId);
   await changeDraft(organizationId, eventId, actor, draftKey, (workspace) => {
     const draft = workspace.draft;
     const rosterIds = new Set(workspace.roster.map((entry) => entry.memberId));
     const prefill = workspace.roster.find((entry) => entry.memberId === memberId)?.prefillResponses ?? {};
     const selected = [...new Set([...(draft?.selectedMemberIds ?? []), memberId])].filter((id) => rosterIds.has(id));
     const picks = { ...(draft?.honorSelections ?? {}) };
-    if (submission.classOfferingIds.length > 0) picks[clientId] = submission.classOfferingIds;
-    else if (submission.appliedClassOfferingIds.length > 0) delete picks[clientId];
+    const merged = mergeClassChoices(submission.classOfferingIds, picks[clientId] ?? [], submission.appliedClassOfferingIds, sessionKeyOf);
+    if (merged.length > 0) picks[clientId] = merged;
+    else delete picks[clientId];
     return {
       selectedMemberIds: selected,
       attendeeResponses: {
         ...(draft?.attendeeResponses ?? {}),
-        [clientId]: { ...prefill, ...(draft?.attendeeResponses[clientId] ?? {}), ...recordFromJson(submission.answers) },
+        [clientId]: { ...prefill, ...(draft?.attendeeResponses[clientId] ?? {}), ...withoutBlanks(recordFromJson(submission.answers)) },
       },
       honorSelections: picks,
     };
@@ -273,14 +282,33 @@ async function assertDraftClassesOpen(submission: SubmissionToApply) {
 }
 
 /**
+ * An invitation's sign-up holds no roster value: the name, gender and birth date are the roster's. The parent's birth
+ * date counts only while the roster still has none.
+ */
+async function withRosterIdentity(raw: SubmissionToApply, clubYear: string) {
+  const member = await getPrisma().clubRosterMember.findFirst({
+    where: { id: raw.rosterMemberId ?? "", organizationId: raw.organizationId, clubYear, status: { not: "REMOVED" } },
+    select: { gender: true, sealedBirthDate: true, person: { select: { firstName: true, lastName: true } } },
+  });
+  const sealed = member?.sealedBirthDate ?? raw.sealedBirthDate;
+  if (!member?.person || !sealed) throw new ParentSignupError("NOT_POSSIBLE", "This child is no longer on your roster with what the sign-up needs. Decline it and send a new invitation.");
+  return {
+    submission: { ...raw, childFirstName: member.person.firstName, childLastName: member.person.lastName, gender: member.gender },
+    birthDate: openBirthDate(sealed),
+  };
+}
+
+/**
  * Approves a sign-up: creates or updates the roster person, then adds them to the club's registration or draft. When
  * the registration step is refused the roster is put back and the error is thrown, so the sign-up stays waiting.
  */
-export async function applySubmission(submission: SubmissionToApply, actor: ClubRegistrationActor, options: ApplyOptions, now = new Date()) {
-  const { organizationId, eventId } = submission;
+export async function applySubmission(raw: SubmissionToApply, actor: ClubRegistrationActor, options: ApplyOptions, now = new Date()) {
+  const { organizationId, eventId } = raw;
   const event = await requireClubEventForClub(organizationId, eventId);
   const clubYear = clubYearFor(event.startsAt);
-  const birthDate = openBirthDate(submission.sealedBirthDate);
+  const { submission, birthDate } = raw.invitationId
+    ? await withRosterIdentity(raw, clubYear)
+    : { submission: raw, birthDate: openBirthDate(raw.sealedBirthDate!) };
   const settings = await getTeamSettings(eventId);
   const multiple = settings?.allowMultipleTeams === true;
 
@@ -324,6 +352,7 @@ export async function applySubmission(submission: SubmissionToApply, actor: Club
   let revert: (() => Promise<unknown>) | null = null;
   const rosterActor = "accountId" in actor ? actor : { userId: actor.userId, ...(actor.actAsId ? { actAsId: actor.actAsId } : {}) };
   if (!memberId) {
+    if (!submission.gender) throw new ParentSignupError("NOT_POSSIBLE", "This sign-up has no gender for a new person. Ask the parent to send it again.");
     const added = await addRosterMember(organizationId, clubYear, {
       firstName: submission.childFirstName,
       lastName: submission.childLastName,
@@ -345,19 +374,23 @@ export async function applySubmission(submission: SubmissionToApply, actor: Club
       ...(member.person?.firstName !== submission.childFirstName ? { firstName: submission.childFirstName } : {}),
       ...(member.person?.lastName !== submission.childLastName ? { lastName: submission.childLastName } : {}),
       ...(previousBirthDate !== birthDate ? { birthDate } : {}),
-      ...(member.gender !== submission.gender ? { gender: submission.gender } : {}),
+      ...(submission.gender && member.gender !== submission.gender ? { gender: submission.gender } : {}),
       ...(member.status !== "ACTIVE" ? { status: "ACTIVE" as const } : {}),
     };
     if (Object.keys(update).length > 0) {
       await updateRosterMember(organizationId, memberId, update, rosterActor, now);
       const id = memberId;
-      revert = () => updateRosterMember(organizationId, id, {
+      revert = async () => {
+        // A birth date that was only filled in by this approval comes off again.
+        if ("birthDate" in update && !previousBirthDate) await getPrisma().clubRosterMember.update({ where: { id }, data: { sealedBirthDate: null } });
+        await updateRosterMember(organizationId, id, {
         ...("firstName" in update && member.person ? { firstName: member.person.firstName } : {}),
         ...("lastName" in update && member.person ? { lastName: member.person.lastName } : {}),
         ...("birthDate" in update && previousBirthDate ? { birthDate: previousBirthDate } : {}),
         ...("gender" in update && member.gender ? { gender: member.gender } : {}),
         ...("status" in update ? { status: "INACTIVE" as const } : {}),
-      }, rosterActor, now);
+        }, rosterActor, now);
+      };
     }
   }
 
@@ -367,7 +400,7 @@ export async function applySubmission(submission: SubmissionToApply, actor: Club
     const appliedClassOfferingIds = target.kind === "REGISTRATION"
       ? await applyToRegistration(submission, actor, target.teamKey, person, options, now)
       : await applyToDraft(submission, actor, target.draftKey, memberId, now);
-    return { memberId, appliedClassOfferingIds };
+    return { memberId, appliedClassOfferingIds, added: placement === null };
   } catch (error) {
     if (revert) {
       try {
@@ -409,13 +442,14 @@ export async function removeFromEvent(organizationId: string, eventId: string, m
 
 /** Contact answers (no price, no approval) written straight onto the person's existing answers. */
 export async function applyContactAnswers(organizationId: string, eventId: string, memberId: string, answers: Record<string, unknown>) {
-  if (Object.keys(answers).length === 0) return;
+  const supplied = withoutBlanks(answers);
+  if (Object.keys(supplied).length === 0) return;
   const placement = await findPlacement(organizationId, eventId, memberId);
   if (!placement) return;
   if (placement.kind === "REGISTRATION") {
     await getPrisma().registrationAttendee.update({
       where: { id: placement.attendeeId },
-      data: { formResponses: { ...placement.responses, ...answers } as object },
+      data: { formResponses: { ...placement.responses, ...supplied } as object },
     });
     return;
   }
@@ -427,6 +461,6 @@ export async function applyContactAnswers(organizationId: string, eventId: strin
   const clientId = clubAttendeeClientId(memberId);
   await getPrisma().clubRegistrationDraft.updateMany({
     where: { eventId, organizationId, draftKey: placement.draftKey, revision: draft.revision },
-    data: { attendeeResponses: { ...all, [clientId]: { ...placement.responses, ...answers } } as object, revision: { increment: 1 } },
+    data: { attendeeResponses: { ...all, [clientId]: { ...placement.responses, ...supplied } } as object, revision: { increment: 1 } },
   });
 }

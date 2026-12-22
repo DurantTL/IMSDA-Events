@@ -1,7 +1,8 @@
 /**
  * Proves parent sign-up with director approval (#485) against a real PostgreSQL database: the link and key (off until
  * turned on, one event only, old ones stop working), that waiting sign-ups take no seat and bill nothing, approval into
- * a saved draft and into a submitted registration with a class, a parent's later changes, and a conference override.
+ * a saved draft and into a submitted registration with a class, a parent's later changes, a conference override, and
+ * completion invitations for one roster child (one use, replaced, cancelled and expired links, nothing private shown).
  * Uses fictitious rows it creates and removes itself.
  *
  *   npm run test:parent-signup
@@ -81,6 +82,7 @@ async function main() {
   const intake = await import("../modules/parent-signups/intake");
   const parents = await import("../modules/parent-signups/public");
   const review = await import("../modules/parent-signups/review");
+  const rosters = await import("../modules/club-rosters/repository");
   const { hashOpaqueToken } = await import("../modules/access/tokens");
 
   await cleanup();
@@ -226,6 +228,65 @@ async function main() {
   const logged = JSON.stringify(await prisma.auditLog.findMany({ where: { eventId, action: { startsWith: "PARENT_SIGNUP" } } }));
   assert(!logged.includes("2015-05-04") && !logged.includes("Psuchild") && !logged.includes("Small"), "no name, birth date or answer in the audit trail");
   console.log("ok  staff override: reason required, removed, audited");
+
+  // 6. Completion invitations: one child, one event, one use, and nothing from the roster beyond the first name.
+  const invitations = await import("../modules/parent-signups/invitations");
+  const existingAttendee = () => prisma.registrationAttendee.findFirstOrThrow({ where: { registration: { eventId, clubRegistration: { organizationId: registeredClub } } } });
+  await prisma.registrationAttendee.update({ where: { id: (await existingAttendee()).id }, data: { formResponses: { ...((await existingAttendee()).formResponses as object), shirt_note: "Large" } } });
+  const invite = async (organizationId: string, memberId: string) => (await invitations.createParentInvitation(organizationId, eventId, actor, memberId, now)).url.split("/").at(-1)!;
+  await expectCode(invite(registeredClub, added.id), "NOT_FOUND", "another club's child can't be invited");
+  const older = await invite(registeredClub, member.id);
+  const newer = await invite(registeredClub, member.id);
+  await expectCode(parents.resolveParentInvitation(older, now), "UNAVAILABLE", "a replaced link is refused");
+  await expectCode(parents.resolveParentInvitation(`${P}-never-issued-token-000000`, now), "UNAVAILABLE", "an unknown link is refused");
+  const shown = await parents.resolveParentInvitation(newer, now);
+  assert(shown.childFirstName === "Existing" && !shown.needsBirthDate, "the first name, and no birth date question");
+  const payload = JSON.stringify(shown);
+  for (const hidden of ["Psumember", "2014-03-02", "Large", "Psudirector", registeredClub, member.id, "totalAmount"]) {
+    assert(!payload.includes(hidden), `the parent's page must not carry ${hidden}`);
+  }
+  await expectCode(parents.resolveParentInvitation(newer, new Date(now.getTime() + 15 * 86_400_000)), "UNAVAILABLE", "an expired link is refused");
+  const cancelled = await invite(registeredClub, member.id);
+  const open = await prisma.clubParentInvitation.findFirstOrThrow({ where: { rosterMemberId: member.id, status: "INVITED" } });
+  await invitations.revokeParentInvitation(registeredClub, eventId, actor, open.id, now);
+  await expectCode(parents.resolveParentInvitation(cancelled, now), "UNAVAILABLE", "a cancelled link is refused");
+
+  const answersFrom = (shirt: string) => ({
+    answers: { shirt_note: shirt }, classOfferingIds: [] as string[], parentName: "Psu Guardian", parentEmail: `${P}-guardian@example.test`,
+    parentPhone: "(515) 555-0100", relationship: "Mother", guardian: true, website: "",
+    rosterMemberId: added.id, eventId: otherEventId, childFirstName: "Someone",
+  });
+  const live = await invite(registeredClub, member.id);
+  await parents.submitParentInvitation(live, answersFrom(""), now);
+  await expectCode(parents.submitParentInvitation(live, answersFrom("Tiny"), now), "UNAVAILABLE", "a link works once");
+  const stored = await prisma.clubParentSubmission.findFirstOrThrow({ where: { rosterMemberId: member.id, channel: "INVITATION" } });
+  assert(stored.eventId === eventId && stored.childFirstName === "Existing" && !stored.childLastName && !stored.sealedBirthDate && stored.gender === null, "only what the parent supplied, for the link's own child and event");
+  assert(stored.relationship === "Mother" && stored.formVersionId === versionOf(eventId), "who and which form version");
+  // A second sign-up for the same child, then both are approved: still one person, and a blank answer changes nothing.
+  await parents.submitParentInvitation(await invite(registeredClub, member.id), answersFrom("Medium"), now);
+  const waitingInvites = (await review.getDirectorQueue(registeredClub, eventId)).items.filter((item) => item.invited && item.status === "PENDING");
+  assert(waitingInvites.length === 2 && waitingInvites.every((item) => item.childName.includes("Psumember") && item.onRegistration), "both are about the child already going");
+  const seatedBefore = await seated();
+  const blank = waitingInvites.find((item) => item.answers.length === 0)!;
+  await review.decideSubmission({ eventId, organizationId: registeredClub }, blank.id, { decision: "APPROVE", revision: blank.revision, reason: "" }, director, now);
+  assert(((await existingAttendee()).formResponses as { shirt_note?: string }).shirt_note === "Large", "a blank answer keeps what was there");
+  const filled = waitingInvites.find((item) => item.id !== blank.id)!;
+  await review.decideSubmission({ eventId, organizationId: registeredClub }, filled.id, { decision: "APPROVE", revision: filled.revision, reason: "" }, director, now);
+  assert(await seated() === seatedBefore, "approving a child already going adds nobody");
+  assert(((await existingAttendee()).formResponses as { shirt_note?: string }).shirt_note === "Medium", "their answers are updated");
+  const afterFilled = (await review.getDirectorQueue(registeredClub, eventId)).items.find((item) => item.id === filled.id)!;
+  await review.decideSubmission({ eventId }, afterFilled.id, { decision: "DECLINE", revision: afterFilled.revision, reason: "Synthetic override reason" }, conference, now);
+  assert(await seated() === seatedBefore, "declining answers never removes a child the director put on");
+
+  // Turning sign-up off stops invitations; taking the child off the roster erases them.
+  const beforeOff = await invite(registeredClub, member.id);
+  await intake.setParentIntake(registeredClub, eventId, actor, "DISABLE");
+  await expectCode(parents.resolveParentInvitation(beforeOff, now), "UNAVAILABLE", "turning sign-up off stops the link");
+  await expectCode(invite(registeredClub, member.id), "NOT_POSSIBLE", "no new link while off");
+  await rosters.removeRosterMember(registeredClub, member.id, actor, now);
+  assert(await prisma.clubParentInvitation.count({ where: { rosterMemberId: member.id } }) === 0, "invitations are erased with the child");
+  assert(await prisma.clubParentSubmission.count({ where: { rosterMemberId: member.id } }) === 0, "and their sign-ups");
+  console.log("ok  invitations: one child and use, old links refused, nothing private, no duplicate, erased");
 }
 
 main()

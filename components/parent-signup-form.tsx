@@ -9,6 +9,7 @@ import { SecurityCheck, type SecurityCheckConfig, type SecurityCheckHandle } fro
 import { SubmitButton } from "@/components/submit-button";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
 import { isFieldVisible, typedAnswerProblem, type RegistrationFormDefinition } from "@/modules/forms/definition";
+import { RELATIONSHIPS } from "@/modules/parent-signups/domain";
 import type { ParentClassOption } from "@/modules/parent-signups/public";
 import styles from "@/components/parent-signup.module.css";
 
@@ -27,14 +28,17 @@ type Values = {
   parentPhone: string;
   answers: Record<string, unknown>;
   classOfferingIds: string[];
+  relationship?: string;
 };
 
 type Props = {
-  definition: RegistrationFormDefinition;
+  definition: Pick<RegistrationFormDefinition, "sections">;
   classes: ParentClassOption[];
+  token: string;
 } & (
-  | { mode: "new"; token: string; securityCheck: SecurityCheckConfig }
-  | { mode: "edit"; token: string; revision: number; values: Values }
+  | { mode: "new"; securityCheck: SecurityCheckConfig }
+  | { mode: "invite"; securityCheck: SecurityCheckConfig; needsBirthDate: boolean }
+  | { mode: "edit"; revision: number; values: Values; invited: boolean; needsBirthDate: boolean }
 );
 
 const blank: Values = { childFirstName: "", childLastName: "", birthDate: "", gender: "", parentName: "", parentEmail: "", parentPhone: "", answers: {}, classOfferingIds: [] };
@@ -48,6 +52,11 @@ export function ParentSignupForm(props: Props) {
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const [birthDate, setBirthDate] = useState(values.birthDate);
+  const [guardian, setGuardian] = useState(props.mode === "edit");
+  // Sent through an invitation: the roster owns the child's details, so they are neither asked nor shown.
+  const invited = props.mode === "invite" || (props.mode === "edit" && props.invited);
+  const asksBirthDate = props.mode === "new" || (props.mode === "edit" && !props.invited) || props.needsBirthDate;
+  const first = props.mode !== "edit";
   const check = useRef<SecurityCheckHandle>(null);
 
   const set = <Key extends keyof Values>(key: Key, value: Values[Key]) => setValues((current) => ({ ...current, [key]: value }));
@@ -55,22 +64,28 @@ export function ParentSignupForm(props: Props) {
 
   async function send() {
     if (saving) return;
-    if (!birthDate) {
+    if (asksBirthDate && !birthDate) {
       setError("Enter the child's birth date.");
       return;
     }
-    if (props.mode === "new" && !check.current?.require("Send sign-up")) return;
+    if (first && !check.current?.require("Send sign-up")) return;
     setSaving(true);
     setError("");
     setDone("");
     const sections = props.definition.sections.flatMap((section) => section.fields);
     const answers = Object.fromEntries(sections.filter((field) => isFieldVisible(field, values.answers) && values.answers[field.key] !== undefined).map((field) => [field.key, values.answers[field.key]]));
-    const payload = { ...values, birthDate, answers };
+    const contact = { parentName: values.parentName, parentEmail: values.parentEmail, parentPhone: values.parentPhone };
+    const payload = invited
+      ? { ...contact, birthDate, answers, classOfferingIds: values.classOfferingIds, relationship: values.relationship ?? "", guardian }
+      : { childFirstName: values.childFirstName, childLastName: values.childLastName, gender: values.gender, ...contact, birthDate, answers, classOfferingIds: values.classOfferingIds };
     try {
+      const headers = { init: { headers: check.current?.headers() } };
       const response = props.mode === "new"
-        ? await submitJson(`/api/public/parent-signups/${encodeURIComponent(props.token)}`, { ...payload, registrationKey, website }, { init: { headers: check.current?.headers() } })
-        : await submitJson(`/api/public/parent-signups/status/${encodeURIComponent(props.token)}`, { ...payload, revision }, { method: "PATCH" });
-      if (props.mode === "new") {
+        ? await submitJson(`/api/public/parent-signups/${encodeURIComponent(props.token)}`, { ...payload, registrationKey, website }, headers)
+        : props.mode === "invite"
+          ? await submitJson(`/api/public/parent-signups/invite/${encodeURIComponent(props.token)}`, { ...payload, website }, headers)
+          : await submitJson(`/api/public/parent-signups/status/${encodeURIComponent(props.token)}`, { ...payload, revision }, { method: "PATCH" });
+      if (first) {
         if (response.unavailable) check.current?.settle();
         else check.current?.settle(response.body);
       }
@@ -78,12 +93,12 @@ export function ParentSignupForm(props: Props) {
         setError(unavailableMessage(response));
         return;
       }
-      if (props.mode === "new" && !response.ok && check.current?.isRejection(response.body)) return;
+      if (first && !response.ok && check.current?.isRejection(response.body)) return;
       if (!response.ok) {
         setError(typeof response.body.message === "string" ? response.body.message : "That could not be sent.");
         return;
       }
-      if (props.mode === "new") {
+      if (first) {
         setDone("Your sign-up was sent to the club. Nothing is final until the director approves it. Check your email for a private link to see the status or make a change.");
         return;
       }
@@ -100,7 +115,7 @@ export function ParentSignupForm(props: Props) {
     }
   }
 
-  if (done && props.mode === "new") return <div className="inline-notice success" role="status"><strong>{done}</strong></div>;
+  if (done && first) return <div className="inline-notice success" role="status"><strong>{done}</strong></div>;
 
   const input = (label: string, key: "childFirstName" | "childLastName" | "parentName" | "parentEmail" | "parentPhone", attributes: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
     <label>
@@ -126,7 +141,7 @@ export function ParentSignupForm(props: Props) {
           </label>
         </fieldset>
       )}
-      <fieldset className="public-manage-card form-stack" disabled={saving}>
+      {!invited && <fieldset className="public-manage-card form-stack" disabled={saving}>
         <ClubFormSectionTitle>Your child</ClubFormSectionTitle>
         {input("First name", "childFirstName")}
         {input("Last name", "childLastName")}
@@ -139,12 +154,33 @@ export function ParentSignupForm(props: Props) {
             <option value="MALE">Male</option>
           </select>
         </label>
-      </fieldset>
+      </fieldset>}
+      {invited && asksBirthDate && (
+        <fieldset className="public-manage-card form-stack" disabled={saving}>
+          <ClubFormSectionTitle>Your child</ClubFormSectionTitle>
+          <BirthDateField defaultValue={values.birthDate} label={"Birth date\u00a0*"} name="birthDate" onParsedChange={setBirthDate} required />
+        </fieldset>
+      )}
       <fieldset className="public-manage-card form-stack" disabled={saving}>
         <ClubFormSectionTitle>Parent or guardian</ClubFormSectionTitle>
         {input("Your name", "parentName", { autoComplete: "name", maxLength: 120 })}
         {input("Email", "parentEmail", { type: "email", autoComplete: "email" })}
         {input("Phone", "parentPhone", { type: "tel", autoComplete: "tel", maxLength: 40 })}
+        {invited && (
+          <>
+            <label>
+              <span>Your relationship to the child<span aria-hidden="true">{"\u00a0*"}</span></span>
+              <select required value={values.relationship ?? ""} onChange={(event) => set("relationship", event.target.value)}>
+                <option value="">Choose…</option>
+                {RELATIONSHIPS.map((option) => <option key={option} value={option}>{option}</option>)}
+              </select>
+            </label>
+            <label className={styles.confirm}>
+              <input checked={guardian} onChange={(event) => setGuardian(event.target.checked)} required type="checkbox" />
+              <span>I am this child&apos;s parent or guardian.</span>
+            </label>
+          </>
+        )}
       </fieldset>
       {props.definition.sections.filter((section) => section.fields.some((field) => isFieldVisible(field, values.answers))).map((section) => (
         <fieldset className="public-manage-card form-stack" disabled={saving} key={section.id}>
@@ -185,12 +221,12 @@ export function ParentSignupForm(props: Props) {
           })}
         </fieldset>
       )}
-      {props.mode === "new" && <HoneypotField onChange={setWebsite} value={website} />}
-      {props.mode === "new" && <SecurityCheck action="parent-signup" config={props.securityCheck} handleRef={check} />}
+      {first && <HoneypotField onChange={setWebsite} value={website} />}
+      {first && <SecurityCheck action="parent-signup" config={props.securityCheck} handleRef={check} />}
       {error && <p className="inline-notice warning" role="alert">{error}</p>}
       {done && <p className="inline-notice success" role="status">{done}</p>}
       <div className={styles.actions}>
-        <SubmitButton label={props.mode === "new" ? "Send sign-up" : "Save changes"} submitting={saving} submittingLabel={props.mode === "new" ? "Sending…" : "Saving…"} />
+        <SubmitButton label={first ? "Send sign-up" : "Save changes"} submitting={saving} submittingLabel={first ? "Sending…" : "Saving…"} />
       </div>
     </form>
   );

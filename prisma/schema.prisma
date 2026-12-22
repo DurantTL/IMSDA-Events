@@ -7555,6 +7555,7 @@ model ClubRosterMember {
   @@index([personId])
   @@index([unitId])
   parentSignups       ClubParentSubmission[]
+  parentInvitations   ClubParentInvitation[]
 }
 
 /// A unit of a club for one club year (#1690, optional feature `club-units`): a name, and a counselor, captain and scribe
@@ -14443,6 +14444,7 @@ model ClubParentIntake {
   event        Event                  @relation(fields: [eventId], references: [id], onDelete: Cascade)
   organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   submissions  ClubParentSubmission[]
+  invitations  ClubParentInvitation[]
 
   @@unique([eventId, organizationId])
   @@index([organizationId])
@@ -14454,9 +14456,53 @@ enum ClubParentSubmissionStatus {
   DECLINED
 }
 
+/// How the latest answers on a parent sign-up arrived (#485).
+enum ClubParentAnswerChannel {
+  PARENT_LINK
+  INVITATION
+  STATUS_LINK
+}
+
+enum ClubParentInvitationStatus {
+  INVITED
+  OPENED
+  COMPLETED
+  EXPIRED
+  REVOKED
+  SUPERSEDED
+}
+
+/// A director's private link for a parent to finish one roster child's part of one event (#485). The token is stored
+/// only as a hash. It creates no guardian authority: the director's approval of the answers is the check.
+model ClubParentInvitation {
+  id                 String                     @id @default(cuid())
+  intakeId           String
+  eventId            String
+  organizationId     String
+  rosterMemberId     String
+  status             ClubParentInvitationStatus @default(INVITED)
+  tokenHash          String                     @unique
+  expiresAt          DateTime
+  openedAt           DateTime?
+  completedAt        DateTime?
+  closedAt           DateTime?
+  createdByAccountId String?
+  createdByUserId    String?
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
+
+  intake       ClubParentIntake @relation(fields: [intakeId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember @relation(fields: [rosterMemberId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, organizationId])
+  @@index([intakeId])
+  @@index([rosterMemberId])
+}
+
 /// One child a parent signed up (#485). It holds no seat and is not billed: approval puts the person on the roster and
-/// the club's registration through the ordinary paths. `rosterMemberId` is set on approval (and can name the member a
-/// later completion invitation is for).
+/// the club's registration through the ordinary paths. `rosterMemberId` is set on approval, or from the start by a
+/// completion invitation (`invitationId`), which stores only what the parent supplied: no last name or gender, and a
+/// birth date only when the roster had none.
 model ClubParentSubmission {
   id                      String                     @id @default(cuid())
   intakeId                String
@@ -14467,13 +14513,22 @@ model ClubParentSubmission {
   childFirstName          String
   childLastName           String
   /// Sealed like `ClubRosterMember.sealedBirthDate`.
-  sealedBirthDate         String
-  gender                  ClubRosterGender
+  sealedBirthDate         String?
+  gender                  ClubRosterGender?
   parentName              String
   parentEmail             String
   parentPhone             String
   answers                 Json                       @default("{}")
   classOfferingIds        String[]                   @default([])
+  invitationId            String?                    @unique
+  /// Given with an invitation: the parent's relationship to the child. They tick that they are a parent or guardian.
+  relationship            String                     @default("")
+  channel                 ClubParentAnswerChannel    @default(PARENT_LINK)
+  /// The published form version the latest answers were given on, and when.
+  formVersionId           String                     @default("")
+  answersSuppliedAt       DateTime                   @default(now())
+  /// An approval put this person on the event (they were not already going), so a conference decline takes them off.
+  addedToEvent            Boolean                    @default(false)
   /// The classes the last approval put on the registration or draft.
   appliedClassOfferingIds String[]                   @default([])
   revision                Int                        @default(1)

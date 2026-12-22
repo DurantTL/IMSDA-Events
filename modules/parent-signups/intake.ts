@@ -64,6 +64,11 @@ export async function setParentIntake(organizationId: string, eventId: string, a
       data = { enabled: true, tokenHash: hashOpaqueToken(token), sealedToken: sealData(token, LINK_PURPOSE), sealedKey: sealData(newRegistrationKey(), KEY_PURPOSE), ...who };
     }
     const intake = await tx.clubParentIntake.upsert({ where, create: { eventId, organizationId, ...data }, update: data, select: { id: true } });
+    // Turning sign-up off, or replacing the link and key, stops the completion invitations too.
+    await tx.clubParentInvitation.updateMany({
+      where: { intakeId: intake.id, status: { in: ["INVITED", "OPENED"] } },
+      data: { status: "REVOKED", closedAt: new Date() },
+    });
     await writeAuditLog({
       eventId,
       ...("userId" in actor ? { actorUserId: actor.userId } : {}),

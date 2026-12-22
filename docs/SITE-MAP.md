@@ -47,6 +47,7 @@ page that replaced them.
 | `/club-made-forms/[token]` | The parent given the private link | Private link from the club | Fill in a form the club made |
 | `/parent-signup/[token]` | A parent given the link and key | Link from the club's director | Sign a child up with a club for one event |
 | `/parent-signup/status/[token]` | The parent who signed up | Private link in the email | See or change that sign-up |
+| `/parent-signup/invite/[token]` | A parent the director invited | Private link from the club's director | Finish one child's sign-up for one event |
 | `/constituency/[token]` | A church's own contact, given the private link by the conference secretary's office | Private link from the secretary's office (made on Church setup, shown once) | Name the church's regular delegates and alternates for the constituency session; shows the church's allotment and only the names that church sent |
 | `/health-records/[token]` | The person given the private link, when health records are on | Private link from the club | Fill in a Health Record |
 | `/forms/[slug]` | Anyone | A link the conference shares, or an embed | A general information form |

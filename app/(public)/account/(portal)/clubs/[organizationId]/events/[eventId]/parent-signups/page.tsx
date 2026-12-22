@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
+import { ParentInvitationPanel } from "@/components/parent-invitation-panel";
 import { ParentSignupQueue } from "@/components/parent-signup-queue";
 import { clubMayUseEvent } from "@/modules/club-registrations/event-gate";
 import { ClubRegistrationError } from "@/modules/club-registrations/repository";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
+import { getInvitationPanel } from "@/modules/parent-signups/invitations";
 import { getDirectorQueue } from "@/modules/parent-signups/review";
 
 export const metadata: Metadata = { title: "Parent sign-ups" };
@@ -22,6 +24,7 @@ export default async function ParentSignupQueuePage({ params }: { params: Promis
     throw error;
   });
   if (!queue) notFound();
+  const invitations = await getInvitationPanel(organizationId, eventId);
 
   return (
     <section className="public-manage-card">
@@ -29,6 +32,7 @@ export default async function ParentSignupQueuePage({ params }: { params: Promis
       <h2>Parent sign-ups</h2>
       <p className="field-help">Approving adds the child to your roster and to this event&apos;s registration.</p>
       <ParentSignupQueue eventId={eventId} items={queue.items} mode="director" multipleTeams={queue.multipleTeams} organizationId={organizationId} teams={queue.teams} />
+      <ParentInvitationPanel eventId={eventId} organizationId={organizationId} panel={invitations} />
     </section>
   );
 }

@@ -86,6 +86,27 @@ export function sameChoices(a: readonly string[], b: readonly string[]) {
   return a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
 }
 
+/** A blank answer never replaces what is on file (#485): empty, unticked and missing answers are left out. */
+export function withoutBlanks(answers: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(answers).filter(([, value]) => comparableAnswer(value) !== ""));
+}
+
+/** The session a class takes up: an all-sessions class takes up every one. */
+export function classSessionKey(offering: { id: string; span: string; sessionId: string | null }) {
+  return offering.span === "ALL_SESSIONS" ? "ALL" : offering.sessionId ?? offering.id;
+}
+
+/**
+ * The classes a person should have after a parent's choices: a session the parent left blank keeps what is there, unless
+ * that class came from this same sign-up (`applied`), so the parent can take back their own choice.
+ */
+export function mergeClassChoices(chosen: readonly string[], current: readonly string[], applied: readonly string[], sessionKeyOf: (id: string) => string) {
+  const taken = new Set(chosen.map(sessionKeyOf));
+  const kept = current.filter((id) => !chosen.includes(id) && !applied.includes(id)
+    && !taken.has("ALL") && !taken.has(sessionKeyOf(id)) && !(sessionKeyOf(id) === "ALL" && taken.size > 0));
+  return [...chosen, ...kept];
+}
+
 export type SubmissionKind = "NEW" | "UPDATE" | "VERIFICATION";
 export type SubmissionDifference = { label: string; current: string; proposed: string };
 
@@ -125,14 +146,14 @@ export function classifySubmission(input: DiffInput): { kind: SubmissionKind; di
   if (!sameName(member.firstName, proposed.firstName)) compare("First name", member.firstName, proposed.firstName);
   if (!sameName(member.lastName, proposed.lastName)) compare("Last name", member.lastName, proposed.lastName);
   if (member.birthDate !== proposed.birthDate) compare("Birth date", member.birthDate ?? "", proposed.birthDate);
-  if (member.gender !== proposed.gender) compare("Gender", member.gender ?? "", proposed.gender);
+  if ((member.gender ?? "") !== proposed.gender) compare("Gender", member.gender ?? "", proposed.gender);
   if (registered) {
     for (const field of input.fields) {
-      if (!(field.key in proposed.answers)) continue;
+      if (comparableAnswer(proposed.answers[field.key]) === "") continue;
       if (comparableAnswer(registered.answers[field.key]) === comparableAnswer(proposed.answers[field.key])) continue;
       differences.push({ label: field.label, current: shown(registered.answers[field.key]), proposed: shown(proposed.answers[field.key]) });
     }
-    if (proposed.classOfferingIds.length > 0 && !sameChoices(proposed.classOfferingIds, registered.classOfferingIds)) {
+    if (!sameChoices(proposed.classOfferingIds, registered.classOfferingIds)) {
       const names = (ids: string[]) => ids.map((id) => input.classNames.get(id) ?? "A class").join(", ") || "None";
       differences.push({ label: "Classes", current: names(registered.classOfferingIds), proposed: names(proposed.classOfferingIds) });
     }
@@ -152,6 +173,25 @@ export const parentContactSchema = z.object({
     return z.NEVER;
   }),
 });
+
+export const RELATIONSHIPS = ["Mother", "Father", "Grandparent", "Legal guardian", "Other guardian"] as const;
+
+const invitationShape = {
+  /** Asked only when the roster has no birth date. */
+  birthDate: z.string().trim().max(10).default(""),
+  answers: z.record(z.string().max(60), z.unknown()).default({}),
+  classOfferingIds: z.array(z.string().min(1).max(64)).max(6).default([]),
+  relationship: z.enum(RELATIONSHIPS, "Choose your relationship to the child."),
+  guardian: z.literal(true, "Tick that you are the child's parent or guardian."),
+  ...parentContactSchema.shape,
+};
+
+/** Not strict: any child, event or club identifier a caller adds is dropped, because the link alone says who. */
+export const invitationSubmissionSchema = z.object({ ...invitationShape, website: honeypotFieldSchema });
+
+export const invitationEditSchema = z.object({ revision: z.number().int().min(1), ...invitationShape });
+
+export const invitationCreateSchema = z.object({ rosterMemberId: z.string().min(1).max(64) }).strict();
 
 const childShape = {
   childFirstName: nameSchema("first name"),

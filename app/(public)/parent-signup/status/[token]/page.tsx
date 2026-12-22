@@ -71,7 +71,9 @@ export default async function ParentSignupStatusPage({ params }: { params: Promi
           <ParentSignupForm
             classes={view.classes}
             definition={view.definition}
+            invited={view.invited}
             mode="edit"
+            needsBirthDate={view.needsBirthDate}
             revision={view.values.revision}
             token={token}
             values={{ ...view.values }}

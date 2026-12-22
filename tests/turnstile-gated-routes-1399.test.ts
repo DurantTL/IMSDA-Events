@@ -21,6 +21,7 @@ const routes: Array<[string, string, "email-code" | "public-form"]> = [
   ["app/api/public/registration-recovery/route.ts", "registrationRecovery", "public-form"],
   ["app/api/public/information-forms/route.ts", "informationForm", "public-form"],
   ["app/api/public/parent-signups/[token]/route.ts", "parentSignup", "public-form"],
+  ["app/api/public/parent-signups/invite/[token]/route.ts", "parentSignup", "public-form"],
   ["app/api/support/problem-reports/route.ts", "problemReport", "public-form"],
 ];
 
@@ -47,6 +48,7 @@ describe("gated routes", () => {
     ["app/api/public/club-applications/route.ts", /newClubApplicationInputSchema\.parse\(/, ["modules/club-applications/domain.ts"]],
     ["app/api/public/club-form-applications/[templateKey]/route.ts", /openApplicationSubmitSchema\.parse\(/, ["modules/club-forms/open-applications-domain.ts"]],
     ["app/api/public/parent-signups/[token]/route.ts", /parentSubmissionSchema\.parse\(/, ["modules/parent-signups/domain.ts"]],
+    ["app/api/public/parent-signups/invite/[token]/route.ts", /invitationSubmissionSchema\.parse\(/, ["modules/parent-signups/domain.ts"]],
     ["app/api/public/information-forms/route.ts", /bodySchema\.safeParse\(/, ["app/api/public/information-forms/route.ts"]],
     ["app/api/public/registration-recovery/route.ts", /requestSchema\.parse\(/, ["app/api/public/registration-recovery/route.ts"]],
     ["app/api/support/problem-reports/route.ts", /problemReportInputSchema\.parse\(/, ["modules/support/problem-report-domain.ts"]],

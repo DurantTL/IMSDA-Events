@@ -566,7 +566,8 @@ export async function eraseRosterRow(tx: Prisma.TransactionClient, memberId: str
     where: { status: "OPEN", ...(samePerson ? { OR: [sameRow, samePerson] } : sameRow) },
     data: { status: "REVOKED", revokedAt: now, tokenHash: null },
   });
-  // A parent's sign-up about this person (#485), with its private status link, goes with them.
+  // A parent's sign-up or completion invitation about this person (#485), with its private links, goes with them.
+  await tx.clubParentInvitation.deleteMany({ where: samePerson ? { OR: [sameRow, samePerson] } : sameRow });
   await tx.clubParentSubmission.deleteMany({ where: samePerson ? { OR: [sameRow, samePerson] } : sameRow });
   // The person leaves any unit and any counselor, captain or scribe label (#1690).
   await tx.clubUnit.updateMany({ where: { counselorMemberId: memberId }, data: { counselorMemberId: null } });

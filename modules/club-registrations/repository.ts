@@ -169,14 +169,14 @@ export async function publishedClubForm(eventId: string) {
         where: { status: RegistrationFormStatus.PUBLISHED },
         orderBy: { versionNumber: "desc" },
         take: 1,
-        select: { definition: true },
+        select: { id: true, definition: true },
       },
     },
   });
   const version = form?.versions[0];
   if (!form || !version) return null;
   const picked = pickClubPortalForm([{ id: form.id, slug: form.slug, createdAt: form.createdAt, definition: version.definition }]);
-  return picked ? { slug: picked.form.slug, definition: picked.definition } : null;
+  return picked ? { slug: picked.form.slug, versionId: version.id, definition: picked.definition } : null;
 }
 
 export const clubEventSelect = {

@@ -9,13 +9,16 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { sanitizeClubFormAnswers, validateClubFormAnswers } from "@/modules/club-forms/domain";
 import { clubLocationSelect, clubPhase, ClubRegistrationError, publishedClubForm, recordFromJson, requireClubEventForClub } from "@/modules/club-registrations/repository";
 import { openBirthDate, sealBirthDate } from "@/modules/club-rosters/birth-dates";
-import { birthDateProblem, calendarDateOf } from "@/modules/club-rosters/domain";
+import { birthDateProblem, calendarDateOf, clubYearFor } from "@/modules/club-rosters/domain";
 import { getTeamSettings } from "@/modules/club-teams/settings-repository";
 import { hasEventEnded } from "@/modules/events/lifecycle";
 import { getRegistrationHonorsCatalog } from "@/modules/honors/enrollment-repository";
 import { applyContactAnswers } from "@/modules/parent-signups/apply";
 import {
+  classSessionKey,
   comparableAnswer,
+  invitationEditSchema,
+  invitationSubmissionSchema,
   isContactField,
   normalizeRegistrationKey,
   parentEditSchema,
@@ -61,7 +64,7 @@ async function eventContext(organizationId: string, eventId: string, now: Date) 
     classes = catalog.offerings.map((offering) => ({
       id: offering.id,
       label: [offering.honorName, offering.sessionName, offering.siteName].filter(Boolean).join(" · "),
-      sessionKey: offering.span === "ALL_SESSIONS" ? "ALL" : offering.sessionId ?? offering.id,
+      sessionKey: classSessionKey(offering),
       full: offering.seatsTaken >= offering.capacity,
     }));
   }
@@ -69,6 +72,7 @@ async function eventContext(organizationId: string, eventId: string, now: Date) 
     event,
     clubName: organization.name,
     definition: form.definition,
+    formVersionId: form.versionId,
     classes,
     ended: hasEventEnded(event, now),
     closed: hasEventEnded(event, now) || clubPhase(event, locations, null, now) === "CLOSED",
@@ -145,10 +149,10 @@ export async function submitParentSignup(token: string, raw: unknown, now = new 
   const classOfferingIds = checkedClasses(context, input.classOfferingIds);
 
   const existing = await getPrisma().clubParentSubmission.findMany({
-    where: { intakeId: intake.id, parentEmail: input.parentEmail, childFirstName: { equals: input.childFirstName, mode: "insensitive" }, childLastName: { equals: input.childLastName, mode: "insensitive" }, status: { not: "DECLINED" } },
+    where: { intakeId: intake.id, invitationId: null, parentEmail: input.parentEmail, childFirstName: { equals: input.childFirstName, mode: "insensitive" }, childLastName: { equals: input.childLastName, mode: "insensitive" }, status: { not: "DECLINED" } },
     select: { sealedBirthDate: true },
   });
-  if (existing.some((row) => openBirthDate(row.sealedBirthDate) === birthDate)) return { ok: true };
+  if (existing.some((row) => row.sealedBirthDate && openBirthDate(row.sealedBirthDate) === birthDate)) return { ok: true };
   if (await getPrisma().clubParentSubmission.count({ where: { intakeId: intake.id, status: "PENDING" } }) >= MAX_WAITING) {
     throw new ParentSignupError("NOT_POSSIBLE", "This club can't take more sign-ups right now. Contact your club's director.");
   }
@@ -170,6 +174,8 @@ export async function submitParentSignup(token: string, raw: unknown, now = new 
         parentPhone: input.parentPhone,
         answers: answers as Prisma.InputJsonValue,
         classOfferingIds,
+        formVersionId: context.formVersionId,
+        answersSuppliedAt: now,
       },
     });
     const queued = await queueParentReceivedEmail(tx, { submissionId: id, email: input.parentEmail, name: input.parentName, clubName: context.clubName, eventName: context.event.name });
@@ -181,7 +187,104 @@ export async function submitParentSignup(token: string, raw: unknown, now = new 
       entityType: "ClubParentSubmission",
       entityId: id,
       summary: "A parent sent a sign-up to a club's queue.",
-      metadata: { organizationId: intake.organizationId },
+      metadata: { organizationId: intake.organizationId, channel: "PARENT_LINK", formVersionId: context.formVersionId },
+    }, tx);
+    return queued;
+  });
+  await deliverParentEmails([messageId]);
+  return { ok: true };
+}
+
+/**
+ * A completion invitation that can still be used. Unknown, old, used, revoked, replaced and expired links, a sign-up
+ * that was turned off and a child who left the roster all answer the same way.
+ */
+async function findInvitation(token: string, now: Date) {
+  if (!TOKEN_PATTERN.test(token)) throw unavailable();
+  const invitation = await getPrisma().clubParentInvitation.findUnique({
+    where: { tokenHash: hashOpaqueToken(token) },
+    include: {
+      intake: { select: { enabled: true } },
+      rosterMember: { select: { status: true, clubYear: true, sealedBirthDate: true, person: { select: { firstName: true } } } },
+    },
+  });
+  if (!invitation || (invitation.status !== "INVITED" && invitation.status !== "OPENED")) throw unavailable();
+  if (invitation.expiresAt <= now) {
+    await getPrisma().clubParentInvitation.updateMany({ where: { id: invitation.id, status: invitation.status }, data: { status: "EXPIRED", closedAt: now } });
+    throw unavailable();
+  }
+  const { rosterMember } = invitation;
+  if (!invitation.intake.enabled || rosterMember.status !== "ACTIVE" || !rosterMember.person) throw unavailable();
+  const context = await eventContext(invitation.organizationId, invitation.eventId, now);
+  if (context.closed || rosterMember.clubYear !== clubYearFor(context.event.startsAt)) throw unavailable();
+  return {
+    invitation,
+    context,
+    childFirstName: rosterMember.person.firstName,
+    needsBirthDate: rosterMember.sealedBirthDate === null,
+  };
+}
+
+/** What the invited parent sees: the child's first name, the questions and the classes. Nothing else from the club. */
+export async function resolveParentInvitation(token: string, now = new Date()) {
+  const { invitation, context, childFirstName, needsBirthDate } = await findInvitation(token, now);
+  await getPrisma().clubParentInvitation.updateMany({ where: { id: invitation.id, status: "INVITED" }, data: { status: "OPENED", openedAt: now } });
+  return {
+    eventName: context.event.name,
+    childFirstName,
+    needsBirthDate,
+    definition: { sections: parentFormDefinition(context.definition).sections },
+    classes: context.classes,
+  };
+}
+
+/** The invited parent's answers, into the director's queue. The link says which child and event; nothing sent can. */
+export async function submitParentInvitation(token: string, raw: unknown, now = new Date()) {
+  const input = invitationSubmissionSchema.parse(raw);
+  const { invitation, context, childFirstName, needsBirthDate } = await findInvitation(token, now);
+  const birthDate = needsBirthDate ? checkedBirthDate(input.birthDate, now) : null;
+  const answers = checkedAnswers(context, input.answers);
+  const classOfferingIds = checkedClasses(context, input.classOfferingIds);
+
+  const id = randomUUID();
+  const messageId = await getPrisma().$transaction(async (tx) => {
+    // One use: a second send, or a revoke at the same moment, finds nothing to claim.
+    const claimed = await tx.clubParentInvitation.updateMany({
+      where: { id: invitation.id, status: { in: ["INVITED", "OPENED"] }, expiresAt: { gt: now }, intake: { enabled: true } },
+      data: { status: "COMPLETED", completedAt: now },
+    });
+    if (claimed.count !== 1) throw unavailable();
+    await tx.clubParentSubmission.create({
+      data: {
+        id,
+        intakeId: invitation.intakeId,
+        eventId: invitation.eventId,
+        organizationId: invitation.organizationId,
+        rosterMemberId: invitation.rosterMemberId,
+        invitationId: invitation.id,
+        channel: "INVITATION",
+        childFirstName,
+        childLastName: "",
+        sealedBirthDate: birthDate ? sealBirthDate(birthDate) : null,
+        parentName: input.parentName,
+        parentEmail: input.parentEmail,
+        parentPhone: input.parentPhone,
+        relationship: input.relationship,
+        answers: answers as Prisma.InputJsonValue,
+        classOfferingIds,
+        formVersionId: context.formVersionId,
+        answersSuppliedAt: now,
+      },
+    });
+    const queued = await queueParentReceivedEmail(tx, { submissionId: id, email: input.parentEmail, name: input.parentName, clubName: context.clubName, eventName: context.event.name });
+    if (queued) await tx.clubParentSubmission.update({ where: { id }, data: { statusMessageId: queued } });
+    await writeAuditLog({
+      eventId: invitation.eventId,
+      action: "PARENT_SIGNUP_SUBMITTED",
+      entityType: "ClubParentSubmission",
+      entityId: id,
+      summary: "An invited parent sent answers to a club's queue.",
+      metadata: { organizationId: invitation.organizationId, channel: "INVITATION", formVersionId: context.formVersionId, invitationId: invitation.id },
     }, tx);
     return queued;
   });
@@ -206,14 +309,18 @@ export async function resolveParentStatus(statusToken: string, now = new Date())
     status: submission.status,
     approvedBefore: submission.firstApprovedAt !== null,
     declineReason: submission.staffOverrideReason ? "" : submission.declineReason,
+    // Sent through an invitation: the page asks only what the invitation did.
+    invited: submission.invitationId !== null,
+    needsBirthDate: submission.invitationId !== null && submission.sealedBirthDate !== null,
     definition: parentFormDefinition(context.definition),
     classes: context.classes,
     values: {
       revision: submission.revision,
       childFirstName: submission.childFirstName,
       childLastName: submission.childLastName,
-      birthDate: openBirthDate(submission.sealedBirthDate),
-      gender: submission.gender,
+      birthDate: submission.sealedBirthDate ? openBirthDate(submission.sealedBirthDate) : "",
+      gender: submission.gender ?? "",
+      ...(submission.invitationId ? { relationship: submission.relationship } : {}),
       parentName: submission.parentName,
       parentEmail: submission.parentEmail,
       parentPhone: submission.parentPhone,
@@ -231,12 +338,17 @@ export type ParentStatusView = Awaited<ReturnType<typeof resolveParentStatus>>;
  * answers apply at once.
  */
 export async function editParentSignup(statusToken: string, raw: unknown, now = new Date()) {
-  const input = parentEditSchema.parse(raw);
   const submission = await findSubmission(statusToken);
+  const invited = submission.invitationId !== null;
+  const before = { birthDate: submission.sealedBirthDate ? openBirthDate(submission.sealedBirthDate) : "" };
+  const input = invited
+    ? { ...invitationEditSchema.parse(raw), childFirstName: submission.childFirstName, childLastName: submission.childLastName, gender: submission.gender }
+    : { ...parentEditSchema.parse(raw), relationship: submission.relationship };
   const context = await eventContext(submission.organizationId, submission.eventId, now);
   if (context.ended) throw new ParentSignupError("NOT_POSSIBLE", "This event has ended, so the sign-up can no longer be changed.");
   if (input.revision !== submission.revision) throw new ParentSignupError("STALE", "This sign-up changed since you opened it. Reload the page.");
-  const birthDate = checkedBirthDate(input.birthDate, now);
+  // An invited parent changes a birth date only if they were the one asked for it.
+  const birthDate = invited && !before.birthDate ? "" : checkedBirthDate(input.birthDate, now);
   const answers = checkedAnswers(context, input.answers);
   const classOfferingIds = checkedClasses(context, input.classOfferingIds, submission.classOfferingIds);
 
@@ -245,7 +357,7 @@ export async function editParentSignup(statusToken: string, raw: unknown, now = 
   const contactChanges: Record<string, unknown> = {};
   let major = input.childFirstName !== submission.childFirstName
     || input.childLastName !== submission.childLastName
-    || birthDate !== openBirthDate(submission.sealedBirthDate)
+    || birthDate !== before.birthDate
     || input.gender !== submission.gender
     || !sameChoices(classOfferingIds, submission.classOfferingIds);
   for (const field of fields) {
@@ -254,17 +366,20 @@ export async function editParentSignup(statusToken: string, raw: unknown, now = 
     else major = true;
   }
 
-  const contact = { parentName: input.parentName, parentEmail: input.parentEmail, parentPhone: input.parentPhone };
+  const contact = { parentName: input.parentName, parentEmail: input.parentEmail, parentPhone: input.parentPhone, relationship: input.relationship };
   const updated = await getPrisma().$transaction(async (tx) => {
     const result = await tx.clubParentSubmission.updateMany({
       where: { id: submission.id, revision: submission.revision },
       data: {
         ...contact,
         answers: answers as Prisma.InputJsonValue,
+        channel: "STATUS_LINK",
+        formVersionId: context.formVersionId,
+        answersSuppliedAt: now,
         ...(major ? {
           childFirstName: input.childFirstName,
           childLastName: input.childLastName,
-          sealedBirthDate: sealBirthDate(birthDate),
+          sealedBirthDate: birthDate ? sealBirthDate(birthDate) : null,
           gender: input.gender,
           classOfferingIds,
           status: "PENDING" as const,
@@ -280,7 +395,7 @@ export async function editParentSignup(statusToken: string, raw: unknown, now = 
         entityType: "ClubParentSubmission",
         entityId: submission.id,
         summary: major ? "A parent changed a sign-up; it needs the director's approval." : "A parent changed contact details on a sign-up.",
-        metadata: { organizationId: submission.organizationId },
+        metadata: { organizationId: submission.organizationId, channel: "STATUS_LINK", formVersionId: context.formVersionId },
       }, tx);
     }
     return result.count;
