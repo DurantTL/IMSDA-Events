@@ -16,6 +16,7 @@ import { sendDueHonorWatchSummaries } from "@/modules/honors/watch-emails";
 import { sendDueMonthlyRecordReminders } from "@/modules/club-reports/monthly-reminders";
 import { sendDueClubDraftReminders } from "@/modules/club-registrations/draft-reminders";
 import { sendDueClubCalendarReminders } from "@/modules/club-calendar/reminders";
+import { sendDueClubPaymentPlanEmails } from "@/modules/club-payments/plan-emails";
 import { deleteExpiredClubLedgerReceipts } from "@/modules/club-ledger/receipts";
 import { runHealthAnswerRetentionDryRun, runHealthSnapshotSweep, sealedCopiesEnabled } from "@/modules/health-records/snapshot-hooks";
 import { expireStalePendingTeams } from "@/modules/general-link-registrations/repository";
@@ -40,6 +41,7 @@ import {
   MONTHLY_RECORD_REMINDERS_JOB,
   CLUB_DRAFT_REMINDERS_JOB,
   CLUB_CALENDAR_REMINDERS_JOB,
+  CLUB_PAYMENT_PLAN_EMAILS_JOB,
   PAY_ON_SQUARE_LINK_SWEEP_JOB,
   CLUB_PAYMENT_TOKEN_RENEWAL_JOB,
   RETENTION_CLEANUP_JOB,
@@ -359,6 +361,27 @@ async function postHandler(request: Request) {
           }
         : undefined,
     );
+    // Club payment plans (#2289): from 8 a.m. Central, emails each due part's pay link once, and one reminder 7 days later
+    // for a part still unpaid. Each send is claimed on the charge with the email, so running it on every sweep is safe. Its
+    // failure must not make a successful sweep look failed.
+    const clubPaymentPlanEmails = await sendDueClubPaymentPlanEmails().catch((error) => {
+      logError("The club payment plan email step failed after a successful outbox sweep", error);
+      return null;
+    });
+    await recordStep(
+      CLUB_PAYMENT_PLAN_EMAILS_JOB,
+      "club payment plan email",
+      clubPaymentPlanEmails !== null && clubPaymentPlanEmails.failed === 0,
+      clubPaymentPlanEmails
+        ? {
+            status: clubPaymentPlanEmails.status,
+            dueSent: clubPaymentPlanEmails.dueSent,
+            reminded: clubPaymentPlanEmails.reminded,
+            failed: clubPaymentPlanEmails.failed,
+            delivered: clubPaymentPlanEmails.delivered,
+          }
+        : undefined,
+    );
     // Sealed health copies (#924): the event-start copies that are due, and the daily deletion of copies whose
     // keep-until date has passed (never one under a legal hold). A no-op with HEALTH_RECORDS_ENABLED off, safe on
     // every sweep, and it reports counts only. Its failure must not make a successful sweep look failed.
@@ -482,6 +505,7 @@ async function postHandler(request: Request) {
       monthlyRecordReminders,
       clubDraftReminders,
       clubCalendarReminders,
+      clubPaymentPlanEmails,
       healthSnapshots,
       healthAnswerRetention,
       clubLedgerReceipts,

@@ -7,8 +7,9 @@ type RouteContext = { params: Promise<{ token: string; assetId: string }> };
 
 /**
  * A file or picture on an event page preview (#1514), reached only through a working preview link. It serves a file the
- * event's own sections use, published or not, and nothing else. The same plain answer for every miss: a wrong or ended
- * link, another event's file, or a file no section uses.
+ * event's own sections use, published or not, or the logo or header photo of the event's published registration look,
+ * which the event website draws (#2288), and nothing else. The same plain answer for every miss: a wrong or ended link,
+ * another event's file, or a file neither uses.
  */
 async function getHandler(request: Request, context: RouteContext) {
   try {

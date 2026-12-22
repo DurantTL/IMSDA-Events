@@ -4,6 +4,7 @@ import { fieldPriceWindows, registrationFormDefinitionSchema } from "@/modules/f
 import { isEventMessageTemplateKey, validateMessageTemplate } from "@/modules/communications/templates";
 import { calendarDateSchema, eventNameSchema, eventSlugSchema } from "@/modules/events/schemas";
 import { carriedLookNotes, type SourceRegistrationLook } from "@/modules/registration-themes/carry";
+import type { EventWebsiteMenuItem } from "@/modules/events/website";
 import { mealPriceCount, type MealDefinitions } from "@/modules/meals/clone-domain";
 import { isEventModuleKey, MODULE_KEYS_NOT_CLONED, type EventModuleKey } from "@/modules/event-modules/catalog";
 import type { CreationFlagKey } from "@/modules/event-features/creation";
@@ -63,7 +64,7 @@ export const cloneDomainLabels: Record<CloneDomainKey, { label: string; descript
   },
   contentSections: {
     label: "Public page content",
-    description: "Content sections and their web links, copied unpublished.",
+    description: "Content sections and their web links, copied unpublished, with the event website setting and menu.",
   },
   registrationForms: {
     label: "Registration forms",
@@ -190,6 +191,8 @@ export type SourceConfiguration = {
      */
     teamSettings?: { allowMultipleTeams: boolean; minTeamMembers: number | null; maxTeamMembers: number | null; maxAlternates: number; maxMemberAge: number | null; booksLine: string } | null;
   };
+  /** The event website switch and menu (#2288), carried with the content sections. */
+  website?: { isEnabled: boolean; menu: EventWebsiteMenuItem[] } | null;
   contentSections: Array<{
     kind: "RICH_TEXT" | "RESOURCE_LINKS" | "NOTICE" | "STEPS" | "CHECKLIST";
     title: string;
@@ -522,6 +525,20 @@ export function sanitizeSourceForClone(
     }),
   }));
 
+  const website = config.website
+    ? {
+      isEnabled: config.website.isEnabled,
+      menu: config.website.menu.flatMap((item) => {
+        const label = text("contentSections", `Event website menu item "${item.label}"`, item.label).trim();
+        if (!label) return [];
+        // A heading the copy leaves behind has nothing to link to.
+        if (item.type === "SECTION" && !contentSections.some((section) => section.title === item.value && !isEmptyAfterClone(section))) return [];
+        if (item.type === "URL" && url("contentSections", `Event website menu item "${item.label}"`, item.value) === null) return [];
+        return [{ ...item, label }];
+      }),
+    }
+    : null;
+
   const registrationForms = config.registrationForms.map((form) => {
     const definition = parseFormDefinition(form.definition);
     if (!definition) return form;
@@ -560,7 +577,7 @@ export function sanitizeSourceForClone(
     requirementNote: text("honors", `Class ${offering.honorName} requirement`, offering.requirementNote ?? "").trim(),
   }));
 
-  return { config: { ...config, eventDetails, contentSections, registrationForms, messageTemplates, honorOfferings }, findings };
+  return { config: { ...config, eventDetails, contentSections, website, registrationForms, messageTemplates, honorOfferings }, findings };
 }
 
 // ---------------------------------------------------------------------------
