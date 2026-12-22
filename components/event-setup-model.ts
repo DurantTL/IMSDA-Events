@@ -23,7 +23,7 @@ type SetupEntry = { key: string };
 const groupDefs: ReadonlyArray<{ title: string; entries: readonly SetupEntry[] }> = [
   { title: "Basics", entries: [{ key: "event-settings" }, { key: "event-features" }, { key: "emergency-plans" }, { key: "event-content" }] },
   { title: "Registration", entries: [{ key: "registration-builder" }, { key: "attendee-configuration" }, { key: "tags" }, { key: "information-forms" }] },
-  { title: "Program", entries: [{ key: "honors" }, { key: "program-assignments" }, { key: "meals" }] },
+  { title: "Program", entries: [{ key: "honors" }, { key: "program-assignments" }, { key: "meals" }, { key: "online-sessions" }] },
   { title: "Lodging and items", entries: [{ key: "lodging" }, { key: "lodging-assignments" }, { key: "lodging-requests" }, { key: "issued-assets" }] },
   { title: "Sales", entries: [{ key: "merchandise" }, { key: "promo-codes" }] },
   { title: "People", entries: [{ key: "staff" }, { key: "event-health" }] },
