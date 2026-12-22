@@ -51,3 +51,22 @@
   padding: 10px 0;
   cursor: pointer;
 }
+
+.choice {
+  display: grid;
+  gap: 8px;
+}
+
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.suggestions button {
+  min-height: 44px;
+}
+
+.note {
+  display: block;
+}

@@ -43,6 +43,7 @@ async function postHandler(request: Request, context: RouteContext) {
       memberId: row.memberId,
       firstName: row.firstName,
       lastName: row.lastName,
+      classLevel: row.classLevel,
       honors: row.honors.map((honor) => ({ honorId: honor.honorId, status: honor.status })),
     }));
     return Response.json(

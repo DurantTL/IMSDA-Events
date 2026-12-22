@@ -30,7 +30,7 @@ describe("honors spreadsheet preview", () => {
     ]);
     expect(result.honors.map((honor) => honor.honorId)).toEqual(["birds", "knots"]);
     expect(result.people.map((person) => person.memberId)).toEqual(["m1", "m2"]);
-    expect(summarizeHonorsGrid(result, nothing, roster)).toEqual({ newRecords: 1, alreadyCompleted: 1, inProgress: 1, notIncluded: 0, totalMarks: 3 });
+    expect(summarizeHonorsGrid(result, nothing, roster)).toEqual({ newRecords: 1, alreadyCompleted: 1, inProgress: 1, notIncluded: 0, duplicates: 0, totalMarks: 3 });
   });
 
   it("reads honors down the side and names across the top", () => {
@@ -72,6 +72,45 @@ describe("honors spreadsheet preview", () => {
     expect(result.people).toHaveLength(1);
     expect(result.people[0]!.honorKeys).toEqual(["birds", "knot tying"]);
     expect(result.sheets.map((sheet) => sheet.read)).toEqual([true, true, false]);
+  });
+
+  it("keeps two rows with one name apart and matches neither", () => {
+    const result = preview([["Name", "Birds", "Knot Tying"], ["Sam Sample", "X", ""], ["Sample, Sam", "", "X"]]);
+    expect(result.people).toHaveLength(2);
+    expect(result.people.map((person) => [person.memberId, person.repeated, person.suggestions])).toEqual([[null, true, ["m1"]], [null, true, ["m1"]]]);
+    expect(summarizeHonorsGrid(result, nothing, roster)).toMatchObject({ notIncluded: 2, newRecords: 0 });
+  });
+
+  it("counts two names pointed at one member once, and says so", () => {
+    const result = preview([["Name", "Knot Tying"], ["Jordan Example", "X"], ["J Example", "X"]]);
+    expect(summarizeHonorsGrid(result, { people: { "j example": "m3" }, honors: {} }, roster)).toMatchObject({ newRecords: 1, duplicates: 1, totalMarks: 2 });
+  });
+
+  it("works out honors down the side when only one name matches exactly", () => {
+    const result = preview([["Honor", "Sam Sample", "Jordan Example"], ["Knots", "X", ""], ["Birds", "", "X"], ["Camping", "X", "X"]]);
+    expect(result.people.map((person) => person.memberId)).toEqual(["m1", "m3"]);
+    expect(result.honors.map((honor) => honor.label)).toEqual(["Knots", "Birds", "Camping"]);
+    // The same grid with no corner word: the roster names settle it.
+    expect(preview([["", "Sam Sample", "Jordan Example"], ["Knots", "X", ""], ["Birds", "", "X"]]).people.map((person) => person.memberId)).toEqual(["m1", "m3"]);
+  });
+
+  it("asks rather than guesses when nothing shows which way the sheet runs", () => {
+    expect(() => preview([["", "Birds"], ["Knot Tying", "X"]])).toThrow(/which way/);
+  });
+
+  it("skips rows with no marks and a numbering column", () => {
+    const result = preview([["#", "Pathfinder names", "Birds"], ["", "Friend", ""], ["1", "Jordan Example", "X"]]);
+    expect(result.people).toHaveLength(1);
+    expect(result.people[0]!.memberId).toBe("m3");
+  });
+
+  it("stays quick with many long, unmatched titles", () => {
+    const catalog = Array.from({ length: 900 }, (_, index) => ({ id: `h${index}`, code: `C${index}`, name: `Synthetic Wilderness Skill Number ${index}` }));
+    const header = ["Name", "Synthetic Wilderness Skill Number 1", ...Array.from({ length: 60 }, (_, index) => `${"abcdefgh ".repeat(20)}${index}`)];
+    const started = performance.now();
+    const result = buildHonorsGridPreview([{ name: "Sheet 1", matrix: [header, ["Sam Sample", ...header.slice(1).map(() => "X")]] }], catalog, roster);
+    expect(result.honors).toHaveLength(61);
+    expect(performance.now() - started).toBeLessThan(3_000);
   });
 
   it("refuses a file with no grid", () => {
@@ -126,6 +165,20 @@ describe("reading an honors spreadsheet file", () => {
 
   it("reads a CSV", () => {
     expect(readHonorsGridFile(new TextEncoder().encode("﻿Name,Birds\nSam Sample,X\n"))[0]!.matrix).toEqual([["Name", "Birds"], ["Sam Sample", "X"]]);
+  });
+
+  it("refuses a grid too large to work through, and cuts very long cells", () => {
+    const csv = (text: string) => readHonorsGridFile(new TextEncoder().encode(text));
+    expect(() => csv(`${"a,".repeat(400)}b\n`)).toThrow(/too big/);
+    expect(() => csv("a\n".repeat(2_001))).toThrow(/too big/);
+    expect(() => csv(`${"a,".repeat(299)}b\n${"c\n".repeat(400)}`)).toThrow(/too big/);
+    expect(csv(`Name,${"n".repeat(5_000)}\n`)[0]!.matrix[0]![1]).toHaveLength(200);
+  });
+
+  it("refuses a workbook with too many tabs", () => {
+    const files: Record<string, string> = { "xl/workbook.xml": "<workbook/>" };
+    for (let index = 1; index <= 31; index += 1) files[`xl/worksheets/sheet${index}.xml`] = "<worksheet/>";
+    expect(() => readHonorsGridFile(zip(files))).toThrow(/more than 30 tabs/);
   });
 
   it("refuses empty, oversized and unreadable files", () => {

@@ -6,6 +6,7 @@ import styles from "@/components/club-honors-grid-preview.module.css";
 import { HonorCombobox, type HonorComboboxOption } from "@/components/honor-combobox";
 import { SubmitButton } from "@/components/submit-button";
 import { formatPersonName } from "@/lib/person-name";
+import { clubClassLevelLabels } from "@/modules/club-rosters/domain";
 import { summarizeHonorsGrid, type GridPreview, type GridRosterMember } from "@/modules/honors/grid-import-domain";
 
 type Result = { preview: GridPreview; members: GridRosterMember[] };
@@ -29,7 +30,20 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
     () => [...(result?.members ?? [])].sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName)),
     [result],
   );
-  const memberNames = useMemo(() => new Map(members.map((member) => [member.memberId, formatPersonName(member)])), [members]);
+  const memberNames = useMemo(() => {
+    // Two roster members with one name are told apart by class, then by number.
+    const labels = members.map((member) => {
+      const level = member.classLevel ? clubClassLevelLabels[member.classLevel as keyof typeof clubClassLevelLabels] : "";
+      return { id: member.memberId, label: level ? `${formatPersonName(member)} (${level})` : formatPersonName(member) };
+    });
+    const seen = new Map<string, number>();
+    return new Map(labels.map(({ id, label }) => {
+      const total = labels.filter((other) => other.label === label).length;
+      const number = (seen.get(label) ?? 0) + 1;
+      seen.set(label, number);
+      return [id, total > 1 ? `${label}, roster entry ${number} of ${total}` : label];
+    }));
+  }, [members]);
   const summary = result
     ? summarizeHonorsGrid(result.preview, { people: personChoices, honors: honorChoices }, result.members)
     : null;
@@ -59,6 +73,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
     }
   }
 
+  const honorLabels = new Map(result?.preview.honors.map((honor) => [honor.key, honor.label]));
   const unmatchedHonors = result?.preview.honors.filter((honor) => !honor.honorId) ?? [];
   const unmatchedPeople = result?.preview.people.filter((person) => !person.memberId) ?? [];
   const matchedHonors = result?.preview.honors.filter((honor) => honor.honorId) ?? [];
@@ -77,11 +92,17 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
         <form className={styles.upload} onSubmit={check}>
           <label>
             Spreadsheet (.xlsx or .csv, up to 2 MB)
-            <input accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" name="file" type="file" />
+            <input
+              accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              aria-describedby={error ? "honors-grid-error" : undefined}
+              aria-invalid={error ? true : undefined}
+              name="file"
+              type="file"
+            />
           </label>
           <SubmitButton label="Check spreadsheet" submitting={busy} submittingLabel="Checking…" />
         </form>
-        {error && <div className="inline-notice error" role="alert">{error}</div>}
+        {error && <div className="inline-notice error" id="honors-grid-error" role="alert">{error}</div>}
       </section>
 
       {result && summary && (
@@ -95,6 +116,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
                 <li>{summary.alreadyCompleted} already completed</li>
                 <li>{summary.inProgress} marked in progress now</li>
                 <li>{summary.notIncluded} left out until the name or honor is matched</li>
+                {summary.duplicates > 0 && <li>{count(summary.duplicates, "repeat", "repeats")} of the same person and honor, counted once</li>}
               </ul>
             </div>
             {skippedTabs.length > 0 && <p>No honors grid was found on: <span translate="no">{skippedTabs.map((sheet) => sheet.name).join(", ")}</span>.</p>}
@@ -106,21 +128,36 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
           {unmatchedHonors.length > 0 && (
             <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-honors">
               <h2 id="honors-grid-honors">Honors to match ({unmatchedHonors.length})</h2>
-              <p>Pick the honor each column means, or leave it blank to leave it out. Likely choices are listed first.</p>
+              <p>Pick the honor each column means, or leave it blank to leave it out. Tap a likely choice or search all honors.</p>
               <ul className={styles.list}>
                 {unmatchedHonors.map((honor) => (
                   <li className={styles.item} key={honor.key}>
                     <strong translate="no">{honor.label}</strong>
-                    <HonorCombobox
-                      allLabel="Leave it out"
-                      label={`Honor for ${honor.label}`}
-                      onChange={(value) => setHonorChoices((previous) => ({ ...previous, [honor.key]: value }))}
-                      options={[
-                        ...honorOptions.filter((option) => honor.suggestions.includes(option.id)),
-                        ...honorOptions.filter((option) => !honor.suggestions.includes(option.id)),
-                      ]}
-                      value={honorChoices[honor.key] ?? ""}
-                    />
+                    <div className={styles.choice}>
+                      {honor.suggestions.length > 0 && (
+                        <div className={styles.suggestions} role="group" aria-label={`Likely honors for ${honor.label}`}>
+                          {honor.suggestions.map((id) => (
+                            <button
+                              aria-pressed={honorChoices[honor.key] === id}
+                              className={honorChoices[honor.key] === id ? "primary-button" : "secondary-button"}
+                              key={id}
+                              onClick={() => setHonorChoices((previous) => ({ ...previous, [honor.key]: id }))}
+                              translate="no"
+                              type="button"
+                            >
+                              {honorNames.get(id)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <HonorCombobox
+                        allLabel="Leave it out"
+                        label={`Honor for ${honor.label}`}
+                        onChange={(value) => setHonorChoices((previous) => ({ ...previous, [honor.key]: value }))}
+                        options={honorOptions}
+                        value={honorChoices[honor.key] ?? ""}
+                      />
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -134,10 +171,16 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
               <ul className={styles.list}>
                 {unmatchedPeople.map((person) => (
                   <li className={styles.item} key={person.key}>
-                    <strong translate="no">{person.label}</strong>
+                    <span>
+                      <strong translate="no">{person.label}</strong>
+                      {person.repeated && <span className={styles.note}>This name is on more than one row, so choose who each row is.</span>}
+                      {person.mergedTabs && <span className={styles.note}>Found on several tabs and listed once. Check it is one person.</span>}
+                      <span className={styles.note}>{person.honorKeys.map((key) => honorLabels.get(key)).join(", ")}</span>
+                    </span>
                     <select
                       aria-label={`Roster member for ${person.label}`}
                       onChange={(event) => setPersonChoices((previous) => ({ ...previous, [person.key]: event.target.value }))}
+                      translate="no"
                       value={personChoices[person.key] ?? ""}
                     >
                       <option value="">Leave this person out</option>

@@ -13,9 +13,12 @@ import { searchHonors, type HonorSearchable } from "@/modules/honors/honor-searc
 
 export const GRID_MAX_PEOPLE = 500;
 export const GRID_MAX_HONORS = 300;
+const GRID_MAX_ROW_PEOPLE = 2_000;
 const HEADER_SEARCH_ROWS = 15;
 const MAX_SUGGESTIONS = 5;
 const MAX_OTHER_VALUES = 20;
+/** Longer titles are matched exactly or not at all: the loose search grows with the length of what it is given. */
+const MAX_LOOSE_SEARCH_LENGTH = 60;
 
 export type GridSheet = { name: string; matrix: string[][] };
 export type GridHonorOption = HonorSearchable & { id: string };
@@ -23,6 +26,7 @@ export type GridRosterMember = {
   memberId: string;
   firstName: string;
   lastName: string;
+  classLevel?: string | null;
   honors: Array<{ honorId: string; status: "IN_PROGRESS" | "COMPLETED" }>;
 };
 
@@ -33,6 +37,10 @@ export type GridPerson = {
   memberId: string | null;
   suggestions: string[];
   honorKeys: string[];
+  /** The same name is on two rows of one tab, so it may be two people: never matched automatically. */
+  repeated: boolean;
+  /** A one-word name found on several tabs and listed once. */
+  mergedTabs: boolean;
 };
 export type GridPreview = {
   sheets: Array<{ name: string; read: boolean }>;
@@ -76,7 +84,10 @@ function honorIndex(honors: readonly GridHonorOption[]) {
 function matchHonor(label: string, index: Map<string, string[]>, honors: readonly GridHonorOption[]) {
   const exact = index.get(normalizeGridText(label)) ?? [];
   if (exact.length === 1) return { honorId: exact[0]!, suggestions: [] as string[] };
-  const loose = searchHonors(honors, normalizeGridText(label)).slice(0, MAX_SUGGESTIONS).map((match) => match.option.id);
+  const typed = normalizeGridText(label);
+  const loose = typed && typed.length <= MAX_LOOSE_SEARCH_LENGTH
+    ? searchHonors(honors, typed).slice(0, MAX_SUGGESTIONS).map((match) => match.option.id)
+    : [];
   return { honorId: null, suggestions: [...new Set([...exact, ...loose])].slice(0, MAX_SUGGESTIONS) };
 }
 
@@ -129,17 +140,50 @@ function findHonorRow(matrix: string[][], index: Map<string, string[]>) {
 }
 
 type SheetGrid = { honorLabels: Map<number, string>; people: Array<{ label: string; columns: number[] }>; otherValues: string[] };
+type Candidate = { grid: string[][]; row: number; score: number };
 
-function readSheet(matrix: string[][], index: Map<string, string[]>): SheetGrid | null {
-  const across = findHonorRow(matrix, index);
+const headerHas = (candidate: Candidate, names: Set<string>) => candidate.grid[candidate.row]!.some((cell) => names.has(normalizeGridText(cell)));
+
+/** How many roster members are named down the side, under the honor row. */
+function rosterNamesIn(candidate: Candidate, rosterKeys: ReadonlySet<string>) {
+  const body = candidate.grid.slice(candidate.row + 1);
+  const width = Math.min(3, candidate.grid[candidate.row]!.length);
+  let best = 0;
+  for (let column = 0; column < width; column += 1) {
+    best = Math.max(best, body.filter((row) => rosterKeys.has(nameKey(row[column] ?? ""))).length);
+  }
+  return best;
+}
+
+/** Whether honors run across the top (the usual layout) or down the side. Refuses to guess when nothing tells them apart. */
+function chooseLayout(across: Candidate, down: Candidate, rosterKeys: ReadonlySet<string>): Candidate {
+  if (down.score === 0) return across;
+  if (across.score === 0) return down;
+  if (headerHas(across, new Set([...NAME_HEADERS, ...FIRST_HEADERS, ...LAST_HEADERS]))) return across;
+  if (headerHas(down, HONOR_HEADERS)) return down;
+  const namesAcross = rosterNamesIn(across, rosterKeys);
+  const namesDown = rosterNamesIn(down, rosterKeys);
+  if (namesAcross !== namesDown) return namesAcross > namesDown ? across : down;
+  if (across.score !== down.score) return across.score > down.score ? across : down;
+  throw new HonorsGridError("It isn't clear which way this sheet runs. Put the word Name above the names, or Honor above the honor names, and upload it again.");
+}
+
+/** The column that holds names when no header says so: the first with words in it, so a "#" column is passed over. */
+function firstWordColumn(body: string[][]) {
+  for (let column = 0; column < 3; column += 1) {
+    if (body.some((row) => /\p{L}/u.test(row[column] ?? "") && !isGridMark(row[column] ?? ""))) return column;
+  }
+  return 0;
+}
+
+function readSheet(matrix: string[][], index: Map<string, string[]>, rosterKeys: ReadonlySet<string>): SheetGrid | null {
   const turned = transpose(matrix);
-  const down = findHonorRow(turned, index);
-  if (across.score === 0 && down.score === 0) return null;
-  // Honors may run across the top (the usual layout) or down the side.
-  const grid = down.score > across.score ? turned : matrix;
-  const headerRow = down.score > across.score ? down.row : across.row;
-  const header = grid[headerRow]!.map((cell) => cell.trim());
-  const body = grid.slice(headerRow + 1).filter((row) => row.some((cell) => cell.trim() !== ""));
+  const acrossRow = findHonorRow(matrix, index);
+  const downRow = findHonorRow(turned, index);
+  if (acrossRow.score === 0 && downRow.score === 0) return null;
+  const chosen = chooseLayout({ grid: matrix, ...acrossRow }, { grid: turned, ...downRow }, rosterKeys);
+  const header = chosen.grid[chosen.row]!.map((cell) => cell.trim());
+  const body = chosen.grid.slice(chosen.row + 1).filter((row) => row.some((cell) => cell.trim() !== ""));
 
   const normalized = header.map(normalizeGridText);
   const firstColumn = normalized.findIndex((cell) => FIRST_HEADERS.has(cell));
@@ -148,7 +192,7 @@ function readSheet(matrix: string[][], index: Map<string, string[]>): SheetGrid 
   if (firstColumn >= 0 && lastColumn >= 0) nameColumns = [firstColumn, lastColumn];
   else {
     const named = normalized.findIndex((cell) => NAME_HEADERS.has(cell) || HONOR_HEADERS.has(cell));
-    nameColumns = [named >= 0 ? named : 0];
+    nameColumns = [named >= 0 ? named : firstWordColumn(body)];
   }
 
   // An honor column is any other titled column that holds a mark, or that is named like a catalog honor.
@@ -169,14 +213,16 @@ function readSheet(matrix: string[][], index: Map<string, string[]>): SheetGrid 
       if (isGridMark(value)) columns.push(column);
       else if (value && otherValues.size < MAX_OTHER_VALUES) otherValues.add(value.slice(0, 40));
     }
-    people.push({ label, columns });
+    // A row with no marks adds nothing (and section titles such as a class name have none).
+    if (columns.length > 0) people.push({ label, columns });
   }
   return { honorLabels, people, otherValues: [...otherValues] };
 }
 
 /**
- * The preview for every tab of a workbook. A person or honor that appears on
- * several tabs (one tab per class, say) is listed once with its marks merged.
+ * The preview for every tab of a workbook. An honor on several tabs is listed
+ * once. So is a person (one tab per class, say), unless a name is on two rows of
+ * one tab: those rows are kept apart and left for the director.
  */
 export function buildHonorsGridPreview(
   sheets: readonly GridSheet[],
@@ -184,16 +230,17 @@ export function buildHonorsGridPreview(
   roster: readonly GridRosterMember[],
 ): GridPreview {
   const index = honorIndex(honors);
+  const rosterKeys = new Set(roster.map((member) => normalizeGridText(formatPersonName(member))));
   const honorByKey = new Map<string, GridHonor>();
-  const personByKey = new Map<string, { label: string; honorKeys: Set<string> }>();
   const otherValues = new Set<string>();
   const read: GridPreview["sheets"] = [];
+  const rows: Array<{ name: string; label: string; tab: number; honorKeys: string[] }> = [];
 
-  for (const sheet of sheets) {
-    if (sheet.matrix.length === 0) continue;
-    const grid = readSheet(sheet.matrix, index);
+  sheets.forEach((sheet, tab) => {
+    if (sheet.matrix.length === 0) return;
+    const grid = readSheet(sheet.matrix, index, rosterKeys);
     read.push({ name: sheet.name, read: grid !== null });
-    if (!grid) continue;
+    if (!grid) return;
     for (const value of grid.otherValues) otherValues.add(value);
     const keyByColumn = new Map<number, string>();
     for (const [column, label] of grid.honorLabels) {
@@ -205,16 +252,30 @@ export function buildHonorsGridPreview(
       }
     }
     for (const person of grid.people) {
-      const key = nameKey(person.label) || person.label;
-      let entry = personByKey.get(key);
-      if (!entry) {
-        if (personByKey.size >= GRID_MAX_PEOPLE) throw new HonorsGridError(`That file has more than ${GRID_MAX_PEOPLE} people. Split it into smaller files.`);
-        entry = { label: person.label, honorKeys: new Set() };
-        personByKey.set(key, entry);
-      }
-      for (const column of person.columns) entry.honorKeys.add(keyByColumn.get(column)!);
+      if (rows.length >= GRID_MAX_ROW_PEOPLE) throw new HonorsGridError(`That file has too many rows of names. Split it into smaller files.`);
+      rows.push({ name: nameKey(person.label) || person.label, label: person.label, tab, honorKeys: person.columns.map((column) => keyByColumn.get(column)!) });
     }
+  });
+
+  const seenOnTab = new Set<string>();
+  const repeatedNames = new Set<string>();
+  for (const row of rows) {
+    const onTab = `${row.tab}\n${row.name}`;
+    if (seenOnTab.has(onTab)) repeatedNames.add(row.name);
+    seenOnTab.add(onTab);
   }
+  const personByKey = new Map<string, { label: string; name: string; tabs: Set<number>; honorKeys: Set<string> }>();
+  rows.forEach((row, position) => {
+    const key = repeatedNames.has(row.name) ? `${row.name} #${position + 1}` : row.name;
+    let entry = personByKey.get(key);
+    if (!entry) {
+      if (personByKey.size >= GRID_MAX_PEOPLE) throw new HonorsGridError(`That file has more than ${GRID_MAX_PEOPLE} people. Split it into smaller files.`);
+      entry = { label: row.label, name: row.name, tabs: new Set(), honorKeys: new Set() };
+      personByKey.set(key, entry);
+    }
+    entry.tabs.add(row.tab);
+    for (const honorKey of row.honorKeys) entry.honorKeys.add(honorKey);
+  });
 
   if (honorByKey.size === 0 || personByKey.size === 0) {
     throw new HonorsGridError("No honors grid was found. Put names down one side, honor names across the top, and an X where someone has the honor.");
@@ -223,12 +284,19 @@ export function buildHonorsGridPreview(
   return {
     sheets: read,
     honors: [...honorByKey.values()],
-    people: [...personByKey].map(([key, person]) => ({
-      key,
-      label: person.label,
-      ...matchPerson(person.label, roster),
-      honorKeys: [...person.honorKeys],
-    })),
+    people: [...personByKey].map(([key, person]) => {
+      const repeated = repeatedNames.has(person.name);
+      const match = matchPerson(person.label, roster);
+      return {
+        key,
+        label: person.label,
+        memberId: repeated ? null : match.memberId,
+        suggestions: repeated && match.memberId ? [match.memberId] : match.suggestions,
+        honorKeys: [...person.honorKeys],
+        repeated,
+        mergedTabs: !repeated && person.tabs.size > 1 && !person.name.includes(" "),
+      };
+    }),
     otherValues: [...otherValues].slice(0, MAX_OTHER_VALUES),
   };
 }
@@ -245,13 +313,15 @@ export type GridSummary = {
   inProgress: number;
   /** Marks whose person or honor isn't chosen yet, or was left out. */
   notIncluded: number;
+  /** Marks repeated because two names or two columns were matched to one. */
+  duplicates: number;
   totalMarks: number;
 };
 
 export function summarizeHonorsGrid(preview: GridPreview, choices: GridChoices, roster: readonly GridRosterMember[]): GridSummary {
   const members = new Map(roster.map((member) => [member.memberId, member]));
   const honorIds = new Map(preview.honors.map((honor) => [honor.key, choices.honors[honor.key] ?? honor.honorId ?? ""]));
-  const summary: GridSummary = { newRecords: 0, alreadyCompleted: 0, inProgress: 0, notIncluded: 0, totalMarks: 0 };
+  const summary: GridSummary = { newRecords: 0, alreadyCompleted: 0, inProgress: 0, notIncluded: 0, duplicates: 0, totalMarks: 0 };
   const seen = new Set<string>();
   for (const person of preview.people) {
     const member = members.get(choices.people[person.key] ?? person.memberId ?? "");
@@ -264,7 +334,10 @@ export function summarizeHonorsGrid(preview: GridPreview, choices: GridChoices, 
       }
       // Two spellings of one person or honor add only one record.
       const pair = `${member.memberId}:${honorId}`;
-      if (seen.has(pair)) continue;
+      if (seen.has(pair)) {
+        summary.duplicates += 1;
+        continue;
+      }
       seen.add(pair);
       const current = member.honors.find((honor) => honor.honorId === honorId);
       if (current?.status === "COMPLETED") summary.alreadyCompleted += 1;

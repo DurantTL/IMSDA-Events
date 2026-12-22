@@ -1,5 +1,5 @@
 import { CsvImportError, parseCsvMatrix } from "@/modules/imports/csv-parser";
-import { readXlsxMatrices, XlsxReadError } from "@/modules/imports/xlsx-reader";
+import { readXlsxMatrices, XLSX_TRUNCATED_MESSAGE, XlsxReadError } from "@/modules/imports/xlsx-reader";
 
 /**
  * Reads an uploaded Cognito Forms export (#878) in memory: a CSV (one file per
@@ -60,7 +60,9 @@ export function readXlsxSheets(bytes: Uint8Array): SheetRows[] {
     // A sheet with no header row (an empty sheet) is skipped; one that has headers but no data is kept.
     return readXlsxMatrices(bytes).filter((sheet) => sheet.matrix.length > 0).map((sheet) => sheetFromMatrix(sheet.matrix));
   } catch (error) {
-    if (error instanceof XlsxReadError) throw new HealthImportFileError(error.message);
+    if (error instanceof XlsxReadError) {
+      throw new HealthImportFileError(error.message === XLSX_TRUNCATED_MESSAGE ? `${error.message} Export it again from Cognito Forms.` : error.message);
+    }
     throw error;
   }
 }

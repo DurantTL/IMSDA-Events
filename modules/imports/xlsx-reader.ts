@@ -12,6 +12,20 @@ const MAX_ZIP_ENTRIES = 200;
 const MAX_ENTRY_BYTES = 15_000_000;
 const MAX_CELLS_PER_ROW = 300;
 const MAX_TOTAL_INFLATED_BYTES = 80_000_000;
+const MAX_WORKBOOK_PART_CHARS = 200_000;
+
+export const XLSX_TRUNCATED_MESSAGE = "That Excel file looks cut off or damaged.";
+
+export type XlsxReadOptions = {
+  /** Also read each tab's name (the workbook parts are otherwise left alone). */
+  tabNames?: boolean;
+  /** Refuse a workbook with more tabs than this, before any tab is parsed. */
+  maxSheets?: number;
+  /** Cut every cell to this many characters as it is read. */
+  maxCellLength?: number;
+  /** A smaller ceiling on everything inflated from the file. */
+  maxTotalBytes?: number;
+};
 
 export class XlsxReadError extends Error {
   constructor(message: string) {
@@ -92,7 +106,7 @@ function safeCodePoint(code: number, fallback: string) {
   return Number.isInteger(code) && code >= 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : fallback;
 }
 
-const TRUNCATED = "That Excel file looks cut off or damaged. Export it again from Cognito Forms.";
+const TRUNCATED = XLSX_TRUNCATED_MESSAGE;
 
 type Tag = { start: number; openEnd: number; selfClosing: boolean };
 
@@ -163,11 +177,11 @@ function withoutPhonetic(fragment: string) {
   }
 }
 
-function sharedStringsOf(xml: string | null): string[] {
+function sharedStringsOf(xml: string | null, maxLength: number): string[] {
   if (!xml) return [];
   const strings: string[] = [];
   for (const item of elements(xml, "si")) {
-    strings.push(textOf(item.inner));
+    strings.push(textOf(item.inner).slice(0, maxLength));
     if (strings.length > 200_000) throw new XlsxReadError("That Excel file is too large to read.");
   }
   return strings;
@@ -189,7 +203,7 @@ function attribute(attributes: string, name: string) {
   return end < 0 ? undefined : attributes.slice(start, end);
 }
 
-function matrixFromSheetXml(xml: string, shared: string[]): string[][] {
+function matrixFromSheetXml(xml: string, shared: string[], maxLength: number): string[][] {
   const matrix: string[][] = [];
   for (const rowElement of elements(xml, "row")) {
     if (matrix.length > XLSX_MAX_ROWS + 1) throw new XlsxReadError(`A sheet has more than ${XLSX_MAX_ROWS.toLocaleString("en-US")} rows. Export fewer entries at a time.`);
@@ -214,7 +228,7 @@ function matrixFromSheetXml(xml: string, shared: string[]): string[][] {
         }
       }
       while (row.length < index) row.push("");
-      row[index] = value;
+      row[index] = value.length > maxLength ? value.slice(0, maxLength) : value;
       next = index + 1;
     }
     matrix.push(row);
@@ -242,19 +256,25 @@ function tabNamesByPath(workbook: string, relationships: string) {
 }
 
 /** Each worksheet as its tab name and raw cells; rows with nothing in them are dropped. */
-export function readXlsxMatrices(bytes: Uint8Array): Array<{ name: string; matrix: string[][] }> {
+export function readXlsxMatrices(bytes: Uint8Array, options: XlsxReadOptions = {}): Array<{ name: string; matrix: string[][] }> {
+  const maxLength = options.maxCellLength ?? Number.MAX_SAFE_INTEGER;
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const entries = listZip(buffer);
-  const budget = { left: MAX_TOTAL_INFLATED_BYTES };
+  const budget = { left: Math.min(options.maxTotalBytes ?? MAX_TOTAL_INFLATED_BYTES, MAX_TOTAL_INFLATED_BYTES) };
   const byName = new Map(entries.map((entry) => [entry.name, entry]));
   const read = (name: string) => {
     const entry = byName.get(name);
     return entry ? readZipEntry(buffer, entry, budget) : null;
   };
   if (!byName.has("xl/workbook.xml")) throw new XlsxReadError("That file isn't an Excel workbook.");
-  const shared = sharedStringsOf(read("xl/sharedStrings.xml"));
-  const sheetPaths = entries.map((entry) => entry.name).filter((name) => /^xl\/worksheets\/[^/]+\.xml$/.test(name)).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+    const sheetPaths = entries.map((entry) => entry.name).filter((name) => /^xl\/worksheets\/[^/]+\.xml$/.test(name)).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
   if (sheetPaths.length === 0) throw new XlsxReadError("That Excel file has no sheets.");
-  const tabNames = tabNamesByPath(read("xl/workbook.xml") ?? "", read("xl/_rels/workbook.xml.rels") ?? "");
-  return sheetPaths.map((path, index) => ({ name: tabNames.get(path) ?? `Sheet ${index + 1}`, matrix: matrixFromSheetXml(read(path) ?? "", shared) }));
+  if (options.maxSheets && sheetPaths.length > options.maxSheets) throw new XlsxReadError(`That workbook has more than ${options.maxSheets} tabs.`);
+  const shared = sharedStringsOf(read("xl/sharedStrings.xml"), maxLength);
+  const part = (name: string) => {
+    const text = read(name) ?? "";
+    return text.length > MAX_WORKBOOK_PART_CHARS ? "" : text;
+  };
+  const tabNames = options.tabNames ? tabNamesByPath(part("xl/workbook.xml"), part("xl/_rels/workbook.xml.rels")) : new Map<string, string>();
+  return sheetPaths.map((path, index) => ({ name: tabNames.get(path) ?? `Sheet ${index + 1}`, matrix: matrixFromSheetXml(read(path) ?? "", shared, maxLength) }));
 }

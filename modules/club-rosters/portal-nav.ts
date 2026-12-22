@@ -40,7 +40,7 @@ export function clubPortalNavItems({
   // The honors and class exports live on these two pages (#701); the old reports page redirects to Honors. Their print/export child pages, the roster export and the year-end and month reports keep their parent tab lit (#737).
   const rosterPills: AccountNavItem[] = [
     { href: `${base}/roster`, label: "Roster", matchChildren: true },
-    ...(roster ? [{ href: `${base}/honors`, label: "Honors", alsoMatchPrefix: `${base}/exports/honors` }] : []),
+    ...(roster ? [{ href: `${base}/honors`, label: "Honors", alsoMatchPrefix: [`${base}/exports/honors`, `${base}/honors/import`] }] : []),
     ...(roster ? [{ href: `${base}/class-tracking`, label: "Class tracking", alsoMatchPrefix: `${base}/exports/class-tracking` }] : []),
   ];
   const recordsPills: AccountNavItem[] = [
