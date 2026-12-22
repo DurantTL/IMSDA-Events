@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import shared from "@/components/lodging-campus-map.module.css";
+import styles from "@/components/lodging-campus-map.module.css";
 import { PinPreview } from "@/components/lodging-map-glance";
 import type { UnitCard } from "@/modules/lodging/assignment-view";
 import { buildingStatusMarks, type BuildingMapStatus } from "@/modules/lodging/map-model";
@@ -26,7 +26,7 @@ export function MapPin({ name, status, label, point, pressed, found, units, onCl
   const id = useId();
   return (
     <div
-      className={shared.pinSpot}
+      className={styles.pinSpot}
       style={{ left: `${point.x}%`, top: `${point.y}%` }}
       data-preview={preview}
       data-side={point.x > 62 ? "left" : point.x < 38 ? "right" : "middle"}
@@ -37,7 +37,7 @@ export function MapPin({ name, status, label, point, pressed, found, units, onCl
     >
       <button
         type="button"
-        className={shared.pin}
+        className={styles.pin}
         data-status={status}
         data-found={found || undefined}
         aria-pressed={pressed}
@@ -47,10 +47,10 @@ export function MapPin({ name, status, label, point, pressed, found, units, onCl
         onBlur={() => setPreview(false)}
         onClick={() => { setPreview(false); onClick(); }}
       >
-        <span className={shared.pinName}>{name}</span>
-        <span className={shared.pinMark}>{buildingStatusMarks[status]}</span>
+        <span className={styles.pinName}>{name}</span>
+        <span className={styles.pinMark}>{buildingStatusMarks[status]}</span>
       </button>
-      {preview ? <div className={shared.previewSlot}><PinPreview id={id} name={name} units={units} /></div> : null}
+      {preview ? <div className={styles.previewSlot}><PinPreview id={id} name={name} units={units} /></div> : null}
     </div>
   );
 }
