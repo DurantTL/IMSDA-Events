@@ -42,7 +42,7 @@ function submit(attendees: Array<{ clientId: string; responses: Record<string, u
 describe("Iowa-Missouri Music Festival form template (#2031)", () => {
   it("is a seeded, versioned School group template in the built-in list and parses", () => {
     const seed = bundledSeededFormTemplates.find((entry) => entry.key === key)!;
-    expect(seed).toMatchObject({ version: 2, name: "Iowa-Missouri Music Festival", audience: "School group" });
+    expect(seed).toMatchObject({ version: 3, name: "Iowa-Missouri Music Festival", audience: "School group" });
     expect(registrationFormDefinitionSchema.safeParse(seed.definition).success).toBe(true);
     expect(formTemplates.some((template) => template.key === key)).toBe(true);
     expect(definition.description).toContain("Sunnydale Academy");

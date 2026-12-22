@@ -1,0 +1,75 @@
+.root { container: roster-grid / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 10px; padding: 0 12px 12px; }
+
+/* While the roster is typed here, the form takes the whole page width and the order summary sits below it. */
+:global(.public-registration-page) :global(.public-registration-layout):has(.root) { box-sizing: border-box; width: min(1320px, calc(100% - 20px)); max-width: none; margin-inline: auto; grid-template-columns: minmax(0, 1fr); }
+:global(.public-registration-page) :global(.public-registration-layout):has(.root) :global(.public-registration-summary) { position: static; }
+.help { margin: 0; color: var(--muted); font-size: var(--text-helper-min); line-height: 1.5; }
+.columnHelp { font-size: var(--text-helper-min); }
+.columnHelp summary { min-height: 44px; line-height: 44px; cursor: pointer; font-weight: 700; }
+.columnHelp dl { display: grid; gap: 6px; margin: 0; }
+.columnHelp dt { font-weight: 700; }
+.columnHelp dd { margin: 0; color: var(--muted); }
+.report { font-size: var(--text-helper-min); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; }
+.report p, .report ul { margin: 0; }
+/* The live region stays in the page when empty, so the next message is announced. */
+.report:empty { border: 0; padding: 0; }
+.skipped { max-height: 12rem; margin-top: 6px; overflow-y: auto; }
+.grid { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: var(--text-helper-min); }
+.headings { display: none; }
+.row { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); gap: 8px; padding: 10px; }
+.row + .row { border-top: 1px solid var(--line); }
+.number { grid-column: 1 / -1; font-weight: 700; }
+.cell { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+.cellLabel { font-weight: 700; overflow-wrap: anywhere; }
+.removeCell { grid-column: -2 / -1; align-self: end; justify-self: end; }
+/* The doubled class outweighs the public page's own input size. Touch screens still get its 16px, so iOS never zooms. */
+.root.root .row .cell :is(input:not([type="checkbox"]), textarea), .choice {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
+  padding: 4px 5px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-helper-min);
+}
+.row .cell textarea { field-sizing: content; resize: vertical; }
+/* On narrower screens the long answer sits between the fee and the remove button, so none of them takes a line alone. */
+.cell[data-line="second"] { grid-column: span 2; order: 1; }
+.removeCell { order: 2; }
+.row .cell input[type="number"] { appearance: textfield; }
+.row .cell input[type="number"]::-webkit-inner-spin-button { appearance: none; }
+.choice { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 2px; line-height: 1.25; }
+.choice > span { min-width: 0; overflow-wrap: break-word; }
+.choice svg { flex: none; }
+/* The invisible list covers the drawn border too, so the whole 44px box opens it. */
+.choice select { position: absolute; top: -1px; left: -1px; width: calc(100% + 2px); height: calc(100% + 2px); opacity: 0; cursor: pointer; }
+.choice[data-invalid] select { top: -2px; left: -2px; width: calc(100% + 4px); height: calc(100% + 4px); }
+.choice:focus-within { outline: 2px solid var(--field-focus); outline-offset: 2px; }
+.placeholder { color: var(--muted); }
+.row .cell [aria-invalid="true"], .choice[data-invalid] { border: 2px solid var(--coral); }
+.check { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+.check input { width: 22px; height: 22px; }
+.notApplicable, .calculated { display: flex; align-items: center; min-height: 44px; color: var(--muted); }
+.calculated { color: var(--ink); font-weight: 700; }
+
+/* Wide enough for one line per person: headings across the top, and each box keeps its full name for screen readers. */
+@container roster-grid (min-width: 1100px) {
+  .headings, .row { display: grid; grid-template-columns: var(--roster-columns); gap: 4px; padding: 6px 4px; }
+  .headings { align-items: end; border-bottom: 1px solid var(--line); font-weight: 700; overflow-wrap: anywhere; }
+  .number { grid-column: auto; align-self: start; padding-top: 12px; text-align: center; }
+  .numberWord, .cellLabel { display: none; }
+  .removeCell { grid-column: auto; align-self: start; }
+  .number, .cell, .removeCell { grid-row: 1; }
+  .cell[data-line="second"] { grid-row: 2; grid-column: 2 / -1; flex-direction: row; align-items: center; gap: 8px; }
+  .cell[data-line="second"] .cellLabel { display: block; flex: none; }
+  .cell[data-line="second"] > :not(.cellLabel) { flex: 1; min-width: 0; }
+}
+
+.error { display: block; margin-top: 4px; color: var(--coral); font-weight: 600; }
+.remove { width: 44px; height: 44px; }
+.switch { display: flex; justify-content: flex-end; padding: 0 12px; }
+.switch button { min-height: 44px; font-size: var(--text-helper-min); }
