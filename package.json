@@ -104,6 +104,7 @@
     "test:staff-invitations": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-staff-invitations.ts",
     "test:club-forms": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-club-forms.ts",
     "test:health-records": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-health-records.ts",
+    "test:online-sessions": "tsx --require ./scripts/support/allow-server-only.cjs scripts/test-online-sessions.ts",
     "test:key-rotation": "tsx --require ./scripts/support/allow-server-only.cjs scripts/test-key-rotation.ts",
     "test:health-import": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-health-import.ts",
     "test:health-snapshots": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-health-snapshots.ts",
