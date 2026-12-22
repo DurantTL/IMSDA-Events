@@ -96,6 +96,8 @@ const CLUB_EVENT_REGISTRATION = /^\/api\/attendee\/clubs\/[^/]+\/events\//;
  * not listed. `/api/attendee/roster-unlock` is account security and is not under any paused prefix.
  */
 const READ_ONLY_POSTS = [
+  // Opening a saved online session link (#86) reads only.
+  /^\/api\/(?:public\/manage|attendee\/registrations)\/[^/]+\/online-sessions\/[^/]+$/,
   /^\/api\/attendee\/clubs\/[^/]+\/roster\/export$/,
   /^\/api\/attendee\/clubs\/[^/]+\/roster\/birth-dates$/,
 ] as const;
