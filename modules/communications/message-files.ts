@@ -4,6 +4,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
+import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
+import { addDays, calendarDateIn } from "@/modules/calendar/domain";
+import { zonedLocalToDate } from "@/modules/events/content-countdown";
+import { PROTECTED_FORM_UPLOAD_PURPOSES } from "@/modules/form-uploads/policy";
 import { deleteAsset, readAsset, writeStoredFileAt } from "@/modules/events/asset-storage";
 import {
   attachmentSetIssue,
@@ -186,9 +190,11 @@ export async function createMessageFile(
           entityType: "MessageFile",
           entityId: created.id,
           correlationId: randomUUID(),
-          // Names and sizes only: never the content, its hash, or where it is stored.
+          // Name, size, version and link expiry only: never the content, its hash, or where it is stored.
           summary: `Uploaded ${purpose === "inline-image" ? "an image for a message" : "a message attachment"}: ${created.filename} (${created.sizeBytes} bytes).`,
-          metadata: { files: [{ filename: created.filename, sizeBytes: created.sizeBytes }] },
+          metadata: {
+            files: [{ filename: created.filename, sizeBytes: created.sizeBytes, versionNumber: created.versionNumber, linkExpiryDays: created.linkExpiryDays }],
+          },
         },
       });
       return created;
@@ -200,16 +206,26 @@ export async function createMessageFile(
   }
 }
 
+/** Form-upload purposes whose files are somebody's own signed or health paperwork. */
+const SENSITIVE_UPLOAD_PURPOSES = ["SIGNED_FORM", ...PROTECTED_FORM_UPLOAD_PURPOSES];
+
 /**
  * Refuses a protected document before anything is stored (#178): one whose name says it is a protected record, or one
- * with exactly the bytes of a file a registrant submitted through a form (a signed consent or medical upload).
+ * with exactly the bytes of a signed or health file a registrant submitted through a form. A photo or general document a
+ * registrant also has (the event's own flyer, say) is not refused.
  */
 async function assertNotProtectedDocument(client: PrismaClient, filename: string, bytes: Uint8Array) {
-  const checksum = createHash("sha256").update(bytes).digest("hex");
-  if (isProtectedDocumentName(filename) || (await client.formUpload.findFirst({ where: { checksum }, select: { id: true } }))) {
+  if (isProtectedDocumentName(filename)) {
     throw new MessageFileError(
       "FILE_PROTECTED",
-      "That file looks like a protected record, such as a medical, consent, Sterling Volunteers or incident document, so it cannot be sent by email.",
+      "That file name looks like a protected record, such as a medical, signed consent, insurance, Sterling Volunteers or incident document, so it cannot be sent by email.",
+    );
+  }
+  const checksum = createHash("sha256").update(bytes).digest("hex");
+  if (await client.formUpload.findFirst({ where: { checksum, purpose: { in: SENSITIVE_UPLOAD_PURPOSES } }, select: { id: true } })) {
+    throw new MessageFileError(
+      "FILE_PROTECTED",
+      "This is the very file a registrant submitted as their signed or health paperwork, so it cannot be sent by email. Upload the blank form instead.",
     );
   }
 }
@@ -498,10 +514,16 @@ export async function describeFilesForAudit(client: FileClient, fileIds: readonl
   return rows.map((row) => ({ filename: row.filename, sizeBytes: row.sizeBytes }));
 }
 
+/** The last moment of the day `days` after `from`, both as conference days, so the date named in the email is whole. */
+export function documentLinkEnd(from: Date, days: number) {
+  const dayAfter = addDays(calendarDateIn(from, CONFERENCE_TIME_ZONE), days + 1);
+  return new Date(zonedLocalToDate(`${dayAfter}T00:00`, CONFERENCE_TIME_ZONE)!.getTime() - 1);
+}
+
 /** A new link's id and end, counted from when the message may first be sent. */
 function newDocumentLink(days: number, availableAt?: Date | null) {
-  const from = Math.max(Date.now(), availableAt?.getTime() ?? 0);
-  return { linkId: randomUUID().replaceAll("-", ""), linkExpiresAt: new Date(from + days * 24 * 60 * 60 * 1000) };
+  const from = new Date(Math.max(Date.now(), availableAt?.getTime() ?? 0));
+  return { linkId: randomUUID().replaceAll("-", ""), linkExpiresAt: documentLinkEnd(from, days) };
 }
 
 /**

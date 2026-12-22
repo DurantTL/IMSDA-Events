@@ -37,9 +37,9 @@ export function documentLinkSection(files: readonly DeliveryFileLink[], appBaseU
     };
   });
   return {
-    text: `Documents (private links, please do not forward):\n${items.map((item) => `${item.filename} (available until ${item.until}): ${item.url}`).join("\n")}`,
+    text: `Documents (private links, please do not forward):\n${items.map((item) => `${item.filename} (available through ${item.until}): ${item.url}`).join("\n")}`,
     html: `<p><strong>Documents</strong> (private links, please do not forward)</p><ul>${items
-      .map((item) => `<li><a href="${escapeHtml(item.url)}">${escapeHtml(item.filename)}</a> (available until ${escapeHtml(item.until)})</li>`)
+      .map((item) => `<li><a href="${escapeHtml(item.url)}">${escapeHtml(item.filename)}</a> (available through ${escapeHtml(item.until)})</li>`)
       .join("")}</ul>`,
   };
 }

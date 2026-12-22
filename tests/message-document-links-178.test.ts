@@ -52,10 +52,10 @@ function uploadClient({ latestVersion, submitted }: { latestVersion?: number; su
 
 describe("protected documents and versions (#178)", () => {
   it("names protected records but not the blank forms or maps staff hand out", () => {
-    for (const name of ["Camper medical record.pdf", "health-history_2027.pdf", "Signed consent (Sam).pdf", "Background check results.pdf", "incident_report.pdf", "Restricted notes.pdf"]) {
+    for (const name of ["Camper medical record.pdf", "CamperMedicalRecord.pdf", "health-history_2027.pdf", "medicalHistories2027.pdf", "Signed consent (Sam).pdf", "ConsentFormSigned.pdf", "medical_release_SIGNED.pdf", "Signed parent release.pdf", "Insurance card - Sam.pdf", "CertificateOfInsurance.pdf", "Background check results.pdf", "BackgroundCheck.pdf", "incident_report.pdf", "Restricted notes.pdf"]) {
       expect(isProtectedDocumentName(name), name).toBe(true);
     }
-    for (const name of ["Medical release form.pdf", "Parent consent form.pdf", "Health fair map.pdf", "Weekend schedule.pdf"]) {
+    for (const name of ["Medical release form.pdf", "Parent consent form.pdf", "Health fair map.pdf", "Weekend schedule.pdf", "How to file an insurance claim.pdf", "Blank medical history form.pdf", "Incident report template.pdf", "Unsigned release form.pdf"]) {
       expect(isProtectedDocumentName(name), name).toBe(false);
     }
   });
@@ -70,7 +70,11 @@ describe("protected documents and versions (#178)", () => {
   it("refuses the very bytes of a file a registrant submitted, whatever it is called", async () => {
     const { client, create, formFind } = uploadClient({ submitted: true });
     await expect(createMessageFile("event-1", new File([PDF], "schedule.pdf"), "staff-1", "attachment", client as never)).rejects.toMatchObject({ code: "FILE_PROTECTED" });
-    expect(formFind).toHaveBeenCalledWith({ where: { checksum: createHash("sha256").update(PDF).digest("hex") }, select: { id: true } });
+    expect(formFind).toHaveBeenCalledWith({
+      where: { checksum: createHash("sha256").update(PDF).digest("hex"), purpose: { in: expect.arrayContaining(["SIGNED_FORM", "MEDICAL_DOCUMENT"]) } },
+      select: { id: true },
+    });
+    expect(formFind).not.toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ purpose: { in: expect.arrayContaining(["GENERAL_DOCUMENT"]) } }) }));
     expect(create).not.toHaveBeenCalled();
   });
 
@@ -79,6 +83,7 @@ describe("protected documents and versions (#178)", () => {
     const record = await createMessageFile("event-1", new File([PDF], "schedule.pdf"), "staff-1", "attachment", client as never, { linkExpiryDays: 30 });
     expect(record).toMatchObject({ versionNumber: 3, linkExpiryDays: 30 });
     expect(create.mock.calls[0]![0].data).toMatchObject({ versionNumber: 3, linkExpiryDays: 30 });
+    expect(client.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ metadata: { files: [{ filename: "schedule.pdf", sizeBytes: PDF.byteLength, versionNumber: 3, linkExpiryDays: 30 }] } }) });
   });
 });
 
@@ -94,12 +99,12 @@ describe("per-message snapshot and expiry (#178)", () => {
     return { tx, createMany };
   }
 
-  it("records the exact file, a link id and an end counted from when the message may be sent", async () => {
+  it("records the exact file, a link id and an end at the close of the named conference day", async () => {
     const later = new Date(NOW.getTime() + 3 * DAY);
     const { tx, createMany } = queueClient(later);
     await linkQueuedMessageFiles(tx as never, { eventId: "event-1", messageIds: ["m1"] });
     const rows = createMany.mock.calls[0]![0].data;
-    expect(rows[0]).toMatchObject({ fileId: "linked", disposition: "LINK", linkExpiresAt: new Date(later.getTime() + 7 * DAY) });
+    expect(rows[0]).toMatchObject({ fileId: "linked", disposition: "LINK", linkExpiresAt: new Date("2027-01-02T05:59:59.999Z") });
     expect(rows[0]!.linkId).toMatch(/^[0-9a-f]{32}$/);
     expect(rows[1]).toMatchObject({ fileId: "attached", disposition: "ATTACHMENT" });
     expect(rows[1]).not.toHaveProperty("linkId");
@@ -110,7 +115,7 @@ describe("per-message snapshot and expiry (#178)", () => {
     const tx = { messageOutboxFile: { findMany: vi.fn(async () => [{ fileId: "linked", disposition: "LINK", position: 0, file: { linkExpiryDays: 30 } }]), createMany } };
     await copyOutboxFiles(tx as never, "m1", "m2");
     const [row] = createMany.mock.calls[0]![0].data;
-    expect(row).toMatchObject({ messageOutboxId: "m2", fileId: "linked", disposition: "LINK", linkExpiresAt: new Date(NOW.getTime() + 30 * DAY) });
+    expect(row).toMatchObject({ messageOutboxId: "m2", fileId: "linked", disposition: "LINK", linkExpiresAt: new Date("2027-01-22T05:59:59.999Z") });
     expect(row!.linkId).toBeTruthy();
   });
 });

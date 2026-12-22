@@ -1,3 +1,4 @@
+import { ClearFiltersLink } from "@/components/clear-filters-link";
 import { CommunicationFilterFields } from "@/components/communication-filter-fields";
 import { ExportLink } from "@/components/export-link";
 import { GetFilterForm } from "@/components/get-filter-form";
@@ -46,13 +47,13 @@ export function PersonCommunicationsSection({
         <>
           <p className={styles.note}>Across all events. This view was recorded in the audit log. Only details are shown, never message text.</p>
           {communications.types.length > 0 || query !== "" ? (
-            <GetFilterForm action={`${path}#person-communications-heading`} className={styles.filters} key={query}>
+            <GetFilterForm action={`${path}#person-communications-heading`} className={styles.filters}>
               <input type="hidden" name="communications" value="1" />
               {from ? <input type="hidden" name="from" value={from} /> : null}
               <CommunicationFilterFields types={communications.types} values={filters} />
               <div className={styles.actions}>
-                <button className="secondary-button" type="submit">Apply filters</button>
-                {query !== "" ? <a className={styles.open} href={openHref}>Clear filters</a> : null}
+                <button className="secondary-button" id="person-communications-apply" type="submit">Apply filters</button>
+                {query !== "" ? <ClearFiltersLink className={styles.open} focusId="person-communications-apply" href={openHref}>Clear filters</ClearFiltersLink> : null}
                 <ExportLink className={styles.open} href={`${exportPath}${query ? `?${query}` : ""}`} />
               </div>
             </GetFilterForm>

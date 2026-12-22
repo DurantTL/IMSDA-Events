@@ -7,6 +7,7 @@ import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/dis
 import {
   NO_TIMELINE_FILTERS,
   PERSON_COMMUNICATIONS_LIMIT,
+  timelineFilterQuery,
   timelineFilterWhere,
   type TimelineFilters,
   WITHHELD_SUBJECT,
@@ -21,7 +22,7 @@ import {
 /**
  * One person's communication history across events (#179), for a system administrator who opened it on purpose. It is
  * metadata only: the message text is never read, and the subject of a health-related message is replaced. Each load is
- * audited with ids and counts, never an address, subject or text.
+ * audited with ids, counts and the filters chosen, never an address, subject or text.
  */
 export type PersonCommunicationRow = {
   id: string;
@@ -138,7 +139,7 @@ export async function loadPersonCommunications(
     };
   });
 
-  // Audit before anything is returned: if the entry cannot be written, nothing is shown. Ids and counts only.
+  // Audit before anything is returned: if the entry cannot be written, nothing is shown. Ids, counts and filters only.
   const eventIds = [...new Set(shown.flatMap((row) => (row.eventId ? [row.eventId] : [])))].sort();
   await auditCrossEventIdentityRead({
     actorUserId: viewer.userId,
@@ -150,6 +151,7 @@ export async function loadPersonCommunications(
       ...(target.staffId ? { staffId: target.staffId } : {}),
       ...(target.accountId ? { accountId: target.accountId } : {}),
       eventIds,
+      filters: timelineFilterQuery(options.filters ?? NO_TIMELINE_FILTERS),
       // At most the shown ids are passed, so the helper's `truncated` stays false; `moreExist` says whether older messages exist.
       moreExist: found.length > limit ? 1 : 0,
     },

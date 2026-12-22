@@ -6,6 +6,8 @@
  * upload is a claim, so it is never consulted.
  */
 
+import { splitIntoWords } from "@/modules/form-uploads/policy";
+
 const MB = 1024 * 1024;
 
 /** One attachment. */
@@ -72,15 +74,33 @@ export function safeMessageFileName(rawName: string, type: MessageFileType) {
 /** The expiry choices for a file sent as a private link (#178). */
 export const DOCUMENT_LINK_EXPIRY_DAYS = [7, 30, 90] as const;
 
-/**
- * A file name that says it is a protected record (#178): medical or health records, consent evidence, Sterling Volunteers results,
- * incident reports and restricted notes are never sent by email. Names only: a file's contents are not read. A blank
- * form staff hand out ("Medical release form") is not one of these.
- */
-const PROTECTED_DOCUMENT_NAME = /\b(?:(?:medical|health|immunization) (?:record|history|report)|signed (?:medical )?consent|consent (?:evidence|record)|background ?check|sterling volunteers (?:report|result)|incident report|restricted note)s?\b/;
+/** A name that plainly says it is a blank or instructions, not somebody's record. */
+const HOW_TO_DOCUMENT_NAME = /\b(?:how to|instructions?|guide|guidelines|blank|template)\b/;
 
+const PROTECTED_DOCUMENT_NAMES = [
+  /\b(?:medical|health|immunization|vaccination) (?:record|history|histories|report)s?\b/,
+  /\bconsent (?:evidence|record)s?\b/,
+  // "Sterling Volunteers" results and the checks behind them; the incident and note records.
+  /\b(?:background ?check|sterling volunteers (?:report|result)|incident report|restricted note)s?\b/,
+  /\binsurance\b/,
+];
+
+/** "Signed" anywhere with consent, medical or release, in either order. */
+const SIGNED = /\bsigned\b/;
+const SIGNED_SUBJECT = /\b(?:consent|medical|release)s?\b/;
+
+/**
+ * A file name that says it is a protected record (#178): medical or health records, signed consent, Sterling Volunteers
+ * results, insurance, incident reports and restricted notes are never sent by email. Names only: a file's contents are
+ * not read. A blank form or a how-to ("Medical release form", "How to file an insurance claim") is not one of these.
+ */
 export function isProtectedDocumentName(name: string) {
-  return PROTECTED_DOCUMENT_NAME.test(name.toLowerCase().replace(/[^a-z0-9]+/g, " "));
+  const words = splitIntoWords(name)
+    .replace(/([a-z])([0-9])|([0-9])([a-z])/gi, "$1$3 $2$4")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ");
+  if (HOW_TO_DOCUMENT_NAME.test(words)) return false;
+  return PROTECTED_DOCUMENT_NAMES.some((pattern) => pattern.test(words)) || (SIGNED.test(words) && SIGNED_SUBJECT.test(words));
 }
 
 export type MessageFileRecord = {

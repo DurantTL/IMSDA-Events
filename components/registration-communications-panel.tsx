@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { writeAddressParams } from "@/components/search-as-you-type";
 import { Mail, Send } from "lucide-react";
-import { messageDeliverySummary, NO_TIMELINE_FILTERS, timelineFilterQuery, type TimelineFilters } from "@/modules/communications/timeline-domain";
+import { messageDeliverySummary, NO_TIMELINE_FILTERS, parseTimelineFilters, REGISTRATION_FILTER_PARAMS, registrationFilterAddress, timelineFilterQuery, type TimelineFilters } from "@/modules/communications/timeline-domain";
 import { CommunicationFilterFields } from "@/components/communication-filter-fields";
 import { ExportLink } from "@/components/export-link";
 import type { RegistrationTimeline, RegistrationTimelineRow } from "@/modules/communications/timeline-repository";
@@ -47,8 +49,12 @@ export function RegistrationCommunicationsPanel({
   resendingMessageId: string | null;
   onResend: (message: RegistrationTimelineRow) => void;
 }) {
-  const [state, setState] = useState<{ status: "loading" } | { status: "error" } | { status: "ready"; data: RegistrationTimeline }>({ status: "loading" });
-  const [filters, setFilters] = useState<TimelineFilters>(NO_TIMELINE_FILTERS);
+  const [state, setState] = useState<{ status: "loading" } | { status: "error" } | { status: "ready"; data: RegistrationTimeline & { canExport?: boolean } }>({ status: "loading" });
+  // The filters live in the web address (rule B2), so Back and a shared link keep them.
+  const searchParams = useSearchParams();
+  const filters = parseTimelineFilters((name) => searchParams.get(REGISTRATION_FILTER_PARAMS[name]));
+  const setFilters = (next: TimelineFilters) => writeAddressParams({ event: eventId, registration: registrationId, ...registrationFilterAddress(next) }, "push");
+  const toolsRef = useRef<HTMLDivElement>(null);
   // The type list comes from the whole history, so it is kept while a filtered answer is on its way.
   const [types, setTypes] = useState<RegistrationTimeline["types"]>([]);
   const query = timelineFilterQuery(filters);
@@ -58,7 +64,7 @@ export function RegistrationCommunicationsPanel({
     fetch(`${base}${query ? `?${query}` : ""}`, { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error("not ok");
-        return await response.json() as RegistrationTimeline;
+        return await response.json() as RegistrationTimeline & { canExport?: boolean };
       })
       .then((data) => {
         if (!live) return;
@@ -78,11 +84,15 @@ export function RegistrationCommunicationsPanel({
         <strong>{state.status === "ready" ? rows.length : ""}</strong>
       </header>
       {(types.length > 0 || query !== "") && (
-        <div className={styles.tools}>
+        <div className={styles.tools} ref={toolsRef}>
           <CommunicationFilterFields types={types} values={filters} onChange={setFilters} />
           <div className={styles.actions}>
-            {query !== "" && <button className="text-button" type="button" onClick={() => setFilters(NO_TIMELINE_FILTERS)}>Clear filters</button>}
-            <ExportLink className={styles.link} href={`${base}/export${query ? `?${query}` : ""}`} />
+            {query !== "" && <button className="text-button" type="button" onClick={() => {
+              // This button goes away, so focus moves to the first filter.
+              toolsRef.current?.querySelector("select")?.focus();
+              setFilters(NO_TIMELINE_FILTERS);
+            }}>Clear filters</button>}
+            {state.status === "ready" && state.data.canExport && <ExportLink className={styles.link} href={`${base}/export${query ? `?${query}` : ""}`} />}
           </div>
           <p className="sr-only" role="status">{state.status === "ready" ? `${rows.length} ${rows.length === 1 ? "message" : "messages"} shown` : ""}</p>
         </div>

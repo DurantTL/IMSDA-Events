@@ -13,20 +13,27 @@ import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
 
 /**
- * One registration's communication history as a CSV (#179), with the same permission, event scope and withheld subjects as
- * the timeline it downloads. No message text. The download is audited with counts only.
+ * One registration's communication history as a CSV (#179), with the same event scope and withheld subjects as the timeline
+ * it downloads. It needs what other exports of people need: VIEW_REPORTS and VIEW_SENSITIVE_DATA. No message text. The
+ * download is audited with the message count and the filters used.
  */
 async function getHandler(request: Request, context: { params: Promise<{ eventId: string; registrationId: string }> }) {
   try {
     const { eventId, registrationId } = await context.params;
-    const { user, membership } = await requirePermission(await getCurrentSession(), eventId, "VIEW_SENSITIVE_DATA", findActiveMembership);
+    const { user, membership } = await requirePermission(await getCurrentSession(), eventId, "VIEW_REPORTS", findActiveMembership);
+    const permissions = effectivePermissions(user, membership);
+    // Refused before anything is read.
+    if (!permissions.includes("VIEW_SENSITIVE_DATA")) {
+      throw new AccessDeniedError("Your event role does not include access to attendee names and contact details.", 403, "PERMISSION_DENIED");
+    }
     const params = new URL(request.url).searchParams;
     const timeZone = (await findEventTimeZone(eventId)) ?? CONFERENCE_TIME_ZONE;
+    const filters = parseTimelineFilters((name) => params.get(name));
     const timeline = await loadRegistrationTimeline({
       eventId,
       registrationId,
-      permissions: effectivePermissions(user, membership),
-      filters: parseTimelineFilters((name) => params.get(name)),
+      permissions,
+      filters,
       timeZone,
       limit: TIMELINE_EXPORT_LIMIT,
     });
@@ -40,7 +47,7 @@ async function getHandler(request: Request, context: { params: Promise<{ eventId
       entityId: registrationId,
       correlationId: randomUUID(),
       summary: `Downloaded a registration's communication history (${timeline.rows.length} messages).`,
-      metadata: { messageCount: timeline.rows.length },
+      metadata: { messageCount: timeline.rows.length, filters },
     });
     return csvDownloadResponse(registrationTimelineCsv(timeline, timeZone), exportFileName({ scope: await eventFileScope(eventId), kind: "registration-communications" }));
   } catch (error) {

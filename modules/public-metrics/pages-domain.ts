@@ -58,6 +58,7 @@ export const publicRoutePatterns: readonly RoutePattern[] = [
   route("/club-forms/[link]", `/club-forms/${seg}`),
   route("/club-made-forms/[link]", `/club-made-forms/${seg}`),
   route("/constituency/[link]", `/constituency/${seg}`),
+  route("/documents/[link]", `/documents/${seg}`),
   route("/login", "/login"),
   route("/sign-in", "/sign-in"),
   route("/forgot-password", "/forgot-password"),

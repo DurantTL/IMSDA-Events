@@ -159,7 +159,7 @@ export function MessageAttachmentsField({ eventId, files, onChange, help, disabl
         />
       </label>
       <small id={`${inputId}-help`}>
-        PDF, PNG, JPEG, WebP, Word, Excel or PowerPoint. Each file up to {formatFileSize(MAX_MESSAGE_FILE_BYTES)}. Messages whose files total over {formatFileSize(BACKGROUND_MAILER_FILE_BYTES_THRESHOLD)} are sent by the background mailer, within a few minutes. Medical, consent, Sterling Volunteers and incident records cannot be sent. {help}
+        PDF, PNG, JPEG, WebP, Word, Excel or PowerPoint. Each file up to {formatFileSize(MAX_MESSAGE_FILE_BYTES)}. Messages whose files total over {formatFileSize(BACKGROUND_MAILER_FILE_BYTES_THRESHOLD)} are sent by the background mailer, within a few minutes. Do not upload medical, signed consent, insurance, Sterling Volunteers or incident records. {help}
       </small>
       {uploading ? <p role="status">Uploading…</p> : null}
       {error ? <p className="form-error" role="alert">{error}</p> : null}

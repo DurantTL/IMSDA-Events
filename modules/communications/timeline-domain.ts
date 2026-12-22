@@ -137,6 +137,14 @@ export function parseTimelineFilters(get: (name: keyof TimelineFilters) => strin
   };
 }
 
+/** The registration page's own address names for the history filters (rule B2), prefixed so they can't meet the list's. */
+export const REGISTRATION_FILTER_PARAMS = { type: "emailType", delivery: "emailDelivery", since: "emailSince", until: "emailUntil" } as const satisfies Record<keyof TimelineFilters, string>;
+
+/** Address updates that set (or, for empty values, remove) the registration history filters. */
+export function registrationFilterAddress(filters: TimelineFilters) {
+  return Object.fromEntries(Object.entries(REGISTRATION_FILTER_PARAMS).map(([name, param]) => [param, filters[name as keyof TimelineFilters]]));
+}
+
 /** The filters as a query string without the leading "?", empty ones left out. */
 export function timelineFilterQuery(filters: TimelineFilters) {
   return new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== "")).toString();

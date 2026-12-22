@@ -31,7 +31,7 @@ export default async function DocumentLinkPage({ params }: { params: Promise<{ t
             <div className={styles.ready}>
               <p><strong><ExactValue>{link.file.filename}</ExactValue></strong> ({formatFileSize(link.file.sizeBytes)})</p>
               <ExportLink className="primary-button" href={`/api/public/documents/${encodeURIComponent(token)}`}>Download</ExportLink>
-              <p className="quiet-copy">This link stops working on {formatInConferenceTime(link.expiresAt, { dateStyle: "long" })}. Please do not forward it.</p>
+              <p className="quiet-copy">This link works through {formatInConferenceTime(link.expiresAt, { dateStyle: "long" })} (Central time). Please do not forward it.</p>
             </div>
           ) : (
             <p className="inline-notice" role="status">
