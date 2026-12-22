@@ -1,12 +1,12 @@
-import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AccessRestricted } from "@/components/access-restricted";
 import { EmptyState } from "@/components/empty-state";
+import { NameLabelCard } from "@/components/name-label-card";
 import { PrintReportButton } from "@/components/print-report-button";
 import { attendeesWhoCheckIn } from "@/modules/checkin/arrival-view";
 import { buildBadgeLabels } from "@/modules/checkin/badge-labels";
-import { buildNameLabel, nameLabelFitChars, nameLabelPrintPageRule } from "@/modules/checkin/name-label";
+import { buildNameLabel, nameLabelPrintPageRule } from "@/modules/checkin/name-label";
 import { findAttendeeRegistrationId } from "@/modules/checkin/name-label-repository";
 import { activeRegistrationStatuses } from "@/modules/events/lifecycle";
 import { resolveEventContext } from "@/modules/events/selection";
@@ -84,26 +84,7 @@ export default async function NameLabelPage({
             </ul>
           </div>
           <div className="badge-sheet-stack">
-            <article aria-label={`Name label for ${label.firstName} ${label.lastName}`} className={styles.label}>
-              <span className={styles.event}>{label.eventName}</span>
-              <div className={styles.names}>
-                <strong
-                  className={styles.first}
-                  style={{ "--name-chars": nameLabelFitChars(label.firstName) } as CSSProperties}
-                  translate="no"
-                >
-                  {label.firstName}
-                </strong>
-                <strong
-                  className={styles.last}
-                  style={{ "--name-chars": nameLabelFitChars(label.lastName) } as CSSProperties}
-                  translate="no"
-                >
-                  {label.lastName}
-                </strong>
-              </div>
-              <span className={styles.type}>{label.attendeeTypeLabel}</span>
-            </article>
+            <NameLabelCard label={label} />
           </div>
         </>
       ) : (

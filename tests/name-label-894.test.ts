@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const dependencies = vi.hoisted(() => ({
   resolveEventContext: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock("@/modules/checkin/name-label-repository", () => ({ findAttendeeRegistra
 import NameLabelPage from "@/app/(workspace)/check-in/name-label/page";
 import { NameLabelLink } from "@/components/name-label-link";
 import { buildBadgeLabels } from "@/modules/checkin/badge-labels";
-import { buildNameLabel, nameLabelFitChars, nameLabelPrintPageRule } from "@/modules/checkin/name-label";
+import { buildNameLabel, fitNameLabel, nameLabelFitChars, nameLabelPrintPageRule } from "@/modules/checkin/name-label";
 
 const registration = {
   id: "registration_1",
@@ -148,5 +148,44 @@ describe("Print name label link (#894)", () => {
     expect(read("components/check-in-scanner.tsx")).toContain("<NameLabelLink");
     expect(read("components/check-in-station.tsx")).not.toContain("NameLabelLink");
     expect(read("components/check-in-station-gate.tsx")).not.toContain("NameLabelLink");
+  });
+});
+
+describe("fitting a name by measuring it (#894)", () => {
+  // Stands in for the browser: each name is as wide as its longest word at 0.7em.
+  function card(first: string, last: string, roomPx: number) {
+    const names = [first, last].map((text, index) => {
+      const style: Record<string, string> = { fontSize: "", overflowWrap: "" };
+      const base = index === 0 ? 53 : 37;
+      const px = () => Number.parseFloat(style.fontSize || `${base}`);
+      const longest = Math.max(...text.split(/[\s-]/).map((word) => word.length));
+      return { style, px, clientWidth: 196, get scrollWidth() { return Math.ceil(longest * px() * 0.7); } };
+    });
+    const box = { clientHeight: roomPx, get scrollHeight() { return names.reduce((sum, name) => sum + name.px() * 1.35, 0); } };
+    const element = { querySelector: () => box, querySelectorAll: () => names } as unknown as HTMLElement;
+    vi.stubGlobal("getComputedStyle", (name: { px: () => number }) => ({ fontSize: `${name.px()}px` }));
+    return { element, names, box };
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shrinks a wide word to the label instead of splitting it", () => {
+    const { element, names } = card("Bartholomew", "Sample", 250);
+    fitNameLabel(element);
+    expect(names[0].scrollWidth).toBeLessThanOrEqual(196);
+    expect(names[0].style.overflowWrap).toBe("");
+  });
+
+  it("shrinks both names when they are too tall for the space", () => {
+    const { element, names, box } = card("Ann", "Sample", 80);
+    fitNameLabel(element);
+    expect(box.scrollHeight).toBeLessThanOrEqual(80);
+    expect(names[0].px()).toBeGreaterThan(names[1].px());
+  });
+
+  it("splits only a word too wide at the smallest size", () => {
+    const { element, names } = card("W".repeat(60), "Sample", 250);
+    fitNameLabel(element);
+    expect(names[0].style.overflowWrap).toBe("anywhere");
   });
 });

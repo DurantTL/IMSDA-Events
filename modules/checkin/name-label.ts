@@ -50,3 +50,36 @@ export function nameLabelFitChars(name: string) {
   const total = Array.from(name.trim()).length;
   return Math.max(longest, Math.ceil((total * 1.15) / 3));
 }
+
+/** The smallest size, in CSS pixels (11pt), a fitted name is shrunk to. */
+const smallestNamePx = 11 * (96 / 72);
+
+/**
+ * Shrinks the names until every word fits the label's width and both names fit
+ * the space between the event and the attendee type. A word still too wide at
+ * the smallest size is the one case that is split.
+ */
+export function fitNameLabel(card: HTMLElement) {
+  const box = card.querySelector<HTMLElement>("[data-names]");
+  const names = Array.from(card.querySelectorAll<HTMLElement>("[data-name]"));
+  if (!box || names.length === 0) return;
+  for (const name of names) {
+    name.style.fontSize = "";
+    name.style.overflowWrap = "";
+  }
+  const size = (name: HTMLElement) => Number.parseFloat(getComputedStyle(name).fontSize);
+  const shrink = (name: HTMLElement) => {
+    const current = size(name);
+    if (!(current > smallestNamePx)) return false;
+    name.style.fontSize = `${Math.max(smallestNamePx, current - 1)}px`;
+    return true;
+  };
+  for (const name of names) {
+    while (name.scrollWidth > name.clientWidth && shrink(name));
+    if (name.scrollWidth > name.clientWidth) name.style.overflowWrap = "anywhere";
+  }
+  while (box.scrollHeight > box.clientHeight) {
+    // Both shrink together so the first name stays the larger of the two.
+    if (names.map(shrink).every((shrunk) => !shrunk)) break;
+  }
+}
