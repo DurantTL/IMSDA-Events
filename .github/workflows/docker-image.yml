@@ -29,7 +29,8 @@ on:
 
 concurrency:
   group: docker-image-${{ github.ref }}
-  cancel-in-progress: false
+  # A new merge starts building at once: only the newest main is ever deployed. The nightly and manual runs wait.
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 permissions:
   contents: read

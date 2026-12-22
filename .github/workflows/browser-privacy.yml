@@ -27,6 +27,9 @@ jobs:
   browser-privacy:
     name: Browser privacy (real browsers, optional)
     runs-on: ubuntu-latest
+    concurrency:
+      group: pr-lane-optional-1
+      queue: max
     timeout-minutes: 40
     continue-on-error: true
     services:

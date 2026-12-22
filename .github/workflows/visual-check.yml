@@ -74,6 +74,9 @@ jobs:
   visual-check:
     name: Visual check
     runs-on: ubuntu-latest
+    concurrency:
+      group: pr-lane-visual
+      queue: max
     timeout-minutes: 20
     services:
       postgres:

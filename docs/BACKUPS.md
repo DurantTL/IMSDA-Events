@@ -505,7 +505,8 @@ empty marker file on the server once:
 mkdir -p /etc/imsda && touch /etc/imsda/predeploy-backup-by-host
 ```
 
-`imsda-deploy` and the night timer then take no copy of their own, say so in
+`imsda-deploy` and the night timer then take no copy of their own (and don't
+wait for the backup image), say so in
 the log, and report the result `host` to the System report. Delete the file to
 go back to copies taken by the deploy (needs `.env.backup`). This is a human
 decision: the host's backup is then the only copy before a migration, so check

@@ -23,6 +23,10 @@ on:
 env:
   NEXT_SKIP_BUILD_TYPECHECK: "1"
 
+# Runner lanes: every job that takes minutes, here and in the browser check
+# workflows, sits in a "pr-lane-*" or "pr-urgent-*" group, so only one job per
+# lane runs at a time across all pull requests and the others wait their turn.
+# That keeps runners free for the image build on main (tests/ci-runner-lanes.test.ts).
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -73,6 +77,9 @@ jobs:
     name: Lint, types and design system
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ startsWith(github.event.pull_request.title, '[urgent]') && 'pr-urgent-a' || 'pr-lane-checks' }}
+      queue: max
     env:
       DATABASE_URL: postgresql://imsda:imsda_ci@localhost:5432/imsda_events?schema=public
       # `next build` type-checks the whole app; that alone peaks near 6.4 GB, more than
@@ -103,6 +110,9 @@ jobs:
     name: Unit tests (${{ matrix.shard }} of 2)
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ startsWith(github.event.pull_request.title, '[urgent]') && 'pr-urgent-b' || format('pr-lane-unit-{0}', matrix.shard) }}
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -126,6 +136,9 @@ jobs:
     name: Production build and schema check
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ startsWith(github.event.pull_request.title, '[urgent]') && 'pr-urgent-a' || 'pr-lane-build' }}
+      queue: max
     services:
       postgres:
         image: postgres:16-alpine
@@ -201,6 +214,9 @@ jobs:
     needs: scope
     if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
+    concurrency:
+      group: pr-lane-db-1
+      queue: max
     services:
       postgres:
         image: postgres:16-alpine
@@ -426,6 +442,9 @@ jobs:
     needs: scope
     if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
+    concurrency:
+      group: pr-lane-db-2
+      queue: max
     services:
       postgres:
         image: postgres:16-alpine
@@ -624,6 +643,9 @@ jobs:
     needs: scope
     if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
+    concurrency:
+      group: pr-lane-http
+      queue: max
     services:
       postgres:
         image: postgres:16-alpine
@@ -722,6 +744,9 @@ jobs:
     needs: scope
     if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
+    concurrency:
+      group: pr-lane-club
+      queue: max
     timeout-minutes: 20
     services:
       postgres:
@@ -831,6 +856,9 @@ jobs:
     needs: scope
     if: needs.scope.outputs.full == 'true'
     runs-on: ubuntu-latest
+    concurrency:
+      group: pr-lane-event-${{ matrix.shard }}
+      queue: max
     timeout-minutes: 15
     strategy:
       fail-fast: false

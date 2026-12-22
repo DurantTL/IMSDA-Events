@@ -10,7 +10,7 @@ the title later, it takes effect at the next push.
 ## What runs before the merge
 
 Lint, types, the design system check, all unit tests and the production build:
-the required `npm run verify` check, about 7 to 8 minutes.
+the required `npm run verify` check, a few minutes when runners are free.
 
 Skipped: the two database script jobs, the HTTP scripts, and the club and event
 browser journeys. GitHub shows them as skipped, which the required checks accept.
@@ -55,3 +55,24 @@ If it fails, GitHub opens an issue called "Full checks failed on main". Either
 fix forward with another pull request, or roll back (see "Rollback" in
 `docs/DEPLOY-DOCKER.md`, and stop the autodeploy timer first). The nightly
 deploy does not check test results, so fix or revert `main` before midnight.
+
+## Runner lanes
+
+GitHub runs only so many jobs at once for one account and has no priorities. So
+each long pull request job sits in a lane (`pr-lane-*` in the workflows) that
+runs one job at a time across all pull requests; the rest wait in line. This
+leaves runners free for the image build on `main`, which also cancels an older
+build so the newest merge starts at once. Urgent pull requests have their own
+two lanes, so they don't wait behind ordinary ones.
+
+The cost: with several pull requests open, each one's checks take longer. If the
+account's limit is raised, lanes can be doubled.
+
+## Installing a changed deploy script
+
+`/usr/local/bin/imsda-deploy` is a copy. When `deploy/xcloud/deploy.sh` changes,
+run this once on the server as root, after a deploy has pulled the change:
+
+```
+install -m 755 /var/www/events.imsda.org/deploy/xcloud/deploy.sh /usr/local/bin/imsda-deploy
+```

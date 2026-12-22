@@ -47,6 +47,9 @@ jobs:
   browser-translation:
     name: Translation simulation and live roster (Chromium, Firefox, WebKit)
     runs-on: ubuntu-latest
+    concurrency:
+      group: pr-lane-translation
+      queue: max
     timeout-minutes: 40
     services:
       postgres:

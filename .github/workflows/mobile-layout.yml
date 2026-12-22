@@ -57,6 +57,9 @@ jobs:
         # A pull request keeps one job with the quick pair of widths; weekly and manual runs get one job per width.
         widths: ${{ fromJSON(github.event_name == 'pull_request' && '["360,1024"]' || '["360","390","768","1024"]') }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: pr-lane-optional-2
+      queue: max
     timeout-minutes: 30
     continue-on-error: true
     services:
