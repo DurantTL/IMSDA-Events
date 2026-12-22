@@ -363,7 +363,8 @@ export default async function PublicManagePage({
               <h2>{view.payment.label}</h2>
               <p>{view.payment.detail}</p>
             </div>
-            {view.perPerson && <PerPersonPriceNotice price={view.perPerson} className="public-manage-order-breakdown" />}
+            {/* A form's own billing wording is already the line above; show the price block only when it adds something. */}
+            {view.perPerson && view.perPerson.notice !== view.payment.detail && <PerPersonPriceNotice price={view.perPerson} className="public-manage-order-breakdown" />}
             {view.order && view.order.discountAmountCents > 0 && (
               <div className="public-manage-order-breakdown">
                 <p className="public-registration-eyebrow">Saved order</p>

@@ -151,7 +151,7 @@ export const staffPageTitles = {
   eventFeatures: "Event features",
   systemManagement: "System management",
   honorsRosters: "Honors Weekend rosters",
-  honorsInstructors: "Honors Weekend instructors",
+  honorsInstructors: "Instructors",
   honors: "Honors Weekend classes",
   honorsSchedule: "Honors Weekend schedule board",
   clubPacket: "Club packet",

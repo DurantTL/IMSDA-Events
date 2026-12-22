@@ -12,6 +12,7 @@ import {
   healthSnapshotFields,
   honorWatchSummaryFields,
   monthlyRecordReminderFields,
+  monthlyReportSubmittedFields,
   instructorClassEmailFields,
   locationWaitlistDigestFields,
   retentionCleanupFields,
@@ -45,6 +46,7 @@ const cases: Array<{ name: string; map: Mapper; good: JobRun["summary"]; goodTex
   { name: "instructor class emails", map: instructorClassEmailFields, good: { status: "RAN", queued: 4, failed: 0, delivered: 3 }, goodText: "4 queued, 3 delivered, 0 failed." },
   { name: "honor watch summaries", map: honorWatchSummaryFields, good: { status: "RAN", watches: 4, queued: 3, failed: 0, delivered: 3 }, goodText: "4 watches, 3 queued, 3 delivered, 0 failed." },
   { name: "monthly record reminders", map: monthlyRecordReminderFields, good: { status: "RAN", reminded: 3, noRecipient: 1, failed: 0, summaries: 2, delivered: 8 }, goodText: "3 clubs reminded, 1 with nobody to email, 2 coordinator summaries, 8 delivered, 0 failed." },
+  { name: "monthly record submission summary", map: monthlyReportSubmittedFields, good: { status: "RAN", records: 3, queued: 2, delivered: 2 }, goodText: "3 records listed, 2 emails queued, 2 delivered." },
   { name: "retention clean-ups", map: retentionCleanupFields, good: { community: 5, alertFeed: 6, analytics: 7 }, goodText: "Deleted 5 community posts, 6 alert feed items and 7 daily analytics rows past their keep time." },
   { name: "sealed health copies (on)", map: (k, r, a) => healthSnapshotFields(k, r, a, true), good: { enabled: true, taken: 6, sealFailed: 0, deleted: 4, heldSkipped: 2 }, goodText: "6 sealed, 0 failed to seal, 4 expired copies deleted, 2 kept for a legal hold." },
 ];

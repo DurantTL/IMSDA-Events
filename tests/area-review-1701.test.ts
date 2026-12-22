@@ -69,6 +69,8 @@ const client = {
       return report;
     },
   },
+  // The morning summary of submitted records is off: no addresses.
+  monthlyReportNoticeSetting: { findUnique: async () => null },
   clubMonthlyReportItemReview: {
     findFirst: async ({ where }: { where: Row }) => db.reviews.find((row) => matches(row, where)) ?? null,
     findMany: async ({ where }: { where: Row & { report?: { organizationId: string; clubYear: string } } }) => {

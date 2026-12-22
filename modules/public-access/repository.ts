@@ -43,6 +43,7 @@ import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { getAttendeeRosterConfig, registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { getSquareConfiguration } from "@/modules/payments/square-config-domain";
 import { currentPricingSnapshot, isChurchBilledBillingMode, perPersonPriceFromSnapshot } from "@/modules/club-registrations/per-person-price";
+import { billingNoteOf, priceWithBillingNote } from "@/modules/club-registrations/billed-organization";
 import { formatPersonName } from "@/lib/person-name";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { EVENT_ARCHIVED_SELF_SERVICE_MESSAGE, isArchivedReadOnly } from "@/modules/events/archived-read-only";
@@ -342,6 +343,10 @@ function serializeRegistrationAccess(
   const paymentPanelShown = !readOnly && selfPay
     && (promotedWaitlist || (squareReady && Boolean(submissionDefinition?.success && submissionDefinition.data.payment?.enabled)));
   const onlinePaymentOffered = paymentPanelShown && squareReady;
+  // A form's own billing wording replaces the built-in "your organization is billed" lines.
+  const billingNote = event.billingMode === "DEFERRED_ORGANIZATION_INVOICE" && !registration.groupRegistration && submissionDefinition?.success
+    ? billingNoteOf(submissionDefinition.data)
+    : null;
   const paymentSummary = summarizePublicPayment({
     status: registration.status,
     totalCents: moneyToCents(registration.totalAmount),
@@ -354,6 +359,7 @@ function serializeRegistrationAccess(
     })),
     isDeferredOrganizationBilling: event.billingMode === "DEFERRED_ORGANIZATION_INVOICE",
     billedToGroup: Boolean(registration.groupRegistration),
+    billingNote,
     onlinePaymentOffered,
   });
   const status = describePublicRegistrationStatus(registration.status, waitlistPosition, {
@@ -476,13 +482,14 @@ function serializeRegistrationAccess(
     "subtotalCents",
     moneyToCents(registration.totalAmount),
   );
-  const perPerson = churchBilled
+  const storedPerPerson = churchBilled
     ? perPersonPriceFromSnapshot(
         currentPricingSnapshot(registration),
         parsedDefinition?.success ? getAttendeeRosterConfig(parsedDefinition.data).enabled : undefined,
         registration.attendees.map((attendee) => publicAttendeeName(attendee.profileSnapshot, attendee.person)),
       )
     : null;
+  const perPerson = storedPerPerson && billingNote ? priceWithBillingNote(storedPerPerson, billingNote) : storedPerPerson;
   const order = submission && !churchBilled ? {
     lineItems: pricingLineItems,
     preDiscountSubtotalCents: snapshotCents(

@@ -10,14 +10,14 @@ import {
   MAX_HONORS,
   pickedTotal,
   pointItems,
-  reportProblems,
+  reportClassOptions, reportProblems,
   type PickedPoints,
   type PointItemKey,
   type ReportHonor,
 } from "@/modules/club-reports/domain";
 import { useAccessibleDialog } from "@/components/use-accessible-dialog";
 import type { ClubReportRecord } from "@/modules/club-reports/repository";
-import { clubClassLevelLabels, type ClubClassLevel } from "@/modules/club-rosters/domain";
+import { anyClubClassLevelLabels, type AnyClubClassLevel } from "@/modules/club-rosters/domain";
 import { savedMessage } from "@/components/form-message";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { clubMemberNounPlural } from "@/modules/organizations/club-kind";
@@ -39,8 +39,6 @@ type Prefill = {
 export type NotesPrefill = { averageAttendance: number | null; pathfinderCount: number | null; tltCount: number | null; staffCount: number | null; honors: ReportHonor[] };
 
 type SaveResponse = { report?: ClubReportRecord; message?: string; issues?: Array<{ message?: string }> };
-
-const pathfinderClasses: ClubClassLevel[] = ["FRIEND", "COMPANION", "EXPLORER", "RANGER", "VOYAGER", "GUIDE"];
 
 function toCount(value: string) {
   if (value.trim() === "") return null;
@@ -127,7 +125,7 @@ export function ClubReportForm({
   const [open, setOpen] = useState(false);
   const [report, setReport] = useState(initial);
   const [points, setPoints] = useState<PickedPoints>(initial?.points ?? {});
-  const [classLevels, setClassLevels] = useState<ClubClassLevel[]>(initial?.classLevels ?? []);
+  const [classLevels, setClassLevels] = useState<AnyClubClassLevel[]>(initial?.classLevels ?? []);
   const [honors, setHonors] = useState<ReportHonor[]>(() => padHonors(initial?.honors ?? (initial ? [] : prefill.honors)));
   const [countsRefresh, setCountsRefresh] = useState<Pick<NotesPrefill, "averageAttendance" | "pathfinderCount" | "tltCount" | "staffCount"> | null>(null);
   // The meeting-note averages this form was opened with; a change means notes were edited since.
@@ -345,7 +343,7 @@ export function ClubReportForm({
               </dd>
             </div>
           ))}
-          <div><dt>Class levels worked on</dt><dd>{classLevels.length > 0 ? classLevels.map((level) => clubClassLevelLabels[level]).join(", ") : "None"}</dd></div>
+          <div><dt>Class levels worked on</dt><dd>{classLevels.length > 0 ? classLevels.map((level) => anyClubClassLevelLabels[level]).join(", ") : "None"}</dd></div>
           <div>
             <dt>Honors worked on</dt>
             <dd>{savedHonors.length > 0 ? savedHonors.map((honor) => `${honor.name || "Unnamed honor"}${honor.participants === null ? "" : ` (${honor.participants} participating)`}`).join("; ") : "None listed"}</dd>
@@ -436,7 +434,7 @@ export function ClubReportForm({
         <div className="club-report-sub">
           <strong>Class levels worked on</strong>
           <div className="club-report-checks">
-            {pathfinderClasses.map((level) => (
+            {reportClassOptions(clubKind, report?.classLevels).map((level) => (
               <label className="checkbox-label" key={level}>
                 <input
                   checked={classLevels.includes(level)}
@@ -444,7 +442,7 @@ export function ClubReportForm({
                   onChange={(event) => setClassLevels((current) => (event.target.checked ? [...current, level] : current.filter((item) => item !== level)))}
                   type="checkbox"
                 />
-                {clubClassLevelLabels[level]}
+                {anyClubClassLevelLabels[level]}
               </label>
             ))}
           </div>

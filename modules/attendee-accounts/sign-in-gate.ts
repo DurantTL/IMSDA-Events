@@ -2,6 +2,7 @@ import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
 import { shareWithinRender } from "@/lib/share-within-render";
+import { HAS_TEACHING_ASSIGNMENT } from "@/modules/honors/instructor-domain";
 import { passkeysConfigured } from "@/modules/attendee-accounts/passkeys";
 import { listDirectedClubs } from "@/modules/organizations/director-access";
 
@@ -33,7 +34,7 @@ export async function accountHasSecondStepAccess(accountId: string, now = new Da
     listDirectedClubs(accountId, now),
     prisma.areaCoordinatorGrant.findUnique({ where: { attendeeAccountId: accountId }, select: { revokedAt: true, expiresAt: true } }),
     // An accepted Honors Weekend instructor (#833) reaches young people's rosters, so the same second step applies.
-    prisma.honorInstructor.count({ where: { attendeeAccountId: accountId, acceptedAt: { not: null }, revokedAt: null, classes: { some: {} } } }),
+    prisma.honorInstructor.count({ where: { attendeeAccountId: accountId, acceptedAt: { not: null }, revokedAt: null, ...HAS_TEACHING_ASSIGNMENT } }),
   ]);
   const areaCoordinator = Boolean(areaGrant && !areaGrant.revokedAt && (!areaGrant.expiresAt || areaGrant.expiresAt > now));
   return clubs.length > 0 || areaCoordinator || instructorRoles > 0;

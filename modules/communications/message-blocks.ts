@@ -125,6 +125,8 @@ export type PaymentStatusBlockInput = {
    * "$25 per person. Your church is billed after the event." No total is ever printed there.
    */
   perPersonNotice?: string | null;
+  /** The form's own billing wording; replaces the built-in "responsible organization is billed" lines. */
+  billingNote?: string | null;
   /**
    * The event's refund policy text (#891). Appended after the payment status of a
    * confirmed registration only, as plain Markdown-escaped paragraphs; empty adds nothing.
@@ -231,6 +233,14 @@ function buildPaymentStatusSection(input: PaymentStatusBlockInput) {
   if (input.state === "ORGANIZATION_INVOICED") {
     const organization = clean(input.organization);
     const billingContact = clean(input.billingContact);
+    const note = clean(input.billingNote);
+    if (note) {
+      // `perPersonNotice`, when given, already carries the note after any amount.
+      const lines = ["### Payment status", "", `**${clean(input.perPersonNotice) ?? escapeMarkdown(note)}**`];
+      const recipient = organization ?? billingContact;
+      if (recipient) lines.push("", `Invoice recipient: **${escapeMarkdown(recipient)}**`);
+      return lines.join("\n");
+    }
     const lines = [
       "### Payment status",
       "",

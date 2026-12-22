@@ -60,7 +60,7 @@ export function RegistrationBuilderWorkspace(props: BuilderWorkspaceProps) {
         {!information && <BuilderPaymentSettings />}
         {information && <BuilderInformationSettings />}
         {canEditNotifications && !information && selectedForm && <RegistrationFormNotificationsPanel key={selectedForm.id} eventId={eventId} formId={selectedForm.id} />}
-        <BuilderConfirmationEditor />
+        <BuilderConfirmationEditor billing={!information} />
         {!information && <BuilderWithdrawZone />}
         </div>
         <BuilderPreview />

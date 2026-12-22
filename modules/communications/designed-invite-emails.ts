@@ -57,15 +57,15 @@ export function areaCoordinatorDesigned(input: Common & { email: string; invited
   return designedEmail(model);
 }
 
-export function instructorDesigned(input: Common & { email: string; eventName: string; classNames: readonly string[]; invitedBy: string; signUpUrl: string; signInUrl: string }) {
+export function instructorDesigned(input: Common & { email: string; eventName: string; classNames: readonly string[]; trackOnly?: boolean; invitedBy: string; signUpUrl: string; signInUrl: string }) {
   const model: DesignedEmailModel = {
     product: input.product,
     heroEyebrow: "Instructor invite",
     heroTitle: `Teach at ${input.eventName}`,
-    heroLead: `You're invited to teach on ${input.product}, where your classes and roster are in one place.`,
+    heroLead: `You're invited to teach on ${input.product}, where your ${input.trackOnly ? "training tracks and rosters" : "classes and roster"} are in one place.`,
     greetingName: input.name.trim() || "there",
     intro: input.invitedBy,
-    listTitle: "Your classes",
+    listTitle: input.trackOnly ? "Your tracks" : "Your classes",
     list: [...input.classNames],
     button: { label: "Create your account", href: input.signUpUrl },
     buttonNote: `New to ${input.product}? Create your account with ${input.email}. Already have one? Sign in at ${input.signInUrl}.`,
@@ -79,8 +79,8 @@ export function instructorDesigned(input: Common & { email: string; eventName: s
     note: {
       title: "Once you accept",
       lines: [
-        "You'll see only your own classes.",
-        "If your Sterling Volunteers check isn't current on file you'll see a reminder to contact the conference office; you can still see your roster and mark attendance.",
+        input.trackOnly ? "You'll see only your own tracks." : "You'll see only your own classes.",
+        `If your Sterling Volunteers check isn't current on file you'll see a reminder to contact the conference office; you can still see your roster${input.trackOnly ? "" : " and mark attendance"}.`,
       ],
     },
     closing: [],

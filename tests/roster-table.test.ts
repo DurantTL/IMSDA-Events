@@ -49,7 +49,7 @@ function paste(
     columnKeys,
     isChoiceFull,
     labels: rosterTableColumnLabels(fields),
-    registrationResponses: {},
+    registrationResponses: { registrant_group: "Adventist school" },
     attendees,
     startRow,
     startKey,
