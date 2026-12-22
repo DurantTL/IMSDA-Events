@@ -85,7 +85,7 @@ Everyone who has been checked in, with their current state: `CHECKED_IN` or `UND
 ```
 
 The check-in follows the desk's rules. Anyone the desk would stop or warn about, or whose check-in staff have undone,
-gets `CHECK_IN_NEEDS_DESK`, and so does everyone on a club registration: clubs are checked in at the desk. There is no undo or check-out. The system does the same record-keeping after it as after a desk
+gets `CHECK_IN_NEEDS_DESK`. Club members follow the same rules as everyone else. There is no undo or check-out. The system does the same record-keeping after it as after a desk
 check-in, and none of that is returned to you.
 
 ## Records kept

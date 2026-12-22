@@ -8,7 +8,7 @@ import { apiRegistrationStatuses } from "@/modules/external-api/resources";
 
 /**
  * A check-in sent by an outside system (#238). It goes through the desk's own `checkInAttendee`, and is refused wherever
- * a person at the desk would be stopped or warned, and for club registrations, which the desk works. The refusal never
+ * a person at the desk would be stopped or warned; club members are treated as the desk treats them. The refusal never
  * says why: the reason may be private. There is no override, undo or check-out here.
  */
 export type ApiCheckInResult =
@@ -35,7 +35,6 @@ async function apiRules(tx: Prisma.TransactionClient, eventId: string, attendeeI
       registration: {
         select: {
           totalAmount: true,
-          clubRegistration: { select: { id: true } },
           event: { select: { billingMode: true } },
           payments: {
             where: { status: "SUCCEEDED" },
@@ -45,7 +44,7 @@ async function apiRules(tx: Prisma.TransactionClient, eventId: string, attendeeI
       },
     },
   });
-  if (!attendee || attendee.registration.clubRegistration) throw new ApiCheckInRefusal("NEEDS_DESK");
+  if (!attendee) throw new ApiCheckInRefusal("NEEDS_DESK");
   // Someone already checked in stays so. Otherwise: the desk shows money still owed, and an undone check-in was a
   // correction by staff, so neither is decided by an outside system.
   if (!alreadyCheckedIn && (attendee.checkIns.length > 0 || liveRegistrationBalanceCents(attendee.registration) > 0)) {

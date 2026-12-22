@@ -151,7 +151,7 @@ export async function authenticateApiRequest(
     const token = bearerToken(request);
     const prefix = token ? apiKeyPrefix(token) : null;
     if (!token || !prefix) {
-      return rejectKey(request, request.headers.has("authorization") ? "malformed" : "missing", null, required);
+      return await rejectKey(request, request.headers.has("authorization") ? "malformed" : "missing", null, required);
     }
 
     const row = await getPrisma().apiKey.findUnique({
@@ -168,13 +168,13 @@ export async function authenticateApiRequest(
       },
     });
     if (!apiKeyMatches(token, row?.secretHash ?? null) || !row) {
-      return rejectKey(request, "unknown", null, required);
+      return await rejectKey(request, "unknown", null, required);
     }
     if (row.revokedAt) {
-      return rejectKey(request, "revoked", row, required);
+      return await rejectKey(request, "revoked", row, required);
     }
     if (!(row.expiresAt.getTime() > now.getTime())) {
-      return rejectKey(request, "expired", row, required);
+      return await rejectKey(request, "expired", row, required);
     }
 
     const limit = await checkExternalApiKeyRateLimit(row.id);

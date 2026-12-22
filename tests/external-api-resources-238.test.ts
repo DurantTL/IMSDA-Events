@@ -5,7 +5,8 @@ const mocks = vi.hoisted(() => ({
   getPrisma: vi.fn(),
   blocks: vi.fn(),
   sections: vi.fn(),
-  seal: vi.fn(),
+  healthOn: false,
+  healthRecord: vi.fn(),
   buckets: new Map<string, number>(),
 }));
 
@@ -16,7 +17,12 @@ vi.mock("@/lib/logger", async (importOriginal) => ({
   logError: vi.fn(),
   logInfo: vi.fn(),
 }));
-vi.mock("@/modules/health-records/snapshot-hooks", () => ({ sealHealthSnapshotAfterCheckIn: mocks.seal }));
+// The real after-check-in hook and copy rules run; only the feature switch and the encryption key are stood in for.
+vi.mock("@/modules/health-records/flag", () => ({ healthRecordsEnabled: () => mocks.healthOn }));
+vi.mock("@/lib/secret-box", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/secret-box")>()),
+  isDataEncryptionAvailable: () => true,
+}));
 vi.mock("@/modules/background-checks/repository", () => ({ checkInBlocksForAttendees: mocks.blocks }));
 vi.mock("@/modules/events/content-repository", () => ({ listPublishedEventContentSections: mocks.sections }));
 vi.mock("@/modules/rate-limit/repository", () => ({
@@ -93,11 +99,21 @@ function client() {
         }))),
     },
     registrationAttendee: {
-      findFirst: vi.fn(async ({ where, include }: { where: { id: string; eventId: string }; include?: unknown }) => {
+      findFirst: vi.fn(async ({ where, include }: {
+        where: { id?: string; personId?: string; eventId: string; registration?: { status?: { in: string[] }; clubRegistration?: unknown } };
+        include?: unknown;
+      }) => {
+        // The health copy's own read: this person, on a club registration in one of the statuses it asks for.
+        if (where.personId) {
+          const person = attendees.find((entry) => `person_${entry.id}` === where.personId && entry.eventId === where.eventId);
+          const registration = registrations.find((row) => row.id === person?.regId);
+          if (!registration?.club || !where.registration?.status?.in.includes(registration.status)) return null;
+          return { registration: { clubRegistration: { organizationId: "org_club" } }, event };
+        }
         const found = attendees.find((entry) => entry.id === where.id && entry.eventId === where.eventId);
         return found && registrations.find((row) => row.id === found.regId)!.status !== "DRAFT"
           // The check-in's own read asks only for check-ins that are not undone.
-          ? { ...attendeeRow(found), ...(include ? { checkIns: attendeeRow(found).checkIns.filter((row) => !row.undoneAt) } : {}) }
+          ? { ...attendeeRow(found), personId: `person_${found.id}`, ...(include ? { checkIns: attendeeRow(found).checkIns.filter((row) => !row.undoneAt) } : {}) }
           : null;
       }),
       findMany: vi.fn(async ({ where, take }: { where: { eventId: string; id?: { gt: string } }; take: number }) => attendees
@@ -113,6 +129,8 @@ function client() {
         return row;
       }),
     },
+    healthRecordSnapshot: { findUnique: vi.fn(async () => null) },
+    healthRecord: { findFirst: mocks.healthRecord },
     auditLog: {
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { audit.push(data); }),
       findFirst: vi.fn(async () => null),
@@ -125,6 +143,8 @@ function client() {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.buckets.clear();
+  mocks.healthOn = false;
+  mocks.healthRecord.mockResolvedValue(null);
   mocks.blocks.mockResolvedValue(new Map());
   mocks.sections.mockResolvedValue([{
     kind: "SCHEDULE", placement: "PUBLIC_PAGE", title: "Schedule",
@@ -285,23 +305,35 @@ describe("check-ins", () => {
     expect(messages.size).toBe(1);
   });
 
-  it("does the desk's sealing step after a successful check-in only, and returns none of it", async () => {
-    mocks.seal.mockResolvedValue({ sealed: "HEALTH-SECRET" });
-    expect((await postCheckIn(send({ attendeeId: "att_2" }), context())).status).toBe(409);
-    expect((await postCheckIn(send({ attendeeId: "att_9" }), context())).status).toBe(404);
-    expect(mocks.seal).not.toHaveBeenCalled();
+  it("treats a club member as the desk does, and the desk's after-check-in step covers them", async () => {
+    mocks.healthOn = true;
+    registrations[0]!.club = true;
+    registrations[1]!.club = true;
+    expect((await postCheckIn(send({ attendeeId: "att_2" }), context())).status).toBe(409); // still owes money
+    expect(mocks.healthRecord).not.toHaveBeenCalled();
     const response = await postCheckIn(send({ attendeeId: "att_1" }), context());
     expect(response.status).toBe(201);
-    expect(mocks.seal).toHaveBeenCalledExactlyOnceWith("evt_1", "att_1");
+    // Reaching the record lookup means the real rules found this person eligible for a copy.
+    expect(mocks.healthRecord).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      where: { organizationId: "org_club", rosterMember: { personId: "person_att_1" } },
+    }));
     expect(Object.keys((await response.json()).data).sort()).toEqual(["alreadyCheckedIn", "attendeeId", "checkedInAt", "state"]);
   });
 
-  it("sends every club registration to the desk, checked in or not", async () => {
-    registrations[0]!.club = true;
-    expect(await code(await postCheckIn(send({ attendeeId: "att_1" }), context()))).toBe("CHECK_IN_NEEDS_DESK");
-    checkIns.push({ id: "desk", eventId: "evt_1", registrationAttendeeId: "att_1", idempotencyKey: "k", checkedInAt: new Date(), undoneAt: null });
-    expect(await code(await postCheckIn(send({ attendeeId: "att_1" }), context()))).toBe("CHECK_IN_NEEDS_DESK");
-    expect(checkIns).toHaveLength(1);
+  it("answers a bad key with the usual envelope when the failed-key limit cannot be read", async () => {
+    const { enforceRateLimitRules } = await import("@/modules/rate-limit/repository");
+    const normal = vi.mocked(enforceRateLimitRules).getMockImplementation()!;
+    vi.mocked(enforceRateLimitRules).mockImplementation(async (rules, ...rest) => {
+      if (rules.some((rule) => rule.policy === "external-api.failed-auth.client")) throw new Error("synthetic outage");
+      return normal(rules, ...rest);
+    });
+    try {
+      const response = await getEvent(get("evt_1", createApiKeySecret().key), context());
+      expect(response.status).toBe(503);
+      expect(await code(response)).toBe("API_UNAVAILABLE");
+    } finally {
+      vi.mocked(enforceRateLimitRules).mockImplementation(normal);
+    }
   });
 
   it("checks its own rules inside the check-in's transaction", async () => {

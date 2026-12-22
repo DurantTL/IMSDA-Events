@@ -222,7 +222,7 @@ export function ApiKeysWorkspace({ initialApiKeys, events }: { initialApiKeys: A
     <div className="page-stack">
       {newKey && (
         <section aria-labelledby="api-key-new" className={`panel ${styles.panel}`} data-testid="new-api-key">
-          <h2 className={styles.heading} id="api-key-new" ref={newKeyHeading} tabIndex={-1}>New key for <span translate="no">{newKey.partnerName}</span></h2>
+          <h2 className={`${styles.heading} ${styles.newKeyHeading}`} id="api-key-new" ref={newKeyHeading} tabIndex={-1}>New key for <span translate="no">{newKey.partnerName}</span></h2>
           <p className={styles.text} role="status">Copy it now and send it to the partner safely. It is shown only this once and cannot be recovered.</p>
           <code className={styles.secret} translate="no">{newKey.key}</code>
           <div className={styles.actions}>
