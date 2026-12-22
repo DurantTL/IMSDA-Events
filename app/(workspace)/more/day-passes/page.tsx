@@ -119,7 +119,7 @@ export default async function DayPassesPage({ searchParams }: { searchParams: Pr
                     {slice.items.map((order) => (
                       <tr role="row" key={order.id}>
                         <th role="rowheader" scope="row">{order.confirmationCode}</th>
-                        <td {...cardCell("Buyer")} translate="no">{order.buyerName ? <>{order.buyerName}<br />{order.buyerEmail}</> : <span className={styles.note}>Details cleared</span>}</td>
+                        <td {...cardCell("Buyer")}>{order.buyerName ? <span translate="no">{order.buyerName}<br />{order.buyerEmail}</span> : <span className={styles.note}>Details cleared</span>}</td>
                         <td {...cardCell("Placed")}>{when(order.createdAt)}{order.status === "PENDING" && <small className={styles.note}><br />Hold {order.displayStatus === "HOLD_EXPIRED" ? "ended" : "ends"} {when(order.holdExpiresAt)}</small>}</td>
                         <td {...cardCell("Passes")}><ul className={styles.lines}>{order.lines.map((line) => <li key={line.id}>{line.quantity} × {line.name}, {formatDayPassDate(line.validOn)}</li>)}</ul></td>
                         <td {...cardCell("Total")}>{formatDayPassMoney(order.totalCents)}{order.paymentLine && <small className={styles.note}><br />{order.paymentLine}</small>}</td>
