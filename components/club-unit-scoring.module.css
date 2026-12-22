@@ -1,0 +1,31 @@
+/* Club unit scoring (#494): scoring items, a per-meeting score grid that stacks by unit at 390px, and the rankings. */
+.section { display: grid; gap: 10px; margin-top: 18px; }
+.sectionTitle { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1.05rem); }
+.meta { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
+.list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); }
+.card { display: grid; gap: 8px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); align-content: start; }
+.cardTitle { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; overflow-wrap: anywhere; }
+.form { display: grid; gap: 10px; padding-top: 6px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.actions > :is(button, a) { min-height: 44px; }
+.field { display: grid; gap: 4px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.field label { font-weight: 600; }
+.field input, .field select { width: 100%; box-sizing: border-box; padding: 0 10px; min-height: 44px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
+.field :is(input, select)[aria-invalid="true"] { border-color: var(--danger); }
+.grow { flex: 1 1 14rem; }
+.points { flex: 0 1 8rem; }
+.details summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--imsda-purple); font-weight: 600; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.unitGroup { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
+.unitGroup legend { padding: 0 6px; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; overflow-wrap: anywhere; }
+.cells { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); }
+.tableWrap { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.table th, .table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.table th { color: var(--muted); font-weight: 600; }
+.num { text-align: right !important; font-variant-numeric: tabular-nums; }
+
+@media print {
+  .noPrint { display: none !important; }
+  .unitGroup, .card { break-inside: avoid; border-color: var(--ink); }
+}

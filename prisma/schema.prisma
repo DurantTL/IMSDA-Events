@@ -3588,6 +3588,8 @@ model Organization {
   clubUnits            ClubUnit[]
   clubEquipmentItems   ClubEquipmentItem[]
   clubEquipmentLoans   ClubEquipmentLoan[]
+  clubScoringItems     ClubScoringItem[]
+  clubUnitScores       ClubUnitScore[]
   id                   String           @id @default(cuid())
   scholarshipContributions ScholarshipContribution[]
   scholarshipAwards    ScholarshipAward[]
@@ -4160,6 +4162,8 @@ model ClubMeetingNote {
   updatedByUser   User?        @relation("ClubMeetingNoteUpdatedByUser", fields: [updatedByUserId], references: [id], onDelete: SetNull)
   /// Optional per-member check-off (#653). Empty when a club only keeps head counts.
   attendance      ClubMeetingAttendance[]
+  /// Unit scores entered for this meeting (#494). Empty unless the club uses unit scoring.
+  unitScores      ClubUnitScore[]
 
   @@index([organizationId, meetingDate])
 }
@@ -7573,6 +7577,7 @@ model ClubUnit {
   captain      ClubRosterMember?  @relation("ClubUnitCaptain", fields: [captainMemberId], references: [id], onDelete: SetNull)
   scribe       ClubRosterMember?  @relation("ClubUnitScribe", fields: [scribeMemberId], references: [id], onDelete: SetNull)
   members      ClubRosterMember[] @relation("ClubUnitMembers")
+  scores       ClubUnitScore[]
 
   @@unique([organizationId, clubYear, name])
   @@index([organizationId, clubYear])
@@ -14426,4 +14431,51 @@ model ClubEquipmentLoan {
   @@index([organizationId, returnedAt])
   @@index([itemId])
   @@index([borrowerMemberId])
+}
+
+/// One thing a club scores its units on at a meeting (#494, optional feature `club-unit-scoring`): a name and the most points a
+/// unit can earn on it per meeting. Attendance, punctuality and brought a Bible are only suggestions the club may add. Exactly
+/// one creator column is set: the attendee account of a director or deputy, or the staff user acting as the club's director
+/// (#442). Deleting an item deletes the scores given for it.
+model ClubScoringItem {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  name               String
+  points             Int
+  position           Int      @default(0)
+  createdByAccountId String?
+  createdByUserId    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  scores       ClubUnitScore[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+/// The points one unit earned on one scoring item at one meeting (#494). A number only: no note and nothing about a child.
+/// Unit totals and rankings are summed from these inside the club; nothing is shared across clubs. Deleting the meeting note,
+/// the unit or the item deletes the score.
+model ClubUnitScore {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  meetingNoteId      String
+  unitId             String
+  itemId             String
+  points             Int
+  updatedByAccountId String?
+  updatedByUserId    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  meetingNote  ClubMeetingNote @relation(fields: [meetingNoteId], references: [id], onDelete: Cascade)
+  unit         ClubUnit        @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  item         ClubScoringItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingNoteId, unitId, itemId])
+  @@index([organizationId, unitId])
+  @@index([itemId])
 }
