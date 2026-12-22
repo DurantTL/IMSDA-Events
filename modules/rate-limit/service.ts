@@ -1944,3 +1944,18 @@ export async function checkExternalApiFailureRecordRateLimit(apiKeyId: string | 
     identifierHashes: [subject],
   }], configuration);
 }
+
+/**
+ * How often a successful API read (once per key, event and resource) or a refused API check-in (a few per key) is
+ * written to the audit log (#238).
+ */
+export async function checkExternalApiAccessRecordRateLimit(apiKeyId: string, subject: string, limit: number) {
+  const configuration = getRateLimitConfiguration();
+  const hashed = hashRateLimitIdentifier("external-api-access", `${apiKeyId}:${subject}`, configuration);
+  return evaluate([{
+    policy: "external-api.access-record",
+    limit,
+    windowSeconds: fifteenMinutes,
+    identifierHashes: [hashed],
+  }], configuration);
+}

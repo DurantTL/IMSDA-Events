@@ -1,8 +1,7 @@
 # Outside API keys
 
 Keys that let a partner's system connect (#124, #237). Managed at **System management > Catalogs and settings > API
-keys** (`/admin/api-keys`), by system administrators only. **No resource address is open yet**: a key can be issued, but
-there is nothing to call with it until the endpoints are built (#238).
+keys** (`/admin/api-keys`), by system administrators only. What a partner can call is in `docs/EXTERNAL-API.md`.
 
 ## What a key is
 
@@ -33,5 +32,6 @@ and revoked each key, and refused requests (a limited number per key).
 
 ## For route builders
 
-Call `authenticateApiRequest(request, { capability, eventId })` from `modules/external-api/authenticate.ts` before reading
-anything, return `apiAuthErrorResponse` when it refuses, and filter every query by the returned `eventId`.
+Add routes under `app/api/v1` with `externalApiRoute` or `externalApiListRoute` (`modules/external-api`): they check the
+key, capability and event before the handler runs. Filter every query by `credential.eventId`, and return only fields
+listed one by one.

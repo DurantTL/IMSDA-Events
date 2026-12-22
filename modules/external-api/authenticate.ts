@@ -1,5 +1,6 @@
 import { getPrisma } from "@/lib/prisma";
 import { logError, logInfo } from "@/lib/logger";
+import { currentCorrelationId } from "@/lib/request-context";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { isApiCapability, type ApiCapability } from "@/modules/external-api/capabilities";
 import { apiKeyMatches, apiKeyPrefix } from "@/modules/external-api/secret";
@@ -24,13 +25,17 @@ export type ApiCredential = {
   /** The event and capability this request was authorized for. */
   eventId: string;
   capability: ApiCapability;
+  rateLimit: ApiRateLimit;
 };
+
+export type ApiRateLimit = { limit: number; remaining: number; resetAfterSeconds: number };
 
 export type ApiAuthFailure = {
   ok: false;
   status: 401 | 403 | 429 | 503;
   code: "API_KEY_INVALID" | "API_KEY_NOT_ALLOWED" | "API_RATE_LIMITED" | "API_UNAVAILABLE";
   retryAfterSeconds?: number;
+  rateLimit?: ApiRateLimit;
 };
 
 export type ApiAuthResult = { ok: true; credential: ApiCredential } | ApiAuthFailure;
@@ -59,11 +64,27 @@ const messages: Record<ApiAuthFailure["code"], string> = {
   API_UNAVAILABLE: "The API is not available right now.",
 };
 
+export function apiRateLimitHeaders(rateLimit: ApiRateLimit): Record<string, string> {
+  return {
+    "X-RateLimit-Limit": String(rateLimit.limit),
+    "X-RateLimit-Remaining": String(rateLimit.remaining),
+    "X-RateLimit-Reset": String(rateLimit.resetAfterSeconds),
+  };
+}
+
+/** The one error shape every outside API answer uses. */
+export function apiErrorResponse(status: number, code: string, message: string, headers: Record<string, string> = {}) {
+  return Response.json(
+    { error: { code, message, requestId: currentCorrelationId() ?? null } },
+    { status, headers: { "Cache-Control": "no-store", ...headers } },
+  );
+}
+
 export function apiAuthErrorResponse(failure: ApiAuthFailure) {
-  const headers: Record<string, string> = { "Cache-Control": "no-store" };
+  const headers: Record<string, string> = failure.rateLimit ? apiRateLimitHeaders(failure.rateLimit) : {};
   if (failure.status === 401) headers["WWW-Authenticate"] = "Bearer";
   if (failure.retryAfterSeconds) headers["Retry-After"] = String(failure.retryAfterSeconds);
-  return Response.json({ error: failure.code, message: messages[failure.code] }, { status: failure.status, headers });
+  return apiErrorResponse(failure.status, failure.code, messages[failure.code], headers);
 }
 
 function bearerToken(request: Request) {
@@ -134,23 +155,29 @@ export async function authenticateApiRequest(
     }
 
     const limit = await checkExternalApiKeyRateLimit(row.id);
+    const rateLimit: ApiRateLimit = {
+      limit: limit.decisions[0]?.limit ?? 0,
+      remaining: limit.decisions[0]?.remaining ?? 0,
+      resetAfterSeconds: limit.decisions[0]?.resetAfterSeconds ?? 0,
+    };
     if (!limit.allowed) {
       await recordFailure("rate-limited", row);
       return {
         ok: false,
         status: 429,
         code: "API_RATE_LIMITED",
-        retryAfterSeconds: Math.max(...limit.decisions.filter((entry) => !entry.allowed).map((entry) => entry.resetAfterSeconds)),
+        retryAfterSeconds: rateLimit.resetAfterSeconds,
+        rateLimit,
       };
     }
 
     if (!isApiCapability(required.capability) || !row.capabilities.includes(required.capability)) {
       await recordFailure("capability", row);
-      return notAllowed;
+      return { ...notAllowed, rateLimit };
     }
     if (!required.eventId || !row.events.some((entry) => entry.eventId === required.eventId)) {
       await recordFailure("event", row);
-      return notAllowed;
+      return { ...notAllowed, rateLimit };
     }
 
     await touchLastUsed(row.id, now);
@@ -162,6 +189,7 @@ export async function authenticateApiRequest(
         partnerName: row.partnerName,
         eventId: required.eventId,
         capability: required.capability,
+        rateLimit,
       },
     };
   } catch (error) {

@@ -231,7 +231,7 @@ export function ApiKeysWorkspace({ initialApiKeys, events }: { initialApiKeys: A
                 </div>
                 <p className={styles.text}>Key starts with <code translate="no">{apiKey.prefix}</code></p>
                 <p className={styles.text}>May: {apiKey.capabilities.map(capabilityLabel).join(", ")}</p>
-                <p className={styles.text}>Events: <span translate="no">{apiKey.events.map((entry) => entry.name).join(", ") || "None"}</span></p>
+                <p className={styles.text}>Events (give the partner the ID): <span translate="no">{apiKey.events.map((entry) => `${entry.name} (${entry.id})`).join(", ") || "None"}</span></p>
                 <p className={styles.text}>
                   Created {when(apiKey.createdAt)}{apiKey.createdByName ? ` by ${apiKey.createdByName}` : ""}.{" "}
                   {apiKey.revokedAt ? `Revoked ${when(apiKey.revokedAt)}.` : `${apiKey.status === "expired" ? "Expired" : "Stops working"} ${when(apiKey.expiresAt)}.`}{" "}
