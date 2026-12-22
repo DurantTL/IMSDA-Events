@@ -64,6 +64,7 @@ async function loadDeletionFacts(db: Db, eventId: string) {
     informationFormResponses,
     imports,
     merchandiseOrders,
+    dayPassOrders,
     clubRegistrationDrafts,
     staffRegistrationDrafts,
     communityPosts,
@@ -107,6 +108,7 @@ async function loadDeletionFacts(db: Db, eventId: string) {
     db.informationFormResponse.count({ where: { form: { eventId } } }),
     db.importRun.count({ where: inEvent }),
     db.merchandiseOrder.count({ where: inEvent }),
+    db.dayPassOrder.count({ where: inEvent }),
     db.clubRegistrationDraft.count({ where: inEvent }),
     // Staff-started registrations (#1510) still being entered or sent to the registrant hold typed-in answers; any one blocks.
     db.staffRegistrationDraft.count({ where: { eventId, status: { in: ["OPEN", "HANDED_OFF"] } } }),
@@ -144,6 +146,7 @@ async function loadDeletionFacts(db: Db, eventId: string) {
     informationFormResponses,
     imports,
     merchandiseOrders,
+    dayPassOrders,
     clubRegistrationDrafts,
     staffRegistrationDrafts,
     communityPosts,
@@ -374,6 +377,11 @@ export async function removeEventOwnedRows(tx: Db, eventId: string) {
   await tx.merchandiseOrderLine.deleteMany({ where: inEvent });
   await tx.merchandiseOrderStatusChange.deleteMany({ where: inEvent });
   await tx.merchandiseOrder.deleteMany({ where: inEvent });
+  // Day passes (#1706): an event with any order is refused above and the foreign keys refuse it again; this removes only what a deletable event can hold.
+  await tx.dayPassOrderLine.deleteMany({ where: inEvent });
+  await tx.dayPassOrder.deleteMany({ where: inEvent });
+  await tx.dayPassType.deleteMany({ where: inEvent });
+  await tx.dayPassSettings.deleteMany({ where: inEvent });
   await tx.merchandiseProduct.deleteMany({ where: inEvent });
   await tx.merchandiseCatalog.deleteMany({ where: inEvent });
 

@@ -62,7 +62,11 @@ describe("Event money report page access (#1962)", () => {
   const render = async (permissions: string[]) => {
     page.resolveEventContext.mockResolvedValue({ event: { id: "event_a" }, permissions, user: { globalRole: "USER" } });
     const { default: Page } = await import("@/app/(workspace)/finance/money-report/page");
-    return Page({ searchParams: Promise.resolve({ event: "event_a" }) }) as Promise<{ type: { name?: string }; props: Record<string, unknown> }>;
+    type Element = { type: { name?: string }; props: Record<string, unknown> };
+    const element = (await Page({ searchParams: Promise.resolve({ event: "event_a" }) })) as Element;
+    // The report view sits beside the day pass note (#1706); a refusal is a single element.
+    const children = element.props.children;
+    return Array.isArray(children) ? (children[0] as Element) : element;
   };
 
   it("shows the report with links to a finance manager", async () => {

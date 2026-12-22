@@ -1,0 +1,22 @@
+.page { display: grid; gap: 16px; max-width: 40rem; margin: 0 auto; padding: 24px 16px 48px; }
+.lead { margin: 0; color: var(--muted); font-size: var(--type-public-body); }
+.list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.pass { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-card); }
+.passHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.passName { font-size: var(--type-public-body); font-weight: 700; overflow-wrap: anywhere; }
+.facts { margin: 0; color: var(--muted); font-size: var(--type-public-label); }
+.quantity { display: grid; gap: 4px; font-size: var(--type-public-label); font-weight: 700; }
+.quantity input { max-width: 8rem; }
+.soldOut { color: var(--muted); font-size: var(--type-public-label); font-weight: 700; }
+.total { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: var(--type-public-body); font-weight: 700; }
+.fields { display: grid; gap: 12px; }
+.fields label { display: grid; gap: 4px; font-size: var(--type-public-label); font-weight: 700; }
+.fields input { box-sizing: border-box; width: 100%; min-height: 44px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--field-bg); color: var(--ink); padding: 10px 11px; font-size: var(--type-public-body); }
+.back { display: inline-flex; align-items: center; min-height: 44px; }
+.error { margin: 0; color: var(--danger, var(--ink)); font-size: var(--type-public-label); font-weight: 700; }
+.code { font-size: var(--type-public-body); font-weight: 700; letter-spacing: 0.05em; }
+.summary { margin: 0; padding-left: 16px; }
+.title { margin: 0; font-size: var(--type-public-title); font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.confirmTitle { margin: 0; font-size: var(--type-public-title); font-weight: 700; line-height: 1.2; }
+.confirmTitle:focus-visible { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 4px; }
+.group { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }

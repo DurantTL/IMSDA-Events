@@ -23,6 +23,7 @@ const emptyCounts: EventDeletionCounts = {
   informationFormResponses: 0,
   imports: 0,
   merchandiseOrders: 0,
+  dayPassOrders: 0,
   clubRegistrationDrafts: 0,
   staffRegistrationDrafts: 0,
   communityPosts: 0,
@@ -62,6 +63,7 @@ describe("event deletion rules (#620)", () => {
     ["information form responses", { informationFormResponses: 1 }],
     ["imports", { imports: 1 }],
     ["merchandise orders", { merchandiseOrders: 1 }],
+    ["day pass orders", { dayPassOrders: 1 }],
     ["club registration drafts", { clubRegistrationDrafts: 1 }],
     ["unfinished phone or paper registrations", { staffRegistrationDrafts: 1 }],
     ["community posts", { communityPosts: 1 }],
@@ -79,6 +81,11 @@ describe("event deletion rules (#620)", () => {
   it("names scholarship fund contributions in the refusal, worded like payments and invoices (#398)", () => {
     const decision = decideEventDeletion(admin, facts({ counts: { payments: 1, scholarshipContributions: 3 } }));
     expect(decision.allowed === false && decision.reason).toContain("1 payment, 3 scholarship fund contributions");
+  });
+
+  it("names day pass orders in the refusal", () => {
+    const decision = decideEventDeletion(admin, facts({ counts: { dayPassOrders: 2 } }));
+    expect(decision.allowed === false && decision.reason).toContain("2 day pass orders");
   });
 
   it("names every kind of attached record in the refusal", () => {
