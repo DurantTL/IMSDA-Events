@@ -6,7 +6,7 @@ import { AcknowledgmentFieldSettings, acknowledgmentTypePatch } from "@/componen
 import { SignatureFieldSettings, signatureTypePatch } from "@/components/signature-field-settings";
 import { BuilderInformationSettings, informationTypePatch } from "./builder-information-block";
 import { BuilderFileUploadSettings, fileTypePatch } from "./builder-file-upload";
-import { formFieldScopes, formFieldTypes, informationFormFieldTypes, INFORMATION_PLACEHOLDER_TEXT, directorySourceNoun, isChoiceFieldType, isDirectoryOptionSource, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
+import { DIRECTORY_NOT_LISTED_VALUE, formFieldScopes, formFieldTypes, informationFormFieldTypes, INFORMATION_PLACEHOLDER_TEXT, directorySourceNoun, isChoiceFieldType, isDirectoryOptionSource, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
 import { hasOfferedChoices, resolveFieldFlags, resolveFieldOffer, sectionTitleLookup } from "@/modules/forms/field-flags";
 import { defaultTypeForNewChoiceField, singleChoiceTypeHint } from "@/modules/forms/choice-defaults";
 import { creditPatchForKindChange, hasCredit } from "@/modules/forms/credit-fields";
@@ -23,7 +23,10 @@ import { BuilderShowWhen } from "./builder-show-when";
 
 type FieldTarget = { field: RegistrationFormField; sectionIndex: number; fieldIndex: number };
 
-const typedChoiceStarters = ["Option one", "Option two"] as const;
+/** The choices a question falls back to without a directory: what was typed, never a list of directory names. */
+function typedChoices(options: string[]) {
+  return options.length < 2 || options.includes(DIRECTORY_NOT_LISTED_VALUE) ? ["Option one", "Option two"] : options;
+}
 
 /** The patch for changing a field's scope: credits, conditions that would now cross scopes, and directory sources follow (#482). */
 export function scopeChangePatch(field: RegistrationFormField, scope: RegistrationFormField["scope"], allFields: RegistrationFormField[]): Partial<RegistrationFormField> {
@@ -36,7 +39,7 @@ export function scopeChangePatch(field: RegistrationFormField, scope: Registrati
     ...(scope === "REGISTRATION" && crossesScope ? { conditional: undefined, conditionalGroup: undefined } : { conditional: field.conditional, conditionalGroup: field.conditionalGroup }),
     optionalWhen: scope === "REGISTRATION" && allFields.find((candidate) => candidate.key === field.optionalWhen?.fieldKey)?.scope === "ATTENDEE" ? undefined : field.optionalWhen,
     // Directory sources apply only to the whole registration (#482).
-    ...(scope === "ATTENDEE" && isDirectoryOptionSource(field.optionSource) ? { optionSource: undefined, options: [...typedChoiceStarters] } : {}),
+    ...(scope === "ATTENDEE" && isDirectoryOptionSource(field.optionSource) ? { optionSource: undefined, options: typedChoices(field.options) } : {}),
   };
 }
 
@@ -90,7 +93,7 @@ export function BuilderFieldSettings({ section, field, sectionIndex, fieldIndex,
     <div className="field-editor-body">
               <div className="field-settings field-basic-settings">
                 {variant === "inline" && <BuilderLabelInput field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} />}
-                <label>Field type<select disabled={!canEdit} value={field.type} onChange={(event) => { const requestedType = event.target.value as RegistrationFormField["type"]; const type = defaultTypeForNewChoiceField(field.type, requestedType, field.options.length < 2 ? 2 : field.options.length); if (type !== requestedType) setAutoRadioFieldIds((current) => new Set(current).add(field.id)); const choiceType = isChoiceFieldType(type); const leavesDirectory = isDirectoryOptionSource(field.optionSource) && type !== "SELECT" && type !== "RADIO"; const nextOptions = choiceType ? (field.options.length < 2 || leavesDirectory ? [...typedChoiceStarters] : field.options) : []; updateField(sectionIndex, fieldIndex, { type, required: type === "CALCULATED" || type === "INFORMATION" || type === "FILE" ? false : field.required, options: nextOptions, ...(leavesDirectory ? { optionSource: undefined } : {}), optionDescriptions: choiceType && field.options.length >= 2 ? field.optionDescriptions : undefined, minSelections: type === "RANKED_CHOICE" ? field.minSelections ?? 2 : type === "MULTISELECT" ? field.minSelections ?? 1 : undefined, maxSelections: type === "MULTISELECT" || type === "RANKED_CHOICE" ? field.maxSelections ?? 2 : undefined, availabilityMode: choiceType ? field.availabilityMode : undefined, choiceLimits: choiceType ? field.choiceLimits : undefined, choicePricesCents: choiceType ? field.choicePricesCents : undefined, ...pricingPatchForTypeChange(field, type), ...creditPatchForKindChange(field, { type }), ...acknowledgmentTypePatch(field, type), ...signatureTypePatch(field, type), ...informationTypePatch(field, type, INFORMATION_PLACEHOLDER_TEXT), ...fileTypePatch(type) }); }}>{(information ? informationFormFieldTypes : [...formFieldTypes, "INFORMATION" as const, "FILE" as const]).filter((type) => !information || informationFieldTypeAllowed(type)).map((type) => <option key={type} value={type}>{fieldTypeLabels[type]}</option>)}</select></label>
+                <label>Field type<select disabled={!canEdit} value={field.type} onChange={(event) => { const requestedType = event.target.value as RegistrationFormField["type"]; const type = defaultTypeForNewChoiceField(field.type, requestedType, field.options.length < 2 ? 2 : field.options.length); if (type !== requestedType) setAutoRadioFieldIds((current) => new Set(current).add(field.id)); const choiceType = isChoiceFieldType(type); const leavesDirectory = isDirectoryOptionSource(field.optionSource) && type !== "SELECT" && type !== "RADIO"; const nextOptions = choiceType ? (leavesDirectory || field.options.length < 2 ? typedChoices(field.options) : field.options) : []; updateField(sectionIndex, fieldIndex, { type, required: type === "CALCULATED" || type === "INFORMATION" || type === "FILE" ? false : field.required, options: nextOptions, ...(leavesDirectory ? { optionSource: undefined } : {}), optionDescriptions: choiceType && field.options.length >= 2 ? field.optionDescriptions : undefined, minSelections: type === "RANKED_CHOICE" ? field.minSelections ?? 2 : type === "MULTISELECT" ? field.minSelections ?? 1 : undefined, maxSelections: type === "MULTISELECT" || type === "RANKED_CHOICE" ? field.maxSelections ?? 2 : undefined, availabilityMode: choiceType ? field.availabilityMode : undefined, choiceLimits: choiceType ? field.choiceLimits : undefined, choicePricesCents: choiceType ? field.choicePricesCents : undefined, ...pricingPatchForTypeChange(field, type), ...creditPatchForKindChange(field, { type }), ...acknowledgmentTypePatch(field, type), ...signatureTypePatch(field, type), ...informationTypePatch(field, type, INFORMATION_PLACEHOLDER_TEXT), ...fileTypePatch(type) }); }}>{(information ? informationFormFieldTypes : [...formFieldTypes, "INFORMATION" as const, "FILE" as const]).filter((type) => !information || informationFieldTypeAllowed(type)).map((type) => <option key={type} value={type}>{fieldTypeLabels[type]}</option>)}</select></label>
                 {variant === "inline" && <label>Applies to<select disabled={!canEdit} value={field.scope} onChange={(event) => updateField(sectionIndex, fieldIndex, scopeChangePatch(field, event.target.value as RegistrationFormField["scope"], allFields))}>{formFieldScopes.filter((scope) => !information || scope === "REGISTRATION").map((scope) => <option key={scope} value={scope}>{scope === "ATTENDEE" ? "Each attendee" : "Registration"}</option>)}</select></label>}
                 {variant === "inline" && <BuilderRequiredToggle field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} />}
                 {!information && <div className="field-full field-visibility-flags" data-testid={`field-flags-${field.key}`}>
@@ -117,8 +120,8 @@ export function BuilderFieldSettings({ section, field, sectionIndex, fieldIndex,
                       checked={field.optionSource === source}
                       onChange={(event) => updateField(sectionIndex, fieldIndex, {
                         optionSource: event.target.checked ? source : undefined,
-                        // Typed placeholders must not stand in for the directory, nor the directory's names stay behind as typed choices.
-                        options: event.target.checked ? [] : [...typedChoiceStarters],
+                        // Typed choices are kept (and not shown) while a directory is the source, so unticking brings them back.
+                        options: event.target.checked ? field.options : typedChoices(field.options),
                         optionLabels: undefined,
                         optionDescriptions: event.target.checked ? undefined : field.optionDescriptions,
                         availabilityMode: event.target.checked ? "NONE" : field.availabilityMode,

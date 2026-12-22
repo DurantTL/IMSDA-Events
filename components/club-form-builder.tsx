@@ -475,7 +475,7 @@ function FieldEditor({
               {(field.type === "SELECT" || field.type === "RADIO") && (
                 <label>Where the choices come from
                   <select
-                    onChange={(event) => edit((s) => updateField(s, field.id, { optionSource: (event.target.value || undefined) as RegistrationFormField["optionSource"], options: [] }))}
+                    onChange={(event) => edit((s) => updateField(s, field.id, { optionSource: (event.target.value || undefined) as RegistrationFormField["optionSource"] }))}
                     value={field.optionSource && field.optionSource !== "ATTENDEE_TYPES" ? field.optionSource : ""}
                   >
                     {Object.entries(sourceLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}

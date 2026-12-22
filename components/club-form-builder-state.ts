@@ -129,7 +129,6 @@ function normalizeField(field: RegistrationFormField): RegistrationFormField {
   // Only a dropdown or single choice can come from a directory.
   if (isDirectoryOptionSource(next.optionSource) && next.type !== "SELECT" && next.type !== "RADIO") {
     delete next.optionSource;
-    next.options = [];
   }
   if (next.type !== "MULTISELECT" && next.type !== "RANKED_CHOICE") {
     delete next.minSelections;
