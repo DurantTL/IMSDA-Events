@@ -8,6 +8,7 @@ import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
 import { FormMessage, notSavedMessage, restoreFocusAfterSave } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
+import { friendlyRequestError } from "@/lib/friendly-request-error";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import {
   CLUB_DOCUMENT_ACCEPT,
@@ -56,7 +57,7 @@ function DocumentItem({ base, document, onDeleted }: { base: string; document: C
       onDeleted(document.displayName);
       router.refresh();
     } catch (caught) {
-      setError(notSavedMessage(caught instanceof Error ? caught.message : "That file could not be deleted."));
+      setError(notSavedMessage(friendlyRequestError(caught, "That file could not be deleted.")));
     } finally {
       setBusy(false);
     }
@@ -151,7 +152,7 @@ export function ClubDocuments({ organizationId, documents, usageLabel, full }: {
         setFileError(caught.message);
         showSummary([{ targetId: "club-document-file", message: summaryMessage("File", caught.message) }]);
       } else {
-        setError(notSavedMessage(caught instanceof Error ? caught.message : "That file could not be saved."));
+        setError(notSavedMessage(friendlyRequestError(caught, "That file could not be saved.")));
       }
     } finally {
       setBusy(false);
