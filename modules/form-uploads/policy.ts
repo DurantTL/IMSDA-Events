@@ -85,6 +85,18 @@ export function formFieldIsHealthField(field: FormUploadFieldFacts, sectionTitle
   return readsAsHealthDocument(field.key, field.label, [field.helpText ?? "", sectionTitle]);
 }
 
+export const FIELD_WORDING_MESSAGE = "This question's label, help text or section title reads as health-related, so it can't take files. Reword it.";
+const FIELD_NAME_MESSAGE = "This question was first named with health-related wording, so it can't take files. Remove it and add a new File upload question.";
+const FIELD_SENSITIVE_MESSAGE = "This question is marked Sensitive, so it can't take files.";
+
+/** Why a form field can't take files, in words staff can act on, or null when nothing blocks it (`formFieldIsHealthField`). */
+export function fileQuestionBlock(field: FormUploadFieldFacts, sectionTitle = ""): string | null {
+  const unflagged = { ...field, sensitive: undefined };
+  if (formFieldIsHealthField({ ...unflagged, key: "file_question" }, sectionTitle)) return FIELD_WORDING_MESSAGE;
+  if (formFieldIsHealthField(unflagged, sectionTitle)) return FIELD_NAME_MESSAGE;
+  return field.sensitive === true ? FIELD_SENSITIVE_MESSAGE : null;
+}
+
 export const FORM_UPLOAD_RETENTION_RULES = ["SAME_YEAR"] as const;
 export type FormUploadRetentionRule = (typeof FORM_UPLOAD_RETENTION_RULES)[number];
 
@@ -101,6 +113,9 @@ export function isFormUploadType(value: string): value is FormUploadType {
 
 /** Roles that may be named to open files. Kitchen staff have no event view, so they are never offered it. */
 export const FORM_UPLOAD_ROLE_CHOICES: readonly EventRole[] = eventRoles.filter((role) => role !== "KITCHEN_STAFF");
+
+/** The most files one registration may keep for one field. */
+export const FORM_UPLOAD_MAX_FILES_PER_FIELD = 3;
 
 /** How long an access link lasts. */
 export const FORM_UPLOAD_ACCESS_SECONDS = 60;
@@ -120,6 +135,10 @@ export type FormUploadErrorCode =
   | "FILE_TOO_LARGE"
   | "FILE_TYPE_NOT_ALLOWED"
   | "UPLOAD_NOT_FOUND"
+  | "TOO_MANY_FILES"
+  | "FILE_REJECTED"
+  | "SCAN_UNAVAILABLE"
+  | "UPLOAD_KEPT"
   | "ACCESS_DENIED"
   | "ACCESS_EXPIRED"
   | "ACCESS_INVALID";
@@ -142,11 +161,15 @@ export const formUploadMessages: Record<FormUploadErrorCode, string> = {
   ACCESS_DENIED: "Your role doesn't include opening these files.",
   ACCESS_EXPIRED: "That link has expired. Ask for a new one.",
   ACCESS_INVALID: "That link isn't valid.",
+  TOO_MANY_FILES: `You can add up to ${FORM_UPLOAD_MAX_FILES_PER_FIELD} files here. Remove one before adding another.`,
+  FILE_REJECTED: "That file didn't pass the safety check, so it wasn't saved.",
+  SCAN_UNAVAILABLE: "Files can't be checked right now. Try again later.",
+  UPLOAD_KEPT: "That file can't be removed here. Contact the event team.",
 };
 
 export class FormUploadError extends Error {
-  constructor(public readonly code: FormUploadErrorCode) {
-    super(formUploadMessages[code]);
+  constructor(public readonly code: FormUploadErrorCode, message: string = formUploadMessages[code]) {
+    super(message);
     this.name = "FormUploadError";
   }
 }
@@ -173,9 +196,8 @@ export type ValidatedFormUploadSetting = {
 
 /** The setting a staff member asked for, or the first reason it is refused. Health purposes are refused before anything else. */
 export function validateFormUploadSetting(input: FormUploadSettingInput): ValidatedFormUploadSetting {
-  if ((PROTECTED_FORM_UPLOAD_PURPOSES as readonly string[]).includes(input.purpose) || readsAsHealthDocument(input.fieldKey, input.fieldLabel)) {
-    throw new FormUploadError("PURPOSE_PROTECTED");
-  }
+  if ((PROTECTED_FORM_UPLOAD_PURPOSES as readonly string[]).includes(input.purpose)) throw new FormUploadError("PURPOSE_PROTECTED");
+  if (readsAsHealthDocument(input.fieldKey, input.fieldLabel)) throw new FormUploadError("PURPOSE_PROTECTED", FIELD_WORDING_MESSAGE);
   if (!isFormUploadPurpose(input.purpose)) throw new FormUploadError("PURPOSE_NOT_ALLOWED");
   if (!(FORM_UPLOAD_RETENTION_RULES as readonly string[]).includes(input.retentionRule)) throw new FormUploadError("RETENTION_RULE_NOT_ALLOWED");
   const roles = [...new Set(input.authorizedRoles)];

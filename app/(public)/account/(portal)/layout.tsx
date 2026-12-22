@@ -13,6 +13,7 @@ import { AttendeeAuthReturn } from "@/components/attendee-sign-in-form";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { accountSignOutMode, otherWorkspaceContextsForAttendee } from "@/modules/access/workspace-contexts";
 import { isStaffSessionTimedOutForLinkedAttendee } from "@/modules/account-merge/staff-timeout";
+import { listInvitesForAccount } from "@/modules/club-imports/invites";
 import { listAccountBannerAnnouncements } from "@/modules/communications/account-banner";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { signInStepRedirectPath } from "@/modules/attendee-accounts/portal-second-step";
@@ -75,6 +76,10 @@ export default async function AccountPortalLayout({ children }: { children: Reac
   // attendee account (or a second step still pending) gets none. The banner
   // query starts as soon as the clubs load, alongside the coordinator check.
   const clubsPromise = chromeAccount ? listDirectedClubs(chromeAccount.id) : Promise.resolve([]);
+  // Someone invited to a club but not in it yet still gets "My club" (opening it accepts the invite).
+  const openClubInvitePromise = chromeAccount && via === "attendee"
+    ? clubsPromise.then(async (directed) => directed.length === 0 && (await listInvitesForAccount(chromeAccount.verifiedEmail)).length > 0).catch(() => false)
+    : Promise.resolve(false);
   const [clubs, areaCoordinator, bannerAnnouncements, leaderDirectorySwitch] = chromeAccount
     ? await Promise.all([
       clubsPromise,
@@ -84,9 +89,12 @@ export default async function AccountPortalLayout({ children }: { children: Reac
     ])
     : [[], false, [], false];
 
+  const openClubInvite = await openClubInvitePromise;
+
   const items = accountPortalNavItems({
     hasAccount: Boolean(chromeAccount),
     directedClubCount: clubs.length,
+    openClubInvite,
     areaCoordinator,
     actingRole: acting?.role ?? null,
     leaderDirectory: canViewLeaderDirectory({ enabled: leaderDirectorySwitch, directedRoles: clubs.map((club) => club.role), areaCoordinator }),

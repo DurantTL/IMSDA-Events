@@ -1,9 +1,13 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import styles from "@/components/lodging-campus-map.module.css";
+import { LodgingMapFind } from "@/components/lodging-map-find";
+import { RoomsBar } from "@/components/lodging-map-glance";
+import { MapPin } from "@/components/lodging-map-pin";
 import { Room, RoomMessage, useRoomTools } from "@/components/lodging-map-room-panel";
+import { buildFindEntries, foundLine, stillThere, type FindEntry, type FindPlace } from "@/modules/lodging/map-find";
 import { buildCampusMapView, buildingStatusLabels, buildingStatusMarks, type BuildingMapStatus, type CampusMapView, type MapBuilding } from "@/modules/lodging/map-model";
 
 /**
@@ -27,7 +31,21 @@ export function LodgingCampusMap({ map: initialMap, eventId }: { map: CampusMapV
   const selected = map.buildings.find((building) => building.key === selectedKey) ?? null;
   const placed = map.buildings.filter((building) => building.point);
   const countOf = (status: BuildingMapStatus) => map.buildings.filter((building) => building.status === status).length;
-  const choose = (key: string) => setSelectedKey((current) => (current === key ? null : key));
+  const [sought, setFound] = useState<{ occupantKey: string; unitId: string } | null>(null);
+  const panel = useRef<HTMLElement | null>(null);
+  // The mark follows the current view: once the guest is moved out of that room it goes.
+  const found = stillThere(map.buildings, sought);
+  const choose = (key: string) => { setFound(null); setSelectedKey((current) => (current === key ? null : key)); };
+  const find = (entry: FindEntry, place: FindPlace) => {
+    setSelectedKey(place.buildingKey);
+    setFound({ occupantKey: entry.occupantKey, unitId: place.unitId });
+    // The building's panel has to be drawn before its room can take focus.
+    window.setTimeout(() => {
+      const heading = panel.current?.querySelector<HTMLElement>(`[data-unit="${place.unitId}"] h3`);
+      heading?.scrollIntoView?.({ block: "center" });
+      heading?.focus();
+    }, 0);
+  };
 
   return (
     <div className={styles.wrap}>
@@ -39,24 +57,23 @@ export function LodgingCampusMap({ map: initialMap, eventId }: { map: CampusMapV
       <ul className={styles.legend} aria-label="Building status key">
         {statusOrder.map((status) => <li key={status}><span className={styles.swatch} data-status={status} aria-hidden="true" />{buildingStatusLabels[status]}: {countOf(status)}</li>)}
       </ul>
+      <LodgingMapFind entries={buildFindEntries(map.buildings, map.people)} found={foundLine(map.buildings, found)} onFind={find} />
       <div className={styles.layout}>
         <div className={styles.mapColumn}>
           <figure className={`${styles.figure} ${styles.mapOnly}`}>
             <Image className={styles.image} src={map.layout.image.src} alt={map.layout.image.alt} width={map.layout.image.width} height={map.layout.image.height} sizes="(min-width: 1100px) 60vw, 100vw" />
             {placed.map((building) => (
-              <button
+              <MapPin
                 key={building.key}
-                type="button"
-                className={styles.pin}
-                data-status={building.status}
-                style={{ left: `${building.point!.x}%`, top: `${building.point!.y}%` }}
-                aria-pressed={selectedKey === building.key}
-                aria-label={`${building.name} ${buildingStatusMarks[building.status]}: ${buildingSummary(building)}`}
+                name={building.name}
+                status={building.status}
+                label={`${building.name} ${buildingStatusMarks[building.status]}: ${buildingSummary(building)}`}
+                point={building.point!}
+                pressed={selectedKey === building.key}
+                found={building.units.some((unit) => unit.eventUnitId === found?.unitId)}
+                units={building.units}
                 onClick={() => choose(building.key)}
-              >
-                <span className={styles.pinName}>{building.name}</span>
-                <span className={styles.pinMark}>{buildingStatusMarks[building.status]}</span>
-              </button>
+              />
             ))}
           </figure>
           <p className={`${styles.note} ${styles.listNote}`}>The picture is hidden on a narrow screen. Choose a building from the list.</p>
@@ -66,18 +83,19 @@ export function LodgingCampusMap({ map: initialMap, eventId }: { map: CampusMapV
                 <button type="button" className={styles.row} data-status={building.status} aria-pressed={selectedKey === building.key} onClick={() => choose(building.key)}>
                   <span className={styles.rowName}>{building.name}</span>
                   <span className={styles.rowMeta}>{buildingSummary(building)}{building.point ? "" : ". Not shown on the picture"}</span>
+                  <span className={styles.rowBar}><RoomsBar units={building.units} /></span>
                 </button>
               </li>
             ))}
           </ul>
         </div>
-        <section className={styles.panel} aria-label="Selected building">
+        <section className={styles.panel} aria-label="Selected building" ref={panel}>
           <RoomMessage message={message} />
           {selected ? (
             <>
               <h2>{selected.name}</h2>
               <p className={styles.panelStatus}>{buildingSummary(selected)}</p>
-              <ul className={styles.rooms}>{selected.units.map((unit) => <Room key={unit.eventUnitId} unit={unit} eventId={eventId} tools={tools} />)}</ul>
+              <ul className={styles.rooms}>{selected.units.map((unit) => <Room key={unit.eventUnitId} unit={unit} eventId={eventId} tools={tools} foundKey={found?.unitId === unit.eventUnitId ? found.occupantKey : null} />)}</ul>
             </>
           ) : (
             <p className={styles.noOne}>Choose a building to see its rooms, beds, holds and who is placed. Then place a guest in a room or move someone to another room.</p>

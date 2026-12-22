@@ -21,7 +21,7 @@ async function getHandler(_request: Request, context: RouteContext) {
   if (disabled) return disabled;
   try {
     const { organizationId, memberId } = await context.params;
-    const viewer = await requireHealthViewerForClub(organizationId);
+    const viewer = await requireHealthViewerForClub(organizationId, new Date(), memberId, "LIST_LINKS");
     return healthJson({ links: await listHealthRecordLinks(viewer, organizationId, memberId) });
   } catch (error) {
     return healthApiError(error, "Listing health record links");
@@ -36,7 +36,7 @@ async function postHandler(request: Request, context: RouteContext) {
   if (originError) return originError;
   try {
     const { organizationId, memberId } = await context.params;
-    const viewer = await requireHealthViewerForClub(organizationId);
+    const viewer = await requireHealthViewerForClub(organizationId, new Date(), memberId, "SEND_LINK");
     const input = createLinkSchema.parse(await readHealthJson(request));
     const result = await createHealthRecordLink(viewer, { organizationId, rosterMemberId: memberId, ...input });
     after(async () => {

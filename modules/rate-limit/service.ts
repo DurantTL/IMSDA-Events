@@ -575,6 +575,8 @@ export const publicManageBudgets = {
   read: { client: 600, token: 120, clientToken: 60 },
   update: { client: 30, token: 20, clientToken: 10 },
   pass: { client: 3000, token: 600, clientToken: 300 },
+  // Adding or removing a file on a private registration (#151): each add can carry up to 10 MB.
+  upload: { client: 30, token: 20, clientToken: 15 },
 } as const;
 
 export async function checkPublicManageRateLimit(
@@ -1869,6 +1871,22 @@ export async function checkMasterGuideWriteRateLimit(request: Request, actorKey:
     { policy: "master-guide.write.client", limit: 120, windowSeconds: oneHour, identifierHashes: [client] },
     { policy: "master-guide.write.actor", limit: 60, windowSeconds: oneHour, identifierHashes: [actor] },
     { policy: "master-guide.write.scope", limit: 200, windowSeconds: oneDay, identifierHashes: [scope] },
+  ], configuration);
+}
+
+/**
+ * Master Guide checklist writes (#1698). Counted apart from the candidate list, and higher: entering a paper card is one
+ * write for each of several dozen lines.
+ */
+export async function checkMasterGuideChecklistRateLimit(request: Request, actorKey: string, scopeKey: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("master-guide-checklist-actor", actorKey, configuration);
+  const scope = hashRateLimitIdentifier("master-guide-checklist-scope", scopeKey, configuration);
+  return evaluate([
+    { policy: "master-guide.checklist.client", limit: 600, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "master-guide.checklist.actor", limit: 400, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "master-guide.checklist.scope", limit: 1500, windowSeconds: oneDay, identifierHashes: [scope] },
   ], configuration);
 }
 

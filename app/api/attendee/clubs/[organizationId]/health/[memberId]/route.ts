@@ -12,7 +12,7 @@ async function getHandler(_request: Request, context: RouteContext) {
   if (disabled) return disabled;
   try {
     const { organizationId, memberId } = await context.params;
-    const viewer = await requireHealthViewerForClub(organizationId);
+    const viewer = await requireHealthViewerForClub(organizationId, new Date(), memberId, "VIEW_RECORD");
     return healthJson({ health: await viewHealthRecord(viewer, organizationId, memberId) });
   } catch (error) {
     return healthApiError(error, "Opening a health record");
@@ -27,7 +27,7 @@ async function putHandler(request: Request, context: RouteContext) {
   if (originError) return originError;
   try {
     const { organizationId, memberId } = await context.params;
-    const viewer = await requireHealthViewerForClub(organizationId);
+    const viewer = await requireHealthViewerForClub(organizationId, new Date(), memberId, "SAVE_RECORD");
     const result = await saveHealthRecord(viewer, organizationId, memberId, await readHealthJson(request));
     return healthJson({ ok: true, status: result.status });
   } catch (error) {

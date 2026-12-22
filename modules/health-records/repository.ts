@@ -11,7 +11,7 @@ import { hashOpaqueToken } from "@/modules/access/tokens";
 import { logError } from "@/lib/logger";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { requireHealthPrivacyAcknowledgment } from "@/modules/health-records/acknowledgment";
-import { activeGrantsFor, auditBreakGlassRefusal, breakGlassRequired, recordBreakGlassUse } from "@/modules/health-records/break-glass";
+import { activeGrantsFor, auditBreakGlassRefusal, breakGlassRequired, idShaped, recordBreakGlassUse } from "@/modules/health-records/break-glass";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { openHealthField, sealHealthField } from "@/modules/health-records/crypto";
@@ -69,44 +69,66 @@ function isClubViewer(viewer: HealthViewer): viewer is Extract<HealthViewer, { k
   return viewer.kind === "CLUB_LEADER" || viewer.kind === "CLUB_REGISTRAR";
 }
 
-function allow(viewer: HealthViewer, organizationId: string, action: HealthAction) {
-  if (!viewerCan(viewer, organizationId, action)) {
-    // Another club's record is not found; a permitted viewer without this action is forbidden.
-    if (isClubViewer(viewer) && viewer.organizationId !== organizationId) throw new HealthRecordError("MEMBER_NOT_FOUND", HEALTH_MEMBER_NOT_FOUND_MESSAGE);
-    if (viewer.kind === "CLUB_REGISTRAR") throw new HealthRecordError("FORBIDDEN", REGISTRAR_WRITE_ONLY_MESSAGE);
-    if (viewer.kind === "CLUB_LEADER") throw new HealthRecordError("MEMBER_NOT_FOUND", HEALTH_MEMBER_NOT_FOUND_MESSAGE);
-    throw new HealthRecordError("FORBIDDEN", "Your access to health records is view-only.");
+/** Why a request was refused, as stored on its audit row. */
+type RefusalReason = "OTHER_CLUB" | "WRITE_ONLY_ROLE" | "ROLE_NOT_ALLOWED" | "MEMBER_NOT_IN_CLUB" | "OUTSIDE_EVENT_SCOPE" | "LINK_NOT_IN_CLUB";
+
+/** A refusal about who may reach what, so `auditingRefusals` can tell it from any other failed request. */
+class HealthRefusal extends HealthRecordError {
+  constructor(code: "FORBIDDEN" | "MEMBER_NOT_FOUND" | "LINK_NOT_FOUND", message: string, readonly reason: RefusalReason) {
+    super(code, message);
   }
 }
 
-/** Ids are short opaque strings. Anything else is caller-supplied text and is never stored. */
-function idShaped(value: string | null | undefined) {
-  return typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value) ? value : "invalid";
+const memberNotFound = (reason: RefusalReason) => new HealthRefusal("MEMBER_NOT_FOUND", HEALTH_MEMBER_NOT_FOUND_MESSAGE, reason);
+
+function allow(viewer: HealthViewer, organizationId: string, action: HealthAction) {
+  if (!viewerCan(viewer, organizationId, action)) {
+    // Another club's record is not found; a permitted viewer without this action is forbidden.
+    if (isClubViewer(viewer) && viewer.organizationId !== organizationId) throw memberNotFound("OTHER_CLUB");
+    if (viewer.kind === "CLUB_REGISTRAR") throw new HealthRefusal("FORBIDDEN", REGISTRAR_WRITE_ONLY_MESSAGE, "WRITE_ONLY_ROLE");
+    if (viewer.kind === "CLUB_LEADER") throw memberNotFound("ROLE_NOT_ALLOWED");
+    throw new HealthRefusal("FORBIDDEN", "Your access to health records is view-only.", "ROLE_NOT_ALLOWED");
+  }
 }
 
 /**
- * `allow` for a read, where a refusal is itself audited (ADR 0005, decided
- * 2026-10-09: refused attempts are audited): who, which club and member by id,
- * and what was attempted. Never a health value. The refusal stands even if the
- * audit write fails.
+ * Runs a request and audits it if it is refused (ADR 0005, decided 2026-10-09:
+ * refused attempts are audited): who, which club and member by id, and what was
+ * attempted. Never a health value. The row is written outside any transaction
+ * that rolled back, and the refusal stands even if the audit write fails.
+ * Requests behind a private link carry no identity and do not come through here.
  */
-async function allowRead(viewer: HealthViewer, organizationId: string, memberId: string | null, attempted: string) {
+async function auditingRefusals<T>(
+  viewer: HealthViewer,
+  target: { organizationId: string; memberId?: string; eventId?: string; linkId?: string },
+  attempted: string,
+  work: () => Promise<T>,
+): Promise<T> {
   try {
-    allow(viewer, organizationId, "VIEW");
+    return await work();
   } catch (refusal) {
-    if (viewer.kind === "CLUB_REGISTRAR" && refusal instanceof HealthRecordError && refusal.code === "FORBIDDEN") {
+    if (refusal instanceof HealthRefusal) {
       const who = healthAuditActor(viewer);
+      const save = attempted === "SAVE_RECORD" || attempted === "CONFIRM_RECORD";
       try {
         await writeAuditLog({
           actorUserId: who.actorUserId,
-          action: "HEALTH_RECORD_ACCESS_REFUSED",
+          action: save ? "HEALTH_RECORD_SAVE_REFUSED" : "HEALTH_RECORD_ACCESS_REFUSED",
           entityType: "HealthRecord",
-          entityId: memberId ? idShaped(memberId) : idShaped(organizationId),
-          summary: "A read of a member's health record was refused.",
-          metadata: { ...who.metadata, organizationId: idShaped(organizationId), rosterMemberId: memberId ? idShaped(memberId) : null, attempted, reason: "WRITE_ONLY_ROLE" },
+          entityId: idShaped(target.memberId ?? target.linkId ?? target.organizationId),
+          summary: "A request about a member's health record was refused.",
+          metadata: {
+            ...who.metadata,
+            organizationId: idShaped(target.organizationId),
+            rosterMemberId: target.memberId ? idShaped(target.memberId) : null,
+            ...(target.eventId ? { eventId: idShaped(target.eventId) } : {}),
+            ...(target.linkId ? { linkId: idShaped(target.linkId) } : {}),
+            attempted,
+            reason: refusal.reason,
+          },
         });
       } catch (error) {
-        const action = "Auditing a refused health record read failed";
+        const action = "Auditing a refused health record request failed";
         logError(action, error);
       }
     }
@@ -146,7 +168,7 @@ async function loadMember(
     },
   });
   if (!member || member.organization.type !== "CLUB" || !member.organization.isActive) {
-    throw new HealthRecordError("MEMBER_NOT_FOUND", HEALTH_MEMBER_NOT_FOUND_MESSAGE);
+    throw memberNotFound("MEMBER_NOT_IN_CLUB");
   }
   return member;
 }
@@ -163,7 +185,7 @@ async function assertEventScope(
   client: Pick<Client, "clubEventRegistration">,
   input: { viewer: HealthViewer; eventId: string | undefined; organizationId: string; member: Pick<LoadedMember, "personId">; now: Date },
 ) {
-  const notFound = () => new HealthRecordError("MEMBER_NOT_FOUND", HEALTH_MEMBER_NOT_FOUND_MESSAGE);
+  const notFound = () => memberNotFound("OUTSIDE_EVENT_SCOPE");
   if (!input.eventId || !input.member.personId || !viewerCanSeeEvent(input.viewer, input.eventId)) throw notFound();
   const registration = await client.clubEventRegistration.findFirst({
     where: {
@@ -232,7 +254,11 @@ export async function viewHealthRecord(
   options: { eventId?: string } = {},
 ): Promise<HealthTabView> {
   requireHealthRecordsEnabled();
-  await allowRead(viewer, organizationId, memberId, "VIEW_RECORD");
+  return auditingRefusals(viewer, { organizationId, memberId, eventId: options.eventId }, "VIEW_RECORD", () => openHealthTab(viewer, organizationId, memberId, now, options));
+}
+
+async function openHealthTab(viewer: HealthViewer, organizationId: string, memberId: string, now: Date, options: { eventId?: string }): Promise<HealthTabView> {
+  allow(viewer, organizationId, "VIEW");
   await requireHealthPrivacyAcknowledgment(viewer);
   const prisma = getPrisma();
   const scoped = viewerNeedsEvent(viewer);
@@ -399,6 +425,10 @@ async function storedTypedValuesForMember(organizationId: string, memberId: stri
  */
 export async function saveHealthRecord(viewer: HealthViewer, organizationId: string, memberId: string, rawInput: unknown, now = new Date()) {
   requireHealthRecordsEnabled();
+  return auditingRefusals(viewer, { organizationId, memberId }, "SAVE_RECORD", () => saveAllowedRecord(viewer, organizationId, memberId, rawInput, now));
+}
+
+async function saveAllowedRecord(viewer: HealthViewer, organizationId: string, memberId: string, rawInput: unknown, now: Date) {
   allow(viewer, organizationId, "EDIT");
   await requireHealthPrivacyAcknowledgment(viewer);
   let input: HealthRecordInput;
@@ -465,6 +495,10 @@ export async function saveHealthRecord(viewer: HealthViewer, organizationId: str
 /** The director confirms last year's record is still right for this club year. */
 export async function confirmHealthRecord(viewer: HealthViewer, organizationId: string, memberId: string, now = new Date()) {
   requireHealthRecordsEnabled();
+  return auditingRefusals(viewer, { organizationId, memberId }, "CONFIRM_RECORD", () => confirmAllowedRecord(viewer, organizationId, memberId, now));
+}
+
+async function confirmAllowedRecord(viewer: HealthViewer, organizationId: string, memberId: string, now: Date) {
   allow(viewer, organizationId, "CONFIRM");
   await requireHealthPrivacyAcknowledgment(viewer);
   const who = healthAuditActor(viewer);
@@ -502,10 +536,12 @@ export async function healthSummariesForMembers(
   now = new Date(),
 ): Promise<Record<string, HealthSummary>> {
   requireHealthRecordsEnabled();
-  await allowRead(viewer, organizationId, null, "VIEW_SUMMARIES");
-  await requireHealthPrivacyAcknowledgment(viewer);
-  // Event-scoped viewers have no roster-wide view; only the event-scoped record.
-  if (viewerNeedsEvent(viewer)) throw new HealthRecordError("FORBIDDEN", "Health summaries are for the club's own leaders and system administrators.");
+  await auditingRefusals(viewer, { organizationId }, "VIEW_SUMMARIES", async () => {
+    allow(viewer, organizationId, "VIEW");
+    await requireHealthPrivacyAcknowledgment(viewer);
+    // Event-scoped viewers have no roster-wide view; only the event-scoped record.
+    if (viewerNeedsEvent(viewer)) throw new HealthRefusal("FORBIDDEN", "Health summaries are for the club's own leaders and system administrators.", "ROLE_NOT_ALLOWED");
+  });
   if (memberIds.length === 0) return {};
   const records = await getPrisma().healthRecord.findMany({
     where: { organizationId, rosterMemberId: { in: memberIds } },
@@ -556,11 +592,13 @@ async function findRecordMeta(client: Pick<Client, "healthRecord">, organization
  */
 export async function viewHealthEntryStatus(viewer: HealthViewer, organizationId: string, memberId: string, now = new Date()): Promise<HealthEntryView> {
   requireHealthRecordsEnabled();
-  if (viewer.kind !== "CLUB_REGISTRAR") throw new HealthRecordError("FORBIDDEN", "This page is for a club Registrar. Directors and deputies open the record itself.");
-  allow(viewer, organizationId, "EDIT");
-  await requireHealthPrivacyAcknowledgment(viewer);
   const prisma = getPrisma();
-  const member = await loadMember(prisma, organizationId, memberId, now);
+  const member = await auditingRefusals(viewer, { organizationId, memberId }, "VIEW_ENTRY_STATUS", async () => {
+    if (viewer.kind !== "CLUB_REGISTRAR") throw new HealthRefusal("FORBIDDEN", "This page is for a club Registrar. Directors and deputies open the record itself.", "ROLE_NOT_ALLOWED");
+    allow(viewer, organizationId, "EDIT");
+    await requireHealthPrivacyAcknowledgment(viewer);
+    return loadMember(prisma, organizationId, memberId, now);
+  });
   const record = await findRecordMeta(prisma, organizationId, member);
   return {
     member: { id: member.id, firstName: member.person?.firstName ?? "", lastName: member.person?.lastName ?? "" },
@@ -580,9 +618,11 @@ export async function healthEntryStatusesForMembers(
   now = new Date(),
 ): Promise<Record<string, { status: HealthRecordStatus }>> {
   requireHealthRecordsEnabled();
-  if (viewer.kind !== "CLUB_REGISTRAR") throw new HealthRecordError("FORBIDDEN", "This list is for a club Registrar.");
-  allow(viewer, organizationId, "EDIT");
-  await requireHealthPrivacyAcknowledgment(viewer);
+  await auditingRefusals(viewer, { organizationId }, "VIEW_ENTRY_STATUSES", async () => {
+    if (viewer.kind !== "CLUB_REGISTRAR") throw new HealthRefusal("FORBIDDEN", "This list is for a club Registrar.", "ROLE_NOT_ALLOWED");
+    allow(viewer, organizationId, "EDIT");
+    await requireHealthPrivacyAcknowledgment(viewer);
+  });
   if (memberIds.length === 0) return {};
   const prisma = getPrisma();
   // Same rule as `findRecordMeta`: the person's record from an earlier club year counts as on file, because a
@@ -657,8 +697,12 @@ export type CreateHealthLinkInput = {
 
 export async function createHealthRecordLink(viewer: HealthViewer, input: CreateHealthLinkInput, now = new Date()) {
   requireHealthRecordsEnabled();
+  return auditingRefusals(viewer, { organizationId: input.organizationId, memberId: input.rosterMemberId }, "SEND_LINK", () => createAllowedLink(viewer, input, now));
+}
+
+async function createAllowedLink(viewer: HealthViewer, input: CreateHealthLinkInput, now: Date) {
   allow(viewer, input.organizationId, "SEND_LINK");
-  if (viewer.kind !== "CLUB_LEADER") throw new HealthRecordError("FORBIDDEN", "Only the club's director or deputy can send a link.");
+  if (viewer.kind !== "CLUB_LEADER") throw new HealthRefusal("FORBIDDEN", "Only the club's director or deputy can send a link.", "ROLE_NOT_ALLOWED");
   await requireHealthPrivacyAcknowledgment(viewer);
   if (!isAccountEmailConfigured()) {
     throw new HealthRecordError("EMAIL_NOT_CONFIGURED", "Email isn't set up on this server, so a link can't be sent yet.");
@@ -738,9 +782,12 @@ export function healthLinkState(link: { status: string; expiresAt: Date }, now: 
 /** A member's recent links: never a token. */
 export async function listHealthRecordLinks(viewer: HealthViewer, organizationId: string, memberId: string, now = new Date()) {
   requireHealthRecordsEnabled();
-  allow(viewer, organizationId, "SEND_LINK");
-  if (viewer.kind !== "CLUB_LEADER") throw new HealthRecordError("FORBIDDEN", "Only the club's director or deputy can see links.");
-  await requireHealthPrivacyAcknowledgment(viewer);
+  await auditingRefusals(viewer, { organizationId, memberId }, "LIST_LINKS", async () => {
+    allow(viewer, organizationId, "SEND_LINK");
+    if (viewer.kind !== "CLUB_LEADER") throw new HealthRefusal("FORBIDDEN", "Only the club's director or deputy can see links.", "ROLE_NOT_ALLOWED");
+    await requireHealthPrivacyAcknowledgment(viewer);
+    await loadMember(getPrisma(), organizationId, memberId, now);
+  });
   const links = await getPrisma().healthRecordLink.findMany({
     where: { organizationId, rosterMemberId: memberId },
     orderBy: { createdAt: "desc" },
@@ -759,13 +806,17 @@ export async function listHealthRecordLinks(viewer: HealthViewer, organizationId
 
 export async function revokeHealthRecordLink(viewer: HealthViewer, organizationId: string, linkId: string, now = new Date()) {
   requireHealthRecordsEnabled();
+  return auditingRefusals(viewer, { organizationId, linkId }, "REVOKE_LINK", () => revokeAllowedLink(viewer, organizationId, linkId, now));
+}
+
+async function revokeAllowedLink(viewer: HealthViewer, organizationId: string, linkId: string, now: Date) {
   allow(viewer, organizationId, "SEND_LINK");
-  if (viewer.kind !== "CLUB_LEADER") throw new HealthRecordError("FORBIDDEN", "Only the club's director or deputy can withdraw a link.");
+  if (viewer.kind !== "CLUB_LEADER") throw new HealthRefusal("FORBIDDEN", "Only the club's director or deputy can withdraw a link.", "ROLE_NOT_ALLOWED");
   await requireHealthPrivacyAcknowledgment(viewer);
   const who = healthAuditActor(viewer);
   return getPrisma().$transaction(async (tx) => {
     const link = await tx.healthRecordLink.findFirst({ where: { id: linkId, organizationId }, select: { id: true } });
-    if (!link) throw new HealthRecordError("LINK_NOT_FOUND", "That link could not be found.");
+    if (!link) throw new HealthRefusal("LINK_NOT_FOUND", "That link could not be found.", "LINK_NOT_IN_CLUB");
     const revoked = await tx.healthRecordLink.updateMany({
       where: { id: link.id, status: "OPEN" },
       data: { status: "REVOKED", revokedAt: now, tokenHash: null },

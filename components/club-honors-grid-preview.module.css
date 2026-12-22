@@ -1,0 +1,87 @@
+.card {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.card > * {
+  margin: 0;
+}
+
+.upload {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  max-width: 100%;
+}
+
+.upload label {
+  display: grid;
+  gap: 6px;
+  max-width: 100%;
+}
+.upload input {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+.list {
+  display: grid;
+  justify-self: stretch;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.item select {
+  min-height: 44px;
+  width: 100%;
+}
+
+.matched summary {
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+.choice {
+  display: grid;
+  gap: 8px;
+}
+
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.suggestions button {
+  flex: 1 1 12rem;
+  min-height: 44px;
+}
+
+.note {
+  display: block;
+}
+
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+
+.tick input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}

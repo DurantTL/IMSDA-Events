@@ -8090,15 +8090,37 @@ model MasterGuideCandidate {
   conferenceApprovedByUserId   String?
   createdByAccountId      String?
   createdByUserId         String?
+  /// The requirement card edition this candidate is recording against (`modules/master-guide/requirements.ts`).
+  requirementEdition      String    @default("nad-2024")
   createdAt               DateTime  @default(now())
   updatedAt               DateTime  @updatedAt
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  person       Person       @relation(fields: [personId], references: [id], onDelete: Cascade)
+  organization       Organization                   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  person             Person                         @relation(fields: [personId], references: [id], onDelete: Cascade)
+  requirementRecords MasterGuideRequirementRecord[]
 
   @@unique([organizationId, personId])
   @@index([status])
   @@index([conferenceApprovedAt])
+}
+
+/// One initialled and dated line of the Master Guide requirement card (#1698). `itemKey` is the stable key in the
+/// edition's data; the wording is not stored. Exactly one of the two recorder columns is set.
+model MasterGuideRequirementRecord {
+  id                  String   @id @default(cuid())
+  candidateId         String
+  edition             String
+  itemKey             String
+  completedOn         DateTime @db.Date
+  initials            String
+  recordedByAccountId String?
+  recordedByUserId    String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  candidate MasterGuideCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@unique([candidateId, edition, itemKey])
 }
 
 /// What a ClubLetterTemplate is: a letter, or a certificate (a centered, larger layout).
@@ -9141,21 +9163,28 @@ model ClubDraftReminderLog {
   @@index([eventId, sentAt])
 }
 
-/// One automatic Monthly Record reminder (#1895): one row per club per report month, claimed in the same transaction
-/// that queues its emails. The unique key is what makes the reminder go once however often the sweep runs. Holds a
+/// Which Monthly Record reminder a log row is: the friendly one before the due date, or the one after it.
+enum MonthlyRecordReminderKind {
+  EARLY
+  OVERDUE
+}
+
+/// One automatic Monthly Record reminder (#1895): one row per club per report month and kind, claimed in the same transaction
+/// that queues its emails. The unique key is what makes each reminder go once however often the sweep runs. Holds a
 /// count of recipients and no address or name (the outbox has those).
 model MonthlyRecordReminderLog {
   id             String   @id @default(cuid())
   organizationId String
   /// The month the record is for, "YYYY-MM" (the month before the one the reminder went out in).
   reportMonth    String
+  kind           MonthlyRecordReminderKind @default(OVERDUE)
   clubYear       String
   recipients     Int
   sentAt         DateTime @default(now())
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  @@unique([organizationId, reportMonth])
+  @@unique([organizationId, reportMonth, kind])
   @@index([reportMonth])
   @@index([sentAt])
 }
@@ -14348,19 +14377,21 @@ model MessageDraft {
   organization Organization? @relation("MessageDraftClub", fields: [organizationId], references: [id], onDelete: Cascade)
   createdByAccount AttendeeAccount? @relation("MessageDraftCreatedByAccount", fields: [createdByAccountId], references: [id], onDelete: SetNull)
   updatedByAccount AttendeeAccount? @relation("MessageDraftUpdatedByAccount", fields: [updatedByAccountId], references: [id], onDelete: SetNull)
-  /// Set once the draft has gone to real people (#2190, step 5). A sent draft is locked and cannot be sent again.
-  send MessageDraftSend?
+  /// Set once the draft has gone to real people (#2190, step 5): one row per club it went to, all from the one send.
+  /// A sent draft is locked and cannot be sent again.
+  sends MessageDraftSend[]
 
   @@index([updatedAt])
   @@index([organizationId, updatedAt])
 }
 
-/// The one send of a club's block email draft (#2190, step 5). `draftId` is unique, so the database refuses a second send
-/// of the same draft even from two requests at once; `requestId` lets a repeat of the same press return the first result.
-/// Holds counts and the audience choice only (never an address or a name). The outbox rows carry this id in their metadata.
+/// One club's part of the one send of a block email draft (#2190, step 5). A club's own draft has one row; a staff draft
+/// sent to several clubs at once has one per club. The send locks the draft row, so two requests at once cannot both send
+/// it; `requestId` lets a repeat of the same press return the first result. Holds counts and the audience choice only
+/// (never an address or a name). The outbox rows carry this row's id in their metadata.
 model MessageDraftSend {
   id              String   @id @default(cuid())
-  draftId         String   @unique
+  draftId         String
   organizationId  String
   requestId       String   @db.VarChar(64)
   recipientCount  Int
@@ -14375,6 +14406,7 @@ model MessageDraftSend {
 
   draft MessageDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
 
+  @@unique([draftId, organizationId])
   @@index([organizationId, sentAt])
 }
 

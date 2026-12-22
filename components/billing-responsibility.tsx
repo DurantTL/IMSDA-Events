@@ -87,7 +87,7 @@ export function BillingResponsibility({
               {" "}This is a preview; no invoice is finalized here.
             </p>
             <ResolveControls eventId={eventId} />
-            {view.unrecordedCount > 0 && <p><small>{view.unrecordedCount} registrations are shown as the system&apos;s proposal and are not recorded yet.</small></p>}
+            {view.unrecordedCount > 0 && <p><small>{view.unrecordedCount === 1 ? "1 registration is" : `${view.unrecordedCount} registrations are`} shown as the system&apos;s proposal and not recorded yet.</small></p>}
             {view.outdatedCount > 0 && <p><small>{view.outdatedCount} recorded {view.outdatedCount === 1 ? "registration is" : "registrations are"} out of date (a club&apos;s church changed). The current answer is shown; &ldquo;Record responsible parties&rdquo; updates {view.outdatedCount === 1 ? "it" : "them"}.</small></p>}
           </section>
           {unresolved && (

@@ -9,6 +9,7 @@ import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee
 import { attendeeSignInRedirectPath, twoStepRedirectPath } from "@/modules/attendee-accounts/return-redirect";
 import { attendeeSecondStepPending } from "@/modules/attendee-accounts/portal-second-step";
 import { isAreaCoordinator } from "@/modules/organizations/area-coordinators";
+import { acceptInvitesOnArrival } from "@/modules/club-imports/accept-on-arrival";
 import { listDirectedClubs } from "@/modules/organizations/director-access";
 import { currentStaffActingContext } from "@/modules/organizations/staff-act-as";
 import { AccountPageBanner } from "@/components/account-page-banner";
@@ -21,7 +22,7 @@ export const metadata: Metadata = {
 };
 
 export default async function MyClubsPage({ searchParams }: { searchParams: Promise<{ q?: string | string[]; page?: string | string[] }> }) {
-  const { account } = await getCurrentAttendee();
+  const { account, via } = await getCurrentAttendee();
   const acting = await currentStaffActingContext();
   if (!account && !acting) redirect(await attendeeSignInRedirectPath());
 
@@ -41,6 +42,10 @@ export default async function MyClubsPage({ searchParams }: { searchParams: Prom
   const [clubs, areaCoordinator] = ownAccount
     ? await Promise.all([listDirectedClubs(ownAccount.id), isAreaCoordinator(ownAccount.id)])
     : [[], false];
+  // An invited leader who has no club yet: accept here, then load again (two-step setup follows). Never for staff.
+  if (!acting && ownAccount && via === "attendee" && clubs.length === 0 && await acceptInvitesOnArrival(ownAccount)) {
+    redirect("/account/clubs");
+  }
   const params = await searchParams;
   const query = parseClubQuery(params.q);
   // The coordinator's club list is Club coordination > Overview > Clubs at a glance (#1551). Old links to this page carry

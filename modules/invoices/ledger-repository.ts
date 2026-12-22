@@ -22,6 +22,8 @@ import {
 } from "@/modules/invoices/delivery-domain";
 import { defaultPaymentInstructions } from "@/modules/invoices/delivery-domain";
 import { loadBranding } from "@/modules/system-admin/branding";
+import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
+import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
 
 /**
  * Accounts receivable, manual payments, statements and finance reporting for deferred-organization
@@ -289,7 +291,7 @@ export async function voidInvoicePayment(input: { eventId: string; paymentId: st
           receivableId: payment.receivableId,
           kind: "REVERSAL",
           amountCents: payment.amountCents,
-          receivedOn: new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z"),
+          receivedOn: new Date(`${calendarDateInEventTimeZone(new Date(), CONFERENCE_TIME_ZONE)}T00:00:00.000Z`),
           reversesPaymentId: payment.id,
           reason: parsed.data.reason,
           requestKey: parsed.data.requestKey,

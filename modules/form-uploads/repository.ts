@@ -8,8 +8,11 @@ import { eventRoles } from "@/modules/access/permissions";
 import { ALLOWED_ASSET_TYPES, bytesMatchType, deleteAsset, isAllowedAssetType, safeDisplayName, writeStoredFile, type AllowedAssetType } from "@/modules/events/asset-storage";
 import { eventAssetResponse } from "@/modules/events/asset-response";
 import { createFormUploadAccessToken, verifyFormUploadAccessToken } from "@/modules/form-uploads/access-token";
+import { formUploadScanner, type FormUploadScanVerdict } from "@/modules/form-uploads/scan";
 import {
+  FORM_UPLOAD_MAX_FILES_PER_FIELD,
   FormUploadError,
+  fileQuestionBlock,
   PROTECTED_FORM_UPLOAD_PURPOSES,
   formFieldIsHealthField,
   formUploadRetention,
@@ -73,7 +76,8 @@ function fieldsOfDefinition(definition: unknown): FormFieldInDefinition[] {
  * The form's OWN field for a key, from the stored definitions (never the client's key or label). `statuses` picks which
  * versions to read: saving a setting reads the draft and the published version (the field must exist in at least one,
  * and a health reading in either refuses it); storing a file reads only the published one, which is what people fill in.
- * Throws FIELD_NOT_FOUND when the key is in none of them and PURPOSE_PROTECTED when any copy reads as a health field.
+ * Throws FIELD_NOT_FOUND when the key is in none of them or is not a file-upload question, and PURPOSE_PROTECTED when any
+ * copy reads as a health field.
  */
 async function requireNonHealthFormField(
   client: Pick<ReturnType<typeof getPrisma>, "registrationFormVersion">,
@@ -88,8 +92,23 @@ async function requireNonHealthFormField(
   });
   const found = versions.flatMap((version) => fieldsOfDefinition(version.definition).filter((entry) => entry.field.key === fieldKey));
   if (found.length === 0) throw new FormUploadError("FIELD_NOT_FOUND");
-  if (found.some((entry) => formFieldIsHealthField(entry.field, entry.sectionTitle))) throw new FormUploadError("PURPOSE_PROTECTED");
-  return found[0]!.field;
+  const block = found.map((entry) => fileQuestionBlock(entry.field, entry.sectionTitle)).find(Boolean);
+  if (block) throw new FormUploadError("PURPOSE_PROTECTED", block);
+  const fileField = found.find((entry) => entry.field.type === "FILE");
+  if (!fileField) throw new FormUploadError("FIELD_NOT_FOUND");
+  return fileField.field;
+}
+
+/** The published form's file-upload questions that do not read as health fields, in form order. */
+export async function publishedFileFields(registrationFormId: string) {
+  const version = await getPrisma().registrationFormVersion.findFirst({
+    where: { formId: registrationFormId, status: "PUBLISHED" },
+    orderBy: { versionNumber: "desc" },
+    select: { definition: true },
+  });
+  return fieldsOfDefinition(version?.definition)
+    .filter((entry) => entry.field.type === "FILE" && !formFieldIsHealthField(entry.field, entry.sectionTitle))
+    .map((entry) => entry.field);
 }
 
 /** The verified type of the bytes, or why the file is refused. A claimed type that disagrees with the bytes is refused. */
@@ -132,6 +151,12 @@ export async function saveFormUploadFieldSetting(
     updatedByUserId: actorUserId,
   };
   return client.$transaction(async (tx) => {
+    const previous = await tx.formUploadFieldSetting.findUnique({
+      where: { registrationFormId_fieldKey: { registrationFormId: input.registrationFormId, fieldKey: setting.fieldKey } },
+    });
+    const accessFacts = (row: { enabled: boolean; purpose: string; authorizedRoles: string[]; allowedTypes: string[]; maxBytes: number }) =>
+      ({ enabled: row.enabled, purpose: row.purpose, authorizedRoles: row.authorizedRoles, allowedTypes: row.allowedTypes, maxBytes: row.maxBytes });
+    const before = previous ? accessFacts(previous) : null;
     const saved = await tx.formUploadFieldSetting.upsert({
       where: { registrationFormId_fieldKey: { registrationFormId: input.registrationFormId, fieldKey: setting.fieldKey } },
       create: { ...data, eventId: input.eventId, registrationFormId: input.registrationFormId, fieldKey: setting.fieldKey },
@@ -144,10 +169,31 @@ export async function saveFormUploadFieldSetting(
       entityType: "FormUploadFieldSetting",
       entityId: saved.id,
       summary: input.enabled ? "Turned on file uploads for a form field." : "Saved file upload settings for a form field (off).",
-      metadata: { eventId: input.eventId, registrationFormId: input.registrationFormId, fieldKey: setting.fieldKey, purpose: setting.purpose, enabled: input.enabled },
+      metadata: { eventId: input.eventId, registrationFormId: input.registrationFormId, fieldKey: setting.fieldKey, purpose: setting.purpose, enabled: input.enabled, before, after: accessFacts(data) },
     }, tx);
     return saved;
   });
+}
+
+/** The saved upload settings of one form, for the form builder (the route checks MANAGE_FORMS first). */
+export async function listFormUploadSettings(eventId: string, registrationFormId: string) {
+  return getPrisma().formUploadFieldSetting.findMany({
+    where: { eventId, registrationFormId },
+    select: { fieldKey: true, enabled: true, purpose: true, retentionRule: true, authorizedRoles: true, allowedTypes: true, maxBytes: true },
+    orderBy: { fieldKey: "asc" },
+  });
+}
+
+async function scanUpload(bytes: Uint8Array, contentType: string): Promise<FormUploadScanVerdict> {
+  let verdict: FormUploadScanVerdict;
+  try {
+    verdict = await formUploadScanner.scan({ bytes, contentType });
+  } catch (error) {
+    logError("The form upload scanner failed", error);
+    throw new FormUploadError("SCAN_UNAVAILABLE");
+  }
+  if (verdict === "REJECTED") throw new FormUploadError("FILE_REJECTED");
+  return verdict;
 }
 
 /**
@@ -162,6 +208,7 @@ export async function storeFormUpload(input: {
   registrationId?: string | null;
   upload: { bytes: Uint8Array; claimedType: string; fileName: string };
   uploadedByUserId?: string | null;
+  now?: Date;
 }) {
   const client = getPrisma();
   const setting = await client.formUploadFieldSetting.findUnique({
@@ -176,13 +223,25 @@ export async function storeFormUpload(input: {
   }
   await requireNonHealthFormField(client, input.registrationFormId, input.fieldKey, ["PUBLISHED"]);
   const type = verifyFormUploadBytes(input.upload.bytes, input.upload.claimedType, setting);
+  const perField = input.registrationId
+    ? { eventId: input.eventId, registrationId: input.registrationId, registrationFormId: input.registrationFormId, fieldKey: input.fieldKey }
+    : null;
+  if (perField && await client.formUpload.count({ where: perField }) >= FORM_UPLOAD_MAX_FILES_PER_FIELD) throw new FormUploadError("TOO_MANY_FILES");
+  const scan = await scanUpload(input.upload.bytes, type);
   const event = await client.event.findUnique({ where: { id: input.eventId }, select: { endsAt: true, timezone: true } });
   if (!event) throw new FormUploadError("FIELD_NOT_FOUND");
   // Recorded at upload for reference; the sweep works the date out again from the event's dates as they are then.
   const { retentionYear, expiresAt } = formUploadRetention(event.endsAt, event.timezone);
+  // The year the file would be kept for is over, so it would be deleted at once.
+  if (expiresAt <= (input.now ?? new Date())) throw new FormUploadError("UPLOADS_OFF");
   const stored = await writeStoredFile(`${PARTITION}/${input.eventId}`, ALLOWED_ASSET_TYPES[type].extension, input.upload.bytes);
   try {
     return await client.$transaction(async (tx) => {
+      if (perField) {
+        // One upload at a time per registration, so requests sent together cannot pass the file limit.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`form-upload:${perField.registrationId}`}, 0))`;
+        if (await tx.formUpload.count({ where: perField }) >= FORM_UPLOAD_MAX_FILES_PER_FIELD) throw new FormUploadError("TOO_MANY_FILES");
+      }
       const row = await tx.formUpload.create({
         data: {
           eventId: input.eventId,
@@ -208,7 +267,7 @@ export async function storeFormUpload(input: {
         entityType: "FormUpload",
         entityId: row.id,
         summary: "A file was uploaded to a form field.",
-        metadata: { eventId: input.eventId, fieldKey: input.fieldKey, purpose: row.purpose, contentType: row.contentType, byteSize: row.byteSize, retentionYear: row.retentionYear },
+        metadata: { eventId: input.eventId, fieldKey: input.fieldKey, purpose: row.purpose, contentType: row.contentType, byteSize: row.byteSize, retentionYear: row.retentionYear, scan },
       }, tx);
       return row;
     });
@@ -237,6 +296,49 @@ async function findUploadForAccess(eventId: string, uploadId: string) {
   // A field whose setting is gone names no roles, so only a system administrator can still open its files.
   const authorizedRoles = (setting?.authorizedRoles ?? []).filter((role) => (eventRoles as readonly string[]).includes(role));
   return { upload, authorizedRoles };
+}
+
+/**
+ * The files on one registration that this person's role may open, for the staff registration panel. A file of a field
+ * whose roles don't include theirs is left out altogether. Listing names is a read, so it is audited (ids only).
+ */
+export async function listRegistrationFormUploads(input: { eventId: string; registrationId: string; actor: FormUploadActor }) {
+  const client = getPrisma();
+  const uploads = await client.formUpload.findMany({
+    where: { eventId: input.eventId, registrationId: input.registrationId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, registrationFormId: true, fieldKey: true, displayName: true, byteSize: true, retentionYear: true, heldAt: true, createdAt: true },
+  });
+  if (uploads.length === 0) return { files: [], canHold: mayManageFormUploadHolds(input.actor) };
+  const settings = await client.formUploadFieldSetting.findMany({
+    where: { eventId: input.eventId, registrationFormId: { in: [...new Set(uploads.map((upload) => upload.registrationFormId))] } },
+    select: { registrationFormId: true, fieldKey: true, fieldLabel: true, authorizedRoles: true },
+  });
+  const files = uploads.flatMap((upload) => {
+    const setting = settings.find((row) => row.registrationFormId === upload.registrationFormId && row.fieldKey === upload.fieldKey);
+    if (!mayOpenFormUploads(input.actor, setting?.authorizedRoles ?? [])) return [];
+    return [{
+      id: upload.id,
+      fieldLabel: setting?.fieldLabel ?? "Uploaded file",
+      fileName: upload.displayName,
+      byteSize: upload.byteSize,
+      retentionYear: upload.retentionYear,
+      held: upload.heldAt !== null,
+      uploadedAt: upload.createdAt.toISOString(),
+    }];
+  });
+  if (files.length > 0) {
+    await writeAuditLog({
+      eventId: input.eventId,
+      actorUserId: input.actor.userId,
+      action: "FORM_UPLOAD_LISTED",
+      entityType: "Registration",
+      entityId: input.registrationId,
+      summary: "The list of a registration's uploaded files was viewed.",
+      metadata: { eventId: input.eventId, fileCount: files.length },
+    });
+  }
+  return { files, canHold: mayManageFormUploadHolds(input.actor) };
 }
 
 /** Issues a short-lived link to one file for one authorized person. A refusal is audited without the file's details. */
@@ -294,16 +396,303 @@ export async function readFormUpload(input: { eventId: string; uploadId: string;
   return response;
 }
 
+type UploadToDelete = { id: string; eventId: string; fieldKey: string; storageKey: string };
+
+/** Registrations this person is on now, as account holder or attendee. */
+function registrationsInvolving(person: Prisma.PersonWhereInput): Prisma.RegistrationWhereInput {
+  return { OR: [{ accountHolderPerson: person }, { attendees: { some: { person } } }] };
+}
+
+/**
+ * Registrations where every person on them now, holder and attendees alike, matches. `FormUpload` has no person of its own,
+ * so files are only deleted automatically when nobody else is on the registration (or everyone else is anonymized too).
+ * Who was on it before is checked separately (`sharedByHistory`).
+ */
+function registrationsOnlyOf(person: Prisma.PersonWhereInput): Prisma.RegistrationWhereInput {
+  return { accountHolderPerson: person, attendees: { every: { person } } };
+}
+
+async function registrationIds(where: Prisma.RegistrationWhereInput) {
+  return (await getPrisma().registration.findMany({ where, select: { id: true } })).map((row) => row.id);
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+/**
+ * Registrations a person was on before: named in a transfer, substitution or amendment snapshot, or moved off it by a club
+ * transfer. A person substituted out or removed has left no current row, but their files may still be there.
+ */
+async function pastRegistrationIds(personId: string) {
+  const client = getPrisma();
+  const attendee = { path: ["attendees"], array_contains: [{ personId }] };
+  const holder = { path: ["registration", "accountHolder", "personId"], equals: personId };
+  const [operations, moves] = await Promise.all([
+    client.registrationOperation.findMany({
+      where: { OR: [{ beforeSnapshot: attendee }, { afterSnapshot: attendee }, { beforeSnapshot: holder }, { afterSnapshot: holder }] },
+      select: { registrationId: true },
+    }),
+    client.memberTransferRegistrationMove.findMany({
+      where: { status: "APPROVED", transfer: { personId } },
+      select: { fromRegistrationId: true },
+    }),
+  ]);
+  return [
+    ...operations.map((row) => row.registrationId),
+    ...moves.flatMap((row) => (row.fromRegistrationId ? [row.fromRegistrationId] : [])),
+  ];
+}
+
+/** Audit actions of edits that rewrite a registration's contact name in place, with no snapshot of who it was before. */
+const IN_PLACE_EDIT_ACTIONS = [
+  "REGISTRATION_UPDATED",
+  "PUBLIC_REGISTRATION_CONTACT_UPDATED",
+  "ATTENDEE_ACCOUNT_REGISTRATION_CONTACT_UPDATED",
+];
+
+function attendeeSnapshotName(profileSnapshot: unknown) {
+  const profile = record(profileSnapshot);
+  return [profile.firstName, profile.lastName].map((part) => (typeof part === "string" ? part.trim().toLowerCase() : "")).join("|");
+}
+
+/**
+ * Of these registrations, the ones whose recorded history shows someone else: another person in a transfer, substitution or
+ * amendment snapshot or a club transfer who is not `personId` or anonymized. A contact edit (staff, private link or
+ * attendee account) or an import update rewrites names in place, and no record says whether that, or a changed attendee
+ * name, was a spelling fix or a different person, so any of those also counts, as does a snapshot that cannot be read.
+ * Such files are left for staff, because deleting cannot be undone.
+ */
+async function sharedByHistory(ids: string[], personId?: string) {
+  const shared = new Set<string>();
+  if (ids.length === 0) return shared;
+  const client = getPrisma();
+  const [operations, moves, edits, imports, current] = await Promise.all([
+    client.registrationOperation.findMany({
+      where: { registrationId: { in: ids } },
+      select: { registrationId: true, beforeSnapshot: true, afterSnapshot: true },
+    }),
+    client.memberTransferRegistrationMove.findMany({
+      where: { status: "APPROVED", fromRegistrationId: { in: ids } },
+      select: { fromRegistrationId: true, transfer: { select: { personId: true } } },
+    }),
+    client.auditLog.findMany({
+      where: { entityType: "Registration", entityId: { in: ids }, action: { in: IN_PLACE_EDIT_ACTIONS } },
+      select: { entityId: true },
+    }),
+    client.importRecord.findMany({
+      where: { status: "UPDATED", committedEntityId: { in: ids } },
+      select: { committedEntityId: true },
+    }),
+    client.registrationAttendee.findMany({
+      where: { registrationId: { in: ids } },
+      select: { id: true, registrationId: true, profileSnapshot: true },
+    }),
+  ]);
+  for (const edit of edits) shared.add(edit.entityId!);
+  for (const row of imports) shared.add(row.committedEntityId!);
+  const past = new Map<string, Set<string>>();
+  const names = new Map<string, string>();
+  const noteName = (registrationId: string, attendeeId: unknown, profileSnapshot: unknown) => {
+    const name = attendeeSnapshotName(profileSnapshot);
+    if (name === "|") return;
+    const key = `${registrationId}:${String(attendeeId)}`;
+    if ((names.get(key) ?? name) !== name) shared.add(registrationId);
+    names.set(key, name);
+  };
+  const note = (registrationId: string, value: unknown) => {
+    if (typeof value !== "string" || value === "") shared.add(registrationId);
+    else past.set(registrationId, (past.get(registrationId) ?? new Set()).add(value));
+  };
+  for (const operation of operations) {
+    const id = operation.registrationId;
+    for (const snapshot of [record(operation.beforeSnapshot), record(operation.afterSnapshot)]) {
+      const holder = record(snapshot.registration).accountHolder;
+      if (holder !== undefined) note(id, record(holder).personId);
+      if (!Array.isArray(snapshot.attendees)) {
+        shared.add(id);
+        continue;
+      }
+      for (const entry of snapshot.attendees) {
+        const attendee = record(entry);
+        note(id, attendee.personId);
+        noteName(id, attendee.id, attendee.profileSnapshot);
+      }
+    }
+  }
+  // An attendee renamed since the last snapshot.
+  for (const attendee of current) noteName(attendee.registrationId, attendee.id, attendee.profileSnapshot);
+  for (const move of moves) note(move.fromRegistrationId!, move.transfer.personId);
+  const others = [...new Set([...past.values()].flatMap((people) => [...people]))].filter((id) => id !== personId);
+  const anonymized = new Set(others.length === 0 ? [] : (await client.person.findMany({
+    where: { id: { in: others }, anonymizedAt: { not: null } },
+    select: { id: true },
+  })).map((row) => row.id));
+  for (const [registrationId, people] of past) {
+    if ([...people].some((id) => id !== personId && !anonymized.has(id))) shared.add(registrationId);
+  }
+  return shared;
+}
+
+/**
+ * The registrations one person is or was on, split into those where their files may be deleted automatically and those
+ * shared with someone who is not anonymized, now or in the past. A record merged with this person counts as someone else
+ * until it is anonymized.
+ */
+async function registrationsOfPerson(personId: string) {
+  const current = await registrationIds(registrationsInvolving({ id: personId }));
+  const involved = [...new Set([...current, ...await pastRegistrationIds(personId)])];
+  if (involved.length === 0) return { involved, own: new Set<string>() };
+  const onlyNow = await registrationIds({
+    AND: [{ id: { in: involved } }, registrationsOnlyOf({ OR: [{ id: personId }, { anonymizedAt: { not: null } }] })],
+  });
+  const shared = await sharedByHistory(onlyNow, personId);
+  return { involved, own: new Set(onlyNow.filter((id) => !shared.has(id))) };
+}
+
+/**
+ * Locks the row, checks no hold is on it, then removes the file and the row with its audit entry, all in one transaction,
+ * so a hold placed while a run is going wins. A file that cannot be deleted keeps its row for the next run (a file already
+ * gone counts as deleted). "gone" means the row was removed by someone else first.
+ */
+async function deleteUpload(upload: UploadToDelete, audit: { actorUserId?: string; action: string; summary: string; metadata?: Record<string, string | number> }) {
+  return getPrisma().$transaction(async (tx: Prisma.TransactionClient) => {
+    const [row] = await tx.$queryRaw<Array<{ heldAt: Date | null }>>`SELECT "heldAt" FROM "FormUpload" WHERE "id" = ${upload.id} FOR UPDATE`;
+    if (!row) return "gone" as const;
+    if (row.heldAt !== null) return "held" as const;
+    await deleteAsset(upload.storageKey);
+    await tx.formUpload.delete({ where: { id: upload.id } });
+    await writeAuditLog({
+      eventId: upload.eventId,
+      ...(audit.actorUserId ? { actorUserId: audit.actorUserId } : {}),
+      action: audit.action,
+      entityType: "FormUpload",
+      entityId: upload.id,
+      summary: audit.summary,
+      metadata: { eventId: upload.eventId, fieldKey: upload.fieldKey, ...audit.metadata },
+    }, tx);
+    return "deleted" as const;
+  });
+}
+
+const uploadToDeleteSelect = { id: true, eventId: true, fieldKey: true, storageKey: true } as const;
+const anonymizedDeletionAudit = { action: "FORM_UPLOAD_ANONYMIZED_DELETED", summary: "A form file was deleted because the person it belongs to was anonymized." };
+
+/** A registration whose files anonymizing leaves alone, for staff to open. */
+export type RegistrationToCheck = { registrationId: string; eventId: string; eventName: string; confirmationCode: string };
+
+/**
+ * What anonymizing one person does with their files: deleted, kept by a retention hold, or left alone because the
+ * registration has or had someone else on it (held or not; staff check those by hand). Counts, and which registrations to check.
+ */
+export async function countFormUploadsForPerson(personId: string) {
+  const { involved, own } = await registrationsOfPerson(personId);
+  const counts = { toDelete: 0, keptOnHold: 0, onSharedRegistrations: 0, registrationsToCheck: [] as RegistrationToCheck[] };
+  if (involved.length === 0) return counts;
+  const uploads = await getPrisma().formUpload.findMany({
+    where: { registrationId: { in: involved } },
+    select: { registrationId: true, heldAt: true },
+  });
+  for (const upload of uploads) {
+    if (!own.has(upload.registrationId!)) counts.onSharedRegistrations += 1;
+    else if (upload.heldAt !== null) counts.keptOnHold += 1;
+    else counts.toDelete += 1;
+  }
+  const toCheck = [...new Set(uploads.flatMap((upload) => (own.has(upload.registrationId!) ? [] : [upload.registrationId!])))];
+  if (toCheck.length > 0) {
+    const rows = await getPrisma().registration.findMany({
+      where: { id: { in: toCheck } },
+      orderBy: [{ confirmationCode: "asc" }, { id: "asc" }],
+      select: { id: true, eventId: true, confirmationCode: true, event: { select: { name: true } } },
+    });
+    counts.registrationsToCheck = rows.map((row) => ({
+      registrationId: row.id, eventId: row.eventId, eventName: row.event.name, confirmationCode: row.confirmationCode,
+    }));
+  }
+  return counts;
+}
+
+/** How many files are on any registration these people are on, for records that still have to be anonymized. Counts only. */
+export async function countFormUploadsOnRegistrationsOf(personIds: string[]) {
+  const current = await registrationIds(registrationsInvolving({ id: { in: personIds } }));
+  const past = await Promise.all(personIds.map((id) => pastRegistrationIds(id)));
+  const involved = [...new Set([...current, ...past.flat()])];
+  return involved.length === 0 ? 0 : getPrisma().formUpload.count({ where: { registrationId: { in: involved } } });
+}
+
+/**
+ * Deletes the files of an anonymized person on registrations with nobody else on them (see `registrationsOfPerson`),
+ * leaving those on a retention hold. Never throws, so a file problem cannot undo or fail the anonymization: a file that
+ * could not be deleted keeps its row and the sweep tries it again. Writes one audit entry with the counts when the person
+ * had any files. Returns null when the files could not even be looked up (the sweep still finds them). The caller has
+ * already anonymized the person and checked who may do that.
+ */
+export async function removeFormUploadsForPerson(personId: string, actorUserId: string) {
+  try {
+    const { involved, own } = await registrationsOfPerson(personId);
+    const uploads = involved.length === 0 ? [] : await getPrisma().formUpload.findMany({
+      where: { registrationId: { in: involved } },
+      select: { ...uploadToDeleteSelect, registrationId: true, heldAt: true },
+    });
+    const counts = { deleted: 0, keptOnHold: 0, failed: 0, onSharedRegistrations: 0 };
+    for (const upload of uploads) {
+      if (!own.has(upload.registrationId!)) {
+        counts.onSharedRegistrations += 1;
+      } else if (upload.heldAt !== null) {
+        counts.keptOnHold += 1;
+      } else {
+        try {
+          const outcome = await deleteUpload(upload, { ...anonymizedDeletionAudit, actorUserId, metadata: { personId } });
+          if (outcome === "deleted") counts.deleted += 1;
+          if (outcome === "held") counts.keptOnHold += 1;
+        } catch (error) {
+          counts.failed += 1;
+          logError("Could not delete a form upload after anonymization", error);
+        }
+      }
+    }
+    if (uploads.length > 0) {
+      await writeAuditLog({
+        actorUserId,
+        action: "PERSON_ANONYMIZED_FILES_REMOVED",
+        entityType: "Person",
+        entityId: personId,
+        summary: `Form files of anonymized person ${personId}: ${counts.deleted} deleted, ${counts.keptOnHold} kept on hold, ${counts.failed} not yet deleted, ${counts.onSharedRegistrations} on shared registrations, check by hand.`,
+        metadata: { personId, ...counts },
+      });
+    }
+    return counts;
+  } catch (error) {
+    logError("Could not remove form uploads after anonymization", error);
+    return null;
+  }
+}
+
+/** The sweep's retry: files still here, not on a hold, on registrations where everyone, now and in the recorded history, is anonymized. */
+async function findAnonymizedPeopleUploads(limit: number): Promise<UploadToDelete[]> {
+  const onlyNow = await registrationIds(registrationsOnlyOf({ anonymizedAt: { not: null } }));
+  const shared = await sharedByHistory(onlyNow);
+  const ids = onlyNow.filter((id) => !shared.has(id));
+  if (ids.length === 0) return [];
+  return getPrisma().formUpload.findMany({
+    where: { heldAt: null, registrationId: { in: ids } },
+    orderBy: { id: "asc" },
+    take: limit,
+    select: uploadToDeleteSelect,
+  });
+}
+
 /** Uploads the sweep looks at in one query, and the most it looks at in one run. */
 const SWEEP_BATCH = 200;
 const SWEEP_MAX_SCANNED = 5000;
 
 /**
- * Deletes every upload past its keep-until time that is not on a retention hold: the file first, then the row with its
- * audit entry. The keep-until time is worked out here from the event's CURRENT end date and time zone (the stored
+ * Deletes every upload that is not on a retention hold and is either past its keep-until time or is on a registration where
+ * everyone is anonymized (see `removeFormUploadsForPerson`): the file first, then the row with its audit entry. The keep-until time is worked out here from the event's CURRENT end date and time zone (the stored
  * `expiresAt` is the value at upload and can go stale when an event is rescheduled), so a moved event moves its files'
  * deletion with it. A failure is logged and the upload is tried again on the next run (a file already gone counts as
- * deleted), so a row never outlives its file for more than one run. `remaining` counts uploads that were due but failed.
+ * deleted), so a row never outlives its file for more than one run. `limit` applies to each of the two passes separately.
+ * `remaining` counts uploads that were due but failed.
  */
 export async function deleteExpiredFormUploads(now: Date = new Date(), limit = 200) {
   const client = getPrisma();
@@ -311,7 +700,25 @@ export async function deleteExpiredFormUploads(now: Date = new Date(), limit = 2
   let failed = 0;
   let scanned = 0;
   let cursor: string | undefined;
-  while (deleted + failed < limit && scanned < SWEEP_MAX_SCANNED) {
+  const tried = new Set<string>();
+  try {
+    for (const upload of await findAnonymizedPeopleUploads(limit)) {
+      tried.add(upload.id);
+      try {
+        if (await deleteUpload(upload, anonymizedDeletionAudit) === "deleted") deleted += 1;
+      } catch (error) {
+        failed += 1;
+        logError("Could not delete an anonymized person's form upload", error);
+      }
+    }
+  } catch (error) {
+    // Counted so the run is not reported as a success; expired files are still swept below.
+    failed += 1;
+    logError("Could not look up anonymized people's form uploads", error);
+  }
+  // The retention pass has its own limit, so a backlog of anonymized files cannot hold up expired ones.
+  let expiredTried = 0;
+  while (expiredTried < limit && scanned < SWEEP_MAX_SCANNED) {
     // Only uploads of an event that has already ended can be due: the keep-until time is after the event's end.
     const batch = await client.formUpload.findMany({
       where: { heldAt: null, event: { endsAt: { lte: now } } },
@@ -324,23 +731,17 @@ export async function deleteExpiredFormUploads(now: Date = new Date(), limit = 2
     cursor = batch[batch.length - 1]!.id;
     scanned += batch.length;
     for (const upload of batch) {
-      if (deleted + failed >= limit) break;
+      if (expiredTried >= limit) break;
       const { retentionYear, expiresAt } = formUploadRetention(upload.event.endsAt, upload.event.timezone);
-      if (expiresAt > now) continue;
+      if (expiresAt > now || tried.has(upload.id)) continue;
+      expiredTried += 1;
       try {
-        await deleteAsset(upload.storageKey);
-        await client.$transaction(async (tx: Prisma.TransactionClient) => {
-          await tx.formUpload.delete({ where: { id: upload.id } });
-          await writeAuditLog({
-            eventId: upload.eventId,
-            action: "FORM_UPLOAD_EXPIRED_DELETED",
-            entityType: "FormUpload",
-            entityId: upload.id,
-            summary: "A form file was deleted at the end of its retention year.",
-            metadata: { eventId: upload.eventId, fieldKey: upload.fieldKey, retentionYear },
-          }, tx);
+        const outcome = await deleteUpload(upload, {
+          action: "FORM_UPLOAD_EXPIRED_DELETED",
+          summary: "A form file was deleted at the end of its retention year.",
+          metadata: { retentionYear },
         });
-        deleted += 1;
+        if (outcome === "deleted") deleted += 1;
       } catch (error) {
         failed += 1;
         logError("Could not delete an expired form upload", error);
@@ -370,7 +771,9 @@ async function setFormUploadHold(input: { eventId: string; uploadId: string; act
   // Already in the wanted state: nothing to change, nothing to audit.
   if (input.hold === (upload.heldAt !== null)) return { held: input.hold, changed: false };
   await client.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.formUpload.update({ where: { id: upload.id }, data: { heldAt: input.hold ? (input.now ?? new Date()) : null } });
+    // Waits for a deletion that has the row locked; if that removed it, there is nothing left to hold.
+    const changed = await tx.formUpload.updateMany({ where: { id: upload.id }, data: { heldAt: input.hold ? (input.now ?? new Date()) : null } });
+    if (changed.count === 0) throw new FormUploadError("UPLOAD_NOT_FOUND");
     await writeAuditLog({
       eventId: input.eventId,
       actorUserId: input.actor.userId,
@@ -389,7 +792,10 @@ export function placeFormUploadHold(input: { eventId: string; uploadId: string; 
   return setFormUploadHold({ ...input, hold: true });
 }
 
-/** Releases a retention hold; the file is then deleted by the next sweep if its retention year has passed. Same permission and audit as placing one. */
+/**
+ * Releases a retention hold. The next sweep then deletes the file if its retention year has passed, or if everyone on its
+ * registration has been anonymized. Same permission and audit as placing one.
+ */
 export function releaseFormUploadHold(input: { eventId: string; uploadId: string; actor: FormUploadActor }) {
   return setFormUploadHold({ ...input, hold: false });
 }

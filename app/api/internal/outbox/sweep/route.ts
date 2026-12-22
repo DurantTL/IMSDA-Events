@@ -291,9 +291,9 @@ async function postHandler(request: Request) {
           }
         : undefined,
     );
-    // Monthly Record reminders (#1895): from the 11th (Central) the previous month's unsubmitted records, one email per club
-    // to its director and deputy and one counts-only summary per Area Coordinator. Sent automatically (Caleb, Nov 11, 2026).
-    // At most one per club per month (a unique log row is claimed with the emails), so running it on every sweep is safe.
+    // Monthly Record reminders (#1895): for the previous month's unsubmitted records, one friendly email per club to its
+    // director and deputy from the 7th (Central), another from the 11th, and then one counts-only summary per Area
+    // Coordinator. Sent automatically (Caleb, Nov 11, 2026). At most one of each per club per month (a unique log row is claimed with the emails), so running it on every sweep is safe.
     // Its failure must not make a successful sweep look failed.
     const monthlyRecordReminders = await sendDueMonthlyRecordReminders().catch((error) => {
       logError("The Monthly Record reminder step failed after a successful outbox sweep", error);

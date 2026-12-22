@@ -36,7 +36,7 @@ vi.mock("@/modules/system-admin/platform-settings", async () => {
 vi.mock("@/modules/communications/event-email-pause", () => ({ listEventEmailStates: mocks.listEventEmailStates }));
 vi.mock("@/modules/communications/effective-delivery", () => ({ isPlatformEmailConfigured: () => true, isEmailEnvironmentConfigured: () => true }));
 vi.mock("@/modules/communications/account-email", () => ({ isAccountEmailConfigured: () => true }));
-vi.mock("@/integrations/email/provider", () => ({ getEmailAvailability: () => ({ deliveryConfigured: true, webhookConfigured: true }) }));
+vi.mock("@/integrations/email/provider", () => ({ getEmailAvailability: () => ({ deliveryConfigured: true, webhookConfigured: true }), getSesRegion: () => undefined }));
 vi.mock("@/modules/system-admin/attention-repository", () => ({ getAdminAttentionSummary: mocks.getAdminAttentionSummary }));
 vi.mock("@/modules/communications/message-file-usage", () => ({
   getMessageFileStorageUsage: async () => ({ quotaBytes: 200 * 1024 * 1024, graceHours: 72, sweepMode: "dry-run", expiredReservations: 0, events: [] }),

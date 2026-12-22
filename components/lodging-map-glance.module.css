@@ -1,0 +1,24 @@
+/* Icons, the rooms bar and the pin preview on the staff lodging Map views (#779). */
+
+.marks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ink); }
+.mark { display: inline-flex; align-items: center; gap: 2px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.key { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0; padding: 0; list-style: none; color: var(--ink); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.key li { display: inline-flex; align-items: center; gap: 6px; }
+
+.glance { display: grid; gap: 4px; width: 100%; min-width: 0; text-align: left; }
+.words { font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 400; }
+.bar { display: flex; width: 100%; height: 8px; gap: 2px; overflow: hidden; border-radius: var(--radius-pill); }
+.bar > span { flex-basis: 0; min-width: 4px; }
+.bar > [data-kind="open"] { background: var(--green); }
+.bar > [data-kind="partly"] { background: var(--gold-text); }
+.bar > [data-kind="full"] { background: var(--coral); }
+.bar > [data-kind="over"] { background: var(--ink); }
+.bar > [data-kind="held"] { background: var(--imsda-purple); }
+.bar > [data-kind="off"] { background: var(--line); }
+
+.preview {
+  pointer-events: none;
+  display: grid; gap: 6px; width: max-content; max-width: 240px; padding: 8px 12px;
+  border: 2px solid var(--ink); border-radius: var(--radius-container); background: var(--surface, #fff); color: var(--ink);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem); line-height: 1.3; text-align: left; white-space: normal;
+}

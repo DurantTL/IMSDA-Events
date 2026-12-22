@@ -26,8 +26,18 @@
   .listNote { display: block; }
 }
 
+/* The pin's spot on the picture: the pin is centred on the point, and its preview card hangs above or below it. */
+.pinSpot { position: absolute; transform: translate(-50%, -50%); display: flex; }
+.pinSpot[data-preview="true"] { z-index: 2; }
+/* The preview lets the pointer through, so a neighbouring pin under it can still be hovered and clicked. */
+.previewSlot { position: absolute; pointer-events: none; }
+.pinSpot[data-drop="down"] .previewSlot { top: 100%; padding-top: 4px; }
+.pinSpot[data-drop="up"] .previewSlot { bottom: 100%; padding-bottom: 4px; }
+.pinSpot[data-side="middle"] .previewSlot { left: 50%; transform: translateX(-50%); }
+.pinSpot[data-side="right"] .previewSlot { left: 0; }
+.pinSpot[data-side="left"] .previewSlot { right: 0; }
+
 .pin {
-  position: absolute; transform: translate(-50%, -50%);
   box-sizing: border-box; min-width: 44px; min-height: 44px; padding: 4px 8px;
   display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
   border: 2px solid var(--ink); border-radius: var(--radius-pill);
@@ -35,6 +45,7 @@
   font-size: max(var(--type-staff-floor, 0px), 0.875rem);
 }
 .pin:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+/* The building holding the guest that was searched for. */
 .pinName { font-weight: 700; text-align: center; }
 .pinMark { font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 
@@ -46,6 +57,8 @@
 .pin[data-status="UNAVAILABLE"] { background: var(--surface, #fff); border-color: var(--muted); border-style: dotted; color: var(--ink); }
 .row[data-status="UNAVAILABLE"] .swatchInline { background: transparent; border-color: var(--muted); border-style: dotted; color: var(--muted); }
 .pin[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--imsda-navy); }
+/* A gold band inside the edge marks the found building, apart from the navy selected and focus rings. */
+.pin[data-found], .pin[data-found][aria-pressed="true"] { box-shadow: 0 0 0 3px var(--imsda-navy), inset 0 0 0 5px var(--imsda-gold); }
 
 .swatch[data-status="AVAILABLE"] { background: var(--green-soft); border-color: var(--green); }
 .swatch[data-status="PARTLY_FULL"] { background: var(--imsda-gold-soft); border-color: var(--gold-text); border-style: double; }
@@ -62,6 +75,7 @@
 .row:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .row[aria-pressed="true"] { border-color: var(--imsda-navy); box-shadow: 0 0 0 2px var(--imsda-navy); }
 .rowName { font-weight: 700; overflow-wrap: anywhere; }
+.rowBar { flex-basis: 100%; display: flex; }
 .rowMeta { color: var(--muted); overflow-wrap: anywhere; }
 .swatchInline { display: none; }
 .unplaced { color: var(--muted); }
@@ -77,6 +91,7 @@
 .holds { margin: 0; color: var(--ink); }
 .people { margin: 0; padding-left: 20px; color: var(--ink); }
 .noOne { margin: 0; color: var(--muted); }
+.foundPerson { background: var(--imsda-gold-soft); outline: 2px solid var(--imsda-navy); font-weight: 700; }
 .roomLink { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 
 /* Place and move (#779): the controls sit under the room they act on, as real buttons and fields. */

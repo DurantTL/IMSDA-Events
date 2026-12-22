@@ -323,6 +323,7 @@ const pages: PageSpec[] = [
   club("orders-print", "/orders/print"),
   club("schedule", `/events/${clubEventId}/schedule`),
   club("honors-report", "/exports/honors"),
+  club("honors-import", "/honors/import"),
   club("honors-report-person", "/exports/honors?view=person"),
   club("monthly-records", "/records"),
   club("monthly-report-form", `/records?month=${reportMonth}`),
@@ -338,6 +339,7 @@ const pages: PageSpec[] = [
   club("roster-health", "/roster-health"),
   // Optional Master Guide tracking (#1698): switched on for the club with two synthetic candidates by this script's seed.
   { ...club("master-guide", "/master-guide"), expectText: /Master Guide tracking/ },
+  { ...club("master-guide-checklist", `/master-guide/${P}_mg_candidate_14`), expectText: /requirements done/ },
   // Optional staff training records (#1697): switched on for the club by this script's seed.
   club("staff-training", "/staff-training"),
   // Optional fill-in letters and certificates (#1708): switched on for the club, with a letter and a certificate, by this script's seed.
@@ -2208,6 +2210,7 @@ async function seedSynthetic(prisma: PrismaClient) {
         where: { organizationId_personId: { organizationId: clubA, personId } },
         update: {},
         create: {
+          ...(status === "IN_PROGRESS" ? { id: `${P}_mg_candidate_14`, requirementRecords: { create: ["pre.baptized-member", "pre.basic-staff.pathfinder", "life.honor.backpacking"].map((itemKey) => ({ edition: "nad-2024", itemKey, completedOn: new Date("2026-05-02T00:00:00Z"), initials: "AM" })) } } : {}),
           organizationId: clubA, personId, startedOn: new Date("2025-11-01T00:00:00Z"), mentorName: "Alex Mobilecheck-Mentor", status,
           ...(status === "CLUB_APPROVED" ? { clubApprovedAt: new Date("2026-11-01T12:00:00Z") } : {}),
         },

@@ -33,6 +33,7 @@ import { loadEnvConfig } from "@next/env";
 import { randomBytes, randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { createOpaqueToken, hashOpaqueToken } from "../modules/access/tokens";
+import { createFakeSquare } from "./support/fake-square";
 import { assertLocalDatabase } from "./support/local-only-guard";
 import { fillBlankSyntheticEnv } from "./support/synthetic-env";
 import {
@@ -108,77 +109,10 @@ async function expectOperationError(promise: Promise<unknown>, code: string, mes
   );
 }
 
-// ---------------------------------------------------------------------------------------------
-// A fake Square at the HTTP boundary. Anything it does not know is refused, so nothing leaves the
-// machine and nothing real can be charged.
-// ---------------------------------------------------------------------------------------------
-type FakeLink = { id: string; orderId: string; url: string; body: Record<string, unknown>; deleted: boolean };
-const square = {
-  links: new Map<string, FakeLink>(), // by idempotency key
-  createRequests: 0,
-  createMode: "OK" as "OK" | "UNAVAILABLE",
-  deleteMode: "OK" as "OK" | "UNAVAILABLE",
-  deleteCalls: [] as string[],
-  embeddedMode: "COMPLETED" as "COMPLETED" | "UNAVAILABLE",
-  embeddedCounter: 0,
-  embeddedPayments: [] as Array<{ id: string; amount: number }>,
-  seq: 0,
-};
-
-function jsonResponse(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-}
-
-globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-  const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-  const method = init?.method ?? "GET";
-  const headers = new Headers(init?.headers);
-  if (!url.startsWith("https://connect.squareupsandbox.com/")) {
-    throw new Error(`The fake Square refused a request to ${url}.`);
-  }
-  assert(headers.get("authorization") === "Bearer synthetic-access-token", "Square calls carry the configured token");
-  const path = new URL(url).pathname;
-  if (method === "POST" && path === "/v2/online-checkout/payment-links") {
-    square.createRequests += 1;
-    if (square.createMode === "UNAVAILABLE") return jsonResponse(503, { errors: [{ code: "SERVICE_UNAVAILABLE", detail: "Try later." }] });
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    const key = String(body.idempotency_key);
-    let link = square.links.get(key);
-    if (!link) {
-      square.seq += 1;
-      link = {
-        id: `${P}-LINK-${square.seq}`,
-        orderId: `${P}-ORDER-${square.seq}`,
-        url: `https://sandbox.square.link/u/${P}-${square.seq}`,
-        body,
-        deleted: false,
-      };
-      square.links.set(key, link);
-    }
-    return jsonResponse(200, { payment_link: { id: link.id, version: 1, order_id: link.orderId, url: link.url } });
-  }
-  if (method === "DELETE" && path.startsWith("/v2/online-checkout/payment-links/")) {
-    const id = decodeURIComponent(path.split("/").pop()!);
-    square.deleteCalls.push(id);
-    if (square.deleteMode === "UNAVAILABLE") return jsonResponse(503, { errors: [{ code: "SERVICE_UNAVAILABLE", detail: "Try later." }] });
-    const link = [...square.links.values()].find((candidate) => candidate.id === id);
-    if (!link) return jsonResponse(404, { errors: [{ code: "NOT_FOUND", detail: "No such link." }] });
-    link.deleted = true;
-    return jsonResponse(200, { id, cancelled_order_id: link.orderId });
-  }
-  if (method === "POST" && path === "/v2/payments") {
-    if (square.embeddedMode === "UNAVAILABLE") return jsonResponse(503, { errors: [{ code: "SERVICE_UNAVAILABLE", detail: "Try later." }] });
-    const body = JSON.parse(String(init?.body)) as { amount_money: { amount: number; currency: string }; reference_id: string };
-    square.embeddedCounter += 1;
-    const id = `${P}-PAY-EMBEDDED-${square.embeddedCounter}`;
-    square.embeddedPayments.push({ id, amount: body.amount_money.amount });
-    const now = new Date().toISOString();
-    return jsonResponse(200, {
-      payment: { id, status: "COMPLETED", amount_money: body.amount_money, reference_id: body.reference_id, created_at: now, updated_at: now },
-    });
-  }
-  throw new Error(`The fake Square does not know ${method} ${path}.`);
-}) as typeof fetch;
+// A fake Square at the HTTP boundary (scripts/support/fake-square.ts): anything it does not know is refused.
+const fakeSquare = createFakeSquare(P);
+const square = fakeSquare.state;
+globalThis.fetch = fakeSquare.fetch;
 
 // ---------------------------------------------------------------------------------------------
 // Fixtures

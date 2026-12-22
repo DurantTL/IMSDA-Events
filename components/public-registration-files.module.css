@@ -1,0 +1,59 @@
+/* File questions on a registrant's private link (#151). */
+.fields,
+.files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.field + .field {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.label {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--type-public-label);
+}
+
+.note:empty {
+  display: none;
+}
+
+.files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.files span {
+  min-width: 0;
+}
+
+.input {
+  min-height: 44px;
+  max-width: 100%;
+  font: inherit;
+}
+
+.input::file-selector-button {
+  min-height: 44px;
+  margin-right: 12px;
+}

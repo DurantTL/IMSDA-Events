@@ -41,6 +41,7 @@ import {
   type ClubGuest,
 } from "@/modules/club-registrations/domain";
 import type { ClubEventWorkspace } from "@/modules/club-registrations/repository";
+import { scrollToStepTop } from "@/components/scroll-to-step-top";
 
 type Workspace = ClubEventWorkspace & { registration: NonNullable<ClubEventWorkspace["registration"]>; experience: NonNullable<ClubEventWorkspace["experience"]> };
 
@@ -387,7 +388,7 @@ export function ClubRegistrationEditor({ organizationId, workspace }: { organiza
     return (
       <div className="club-roster-stack">
         <div className="club-registration-toolbar">
-          <button className="secondary-button" onClick={() => setStep("who")} type="button">
+          <button className="secondary-button" onClick={() => { setStep("who"); scrollToStepTop(); }} type="button">
             <ArrowLeft aria-hidden="true" size={15} /> Change who&apos;s going
           </button>
           <span className="public-registration-eyebrow">Step 2 of 2 · Their answers</span>
@@ -562,7 +563,7 @@ export function ClubRegistrationEditor({ organizationId, workspace }: { organiza
               focusFirstMissingAge(ageFieldId(problemPerson.memberId), (id) => document.getElementById(id));
               return;
             }
-            setAgesAttempted(false); setError(""); setJustReopened(false); setStep("form");
+            setAgesAttempted(false); setError(""); setJustReopened(false); setStep("form"); scrollToStepTop();
           }}
           type="button"
         >

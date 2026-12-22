@@ -2107,6 +2107,8 @@ export type BackgroundFlag = {
   firstName: string;
   lastName: string;
   attendeeType: string;
+  /** The person's type on the club roster (Youth, Staff...), when they came from one. */
+  rosterAttendeeType?: string | null;
   clubName: string | null;
   organizationId: string | null;
   confirmationCode: string;
@@ -2180,11 +2182,16 @@ export async function listEventBackgroundFlags(eventId: string, options: { organ
     ? await prisma.clubRosterMember.findMany({ where: { id: { in: rosterIds } }, select: { id: true, attendeeType: true } })
     : []).map((member) => [member.id, member.attendeeType]));
 
+  const rosterTypeOf = (profileSnapshot: unknown) => {
+    const id = (profileSnapshot as { clubRosterMemberId?: unknown } | null)?.clubRosterMemberId;
+    return typeof id === "string" ? rosterTypes.get(id) ?? null : null;
+  };
+
   const adultAttendees = attendees.filter((attendee) => {
     const snapshot = (attendee.profileSnapshot ?? {}) as { ageOnEventDate?: unknown; clubRosterMemberId?: unknown };
     const responses = (attendee.formResponses ?? {}) as Record<string, unknown>;
     const age = attendeeAge(snapshot, responses, eventDate);
-    const rosterAttendeeType = typeof snapshot.clubRosterMemberId === "string" ? rosterTypes.get(snapshot.clubRosterMemberId) ?? null : null;
+    const rosterAttendeeType = rosterTypeOf(attendee.profileSnapshot);
     return attendeeIsAdult({ ageOnEventDate: age, rosterAttendeeType, attendeeType: attendee.attendeeType });
   });
   const uncached = await lookupUncachedChecks(prisma, adultAttendees
@@ -2219,6 +2226,7 @@ export async function listEventBackgroundFlags(eventId: string, options: { organ
       firstName: typeof snapshot.firstName === "string" && snapshot.firstName ? snapshot.firstName : attendee.person.firstName,
       lastName: typeof snapshot.lastName === "string" && snapshot.lastName ? snapshot.lastName : attendee.person.lastName,
       attendeeType: attendee.attendeeType,
+      rosterAttendeeType: rosterTypeOf(attendee.profileSnapshot),
       clubName: club?.organization.name ?? null,
       organizationId: club?.organizationId ?? null,
       confirmationCode: attendee.registration.confirmationCode,

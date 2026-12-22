@@ -153,6 +153,7 @@ export function excludedFieldKeys(definition: RegistrationFormDefinition): Set<s
       || field.type === "SIGNATURE"
       // An Information block (#284) is text for the form, never an answer.
       || field.type === "INFORMATION"
+      || field.type === "FILE"
     ) excluded.add(field.key);
   }
   for (let changed = true; changed;) {

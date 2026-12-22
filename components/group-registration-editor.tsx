@@ -18,6 +18,7 @@ import { groupSeatType, MAX_GROUP_ATTENDEES } from "@/modules/group-registration
 import type { GroupRegistrationWorkspace } from "@/modules/group-registrations/repository";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { DisabledHint, disabledHintId } from "@/components/disabled-hint";
+import { scrollToStepTop } from "@/components/scroll-to-step-top";
 
 type Workspace = GroupRegistrationWorkspace & { experience: NonNullable<GroupRegistrationWorkspace["experience"]> };
 type NewPerson = { clientId: string; firstName: string; lastName: string; age: number };
@@ -222,7 +223,7 @@ export function GroupRegistrationEditor({ token, workspace }: { token: string; w
     return (
       <div className="club-roster-stack">
         <div className="club-registration-toolbar">
-          <button className="secondary-button" onClick={() => setStep("who")} type="button">
+          <button className="secondary-button" onClick={() => { setStep("who"); scrollToStepTop(); }} type="button">
             <ArrowLeft aria-hidden="true" size={15} /> Change who&apos;s going
           </button>
           <span className="public-registration-eyebrow">Step 2 of 2 · Their answers</span>
@@ -305,7 +306,7 @@ export function GroupRegistrationEditor({ token, workspace }: { token: string; w
           aria-describedby={disabledHintId(continueBlocked, "group-editor-continue-hint")}
           className="primary-button"
           disabled={goingCount === 0 || ageKey === null}
-          onClick={() => { setError(""); setStep("form"); }}
+          onClick={() => { setError(""); setStep("form"); scrollToStepTop(); }}
           type="button"
         >
           Continue with {goingCount} {goingCount === 1 ? "person" : "people"} <ArrowRight aria-hidden="true" size={15} />

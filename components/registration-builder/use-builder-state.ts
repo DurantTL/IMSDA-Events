@@ -11,7 +11,7 @@ import type { PublicRegistrationStepId } from "@/modules/forms/public-registrati
 import { duplicatePublicFormGroups } from "@/modules/forms/duplicate-public-forms";
 import { noInformationIssues, type InformationIssueMap } from "./information-mode";
 import type { ContinueBlock, PreviewIssue } from "./preview-continue";
-import { type PreviewValue, type DragState, moduleCategories, type PreviewAttendee, blankPreviewAttendees, firstPreviewStepId, type BuilderWorkspaceProps } from "./builder-types";
+import { type PreviewValue, type DragState, moduleCategories, type PreviewAttendee, blankPreviewAttendees, firstPreviewStepId, type BuilderWorkspaceProps, type UploadSetting } from "./builder-types";
 
 export function useBuilderState({ initialForms, templates: initialTemplates = [], focusTarget = null, information = null }: Pick<BuilderWorkspaceProps, "initialForms"> & Partial<Pick<BuilderWorkspaceProps, "focusTarget" | "templates">> & { information?: BuilderWorkspaceProps["information"] | null }) {
   const [forms, setForms] = useState(initialForms);
@@ -115,9 +115,17 @@ export function useBuilderState({ initialForms, templates: initialTemplates = []
   const [libraryTarget, setLibraryTarget] = useState<{ fieldId: string } | null>(null);
   const [libraryRefresh, setLibraryRefresh] = useState(0);
   const [libraryRepairs, setLibraryRepairs] = useState<Readonly<Record<string, string>>>({});
+  // Upload settings changed but not yet saved (#151), by `formId:fieldId`. Held here so that choosing another question,
+  // saving the draft or renaming the question does not lose them.
+  const [uploadDrafts, setUploadDrafts] = useState<Readonly<Record<string, UploadSetting>>>({});
+  const unsavedUploads = Object.keys(uploadDrafts).some((key) => {
+    const [formId, fieldId] = key.split(":");
+    // A question removed from the open draft has nothing left to save.
+    return formId !== selectedFormId || Boolean(definition?.sections.some((section) => section.fields.some((field) => field.id === fieldId && field.type === "FILE")));
+  });
   useUnsavedChangesGuard(
-    dirty,
-    "This registration form has unsaved changes. Leave and discard the draft edits?",
+    dirty || unsavedUploads,
+    dirty ? "This registration form has unsaved changes. Leave and discard the draft edits?" : "The upload settings are not saved. Leave and discard them?",
   );
 
   function closeModuleLibrary() {
@@ -125,7 +133,7 @@ export function useBuilderState({ initialForms, templates: initialTemplates = []
     setModuleQuery("");
     setModuleCategory("All");
   }
-  return { information, informationIssues, setInformationIssues, history, setHistory, setFocusRequest, autoKeyFieldIds, setAutoKeyFieldIds, templates,setTemplates, showSaveTemplate, setShowSaveTemplate, forms, setForms, selectedFormId, setSelectedFormId, selectedForm, duplicatePublishedGroups, selectedVersionId, setSelectedVersionId, selectedVersion, definition, setDefinition, responses, setResponses, previewAttendees, setPreviewAttendees, dirty, setDirty, busy, setBusy, notice, setNotice, autoRadioFieldIds, setAutoRadioFieldIds, dismissedChoiceHintIds, setDismissedChoiceHintIds, error, setError, retryRef, testIssues, setTestIssues, setTestIssuesRaw, continueBlock, setContinueBlock, showTemplates, setShowTemplates, confirmingPublish, setConfirmingPublish, confirmingUnpublish, setConfirmingUnpublish, showDraftTemplates, setShowDraftTemplates, draftTemplateTarget, setDraftTemplateTarget, draftTemplateError, setDraftTemplateError, slugPrompt, setSlugPrompt, slugError, setSlugError, publishDialogRef, dragging, setDragging, expandedFieldId, setExpandedFieldId, openModuleSection, setOpenModuleSection, moduleQuery, setModuleQuery, moduleCategory, setModuleCategory, pricingPreviewDate, setPricingPreviewDate, previewStepId, setPreviewStepId, previewRef, closeModuleLibrary, libraryTarget, setLibraryTarget, libraryRefresh, setLibraryRefresh, libraryRepairs, setLibraryRepairs };
+  return { information, informationIssues, setInformationIssues, history, setHistory, setFocusRequest, autoKeyFieldIds, setAutoKeyFieldIds, templates,setTemplates, showSaveTemplate, setShowSaveTemplate, forms, setForms, selectedFormId, setSelectedFormId, selectedForm, duplicatePublishedGroups, selectedVersionId, setSelectedVersionId, selectedVersion, definition, setDefinition, responses, setResponses, previewAttendees, setPreviewAttendees, dirty, setDirty, busy, setBusy, notice, setNotice, autoRadioFieldIds, setAutoRadioFieldIds, dismissedChoiceHintIds, setDismissedChoiceHintIds, error, setError, retryRef, testIssues, setTestIssues, setTestIssuesRaw, continueBlock, setContinueBlock, showTemplates, setShowTemplates, confirmingPublish, setConfirmingPublish, confirmingUnpublish, setConfirmingUnpublish, showDraftTemplates, setShowDraftTemplates, draftTemplateTarget, setDraftTemplateTarget, draftTemplateError, setDraftTemplateError, slugPrompt, setSlugPrompt, slugError, setSlugError, publishDialogRef, dragging, setDragging, expandedFieldId, setExpandedFieldId, openModuleSection, setOpenModuleSection, moduleQuery, setModuleQuery, moduleCategory, setModuleCategory, pricingPreviewDate, setPricingPreviewDate, previewStepId, setPreviewStepId, previewRef, closeModuleLibrary, libraryTarget, setLibraryTarget, libraryRefresh, setLibraryRefresh, libraryRepairs, setLibraryRepairs, uploadDrafts, setUploadDrafts };
 }
 
 export type BuilderState = ReturnType<typeof useBuilderState>;

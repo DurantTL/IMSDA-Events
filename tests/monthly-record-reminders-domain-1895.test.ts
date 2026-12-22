@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { REPORT_DUE_DAY } from "@/modules/club-reports/domain";
 import {
+  MONTHLY_RECORD_EARLY_REMINDER_DAY,
   MONTHLY_RECORD_REMINDER_DAY,
   clubOwesRecord,
   planReminders,
@@ -19,9 +20,16 @@ describe("reminderWindow", () => {
     expect(MONTHLY_RECORD_REMINDER_DAY).toBe(REPORT_DUE_DAY + 1);
   });
 
-  it("is not due on the 1st to the 10th", () => {
+  it("is not due on the 1st to the 6th", () => {
     expect(reminderWindow("2026-11-01")).toBeNull();
-    expect(reminderWindow("2026-11-10")).toBeNull();
+    expect(reminderWindow("2026-11-06")).toBeNull();
+  });
+
+  it("is the early one from the 7th through the due day, and the overdue one after it", () => {
+    expect(MONTHLY_RECORD_EARLY_REMINDER_DAY).toBe(7);
+    expect(reminderWindow("2026-11-07")).toMatchObject({ kind: "EARLY", reportMonth: "2026-10" });
+    expect(reminderWindow("2026-11-10")).toMatchObject({ kind: "EARLY", reportMonth: "2026-10" });
+    expect(reminderWindow("2026-11-11")).toMatchObject({ kind: "OVERDUE", reportMonth: "2026-10" });
   });
 
   it("is due on the 11th for the month before", () => {
@@ -109,12 +117,21 @@ describe("planReminders", () => {
 
 describe("what the emails say", () => {
   it("names the club and the month and links to the Monthly Record page, and nothing about a child", () => {
-    const email = reminderEmail({ directorName: "Pat Person", clubName: "Maple Pathfinders", reportMonth: "2026-10", recordsUrl: "https://events.example.test/account/clubs/club-1/records" });
+    const email = reminderEmail({ kind: "OVERDUE", directorName: "Pat Person", clubName: "Maple Pathfinders", reportMonth: "2026-10", recordsUrl: "https://events.example.test/account/clubs/club-1/records" });
     expect(email.subject).toBe("Maple Pathfinders: October 2026 Monthly Record is not submitted");
     expect(email.bodyText).toContain("October 2026");
     expect(email.bodyText).toContain("https://events.example.test/account/clubs/club-1/records");
     expect(email.bodyText.startsWith("Hello Pat Person,")).toBe(true);
     expect(email.bodyText).toContain("It was due on November 10.");
+  });
+
+  it("words the early one as due, not late", () => {
+    const email = reminderEmail({ kind: "EARLY", directorName: "Pat Person", clubName: "Maple Pathfinders", reportMonth: "2026-10", recordsUrl: "https://events.example.test/account/clubs/club-1/records" });
+    expect(email.subject).toBe("Maple Pathfinders: October 2026 Monthly Record is due November 10");
+    expect(email.bodyText).toContain("A friendly reminder");
+    expect(email.bodyText).toContain("is due on November 10.");
+    expect(email.bodyText).toContain("https://events.example.test/account/clubs/club-1/records");
+    expect(`${email.subject} ${email.bodyText}`).not.toMatch(/was due|late|overdue|past due/i);
   });
 
   it("gives the coordinator three numbers and no names", () => {
@@ -132,7 +149,12 @@ describe("turnOnNote", () => {
   it("from the 11th, says last month's clubs are emailed on the next scheduled run, with the real dates", () => {
     expect(turnOnNote("2026-11-12")).toBe("If you turn reminders on now, clubs that have not submitted the October 2026 record (due November 10) and haven't been reminded yet are emailed on the next scheduled run.");
   });
-  it("before the 11th, says nothing goes out until then", () => {
-    expect(turnOnNote("2026-11-05")).toBe("Nothing is sent until the 11th. Then clubs that have not submitted the October 2026 record are emailed on the next scheduled run.");
+  it("from the 7th through the 10th, says the friendly reminder goes on the next run", () => {
+    for (const day of ["2026-11-07", "2026-11-10"]) {
+      expect(turnOnNote(day)).toBe("If you turn reminders on now, clubs that have not submitted the October 2026 record (due November 10) and haven't been reminded yet are emailed a friendly reminder on the next scheduled run.");
+    }
+  });
+  it("before the 7th, says nothing goes out until then", () => {
+    expect(turnOnNote("2026-11-05")).toBe("Nothing is sent until the 7th. Then clubs that have not submitted the October 2026 record (due November 10) are emailed a friendly reminder on the next scheduled run.");
   });
 });

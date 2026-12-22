@@ -71,6 +71,7 @@ export const fieldTypeLabels: Record<RegistrationFormField["type"], string> = {
   ADDRESS: "Address",
   MEMBER_LIST: "Member list",
   INFORMATION: "Information",
+  FILE: "File upload",
 };
 
 export const choicePresets = [
@@ -156,3 +157,6 @@ export type BuilderWorkspaceProps = {
 export function builderBackupKey(eventId: string, formId: string | null | undefined) {
   return editDraftKey("registration-builder", `${eventId}:${formId ?? ""}`);
 }
+
+/** One file question's upload settings as the builder edits them (#151). */
+export type UploadSetting = { fieldKey: string; enabled: boolean; purpose: string; authorizedRoles: string[]; allowedTypes: string[]; maxBytes: number };

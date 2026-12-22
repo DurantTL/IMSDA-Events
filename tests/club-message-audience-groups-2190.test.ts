@@ -28,6 +28,6 @@ describe("resolveClubMessageAudience group counts", () => {
 
   it("has zero groups for an empty choice", async () => {
     const result = await resolveClubMessageAudience(client([]), "club-1", { parents: false, staff: false, classLevels: [], staffTypes: [], unitIds: [] }, new Date());
-    expect(result).toEqual({ recipients: [], skipped: 0, groups: { parents: 0, staff: 0 } });
+    expect(result).toEqual({ recipients: [], skipped: 0, skippedEmails: [], parentEmails: [], groups: { parents: 0, staff: 0 } });
   });
 });

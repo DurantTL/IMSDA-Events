@@ -10,8 +10,8 @@ import { EMAIL_DELIVERY_BATCH_SIZE } from "@/modules/communications/delivery-tim
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { escapeHtml } from "@/modules/communications/email-html";
 import { EMAIL_PALETTE } from "@/modules/communications/email-layout";
-import { resolveClubMessageAudience } from "@/modules/club-messages/audience";
-import { CLUB_MESSAGE_TEMPLATE_KEY, canSendClubMessages, displayLeftOutCount, type ClubMessageAudience } from "@/modules/club-messages/domain";
+import { resolveClubMessageAudience, type ClubMessageAudienceResult } from "@/modules/club-messages/audience";
+import { CLUB_MESSAGE_TEMPLATE_KEY, canSendClubMessages, displayLeftOutCount, type ClubMessageAudience, type ClubMessageRecipient } from "@/modules/club-messages/domain";
 import type { ClubDraftSendInput } from "@/modules/club-messages/draft-send-schemas";
 import { clubMessagesAvailable, loadSender, type ClubMessageActor } from "@/modules/club-messages/repository";
 import { checkBlockDocument, type BlockCheckIssue } from "@/modules/content-blocks/block-send-check";
@@ -37,21 +37,22 @@ import { loadBranding } from "@/modules/system-admin/branding";
  *   is returned. No address or name ever leaves the server.
  * - How: ordinary outbox rows (template CLUB_MESSAGE, one per address) in one transaction with the send record, so the
  *   delivery worker applies suppression, opt-outs and the unsubscribe link right before each provider call.
- * - Once: `MessageDraftSend.draftId` is unique and the draft row is locked for the transaction, so a double press, or two
+ * - Once: the draft row is locked for the transaction and a draft with any send record is refused, so a double press, or two
  *   requests at once, queue one set of emails. A repeat of the same request id returns the first result.
  *
  * A block email is not held to the plain club message's one-a-day limit (Caleb, Dec 9: no limits for directors).
  *
- * Staff send (#2248): the same two cores serve a staff draft sent to ONE chosen club's roster (`staff-draft-send.ts`).
+ * Staff send (#2248): the same two cores serve a staff draft sent to chosen clubs' rosters (`staff-draft-send.ts`).
  * A `DraftSendTarget` names where the draft lives (`draftScope`: one club's drafts, or the staff drafts) and whose
- * roster it goes to (`organizationId`). The staff caller checks who may email which club before it gets here, and the
- * audience is always resolved for one club by `resolveClubMessageAudience`, so adding several clubs later means calling
- * the core per club, not changing the rules. A staff draft that was sent is locked (the draft's one send record), and
- * staff copy it to send it to another club.
+ * rosters it goes to (`organizationIds`; a club's own send and an Area Coordinator's always name one). The staff caller
+ * checks who may email which club before it gets here. The audience is resolved one club at a time by
+ * `resolveClubMessageAudience`, so each club's opt-outs apply, then joined: an address on several chosen clubs gets one
+ * email, under the first of those clubs that may send to it. The send is all clubs in one transaction, with one send
+ * record and one audit row per club. A staff draft that was sent is locked, and staff copy it to send it again.
  */
 
-/** Where a draft lives and whose roster it goes to. For a club's own send both are the same club. */
-export type DraftSendTarget = { draftScope: DraftScope; organizationId: string };
+/** Where a draft lives and whose rosters it goes to. For a club's own send both are the same one club. */
+export type DraftSendTarget = { draftScope: DraftScope; organizationIds: string[] };
 
 export type DraftSendPreview = {
   /** People the email will reach. A count only. */
@@ -64,9 +65,50 @@ export type DraftSendPreview = {
   hasErrors: boolean;
   alreadySent: boolean;
   subject: string;
+  /** The chosen clubs that have nobody this email would reach. */
+  emptyClubIds: string[];
 };
 
 export type DraftSendResult = { sendId: string; recipientCount: number; leftOutCount: number; replayed: boolean };
+
+/**
+ * The chosen clubs' audiences joined into one list with each address once. Clubs are taken in id order, so the same
+ * choice always gives the same answer. Server side only.
+ */
+async function resolveClubsAudience(
+  client: Parameters<typeof resolveClubMessageAudience>[0], organizationIds: string[], audience: ClubMessageAudience, now: Date,
+) {
+  const clubs: { organizationId: string; recipients: ClubMessageRecipient[]; skipped: number; parents: number; staff: number }[] = [];
+  const taken = new Set<string>();
+  const skipped = new Set<string>();
+  const resolvedByClub: { organizationId: string; resolved: ClubMessageAudienceResult }[] = [];
+  for (const organizationId of [...organizationIds].sort()) {
+    resolvedByClub.push({ organizationId, resolved: await resolveClubMessageAudience(client, organizationId, audience, now) });
+  }
+  const parentEmails = new Set(resolvedByClub.flatMap(({ resolved }) => resolved.parentEmails));
+  for (const { organizationId, resolved } of resolvedByClub) {
+    const recipients = resolved.recipients.filter((recipient) => !taken.has(recipient.email));
+    for (const recipient of recipients) taken.add(recipient.email);
+    const parents = recipients.filter((recipient) => parentEmails.has(recipient.email)).length;
+    clubs.push({ organizationId, recipients, skipped: 0, parents, staff: recipients.length - parents });
+  }
+  // Someone one club may not email but another may is reached, so they are not counted as left out.
+  resolvedByClub.forEach(({ resolved }, index) => {
+    for (const email of resolved.skippedEmails) {
+      if (taken.has(email) || skipped.has(email)) continue;
+      skipped.add(email);
+      clubs[index].skipped += 1;
+    }
+  });
+  return {
+    clubs,
+    recipientCount: taken.size,
+    skipped: skipped.size,
+    groups: { parents: clubs.reduce((sum, club) => sum + club.parents, 0), staff: clubs.reduce((sum, club) => sum + club.staff, 0) },
+    // A club whose people are all reached through another chosen club is not empty.
+    emptyClubIds: resolvedByClub.filter(({ resolved }) => resolved.recipients.length === 0).map(({ organizationId }) => organizationId),
+  };
+}
 
 /** The "already sent" answer: a staff draft is copied to send it to another club; a club's own send starts a new draft. */
 function alreadySentMessage(scope: DraftScope) {
@@ -87,26 +129,26 @@ export async function previewClubDraftSend(
   capabilities: Pick<ClubCapabilities, "editProfile">, now = new Date(),
 ): Promise<DraftSendPreview> {
   await guard(organizationId, capabilities);
-  return previewDraftSend({ draftScope: { organizationId }, organizationId }, draftId, audience, now);
+  return previewDraftSend({ draftScope: { organizationId }, organizationIds: [organizationId] }, draftId, audience, now);
 }
 
 /** The preview itself, for a caller that has already checked who may send to this club. */
 export async function previewDraftSend(target: DraftSendTarget, draftId: string, audience: ClubMessageAudience, now = new Date()): Promise<DraftSendPreview> {
-  const { organizationId } = target;
   const prisma = getPrisma();
   const draft = await getDraft(target.draftScope, draftId);
   if (!draft) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
   const context = await loadBlockEmailContext({ subject: draft.subject, preheader: draft.preheader });
   const issues = checkBlockDocument(draft.document, context);
-  const resolved = await resolveClubMessageAudience(prisma, organizationId, audience, now);
+  const resolved = await resolveClubsAudience(prisma, target.organizationIds, audience, now);
   return {
-    recipientCount: resolved.recipients.length,
+    recipientCount: resolved.recipientCount,
     groups: resolved.groups,
     leftOutCount: displayLeftOutCount(resolved.skipped),
     issues,
     hasErrors: issues.some((issue) => issue.level === "error"),
     alreadySent: draft.sentAt !== null,
     subject: draft.subject.trim(),
+    emptyClubIds: resolved.emptyClubIds,
   };
 }
 
@@ -127,14 +169,15 @@ export async function sendClubDraft(
   capabilities: Pick<ClubCapabilities, "editProfile">, actor: ClubMessageActor, now = new Date(),
 ): Promise<DraftSendResult> {
   await guard(organizationId, capabilities);
-  return sendDraft({ draftScope: { organizationId }, organizationId }, draftId, input, actor, now);
+  return sendDraft({ draftScope: { organizationId }, organizationIds: [organizationId] }, draftId, input, actor, now);
 }
 
 /** The send itself, for a caller that has already checked who may send to this club. */
 export async function sendDraft(
   target: DraftSendTarget, draftId: string, input: ClubDraftSendInput, actor: ClubMessageActor, now = new Date(),
 ): Promise<DraftSendResult> {
-  const { organizationId, draftScope } = target;
+  const { draftScope } = target;
+  const organizationIds = [...target.organizationIds].sort();
   if (!isAccountEmailConfigured()) {
     throw new MessageDraftError("EMAIL_NOT_CONFIGURED", "Email can't be sent from this site right now, so nothing was sent. The draft is still here.");
   }
@@ -152,11 +195,20 @@ export async function sendDraft(
     const draft = await getDraft(draftScope, draftId, tx);
     if (!draft) throw new MessageDraftError("NOT_FOUND", "That draft could not be found.");
 
-    const earlier = await tx.messageDraftSend.findUnique({ where: { draftId }, select: { id: true, requestId: true, organizationId: true, recipientCount: true, skippedCount: true } });
-    if (earlier) {
-      // A repeat of the same press for another club is not a replay: the sender must not be told it went where it did not.
-      if (earlier.requestId !== input.requestId || earlier.organizationId !== organizationId) throw new MessageDraftError("ALREADY_SENT", alreadySentMessage(draftScope));
-      return { sendId: earlier.id, recipientCount: earlier.recipientCount, skippedCount: earlier.skippedCount, messageIds: [] as string[], replayed: true };
+    const earlier = await tx.messageDraftSend.findMany({
+      where: { draftId }, orderBy: { organizationId: "asc" },
+      select: { id: true, requestId: true, organizationId: true, recipientCount: true, skippedCount: true },
+    });
+    if (earlier.length > 0) {
+      // A repeat of the same press for other clubs is not a replay: the sender must not be told it went where it did not.
+      const sameClubs = earlier.length === organizationIds.length && earlier.every((row) => organizationIds.includes(row.organizationId));
+      if (!sameClubs || earlier.some((row) => row.requestId !== input.requestId)) throw new MessageDraftError("ALREADY_SENT", alreadySentMessage(draftScope));
+      return {
+        sendId: earlier[0].id,
+        recipientCount: earlier.reduce((sum, row) => sum + row.recipientCount, 0),
+        skippedCount: earlier.reduce((sum, row) => sum + row.skippedCount, 0),
+        messageIds: [] as string[], replayed: true,
+      };
     }
 
     // The saved copy, checked again now: the strict schema, then the Send Check with no errors.
@@ -171,29 +223,30 @@ export async function sendDraft(
     if (errors.length > 0) throw new MessageDraftError("NOT_READY", `Fix the Send Check errors first. ${errors[0].message}`);
 
     // The count again, from the roster as it is now. A different number is never sent; the person sees the new one.
-    const resolved = await resolveClubMessageAudience(tx, organizationId, input.audience, now);
-    if (resolved.recipients.length === 0) {
+    const resolved = await resolveClubsAudience(tx, organizationIds, input.audience, now);
+    if (resolved.recipientCount === 0) {
       throw new MessageDraftError("NO_RECIPIENTS", "No one in that choice can get an email, so nothing was sent.", 0);
     }
-    if (resolved.recipients.length !== input.expectedRecipientCount) {
+    if (resolved.recipientCount !== input.expectedRecipientCount) {
       throw new MessageDraftError(
         "RECIPIENTS_CHANGED",
-        `The number of people changed from ${input.expectedRecipientCount} to ${resolved.recipients.length} since you looked, so nothing was sent. Check the new number and confirm again.`,
-        resolved.recipients.length,
+        `The number of people changed from ${input.expectedRecipientCount} to ${resolved.recipientCount} since you looked, so nothing was sent. Check the new number and confirm again.`,
+        resolved.recipientCount,
       );
     }
 
-    const sendId = randomUUID();
+    const sends = resolved.clubs.map((club) => ({ ...club, sendId: randomUUID() }));
     const claimed = await tx.messageDraftSend.createMany({
-      data: [{
-        id: sendId, draftId, organizationId, requestId: input.requestId,
-        recipientCount: resolved.recipients.length, skippedCount: resolved.skipped,
-        parentCount: resolved.groups.parents, staffCount: resolved.groups.staff,
+      data: sends.map((club) => ({
+        id: club.sendId, draftId, organizationId: club.organizationId, requestId: input.requestId,
+        recipientCount: club.recipients.length, skippedCount: club.skipped,
+        parentCount: club.parents, staffCount: club.staff,
         audience: input.audience as unknown as Prisma.InputJsonValue, ...who,
-      }],
+      })),
       skipDuplicates: true,
     });
-    if (claimed.count === 0) throw new MessageDraftError("ALREADY_SENT", alreadySentMessage(draftScope));
+    // Thrown inside the transaction, so a part-claimed send is rolled back whole.
+    if (claimed.count !== sends.length) throw new MessageDraftError("ALREADY_SENT", alreadySentMessage(draftScope));
 
     const sender = await loadSender(tx, actor);
     const { bodyHtml, bodyText, footerLines } = renderBlockEmailBody(document, context);
@@ -201,55 +254,55 @@ export async function sendDraft(
     const text = [bodyText, ...(footerLines.length ? ["--", ...footerLines] : [])].filter(Boolean).join("\n\n");
     const subject = draft.subject.trim().slice(0, 220);
     const correlationId = randomUUID();
-    const messageIds: string[] = [];
-    for (const recipient of resolved.recipients) {
-      const message = await tx.messageOutbox.create({
-        data: {
-          eventId: null,
-          templateKey: CLUB_MESSAGE_TEMPLATE_KEY,
-          recipientKind: "ACCOUNT",
-          recipientEmail: recipient.email,
-          recipientName: recipient.name.trim() || null,
-          senderNameSnapshot: accountSender.name,
-          senderEmailSnapshot: accountSender.address,
-          replyToEmailSnapshot: sender.replyTo ?? accountSender.replyTo,
-          subjectSnapshot: subject,
-          bodyTextSnapshot: text,
-          bodyHtmlSnapshot: html,
-          preheaderSnapshot: draft.preheader.trim() || null,
-          // `organizationId` makes the delivery worker apply this club's own opt-out as well as the opt-out of all.
-          metadata: { trigger: CLUB_MESSAGE_TEMPLATE_KEY, accountEmail: true, realDelivery: true, blockEmail: true, organizationId, messageDraftId: draftId, messageDraftSendId: sendId } satisfies Prisma.InputJsonObject,
-          idempotencyKey: `block-draft:${sendId}:${recipient.email}`,
-          correlationId,
-          status: "PENDING",
-        },
-        select: { id: true },
-      });
-      messageIds.push(message.id);
-    }
+    const messages: (Prisma.MessageOutboxCreateManyInput & { id: string })[] = sends.flatMap((club) => club.recipients.map((recipient) => ({
+      id: randomUUID(),
+      eventId: null,
+      templateKey: CLUB_MESSAGE_TEMPLATE_KEY,
+      recipientKind: "ACCOUNT" as const,
+      recipientEmail: recipient.email,
+      recipientName: recipient.name.trim() || null,
+      senderNameSnapshot: accountSender.name,
+      senderEmailSnapshot: accountSender.address,
+      replyToEmailSnapshot: sender.replyTo ?? accountSender.replyTo,
+      subjectSnapshot: subject,
+      bodyTextSnapshot: text,
+      bodyHtmlSnapshot: html,
+      preheaderSnapshot: draft.preheader.trim() || null,
+      // `organizationId` makes the delivery worker apply this club's own opt-out as well as the opt-out of all.
+      metadata: { trigger: CLUB_MESSAGE_TEMPLATE_KEY, accountEmail: true, realDelivery: true, blockEmail: true, organizationId: club.organizationId, messageDraftId: draftId, messageDraftSendId: club.sendId } satisfies Prisma.InputJsonObject,
+      idempotencyKey: `block-draft:${club.sendId}:${recipient.email}`,
+      correlationId,
+      status: "PENDING" as const,
+    })));
+    await tx.messageOutbox.createMany({ data: messages });
     const audit = auditActor(actor);
-    await writeAuditLog({
-      ...("actorUserId" in audit ? { actorUserId: audit.actorUserId } : {}),
-      action: "MESSAGE_DRAFT_SENT",
-      entityType: "MessageDraft",
-      entityId: draftId,
-      summary: `Sent a block email draft to ${resolved.recipients.length} ${resolved.recipients.length === 1 ? "person" : "people"}.`,
-      metadata: {
-        organizationId, sendId, recipients: resolved.recipients.length, skipped: resolved.skipped,
-        parents: resolved.groups.parents, staff: resolved.groups.staff, blocks: document.blocks.length,
-        audience: { parents: input.audience.parents, staff: input.audience.staff, classLevels: input.audience.classLevels, staffTypes: input.audience.staffTypes },
-        ...audit.metadata,
-      },
-    }, tx);
-    return { sendId, recipientCount: resolved.recipients.length, skippedCount: resolved.skipped, messageIds, replayed: false };
-  }, { timeout: 30_000, maxWait: 10_000 });
+    for (const club of sends) {
+      await writeAuditLog({
+        ...("actorUserId" in audit ? { actorUserId: audit.actorUserId } : {}),
+        action: "MESSAGE_DRAFT_SENT",
+        entityType: "MessageDraft",
+        entityId: draftId,
+        summary: sends.length > 1
+          ? `Sent a block email draft to ${sends.length} clubs at once; ${club.recipients.length} of the emails ${club.recipients.length === 1 ? "is" : "are"} filed under this club.`
+          : `Sent a block email draft to ${club.recipients.length} ${club.recipients.length === 1 ? "person" : "people"}.`,
+        metadata: {
+          organizationId: club.organizationId, sendId: club.sendId, recipients: club.recipients.length, skipped: club.skipped,
+          parents: club.parents, staff: club.staff, blocks: document.blocks.length,
+          ...(sends.length > 1 ? { clubsInSend: sends.length } : {}),
+          audience: { parents: input.audience.parents, staff: input.audience.staff, classLevels: input.audience.classLevels, staffTypes: input.audience.staffTypes },
+          ...audit.metadata,
+        },
+      }, tx);
+    }
+    return { sendId: sends[0].sendId, recipientCount: resolved.recipientCount, skippedCount: resolved.skipped, messageIds: messages.map((message) => message.id), replayed: false };
+  }, { timeout: 60_000, maxWait: 10_000 });
 
   if (outcome.messageIds.length > 0) {
     try {
       // The rows are already committed; what does not go now stays queued for the scheduled sweep.
       await processAccountEmailQueue({ messageIds: outcome.messageIds, limit: Math.min(outcome.messageIds.length, EMAIL_DELIVERY_BATCH_SIZE) });
     } catch (error) {
-      logError("A club block email was queued but could not be delivered immediately", error, { organizationId, draftId });
+      logError("A club block email was queued but could not be delivered immediately", error, { organizationId: organizationIds.join(","), draftId });
     }
   }
   return { sendId: outcome.sendId, recipientCount: outcome.recipientCount, leftOutCount: displayLeftOutCount(outcome.skippedCount), replayed: outcome.replayed };

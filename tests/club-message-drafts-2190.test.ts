@@ -12,13 +12,13 @@ type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-exp
 const db = vi.hoisted(() => ({ drafts: [] as Array<Record<string, any>>, outbox: [] as Array<Record<string, any>>, seq: 0 })); // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const mocks = vi.hoisted(() => {
-  const matches = (row: Row, where: Row) => Object.entries(where).every(([key, value]) => (value instanceof Date ? row[key]?.getTime() === value.getTime() : key === "send" ? !row.send : row[key] === value));
+  const matches = (row: Row, where: Row) => Object.entries(where).every(([key, value]) => (value instanceof Date ? row[key]?.getTime() === value.getTime() : key === "sends" ? !row.sends?.length : row[key] === value));
   const prisma = {
     messageDraft: {
-      findMany: vi.fn(async ({ where }: { where: Row }) => db.drafts.filter((row) => matches(row, where)).map((row) => ({ ...row, updatedBy: null, updatedByAccount: row.updatedByAccountId ? { displayName: "Synthetic Director" } : null }))),
+      findMany: vi.fn(async ({ where }: { where: Row }) => db.drafts.filter((row) => matches(row, where)).map((row) => ({ sends: [], ...row, updatedBy: null, updatedByAccount: row.updatedByAccountId ? { displayName: "Synthetic Director" } : null }))),
       findFirst: vi.fn(async ({ where }: { where: Row }) => {
         const row = db.drafts.find((candidate) => matches(candidate, where));
-        return row ? { ...row, updatedBy: null, updatedByAccount: row.updatedByAccountId ? { displayName: "Synthetic Director" } : null } : null;
+        return row ? { sends: [], ...row, updatedBy: null, updatedByAccount: row.updatedByAccountId ? { displayName: "Synthetic Director" } : null } : null;
       }),
       count: vi.fn(async ({ where }: { where: Row }) => db.drafts.filter((row) => matches(row, where)).length),
       create: vi.fn(async ({ data }: { data: Row }) => {
@@ -142,7 +142,7 @@ describe("who may keep a club's drafts", () => {
   });
 
   it("refuses to delete a draft that was already sent, so its send record is kept", async () => {
-    db.drafts.splice(0, db.drafts.length, draftRow({ send: { sentAt: new Date("2026-12-10T10:00:00.000Z") } }));
+    db.drafts.splice(0, db.drafts.length, draftRow({ sends: [{ sentAt: new Date("2026-12-10T10:00:00.000Z") }] }));
     const response = await deleteRoute(request(undefined, "DELETE"), ctx("club-1", "draft-1"));
     expect(response.status).toBe(409);
     expect((await response.json()).error).toBe("ALREADY_SENT");

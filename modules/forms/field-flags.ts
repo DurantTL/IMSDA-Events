@@ -155,6 +155,8 @@ export function sectionTitleLookup(sections: ReadonlyArray<{ title: string; fiel
  * The definition with an explicit `sensitive: true` written on every
  * health-type field that has no flag yet, so a later rename of the label
  * cannot silently clear it. Fields that already carry a flag are untouched.
+ * A file-upload question (#151) is never stamped: a stored flag would outlast a
+ * rewording, and its wording is checked again on every save and upload.
  */
 export function withExplicitSensitiveFlags<T extends { sections: ReadonlyArray<{ title: string; fields: readonly RegistrationFormField[] }> }>(definition: T): T {
   return {
@@ -162,7 +164,7 @@ export function withExplicitSensitiveFlags<T extends { sections: ReadonlyArray<{
     sections: definition.sections.map((section) => ({
       ...section,
       fields: section.fields.map((field) => (
-        field.sensitive === undefined && isHealthTypeField(field, section.title) ? { ...field, sensitive: true } : field
+        field.type !== "FILE" && field.sensitive === undefined && isHealthTypeField(field, section.title) ? { ...field, sensitive: true } : field
       )),
     })),
   };

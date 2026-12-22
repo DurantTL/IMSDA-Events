@@ -128,6 +128,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/honors` | Director, deputy, registrar | Club tabs: Roster, Honors pill | Members' honors |
 | `/account/clubs/[organizationId]/honors/[honorId]` | Director, deputy, registrar | An honor in a member's history on Honors | One honor's requirements, with the credit line |
 | `/account/clubs/[organizationId]/exports/honors` | Director, deputy, registrar | Print on Honors | Printable honors report |
+| `/account/clubs/[organizationId]/honors/import` | Director, deputy, registrar | Check a spreadsheet on Honors | Preview an honors spreadsheet; nothing is saved |
 | `/account/clubs/[organizationId]/class-tracking` | Director, deputy, registrar | Club tabs: Roster, Class tracking pill | Earned awards and class completions |
 | `/account/clubs/[organizationId]/class-tracking/[personId]` | Director, deputy, registrar | A member on Class tracking | One member's class history |
 | `/account/clubs/[organizationId]/exports/class-tracking` | Director, deputy, registrar | Print on Class tracking | Printable class tracking report |
@@ -176,6 +177,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/ledger/receipts/[entryId]` | Director, deputy, when turned on | "Receipt" on a money-in line or a dues payment | A printable receipt for one money-in line, with a receipt number made from the line's id |
 | `/account/clubs/[organizationId]/ledger/summary` | Director, deputy, when turned on | "Year-end summary" on Club money | A printable year-end summary for the church treasurer: carried in, money in and out by category, ending balance, dues collected and owed |
 | `/account/clubs/[organizationId]/master-guide` | Director, deputy, when turned on | Open button on its tile on Club tools | Master Guide candidates and approvals |
+| `/account/clubs/[organizationId]/master-guide/[candidateId]` | Director, deputy, when turned on | Open checklist on a candidate | One candidate's requirement checklist |
 | `/account/clubs/[organizationId]/awards` | - | Old address; goes to Class tracking | - |
 | `/account/clubs/[organizationId]/exports` | - | Old address; goes to Honors | - |
 | `/account/clubs/[organizationId]/notes` | - | Old address; goes to Monthly Records | - |

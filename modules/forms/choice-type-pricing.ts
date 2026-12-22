@@ -40,7 +40,7 @@ export function pricingPatchForTypeChange(
   return {
     latePricing: changedPricingKind ? undefined : field.latePricing,
     // Prices by attendee type (#1509) are per-person prices of a non-choice field: they do not survive a move to a choice type.
-    ...(field.attendeeTypePricesCents !== undefined && (changedPricingKind || nextType === "ADDRESS" || nextType === "SIGNATURE" || nextType === "INFORMATION" || nextType === "ACKNOWLEDGMENT") ? { attendeeTypePricesCents: undefined } : {}),
+    ...(field.attendeeTypePricesCents !== undefined && (changedPricingKind || nextType === "ADDRESS" || nextType === "SIGNATURE" || nextType === "INFORMATION" || nextType === "FILE" || nextType === "ACKNOWLEDGMENT") ? { attendeeTypePricesCents: undefined } : {}),
     // Only written when the field has them, so a field without windows gets the same patch as before.
     ...(field.pricingWindows !== undefined ? { pricingWindows: changedPricingKind ? undefined : field.pricingWindows } : {}),
     ...(field.basePricingLabel !== undefined ? { basePricingLabel: changedPricingKind ? undefined : field.basePricingLabel } : {}),

@@ -16,6 +16,10 @@ export type ClubMessageAudienceResult = {
   recipients: ClubMessageRecipient[];
   /** Distinct valid addresses left out: an opt-out of all announcements or of this club's messages, or an address that cannot receive email. */
   skipped: number;
+  /** The addresses behind `skipped`, so a send to several clubs counts a person once. Server side only, like `recipients`. */
+  skippedEmails: string[];
+  /** The addresses found as a parent or guardian, for the same reason. Server side only. */
+  parentEmails: string[];
   /** Of `recipients`, how many were found as a parent or guardian and how many as club staff or an adult (an address found as both counts as a parent). Counts only. */
   groups: { parents: number; staff: number };
 };
@@ -53,7 +57,7 @@ export async function resolveClubMessageAudience(
     });
   }
   if (audience.staff) or.push({ attendeeType: { in: staffTypes } });
-  if (or.length === 0) return { recipients: [], skipped: 0, groups: { parents: 0, staff: 0 } };
+  if (or.length === 0) return { recipients: [], skipped: 0, skippedEmails: [], parentEmails: [], groups: { parents: 0, staff: 0 } };
 
   const members = await client.clubRosterMember.findMany({
     where: { organizationId, clubYear: clubYearFor(now), status: "ACTIVE", OR: or },
@@ -85,7 +89,7 @@ export async function resolveClubMessageAudience(
     }
   }
   const emails = [...found.keys()].sort();
-  if (emails.length === 0) return { recipients: [], skipped: 0, groups: { parents: 0, staff: 0 } };
+  if (emails.length === 0) return { recipients: [], skipped: 0, skippedEmails: [], parentEmails: [], groups: { parents: 0, staff: 0 } };
 
   // An event-less message honours an opt-out of ALL announcements and this club's own (#2085), nothing else.
   const [optOuts, suppressed] = await Promise.all([
@@ -93,10 +97,14 @@ export async function resolveClubMessageAudience(
     findActiveAddressSuppressions(client, emails),
   ]);
   const recipients: ClubMessageRecipient[] = [];
+  const skippedEmails: string[] = [];
   for (const email of emails) {
-    if (announcementOptOutFor(optOuts, email, "", organizationId) !== null || suppressed.has(email)) continue;
+    if (announcementOptOutFor(optOuts, email, "", organizationId) !== null || suppressed.has(email)) {
+      skippedEmails.push(email);
+      continue;
+    }
     recipients.push({ email, name: found.get(email) ?? "" });
   }
   const parents = recipients.filter((recipient) => parentEmails.has(recipient.email)).length;
-  return { recipients, skipped: emails.length - recipients.length, groups: { parents, staff: recipients.length - parents } };
+  return { recipients, skipped: skippedEmails.length, skippedEmails, parentEmails: [...parentEmails], groups: { parents, staff: recipients.length - parents } };
 }

@@ -43,7 +43,7 @@ vi.mock("@/lib/prisma", () => {
         state.reports.find((row) => row.organizationId === where.organizationId_reportMonth.organizationId && row.reportMonth === where.organizationId_reportMonth.reportMonth) ?? null,
     },
     monthlyRecordReminderLog: {
-      findMany: async ({ where, orderBy, skip, take }: { where?: { reportMonth?: string }; orderBy?: Array<Record<string, unknown>>; skip?: number; take?: number }) => {
+      findMany: async ({ where, orderBy, skip, take }: { where?: { reportMonth?: string; kind?: string }; orderBy?: Array<Record<string, unknown>>; skip?: number; take?: number }) => {
         const nameOf = (id: unknown) => String(state.clubs.find((club) => club.id === id)?.name ?? "");
         const value = (row: Row, spec: Record<string, unknown>): string | number => {
           const [field] = Object.entries(spec)[0]!;
@@ -51,7 +51,7 @@ vi.mock("@/lib/prisma", () => {
           const raw = row[field];
           return raw instanceof Date ? raw.getTime() : (raw as string | number);
         };
-        const rows = state.logs.filter((row) => !where?.reportMonth || row.reportMonth === where.reportMonth);
+        const rows = state.logs.filter((row) => (!where?.reportMonth || row.reportMonth === where.reportMonth) && (!where?.kind || row.kind === where.kind));
         if (orderBy) {
           rows.sort((a, b) => {
             for (const spec of orderBy) {
@@ -65,11 +65,11 @@ vi.mock("@/lib/prisma", () => {
         }
         return rows.slice(skip ?? 0, (skip ?? 0) + (take ?? rows.length)).map((row) => ({ ...row, organization: { name: nameOf(row.organizationId) } }));
       },
-      count: async (args?: { where?: { reportMonth?: string } }) => state.logs.filter((row) => !args?.where?.reportMonth || row.reportMonth === args.where.reportMonth).length,
+      count: async (args?: { where?: { reportMonth?: string; kind?: string } }) => state.logs.filter((row) => (!args?.where?.reportMonth || row.reportMonth === args.where.reportMonth) && (!args?.where?.kind || row.kind === args.where.kind)).length,
       createMany: async ({ data, skipDuplicates }: { data: Row[]; skipDuplicates: boolean }) => {
         let count = 0;
         for (const row of data) {
-          const duplicate = state.logs.some((log) => log.organizationId === row.organizationId && log.reportMonth === row.reportMonth);
+          const duplicate = state.logs.some((log) => log.organizationId === row.organizationId && log.reportMonth === row.reportMonth && log.kind === row.kind);
           if (duplicate && !skipDuplicates) throw new Error("Unique constraint failed");
           if (!duplicate) { state.logs.push({ id: `log-${state.nextId++}`, ...row }); count += 1; }
         }
@@ -150,17 +150,26 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("when it runs", () => {
-  it("sends nothing before the 11th", async () => {
-    at("2026-11-10T20:00:00Z");
+  it("sends nothing before the 7th", async () => {
+    at("2026-11-06T20:00:00Z");
     expect(await sendDueMonthlyRecordReminders()).toMatchObject({ status: "NOT_DUE", reminded: 0 });
     expect(state.outbox).toHaveLength(0);
   });
 
-  it("uses the conference date: late on the 10th in Chicago is still the 10th, early on the 11th is the 11th", async () => {
-    at("2026-11-11T04:30:00Z");
+  it("uses the conference date: late on the 6th in Chicago is still the 6th, early on the 7th is the 7th", async () => {
+    at("2026-11-07T04:30:00Z");
     expect((await sendDueMonthlyRecordReminders()).status).toBe("NOT_DUE");
-    at("2026-11-11T07:00:00Z");
+    at("2026-11-07T07:00:00Z");
     expect((await sendDueMonthlyRecordReminders()).status).toBe("RAN");
+  });
+
+  it("uses the conference date for the switch from the early to the overdue reminder", async () => {
+    at("2026-11-11T04:30:00Z");
+    await sendDueMonthlyRecordReminders();
+    expect(state.logs.map((row) => row.kind)).toEqual(["EARLY", "EARLY"]);
+    at("2026-11-11T07:00:00Z");
+    await sendDueMonthlyRecordReminders();
+    expect(state.logs.map((row) => row.kind)).toEqual(["EARLY", "EARLY", "OVERDUE", "OVERDUE"]);
   });
 
   it("on the 11th reminds the director and deputy of each unsubmitted active club, and nobody else", async () => {
@@ -382,13 +391,51 @@ describe("the Area Coordinator summary", () => {
   });
 });
 
+describe("the friendly reminder before the due date", () => {
+  it("goes to the same people from the 7th, says when it is due, and sends no coordinator summary", async () => {
+    at("2026-11-07T15:00:00Z");
+    expect(await sendDueMonthlyRecordReminders()).toMatchObject({ status: "RAN", reportMonth: "2026-10", reminded: 2, summaries: 0 });
+    const reminders = outboxFor("MONTHLY_RECORD_REMINDER");
+    expect(reminders.map((row) => row.recipientEmail).sort()).toEqual(["aspen.deputy@example.test", "aspen.director@example.test", "cedar.director@example.test"]);
+    for (const row of reminders) expect(String(row.bodyTextSnapshot)).toContain("is due on November 10.");
+    expect(outboxFor("MONTHLY_RECORD_REMINDER_SUMMARY")).toHaveLength(0);
+  });
+
+  it("goes once however many times the sweep runs, and does not hold back the overdue one", async () => {
+    at("2026-11-07T15:00:00Z");
+    await sendDueMonthlyRecordReminders();
+    at("2026-11-10T20:00:00Z");
+    expect((await sendDueMonthlyRecordReminders()).reminded).toBe(0);
+    at("2026-11-11T15:00:00Z");
+    expect(await sendDueMonthlyRecordReminders()).toMatchObject({ reminded: 2, summaries: 1 });
+    expect((await sendDueMonthlyRecordReminders()).reminded).toBe(0);
+    expect(outboxFor("MONTHLY_RECORD_REMINDER")).toHaveLength(6);
+    expect(new Set(outboxFor("MONTHLY_RECORD_REMINDER").map((row) => row.idempotencyKey)).size).toBe(6);
+    expect(String(outboxFor("MONTHLY_RECORD_REMINDER_SUMMARY")[0]!.bodyTextSnapshot)).toContain("Clubs reminded: 2");
+  });
+
+  it("is skipped when reminders are first run after the due date: only the overdue one goes", async () => {
+    at("2026-11-11T15:00:00Z");
+    await sendDueMonthlyRecordReminders();
+    expect(state.logs.map((row) => row.kind)).toEqual(["OVERDUE", "OVERDUE"]);
+    expect(outboxFor("MONTHLY_RECORD_REMINDER")).toHaveLength(3);
+  });
+
+  it("follows the same switch", async () => {
+    await setMonthlyRecordReminderEnabled(false, "user-1");
+    at("2026-11-07T15:00:00Z");
+    expect(await sendDueMonthlyRecordReminders()).toMatchObject({ status: "SWITCHED_OFF", reminded: 0 });
+    expect(state.outbox).toHaveLength(0);
+  });
+});
+
 describe("the log a Clubs Administrator sees", () => {
   function seedLog(count: number) {
     state.clubs.length = 0;
     for (let index = 0; index < count; index += 1) {
       const id = `log-club-${String(index).padStart(3, "0")}`;
       state.clubs.push(club(id, `Club ${String(count - index).padStart(3, "0")}`));
-      state.logs.push({ id: `row-${String(index).padStart(3, "0")}`, organizationId: id, reportMonth: "2026-10", clubYear: "2026-27", recipients: (index % 3) + 1, sentAt: new Date(Date.UTC(2026, 10, 11, 12, 0, index)) });
+      state.logs.push({ id: `row-${String(index).padStart(3, "0")}`, organizationId: id, reportMonth: "2026-10", kind: "OVERDUE", clubYear: "2026-27", recipients: (index % 3) + 1, sentAt: new Date(Date.UTC(2026, 10, 11, 12, 0, index)) });
     }
   }
 

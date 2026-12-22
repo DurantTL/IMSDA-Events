@@ -10,7 +10,7 @@ import { NavigationLink } from "@/components/navigation-link";
 import { cardCell } from "@/components/table-card-labels";
 import { SortOrderNote, SortableHeader } from "@/components/list-sort";
 import { useTableSort, type SortSpec } from "@/components/use-table-sort";
-import { backgroundFlagLabels } from "@/modules/background-checks/display";
+import { attendeeTypeWord, backgroundFlagLabels } from "@/modules/background-checks/display";
 import type { DirectorSterlingPerson } from "@/modules/background-checks/director-follow-up";
 import { requirementSummary, type ClubRequiredForms } from "@/modules/club-forms/required-domain";
 import { reportMonthLabel } from "@/modules/club-reports/domain";
@@ -232,7 +232,7 @@ export function SterlingFollowUpTable({ people }: { people: readonly DirectorSte
             <tr key={person.attendeeId}>
               <th scope="row">
                 <ExactValue>{person.lastName}, {person.firstName}</ExactValue>
-                <small className="quiet-copy"> · {person.attendeeType}</small>
+                <small className="quiet-copy"> · {attendeeTypeWord(person)}</small>
               </th>
               <td>{backgroundFlagLabels[person.state]}</td>
             </tr>

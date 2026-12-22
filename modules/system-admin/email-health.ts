@@ -24,17 +24,20 @@ export type EmailHealth = {
   provider: { configured: boolean; webhookConfigured: boolean; accountEmailConfigured: boolean; centralSenderSet: boolean };
   /** Addresses not being sent to after a hard bounce or a spam complaint (#863). */
   suppressions: SuppressionSummary;
+  /** Amazon's own block list page, when SES is set up here; null otherwise. */
+  sesBlockListUrl: string | null;
 };
 
 export function buildEmailHealth(
   summary: AttentionSummary,
   provider: EmailHealth["provider"],
   suppressions: SuppressionSummary = { total: 0, rows: [] },
+  sesBlockListUrl: string | null = null,
 ): EmailHealth {
   const order = (key: string) => (EMAIL_HEALTH_KEYS as readonly string[]).indexOf(key);
   const problems = summary.groups
     .flatMap((group) => group.items)
     .filter((item) => order(item.key) >= 0)
     .sort((left, right) => order(left.key) - order(right.key));
-  return { windowDays: EMAIL_PROBLEM_WINDOW_DAYS, problems, partial: summary.partial, generatedAt: summary.generatedAt, provider, suppressions };
+  return { windowDays: EMAIL_PROBLEM_WINDOW_DAYS, problems, partial: summary.partial, generatedAt: summary.generatedAt, provider, suppressions, sesBlockListUrl };
 }
