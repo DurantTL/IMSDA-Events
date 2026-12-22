@@ -55,7 +55,7 @@ function SavedLink({ base, sessionId, kind, hint }: { base: string; sessionId: s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const label = linkKindLabels[kind];
-  if (!hint) return <li><span>{label}: not added</span></li>;
+  if (!hint) return <li><span>{label}: not added. Choose Edit session to add it.</span></li>;
   async function show() {
     setBusy(true);
     setError("");
