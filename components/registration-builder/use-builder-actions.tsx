@@ -228,8 +228,43 @@ export function useBuilderActions({ eventId, eventSlug }: Pick<BuilderWorkspaceP
     }))) return;
     // The discarded changes must not come back from this browser's backup later (#1263).
     if (dirty) clearEditDraft(getBrowserEditDraftStorage(), builderBackupKey(eventId, state.selectedFormId));
+    openForm(form);
+  }
+
+  function openForm(form: FormView) {
     const nextDefinition = structuredClone(form.activeVersion.definition);
     setSelectedFormId(form.id); setSelectedVersionId(form.activeVersion.id); setDefinition(nextDefinition); setHistory(clearHistory(nextDefinition)); setDirty(false); setResponses({}); setPreviewAttendees(blankPreviewAttendees(nextDefinition)); setPreviewStepId(firstPreviewStepId(nextDefinition)); setTestIssues([]); setExpandedFieldId(null); closeModuleLibrary(); setNotice(""); setError("");
+  }
+
+  // Asks the server first, so a form that must stay says why instead of offering a button that fails.
+  async function deleteForm() {
+    if (!selectedForm) return;
+    const form = selectedForm;
+    const url = `/api/events/${eventId}/forms/${form.id}/deletion`;
+    setBusy("delete"); setError(""); setNotice("");
+    try {
+      const check = await fetch(url, { cache: "no-store" });
+      const checked = await check.json() as { blockedReason?: string | null; message?: string };
+      if (!check.ok) throw new Error(checked.message ?? "Unable to check whether this form can be deleted.");
+      if (checked.blockedReason) { setError(checked.blockedReason); return; }
+      if (!(await askConfirm({
+        title: `Delete ${form.name}`,
+        body: <p>The form, its versions and its test submissions are removed for good. No registration is affected, because none used this form.{dirty ? " Your unsaved changes to it are lost too." : ""}</p>,
+        confirmLabel: `Delete ${form.name}`,
+        cancelLabel: "Keep it",
+        destructive: true,
+      }))) return;
+      const response = await fetch(url, { method: "DELETE" });
+      const result = await response.json() as { message?: string };
+      if (!response.ok) throw new Error(result.message ?? "Unable to delete this form.");
+      clearEditDraft(getBrowserEditDraftStorage(), builderBackupKey(eventId, form.id));
+      const remaining = state.forms.filter((item) => item.id !== form.id);
+      setForms(remaining);
+      if (remaining[0]) openForm(remaining[0]);
+      else { setSelectedFormId(""); setDirty(false); }
+      setNotice(`${form.name} was deleted.`);
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to delete this form."); }
+    finally { setBusy(null); }
   }
 
   async function chooseVersion(version: FormVersionView) {
@@ -272,5 +307,5 @@ export function useBuilderActions({ eventId, eventSlug }: Pick<BuilderWorkspaceP
     finally { setBusy(null); }
   }
   useEffect(() => { latest.current = { saveDraft, publish, unpublish, restoreVersion }; });
-  return { saveInformationSettings: info.saveInformationSettings, setInformationStatus: info.setInformationStatus, createFromTemplate, updateDraftFromTemplate, dismissTemplateNotice, refreshTemplates, saveDraft, runTest, beginPublish, keepSlug, updateSlug, publish, unpublish, chooseForm, chooseVersion, restoreVersion };
+  return { saveInformationSettings: info.saveInformationSettings, setInformationStatus: info.setInformationStatus, createFromTemplate, updateDraftFromTemplate, dismissTemplateNotice, refreshTemplates, saveDraft, runTest, beginPublish, keepSlug, updateSlug, publish, unpublish, deleteForm, chooseForm, chooseVersion, restoreVersion };
 }
