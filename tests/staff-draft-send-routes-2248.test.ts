@@ -12,7 +12,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/request-context", () => ({ withRequestContext: (handler: unknown) => handler }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
 vi.mock("@/modules/content-blocks/access", () => ({ requireBlockBuilderAccess: mocks.access }));
-vi.mock("@/modules/club-messages/access", () => ({ clubMessageRateLimitKey: () => "user:u-staff" }));
+vi.mock("@/modules/club-messages/access", () => ({ clubMessageRateLimitKey: () => "user:u-staff", rateLimitClubKey: (ids: string[]) => ids[0] }));
 vi.mock("@/modules/rate-limit/service", () => ({ checkClubMessagesRateLimit: mocks.rate }));
 vi.mock("@/modules/rate-limit/domain", () => ({ applyRateLimitHeaders: (response: Response) => response }));
 vi.mock("@/modules/club-messages/staff-draft-send", () => ({ sendStaffDraft: mocks.send, previewStaffDraftSend: mocks.preview }));
@@ -28,7 +28,7 @@ const origin = "https://events.imsda.test";
 const request = (body?: unknown) => new Request(`${origin}/x`, { method: "POST", headers: { origin, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 const ctx = { params: Promise.resolve({ draftId: "draft-1" }) };
 const audience = { parents: true, staff: false, classLevels: [], staffTypes: [], unitIds: [] };
-const sendBody = (overrides: Record<string, unknown> = {}) => ({ organizationId: "club-1", requestId: "req-aaaaaaaa", audience, expectedRecipientCount: 12, confirm: true, ...overrides });
+const sendBody = (overrides: Record<string, unknown> = {}) => ({ organizationIds: ["club-1"], requestId: "req-aaaaaaaa", audience, expectedRecipientCount: 12, confirm: true, ...overrides });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -37,16 +37,16 @@ beforeEach(() => {
 });
 
 describe("POST send", () => {
-  it("sends to the named club with the confirmed count, 201 then 200 for a repeat", async () => {
+  it("sends to the named clubs with the confirmed count, 201 then 200 for a repeat", async () => {
     mocks.send.mockResolvedValueOnce({ sendId: "s1", recipientCount: 12, leftOutCount: 0, replayed: false });
     expect((await sendRoute(request(sendBody()), ctx)).status).toBe(201);
-    expect(mocks.send).toHaveBeenCalledWith({ kind: "STAFF", userId: "u-staff" }, "club-1", "draft-1", expect.objectContaining({ expectedRecipientCount: 12, confirm: true }));
+    expect(mocks.send).toHaveBeenCalledWith({ kind: "STAFF", userId: "u-staff" }, ["club-1"], "draft-1", expect.objectContaining({ expectedRecipientCount: 12, confirm: true }));
     mocks.send.mockResolvedValueOnce({ sendId: "s1", recipientCount: 12, leftOutCount: 0, replayed: true });
     expect((await sendRoute(request(sendBody()), ctx)).status).toBe(200);
   });
 
-  it("refuses no club, several clubs, no confirm, no count or a recipient list, without sending", async () => {
-    for (const body of [sendBody({ organizationId: undefined }), sendBody({ organizationId: ["a", "b"] }), sendBody({ confirm: false }), sendBody({ expectedRecipientCount: undefined }), sendBody({ recipients: ["a@example.test"] })]) {
+  it("refuses no club, no confirm, no count or a recipient list, without sending", async () => {
+    for (const body of [sendBody({ organizationIds: undefined }), sendBody({ organizationIds: [] }), sendBody({ confirm: false }), sendBody({ expectedRecipientCount: undefined }), sendBody({ recipients: ["a@example.test"] })]) {
       expect((await sendRoute(request(body), ctx)).status).toBe(400);
     }
     expect(mocks.send).not.toHaveBeenCalled();
@@ -73,16 +73,16 @@ describe("POST send", () => {
 describe("POST send-preview", () => {
   it("returns the preview for the named club and never a list of people", async () => {
     mocks.preview.mockResolvedValue({ recipientCount: 12, groups: { parents: 12, staff: 0 }, leftOutCount: 0, issues: [], hasErrors: false, alreadySent: false, subject: "Hi" });
-    const response = await previewRoute(request({ organizationId: "club-1", audience }), ctx);
+    const response = await previewRoute(request({ organizationIds: ["club-1"], audience }), ctx);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ preview: expect.objectContaining({ recipientCount: 12 }) });
-    expect(mocks.preview).toHaveBeenCalledWith({ kind: "STAFF", userId: "u-staff" }, "club-1", "draft-1", expect.objectContaining({ parents: true }));
+    expect(mocks.preview).toHaveBeenCalledWith({ kind: "STAFF", userId: "u-staff" }, ["club-1"], "draft-1", expect.objectContaining({ parents: true }));
   });
 
   it("needs a club and is refused for a role outside the builder", async () => {
     expect((await previewRoute(request({ audience }), ctx)).status).toBe(400);
     mocks.access.mockRejectedValue(new AccessDeniedError("No access.", 403, "PERMISSION_DENIED"));
-    expect((await previewRoute(request({ organizationId: "club-1", audience }), ctx)).status).toBe(403);
+    expect((await previewRoute(request({ organizationIds: ["club-1"], audience }), ctx)).status).toBe(403);
     expect(mocks.preview).not.toHaveBeenCalled();
   });
 });

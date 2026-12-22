@@ -11,11 +11,11 @@ import { MessageDraftError } from "@/modules/content-blocks/draft-errors";
 import { areaCoordinatorDraftScope, STAFF_DRAFT_SCOPE } from "@/modules/content-blocks/drafts";
 
 /**
- * Sending a staff draft to ONE chosen club's roster (#2248, step 5b). The draft is a staff draft (no club); the club
- * comes from the request body but is never trusted: it is checked here, on the server, against who is sending.
+ * Sending a staff draft to chosen clubs' rosters (#2248, step 5b; several at once, #2190). The draft is a staff draft
+ * (no club); the clubs come from the request body but is never trusted: it is checked here, on the server, against who is sending.
  *
- * - System administrator, Clubs Administrator and Youth Admin (`STAFF`): any active conference club.
- * - Area Coordinator (`AREA_COORDINATOR`): only a club of their own ministries, by the same rule as every coordinator page
+ * - System administrator, Clubs Administrator and Youth Admin (`STAFF`): any active conference clubs, one or several.
+ * - Area Coordinator (`AREA_COORDINATOR`): one club at a time, only a club of their own ministries, by the same rule as every coordinator page
  *   (`areaCoordinatorMaySeeClub`), and only their own drafts. The viewer comes from the sign-in, never the request, and
  *   the coordinator's account id is taken FROM the viewer, so the two can never disagree. Staff acting as a coordinator
  *   (`viewer.kind === "ACTING"`) are refused as "not found": a draft belongs to an account and staff have their own builder.
@@ -31,22 +31,29 @@ export type StaffSendSender =
 
 const NOT_FOUND = () => new MessageDraftError("NOT_FOUND", "That draft or club could not be found.");
 
-/** Throws "not found" unless this sender may email this club right now, then returns the shared cores' target. */
-export async function requireStaffSendTarget(sender: StaffSendSender, organizationId: string, draftId: string): Promise<DraftSendTarget> {
+/**
+ * Throws "not found" unless this sender may email EVERY named club right now, then returns the shared cores' target.
+ * Only staff may name several clubs; an Area Coordinator sends to one at a time.
+ */
+export async function requireStaffSendTarget(sender: StaffSendSender, organizationIds: string[], draftId: string): Promise<DraftSendTarget> {
   const prisma = getPrisma();
-  const club = await prisma.organization.findFirst({ where: { id: organizationId, ...conferenceClubWhere() }, select: { id: true } });
-  if (!club) throw NOT_FOUND();
+  const ids = [...new Set(organizationIds)];
+  if (ids.length === 0 || (sender.kind === "AREA_COORDINATOR" && ids.length !== 1)) throw NOT_FOUND();
+  const clubs = await prisma.organization.findMany({ where: { id: { in: ids }, ...conferenceClubWhere() }, select: { id: true } });
+  if (clubs.length !== ids.length) throw NOT_FOUND();
   let draftScope = STAFF_DRAFT_SCOPE;
   if (sender.kind === "AREA_COORDINATOR") {
     const accountId = coordinatorAccountId(sender);
-    if (!(await areaCoordinatorMaySeeClub(sender.viewer, organizationId))) throw NOT_FOUND();
+    if (!(await areaCoordinatorMaySeeClub(sender.viewer, ids[0]))) throw NOT_FOUND();
     // An Area Coordinator sends only their own drafts.
     const own = await prisma.messageDraft.findFirst({ where: { id: draftId, organizationId: null, createdByAccountId: accountId }, select: { id: true } });
     if (!own) throw NOT_FOUND();
     draftScope = areaCoordinatorDraftScope(accountId);
   }
-  if (!(await clubMessagesAvailable(organizationId))) throw NOT_FOUND();
-  return { draftScope, organizationId };
+  for (const id of ids) {
+    if (!(await clubMessagesAvailable(id))) throw NOT_FOUND();
+  }
+  return { draftScope, organizationIds: ids };
 }
 
 /** The coordinator's own account, from the viewer and nowhere else. Staff acting as a coordinator have none: refused. */
@@ -60,15 +67,15 @@ function messageActor(sender: StaffSendSender): ClubMessageActor {
 }
 
 export async function previewStaffDraftSend(
-  sender: StaffSendSender, organizationId: string, draftId: string, audience: ClubMessageAudience, now = new Date(),
+  sender: StaffSendSender, organizationIds: string | string[], draftId: string, audience: ClubMessageAudience, now = new Date(),
 ): Promise<DraftSendPreview> {
-  return previewDraftSend(await requireStaffSendTarget(sender, organizationId, draftId), draftId, audience, now);
+  return previewDraftSend(await requireStaffSendTarget(sender, [organizationIds].flat(), draftId), draftId, audience, now);
 }
 
 export async function sendStaffDraft(
-  sender: StaffSendSender, organizationId: string, draftId: string, input: ClubDraftSendInput, now = new Date(),
+  sender: StaffSendSender, organizationIds: string | string[], draftId: string, input: ClubDraftSendInput, now = new Date(),
 ): Promise<DraftSendResult> {
-  return sendDraft(await requireStaffSendTarget(sender, organizationId, draftId), draftId, input, messageActor(sender), now);
+  return sendDraft(await requireStaffSendTarget(sender, [organizationIds].flat(), draftId), draftId, input, messageActor(sender), now);
 }
 
 /**

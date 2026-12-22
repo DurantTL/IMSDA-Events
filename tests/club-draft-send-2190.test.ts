@@ -21,18 +21,18 @@ const mocks = vi.hoisted(() => {
         const d = db.draft;
         if (!d || d.id !== where.id || d.organizationId !== where.organizationId) return null;
         const send = db.sends.find((row) => row.draftId === d.id);
-        return { ...d, updatedBy: null, updatedByAccount: null, send: send ? { sentAt: send.sentAt } : null };
+        return { ...d, updatedBy: null, updatedByAccount: null, sends: send ? [{ sentAt: send.sentAt }] : [] };
       }),
     },
     messageDraftSend: {
-      findUnique: vi.fn(async ({ where }: { where: Row }) => db.sends.find((row) => row.draftId === where.draftId) ?? null),
+      findMany: vi.fn(async ({ where }: { where: Row }) => db.sends.filter((row) => row.draftId === where.draftId).sort((a, b) => a.organizationId.localeCompare(b.organizationId))),
       createMany: vi.fn(async ({ data }: { data: Row[] }) => {
-        const fresh = data.filter((row) => !db.sends.some((existing) => existing.draftId === row.draftId));
+        const fresh = data.filter((row) => !db.sends.some((existing) => existing.draftId === row.draftId && existing.organizationId === row.organizationId));
         db.sends.push(...fresh.map((row) => ({ ...row, sentAt: new Date("2026-12-15T12:00:00.000Z") })));
         return { count: fresh.length };
       }),
     },
-    messageOutbox: { create: vi.fn(async ({ data }: { data: Row }) => { db.outbox.push(data); return { id: `msg-${db.outbox.length}` }; }) },
+    messageOutbox: { createMany: vi.fn(async ({ data }: { data: Row[] }) => { db.outbox.push(...data); return { count: data.length }; }) },
     attendeeAccount: { findUnique: vi.fn(async () => ({ displayName: "Synthetic Director", email: "director@example.test" })) },
     user: { findUnique: vi.fn(async () => ({ displayName: "Staff Admin" })) },
     $queryRaw: vi.fn(async () => []),
@@ -84,6 +84,8 @@ const input = (overrides: Row = {}) => ({ requestId: "req-aaaaaaaa", audience, e
 const people = (count: number) => ({
   recipients: Array.from({ length: count }, (_, index) => ({ email: `parent${index + 1}@example.test`, name: `Parent ${index + 1}` })),
   skipped: 4,
+  skippedEmails: Array.from({ length: 4 }, (_, index) => `left-out${index + 1}@example.test`),
+  parentEmails: Array.from({ length: count }, (_, index) => `parent${index + 1}@example.test`),
   groups: { parents: count, staff: 0 },
 });
 
@@ -103,7 +105,7 @@ beforeEach(() => {
 
 describe("the confirm step's preview", () => {
   it("returns counts by group and the Send Check, and no person", async () => {
-    mocks.audience.mockResolvedValue({ ...people(3), groups: { parents: 2, staff: 1 } });
+    mocks.audience.mockResolvedValue({ ...people(3), parentEmails: ["parent1@example.test", "parent2@example.test"] });
     const preview = await previewClubDraftSend("club-1", "draft-1", audience, can);
     expect(preview).toMatchObject({ recipientCount: 3, groups: { parents: 2, staff: 1 }, leftOutCount: 4, hasErrors: false, alreadySent: false });
     expect(JSON.stringify(preview)).not.toContain("example.test");
@@ -112,7 +114,7 @@ describe("the confirm step's preview", () => {
   });
 
   it("hides a left-out count under three, and reports Send Check errors", async () => {
-    mocks.audience.mockResolvedValue({ ...people(3), skipped: 2 });
+    mocks.audience.mockResolvedValue({ ...people(3), skippedEmails: ["left-out1@example.test", "left-out2@example.test"] });
     db.draft!.subject = "";
     const preview = await previewClubDraftSend("club-1", "draft-1", audience, can);
     expect(preview.leftOutCount).toBe(0);
@@ -145,7 +147,7 @@ describe("sending", () => {
     expect(new Set(db.outbox.map((row) => row.idempotencyKey)).size).toBe(3);
     expect(db.sends).toHaveLength(1);
     expect(db.sends[0]).toMatchObject({ draftId: "draft-1", recipientCount: 3, sentByAccountId: "acct-1", sentByUserId: null });
-    expect(mocks.processQueue).toHaveBeenCalledWith(expect.objectContaining({ messageIds: ["msg-1", "msg-2", "msg-3"] }));
+    expect(mocks.processQueue).toHaveBeenCalledWith(expect.objectContaining({ messageIds: db.outbox.map((row) => row.id) }));
   });
 
   it("audits the send with counts only and the acting staff user", async () => {

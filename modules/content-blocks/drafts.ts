@@ -61,7 +61,7 @@ const select = {
   id: true, title: true, subject: true, preheader: true, document: true, updatedAt: true,
   updatedBy: { select: { displayName: true } },
   updatedByAccount: { select: { displayName: true } },
-  send: { select: { sentAt: true } },
+  sends: { select: { sentAt: true }, take: 1 },
 } satisfies Prisma.MessageDraftSelect;
 
 type Row = Prisma.MessageDraftGetPayload<{ select: typeof select }>;
@@ -74,7 +74,7 @@ function record(row: Row, scope: DraftScope): MessageDraftRecord {
   return {
     id: row.id, title: row.title, subject: row.subject, preheader: row.preheader, document: parsed.data,
     updatedAt: row.updatedAt.toISOString(), updatedByName: row.updatedBy?.displayName ?? row.updatedByAccount?.displayName ?? null,
-    sentAt: row.send?.sentAt.toISOString() ?? null,
+    sentAt: row.sends[0]?.sentAt.toISOString() ?? null,
   };
 }
 
@@ -87,12 +87,12 @@ export async function listDrafts(scope: DraftScope): Promise<MessageDraftSummary
     where: scopeWhere(scope),
     orderBy: { updatedAt: "desc" },
     take: 200,
-    select: { id: true, title: true, subject: true, updatedAt: true, updatedBy: { select: { displayName: true } }, updatedByAccount: { select: { displayName: true } }, send: { select: { sentAt: true } } },
+    select: { id: true, title: true, subject: true, updatedAt: true, updatedBy: { select: { displayName: true } }, updatedByAccount: { select: { displayName: true } }, sends: { select: { sentAt: true }, take: 1 } },
   });
   return rows.map((row) => ({
     id: row.id, title: row.title, subject: row.subject, updatedAt: row.updatedAt.toISOString(),
     updatedByName: row.updatedBy?.displayName ?? row.updatedByAccount?.displayName ?? null,
-    sentAt: row.send?.sentAt.toISOString() ?? null,
+    sentAt: row.sends[0]?.sentAt.toISOString() ?? null,
   }));
 }
 
@@ -134,15 +134,15 @@ export async function saveDraft(scope: DraftScope, author: DraftAuthor, id: stri
   if (scope.organizationId !== null) clubDraftDocumentSchema.parse(input.document);
   const result = await prisma.messageDraft.updateMany({
     // A draft that has been sent is locked: what went out stays what the draft says.
-    where: { id, ...scopeWhere(scope), updatedAt: new Date(baseUpdatedAt), send: { is: null } },
+    where: { id, ...scopeWhere(scope), updatedAt: new Date(baseUpdatedAt), sends: { none: {} } },
     data: {
       title: input.title, subject: input.subject, preheader: input.preheader,
       document: input.document as unknown as Prisma.InputJsonValue, ...authorFields(author).updated,
     },
   });
   if (result.count === 0) {
-    const exists = await prisma.messageDraft.findFirst({ where: { id, ...scopeWhere(scope) }, select: { id: true, send: { select: { id: true } } } });
-    if (exists?.send) throw new MessageDraftError("ALREADY_SENT", scope.organizationId === null ? "This draft has already been sent, so it cannot be changed. Use Copy to a new draft to send another email." : "This draft has already been sent, so it cannot be changed. Start a new draft to send another email.");
+    const exists = await prisma.messageDraft.findFirst({ where: { id, ...scopeWhere(scope) }, select: { id: true, sends: { select: { id: true }, take: 1 } } });
+    if (exists?.sends.length) throw new MessageDraftError("ALREADY_SENT", scope.organizationId === null ? "This draft has already been sent, so it cannot be changed. Use Copy to a new draft to send another email." : "This draft has already been sent, so it cannot be changed. Start a new draft to send another email.");
     throw exists
       ? new MessageDraftError("STALE", "Someone else saved this draft after you opened it. Reload the page to see their version.")
       : new MessageDraftError("NOT_FOUND", "That draft could not be found.");
@@ -159,7 +159,7 @@ export async function saveDraft(scope: DraftScope, author: DraftAuthor, id: stri
 export async function deleteDraft(scope: DraftScope, author: DraftAuthor, id: string) {
   const prisma = getPrisma();
   // A sent draft is the record of what went out: deleting it would cascade its send record away and let it look unsent.
-  const result = await prisma.messageDraft.deleteMany({ where: { id, ...scopeWhere(scope), send: { is: null } } });
+  const result = await prisma.messageDraft.deleteMany({ where: { id, ...scopeWhere(scope), sends: { none: {} } } });
   if (result.count === 0) {
     const sent = await prisma.messageDraft.findFirst({ where: { id, ...scopeWhere(scope) }, select: { id: true } });
     if (sent) throw new MessageDraftError("ALREADY_SENT", "This draft has been sent, so it cannot be deleted.");
