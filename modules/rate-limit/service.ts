@@ -1932,3 +1932,61 @@ export async function checkClubMadeFormCsvRateLimit(request: Request, actorKey: 
     { policy: "club-made-form.csv.form", limit: 100, windowSeconds: oneDay, identifierHashes: [form] },
   ], configuration);
 }
+
+/** Requests one outside API key may make (#124). */
+export const externalApiKeyBudget = { limit: 120, windowSeconds: 60 } as const;
+
+export async function checkExternalApiKeyRateLimit(apiKeyId: string) {
+  const configuration = getRateLimitConfiguration();
+  const key = hashRateLimitIdentifier("external-api-key", apiKeyId, configuration);
+  return evaluate([{
+    policy: "external-api.key",
+    ...externalApiKeyBudget,
+    identifierHashes: [key],
+  }], configuration);
+}
+
+/**
+ * How often a refused API request is written to the audit log: per key and reason, with every unrecognised key counted
+ * together, so the number of buckets and entries stays small whatever is sent.
+ */
+export async function checkExternalApiFailureRecordRateLimit(apiKeyId: string | null, reason: string) {
+  const configuration = getRateLimitConfiguration();
+  const subject = hashRateLimitIdentifier("external-api-failure", `${apiKeyId ?? "unknown"}:${reason}`, configuration);
+  return evaluate([{
+    policy: "external-api.failure-record",
+    limit: 3,
+    windowSeconds: fifteenMinutes,
+    identifierHashes: [subject],
+  }], configuration);
+}
+
+/**
+ * How often a successful API read (once per key, event and resource) or a refused API check-in (a few per key) is
+ * written to the audit log (#238).
+ */
+export async function checkExternalApiAccessRecordRateLimit(apiKeyId: string, subject: string, limit: number) {
+  const configuration = getRateLimitConfiguration();
+  const hashed = hashRateLimitIdentifier("external-api-access", `${apiKeyId}:${subject}`, configuration);
+  return evaluate([{
+    policy: "external-api.access-record",
+    limit,
+    windowSeconds: fifteenMinutes,
+    identifierHashes: [hashed],
+  }], configuration);
+}
+
+/**
+ * Failed API authentications from one address (#238), found the same way as for other public routes. Only failures are
+ * counted, so a good key is never held back by someone else's bad ones.
+ */
+export async function checkExternalApiFailedAuthRateLimit(request: Request) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  return evaluate([{
+    policy: "external-api.failed-auth.client",
+    limit: 30,
+    windowSeconds: fifteenMinutes,
+    identifierHashes: [client],
+  }], configuration);
+}

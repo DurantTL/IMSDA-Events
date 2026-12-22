@@ -97,12 +97,26 @@ export function stationAuditMetadata(context: StationAuditContext | undefined) {
 export async function checkInAttendee(
   eventId: string,
   attendeeId: string,
-  actorUserId: string,
+  /** Null only for an outside system's API key (#238), which is then named in `apiKey`. */
+  actorUserId: string | null,
   idempotencyKey: string,
-  options: { sterlingOverrideReason?: string; auditContext?: StationAuditContext } = {},
+  options: {
+    sterlingOverrideReason?: string;
+    auditContext?: StationAuditContext;
+    apiKey?: { id: string; prefix: string };
+    /**
+     * A caller's own stricter rules (#238), run inside the same serializable transaction before anything is answered
+     * or written; they refuse by throwing. The desk and stations pass none.
+     */
+    extraRules?: (tx: Prisma.TransactionClient, state: { alreadyCheckedIn: boolean }) => Promise<void>;
+  } = {},
 ) {
   const prisma = getPrisma();
   const stationMetadata = stationAuditMetadata(options.auditContext);
+  const apiMetadata = options.apiKey
+    ? { channel: "API", apiKey: { id: options.apiKey.id, prefix: options.apiKey.prefix } }
+    : null;
+  const sourceMetadata = stationMetadata ?? apiMetadata;
   // #874: decided before the transaction opens, so no query runs on a second pool connection while the
   // transaction holds its own (a deadlock with a one-connection pool, starvation at the arrival rush). A replay or
   // an already-checked-in answer ignores it.
@@ -153,6 +167,7 @@ export async function checkInAttendee(
         if (attendee.countsForEvent === false) {
           throw new CheckInOperationError("COUNTED_WITH_OTHER_TEAM");
         }
+        await options.extraRules?.(tx, { alreadyCheckedIn: Boolean(attendee.checkIns[0]) });
         if (attendee.checkIns[0]) {
           return {
             checkIn: attendee.checkIns[0],
@@ -186,8 +201,10 @@ export async function checkInAttendee(
             entityType: "RegistrationAttendee",
             entityId: attendeeId,
             correlationId,
-            summary: options.auditContext ? `Checked in an attendee${stationSummarySuffix(options.auditContext.station.label)}.` : "Checked in an attendee.",
-            ...(stationMetadata ? { metadata: stationMetadata } : {}),
+            summary: options.auditContext
+              ? `Checked in an attendee${stationSummarySuffix(options.auditContext.station.label)}.`
+              : options.apiKey ? `Checked in an attendee through API key ${options.apiKey.prefix}.` : "Checked in an attendee.",
+            ...(sourceMetadata ? { metadata: sourceMetadata } : {}),
           },
         });
         if (sterlingState && overrideReason) {

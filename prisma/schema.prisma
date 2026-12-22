@@ -971,6 +971,8 @@ model User {
   attendeeAccount   AttendeeAccount? @relation("UserAttendeeLink", fields: [attendeeAccountId], references: [id], onDelete: SetNull)
 
   staffHomeLayout           StaffHomeLayout?
+  apiKeysCreated            ApiKey[]          @relation("ApiKeyCreatedBy")
+  apiKeysRevoked            ApiKey[]          @relation("ApiKeyRevokedBy")
   memberships               EventMembership[]
   eventStaffingAssignments  EventStaffingAssignment[]
   clubsAdministratorGrant   ClubsAdministratorGrant?
@@ -1683,6 +1685,42 @@ model BackupRun {
   offsiteOk   Boolean?
 
   @@index([kind, finishedAt])
+}
+
+/// An outside partner's API key (#124). Only a hash of the key is stored; `prefix` is the non-secret first part.
+model ApiKey {
+  id              String    @id @default(cuid())
+  partnerName     String
+  prefix          String    @unique
+  secretHash      String
+  /// Values from `modules/external-api/capabilities.ts`.
+  capabilities    String[]
+  expiresAt       DateTime
+  lastUsedAt      DateTime?
+  revokedAt       DateTime?
+  createdByUserId String?
+  revokedByUserId String?
+  /// The key this one replaced by rotation; unique, so a key is rotated once.
+  replacesKeyId   String?   @unique
+  createdAt       DateTime  @default(now())
+
+  createdBy  User?         @relation("ApiKeyCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  revokedBy  User?         @relation("ApiKeyRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  replaces   ApiKey?       @relation("ApiKeyRotation", fields: [replacesKeyId], references: [id], onDelete: SetNull)
+  replacedBy ApiKey?       @relation("ApiKeyRotation")
+  events     ApiKeyEvent[]
+}
+
+/// The events one API key may reach. A key with no rows can reach nothing.
+model ApiKeyEvent {
+  apiKeyId String
+  eventId  String
+
+  apiKey ApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  event  Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([apiKeyId, eventId])
+  @@index([eventId])
 }
 
 model RateLimitBucket {
@@ -2489,6 +2527,7 @@ model Event {
   consentPolicies              ConsentPolicy[]
   consentPolicyApplicabilities EventConsentPolicyApplicability[]
   paymentAllocations          PaymentAllocation[]
+  apiKeys                     ApiKeyEvent[]
 
   @@index([badgeBackgroundAssetId])
   @@index([archivedAt])

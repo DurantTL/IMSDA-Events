@@ -665,6 +665,7 @@ const pages: PageSpec[] = [
   // The invite lookup by email (#1804): the form before anything is looked up.
   staff("people-invite-lookup", "/admin/people/invite-lookup", "system-admin"),
   staff("system-settings", "/admin/settings", "system-admin"),
+  staff("system-api-keys", "/admin/api-keys", "system-admin"),
   staff("system-area-pauses", "/admin/pauses", "system-admin"),
   // Homepage & site content (#111): the editor, its preview of the draft, and the analytics view. seedHubContent fills both.
   staff("site-content", "/admin/site-content", "system-admin"),
