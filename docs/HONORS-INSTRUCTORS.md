@@ -53,6 +53,9 @@ an allowlist. A group registration shows as "Group registration", never a
 person's name. `tests/honor-instructor-routes.test.ts` and
 `npm run test:honor-instructors` / `test:honor-instructors-http` prove it.
 
+The class page also shows the class's limits (places, age, class level, prerequisites), the roster, and each honor's
+requirement text with its credit line (`getInstructorClassInfo`; catalog facts only, nothing about a person).
+
 ## Authorization
 
 Every read and write starts from the signed-in account's own assignment
