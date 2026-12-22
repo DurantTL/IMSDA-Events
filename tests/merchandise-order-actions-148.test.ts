@@ -44,6 +44,7 @@ function makeDb(overrides: { order?: Partial<OrderState> | null; maxReceipt?: nu
       findFirst: vi.fn().mockImplementation(({ where }: { where: { id: string; eventId: string } }) => Promise.resolve(order && where.id === orderId && where.eventId === eventId ? order : null)),
       updateMany: vi.fn().mockResolvedValue({ count: overrides.updateCount ?? 1 }),
     },
+    merchandiseCardPayment: { findFirst: vi.fn().mockResolvedValue(null) },
     merchandiseOrderStatusChange: {
       findFirst: vi.fn().mockResolvedValue(overrides.existingChange ?? null),
       create: vi.fn().mockResolvedValue({ id: "change_1" }),

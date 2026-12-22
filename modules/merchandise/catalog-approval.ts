@@ -18,7 +18,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
  *   Existing orders are never touched.
  */
 
-export type CatalogApprovalErrorCode = "NO_SELLABLE_PRODUCT";
+export type CatalogApprovalErrorCode = "NO_SELLABLE_PRODUCT" | "SALES_NOT_OPEN";
 export class MerchandiseCatalogApprovalError extends Error {
   constructor(public readonly code: CatalogApprovalErrorCode, message: string) {
     super(message);
@@ -73,12 +73,32 @@ export async function closeCatalogSales(eventId: string, actorUserId: string): P
     if (!before || (before.status === "DRAFT" && !before.isEnabled && !before.approvedAt)) {
       return { eventId, isEnabled: false, status: "DRAFT", approvedAt: null, approvedByUserId: null, changed: false };
     }
-    const next = await tx.merchandiseCatalog.update({ where: { eventId }, data: { isEnabled: false, status: "DRAFT", approvedByUserId: null, approvedAt: null } });
+    const next = await tx.merchandiseCatalog.update({ where: { eventId }, data: { isEnabled: false, status: "DRAFT", approvedByUserId: null, approvedAt: null, onlinePaymentEnabled: false } });
     await writeAuditLog({
       eventId, actorUserId, action: "MERCHANDISE_CATALOG_CLOSED", entityType: "MerchandiseCatalog", entityId: next.id,
       summary: "Closed merchandise sales. Existing orders are unchanged.",
       metadata: { before: { isEnabled: before.isEnabled, status: before.status }, after: { isEnabled: next.isEnabled, status: next.status } },
     }, tx);
     return result(next, true);
+  });
+}
+
+/**
+ * Turns Square card payment (and buying after registration) on or off for an approved, open catalog (#147). Off by
+ * default. Like approval, this is a system administrator decision; the caller checks the role.
+ */
+export async function setCatalogOnlinePayment(eventId: string, actorUserId: string, enabled: boolean) {
+  return getPrisma().$transaction(async (tx) => {
+    const before = await tx.merchandiseCatalog.findUnique({ where: { eventId } });
+    if (enabled && !(before && before.status === "APPROVED" && before.isEnabled)) {
+      throw new MerchandiseCatalogApprovalError("SALES_NOT_OPEN", "Approve and open sales before turning on card payment.");
+    }
+    if (!before || before.onlinePaymentEnabled === enabled) return;
+    const next = await tx.merchandiseCatalog.update({ where: { eventId }, data: { onlinePaymentEnabled: enabled } });
+    await writeAuditLog({
+      eventId, actorUserId, action: enabled ? "MERCHANDISE_CARD_PAYMENT_TURNED_ON" : "MERCHANDISE_CARD_PAYMENT_TURNED_OFF",
+      entityType: "MerchandiseCatalog", entityId: next.id,
+      summary: enabled ? "Turned on card payment for merchandise." : "Turned off card payment for merchandise.",
+    }, tx);
   });
 }

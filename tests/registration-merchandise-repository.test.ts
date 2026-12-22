@@ -20,6 +20,7 @@ function makeTx(sold = 0) {
     $queryRaw: vi.fn(async () => []),
     merchandiseOrderLine: { groupBy: vi.fn(async () => (sold > 0 ? [{ variantId: "v1", _sum: { quantity: sold } }] : [])) },
     merchandiseOrder: { create: vi.fn(async () => ({ id: "order_1" })), findFirst: vi.fn() },
+    merchandiseCatalog: { findUnique: vi.fn(async () => null) },
   };
 }
 const input = { eventId: "event_1", registrationId: "reg_1", confirmationCode: "REG-ABC", purchaser: { name: "Avery Guest", email: "guest@example.test" }, lines: [{ variantId: "v1", quantity: 2 }], now: new Date("2027-03-01T12:00:00Z") };

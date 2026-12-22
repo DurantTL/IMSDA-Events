@@ -59,6 +59,7 @@ function transactionClient() {
     registration: {
       findMany: vi.fn().mockResolvedValue([payableRegistration()]),
     },
+    merchandiseCardPayment: { findFirst: vi.fn().mockResolvedValue(null) },
     paymentAttempt: {
       findFirst: vi.fn().mockResolvedValue(null),
     },

@@ -77,6 +77,7 @@ export function buildPublicMerchandiseOffer(
         minQuantity: availability.minQuantity,
         maxQuantity: availability.maxQuantity ?? defaultMerchandiseMaxQuantity,
         soldOut: remaining !== null && remaining < availability.minQuantity,
+        ...(availability.salesEndsAt ? { salesEndsAt: availability.salesEndsAt } : {}),
       }];
     }),
   })).filter((product) => product.variants.length > 0);
@@ -88,6 +89,8 @@ export type PlanRegistrationMerchandiseInput = {
   registrationId: string;
   purchaserSnapshot: Record<string, unknown>;
   lines: RequestedMerchandiseLine[];
+  /** Defaults to the order made with the registration; buying later (#147) names its own. */
+  clientRequestId?: string;
 };
 
 /**
@@ -154,7 +157,7 @@ export function planRegistrationMerchandiseOrder(
     eventId: input.eventId,
     registrationId: input.registrationId,
     purchaserSnapshot: input.purchaserSnapshot,
-    clientRequestId: `registration:${input.registrationId}`,
+    clientRequestId: input.clientRequestId ?? `registration:${input.registrationId}`,
     feeCents: 0,
     taxCents: 0,
     lines: input.lines.map(({ variantId, quantity }) => ({ variantId, quantity })),

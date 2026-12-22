@@ -121,6 +121,7 @@ export async function getMerchandiseCatalog(eventId: string, client: Prisma.Tran
     status: catalog?.status ?? ("DRAFT" as const),
     updatedAt: catalog?.updatedAt.toISOString() ?? null,
     approvedAt: catalog?.approvedAt?.toISOString() ?? null,
+    onlinePaymentEnabled: catalog?.onlinePaymentEnabled ?? false,
     /** Name only; the approver's email is never returned. */
     approvedByName: catalog?.approvedBy?.displayName ?? null,
     products: products.map((p) => projectProduct(eventId, p)),

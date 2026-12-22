@@ -151,6 +151,13 @@ async function classify(
       detail: `Tracked by a payment attempt in state ${attempt.status}.`,
     };
   }
+  const merchandise = await prisma.merchandiseCardPayment.findFirst({
+    where: { OR: [{ providerPaymentId: payment.id }, ...(payment.referenceId ? [{ id: payment.referenceId }] : [])] },
+    select: { status: true },
+  });
+  if (merchandise) {
+    return { ...base, code: "RECORDED", detail: `A merchandise order card payment in state ${merchandise.status}.` };
+  }
   if (payment.locationId && payment.locationId !== configuration.locationId) {
     return {
       ...base,

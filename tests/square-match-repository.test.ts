@@ -78,6 +78,7 @@ function prismaFor(
   found: unknown = registration(),
 ) {
   return {
+    merchandiseCardPayment: { findFirst: vi.fn().mockResolvedValue(null) },
     registration: { findFirst: vi.fn().mockResolvedValue(found) },
     $transaction: vi.fn(async (
       operation: (client: typeof tx) => unknown,

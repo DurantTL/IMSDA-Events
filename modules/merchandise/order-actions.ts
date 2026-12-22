@@ -7,6 +7,7 @@ import { buildMerchandiseReceiptBlock } from "@/modules/communications/message-b
 import { enqueueMerchandiseReceiptMessage } from "@/modules/communications/transactional-messages";
 import { assertEventOpenForMoney } from "@/modules/events/money-lock";
 import { merchandiseOrderStatusWords, type MerchandiseOrderStatusValue } from "@/modules/merchandise/domain";
+import { staleMerchandisePaymentMs } from "@/modules/merchandise/card-payment-domain";
 import { soldByVariant } from "@/modules/merchandise/registration-orders";
 import {
   formatReceiptNumber,
@@ -82,7 +83,7 @@ function inputReason(input: MerchandiseOrderActionInput) {
 }
 
 /** The next receipt number for the event. The advisory lock queues two receipts for one event; it is released with the transaction. */
-async function nextReceiptNumber(tx: Prisma.TransactionClient, eventId: string) {
+export async function nextReceiptNumber(tx: Prisma.TransactionClient, eventId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`merchandise-receipt:${eventId}`}))`;
   const rows = await tx.$queryRaw<Array<{ max: number | null }>>`
     SELECT MAX(CAST(SUBSTRING("receiptNumber" FROM 3) AS INTEGER))::int AS "max"
@@ -114,6 +115,9 @@ export async function applyMerchandiseOrderAction(
     if (replay) return toResult(order, true);
 
     await assertEventOpenForMoney(tx, eventId, "staff");
+    // The same order-row lock a card payment takes, so the two cannot both start.
+    await tx.$queryRaw`SELECT "id" FROM "MerchandiseOrder" WHERE "id" = ${orderId} AND "eventId" = ${eventId} FOR UPDATE`;
+    await assertNoCardPaymentInFlight(tx, eventId, orderId, now);
 
     const plan = planMerchandiseOrderTransition(input.action, order.status);
     if (!plan.ok) throw new MerchandiseOrderActionError(plan.code, plan.message, 409);
@@ -163,6 +167,18 @@ export async function applyMerchandiseOrderAction(
     }
     return toResult(updated, false);
   });
+}
+
+/**
+ * A Square card payment being confirmed (#147) owns the order until it resolves, so staff cannot also collect cash,
+ * cancel it or swap a size under it. The caller has locked the order row.
+ */
+async function assertNoCardPaymentInFlight(tx: Prisma.TransactionClient, eventId: string, orderId: string, now: Date) {
+  const inFlight = await tx.merchandiseCardPayment.findFirst({
+    where: { orderId, eventId, status: { in: ["PROCESSING", "PENDING"] }, NOT: { status: "PROCESSING", providerPaymentId: null, lastRequestedAt: { lt: new Date(now.getTime() - staleMerchandisePaymentMs) } } },
+    select: { id: true },
+  });
+  if (inFlight) throw new MerchandiseOrderActionError("ORDER_NOT_ACTIONABLE", "A card payment for this order is being confirmed. Wait for its result, then reload the page.", 409);
 }
 
 /** True when this submission already did its work. A different action, method or reference under the same id is refused. */
@@ -236,6 +252,7 @@ export async function changeMerchandiseOrderSize(
     }
 
     await assertEventOpenForMoney(tx, eventId, "staff");
+    await assertNoCardPaymentInFlight(tx, eventId, orderId, new Date());
     const plan = planMerchandiseSizeChange(order.status);
     if (!plan.ok) throw new MerchandiseOrderActionError(plan.code, plan.message, 409);
     if (!line || !line.productId) throw new MerchandiseOrderActionError("LINE_NOT_FOUND", "That item is not on this order.", 404);

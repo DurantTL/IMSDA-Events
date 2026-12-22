@@ -26,6 +26,7 @@ function makeDb(o: Overrides = {}) {
   const availability = { id: "avail_l", priceCents: 2000, taxTreatment: "TAXABLE", feePolicy: "ABSORBED_BY_EVENT", inventoryPolicy: "UNLIMITED", inventoryQuantity: null, minQuantity: 1, maxQuantity: null };
   const tx = {
     merchandiseOrder: { findFirst: vi.fn().mockResolvedValue(o.order === false ? null : { id: orderId, status: o.status ?? "PENDING", lines: o.lines ?? [line] }) },
+    merchandiseCardPayment: { findFirst: vi.fn().mockResolvedValue(null) },
     merchandiseOrderLine: { update: vi.fn().mockResolvedValue({}) },
     merchandiseProductVariant: { findUnique: vi.fn().mockResolvedValue({ label: "Large" }), findFirst: vi.fn().mockResolvedValue(o.target === undefined ? { id: "var_l", label: "Large", availability: [availability] } : o.target) },
     merchandiseOrderStatusChange: { findFirst: vi.fn().mockResolvedValue(o.existing ?? null), create: vi.fn().mockResolvedValue({}) },

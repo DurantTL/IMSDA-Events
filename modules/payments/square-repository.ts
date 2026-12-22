@@ -62,6 +62,7 @@ import { authorizeRegistrationAccessToken } from "@/modules/public-access/reposi
 import { logError } from "@/lib/logger";
 import { assertEventOpenForMoney, EventClosedError } from "@/modules/events/money-lock";
 import { raiseClosedMoneyReview } from "@/modules/events/closed-event-money-reviews";
+import { applyMerchandiseSquareWebhook } from "@/modules/merchandise/card-payments";
 
 export type PaymentClient = Prisma.TransactionClient | PrismaClient;
 export type PaymentAccess = {
@@ -1635,6 +1636,25 @@ async function applyPaymentWebhook(
     include: attemptInclude,
   });
   if (!attempt) {
+    // Merchandise card payments (#147) are their own records and never touch a registration's balance.
+    const merchandise = await applyMerchandiseSquareWebhook(tx, payment, configuration.environment, receivedAt);
+    if (merchandise) {
+      await tx.squareWebhookEvent.create({
+        data: {
+          eventId: merchandise.eventId,
+          providerEventId: event.providerEventId,
+          eventType: event.eventType,
+          objectId: payment.id,
+          payloadHash,
+          status: "PROCESSED",
+          reason: "Merchandise order card payment.",
+          occurredAt: event.occurredAt,
+          receivedAt,
+          processedAt: receivedAt,
+        },
+      });
+      return { status: "PROCESSED" as const, duplicate: false, pendingMessageIds: [] as string[], paymentStatus: merchandise.status, alerts: merchandise.alerts };
+    }
     return applyExternalSquarePayment(
       tx,
       event,

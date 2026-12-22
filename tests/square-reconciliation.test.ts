@@ -43,6 +43,7 @@ function squareListing(payments: Array<Record<string, unknown>>, cursor?: string
 
 function prismaStub(overrides: Record<string, unknown> = {}) {
   return {
+    merchandiseCardPayment: { findFirst: vi.fn().mockResolvedValue(null) },
     payment: { findFirst: vi.fn().mockResolvedValue(null) },
     paymentAttempt: { findFirst: vi.fn().mockResolvedValue(null) },
     registration: {

@@ -14,6 +14,8 @@ import {
   ShieldCheck,
   UsersRound,
 } from "lucide-react";
+import { MerchandiseCardPurchase } from "@/components/merchandise-card-purchase";
+import { merchandiseCardAvailable } from "@/modules/merchandise/card-payments";
 import { BrandLink } from "@/components/brand-link";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { accountPromptVisible } from "@/modules/forms/account-prompt";
@@ -139,6 +141,10 @@ export default async function PublicManagePage({
   // Optional Apple and Google Wallet buttons (#267), only where the event offers them.
   const walletAccess = attendeePassesAvailable ? await authorizeRegistrationAccessToken(token) : null;
   const walletProviders = walletAccess ? await walletProvidersForRegistration(walletAccess.registrationId) : [];
+
+  // Merchandise by card (#147): only where the event turned it on; a failure here must not take the page down.
+  const merchandiseAccess = !view.isGroup && !view.isClub ? await authorizeRegistrationAccessToken(token) : null;
+  const merchandiseOpen = merchandiseAccess ? await merchandiseCardAvailable(merchandiseAccess.registrationId).catch(() => false) : false;
 
   return (
     <main className="public-registration-page public-manage-page">
@@ -402,6 +408,16 @@ export default async function PublicManagePage({
             {/* Only when online payment is offered (#1405): the summary above says "pay below" only then. */}
             {!view.perPerson && !view.isGroup && view.payment.paymentPanelShown && <PublicSquarePayment token={token} initialKind={initialPaymentKind} nonce={nonce} />}
           </section>
+
+          {merchandiseOpen && (
+            <section className="public-manage-card" aria-labelledby="manage-merchandise-title">
+              <div className="public-manage-card-heading">
+                <p className="public-registration-eyebrow">Merchandise</p>
+                <h2 id="manage-merchandise-title">Shop for this event</h2>
+              </div>
+              <MerchandiseCardPurchase endpoint={`/api/public/manage/${encodeURIComponent(token)}/merchandise`} nonce={nonce} />
+            </section>
+          )}
 
           {cancellationView && (cancellationView.available || cancellationView.requests.length > 0) && (
             <CancellationRequestPanel

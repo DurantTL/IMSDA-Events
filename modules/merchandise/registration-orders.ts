@@ -7,6 +7,7 @@ import {
   planRegistrationMerchandiseOrder,
   summarizeMerchandiseDraft,
 } from "@/modules/merchandise/registration-order-domain";
+import { getSquareConfiguration } from "@/modules/payments/square-config";
 import type { PublicMerchandiseOffer, RegistrationMerchandiseSummary, RequestedMerchandiseLine } from "@/modules/merchandise/registration-order-schema";
 
 const countedStatuses = ["PENDING", "PAID", "COMPED"] as const;
@@ -32,7 +33,10 @@ export async function getPublicMerchandiseOffer(eventId: string, client: Prisma.
   const catalog = await getMerchandiseCatalogForProjection(eventId, {}, client);
   const variantIds = catalog.products.flatMap((product) => product.variants.map((variant) => variant.id));
   if (!catalog.isEnabled || catalog.status !== "APPROVED" || variantIds.length === 0) return null;
-  return buildPublicMerchandiseOffer(catalog, await soldByVariant(client, variantIds));
+  const offer = buildPublicMerchandiseOffer(catalog, await soldByVariant(client, variantIds));
+  if (!offer) return null;
+  const settings = await client.merchandiseCatalog.findUnique({ where: { eventId }, select: { onlinePaymentEnabled: true } });
+  return settings?.onlinePaymentEnabled && getSquareConfiguration().paymentConfigured ? { ...offer, onlinePayment: true } : offer;
 }
 
 /**
