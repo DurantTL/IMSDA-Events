@@ -15,6 +15,7 @@ import { fillBlankSyntheticEnv } from "./support/synthetic-env";
 import { futureEventWindow } from "./support/fixture-dates";
 import { disableModule, enableModule } from "@/modules/event-modules/service";
 import { applyDayPassOrderAction, createDayPassOrder, createDayPassType, DayPassError, getDayPassDashboard, getDayPassMoneySummary, getPublicDayPasses, saveDayPassSettings, updateDayPassType } from "@/modules/day-passes/repository";
+import { deleteExpiredDayPassBuyerDetails } from "@/modules/day-passes/retention";
 import { consumeRateLimitRule, peekRateLimitRule } from "@/modules/rate-limit/repository";
 import { dayPassBudgets, reserveDayPassPlacedOrder } from "@/modules/rate-limit/service";
 import type { DayPassOrderActionInput } from "@/modules/day-passes/domain";
@@ -237,8 +238,8 @@ async function main() {
   assert(lapsedRow.status === "CANCELLED" && lapsedRow.buyerEmail === null, "a lapsed order is closed and cleared in one step, so it can't be paid later");
   assert(isCode(await caught(act(main.eventId, lapsedClearId, { action: "MARK_PAID", method: "CASH" })), "ORDER_NOT_ACTIONABLE"), "and a cleared order can't be paid");
   assert((await prisma.$queryRawUnsafe<Array<{ ok: boolean }>>(`SELECT true AS ok FROM "DayPassOrder" WHERE "id" = '${paidTwin.id}' AND "buyerClearedAt" IS NULL`)).length === 1, "the paid order still has its details");
-  const clearedPaid = await caught(prisma.$executeRawUnsafe(`UPDATE "DayPassOrder" SET "buyerClearedAt" = now() WHERE "id" = '${paidTwin.id}'`));
-  assert(clearedPaid !== null, "the database refuses to mark a paid order's details cleared");
+  assert(cleared.cancelReason === null, "a typed cancel reason is removed when details are cleared");
+
 
   // An event with day pass orders can't be deleted, even around the application.
   const deleteAround = await caught(prisma.event.delete({ where: { id: main.eventId } }));
@@ -272,6 +273,7 @@ async function main() {
   // Slots are reserved atomically: simultaneous requests from one source get exactly the budget, and a given-back slot can be used again.
   const source = new Request("https://events.example.test/api", { method: "POST", headers: { "x-forwarded-for": "203.0.113.77", "cf-connecting-ip": "203.0.113.77" } });
   const slug = `${P}-limit-event`;
+  await prisma.rateLimitBucket.deleteMany({ where: { policy: { startsWith: "public.day-passes.placed" } } });
   const reservations = await Promise.all(Array.from({ length: 20 }, () => reserveDayPassPlacedOrder(source, slug)));
   const granted = reservations.filter((entry) => entry.outcome.allowed);
   assert(granted.length === dayPassBudgets.placedClientEvent, `twenty simultaneous requests reserve exactly the per-event budget (got ${granted.length})`);
@@ -314,6 +316,45 @@ async function main() {
   assert(zeroPrice !== null, "the database refuses a zero price");
   const staffSeen = await getDayPassDashboard(main.eventId);
   assert(staffSeen.enabled && staffSeen.holdMinutes === 30 && staffSeen.orders.total > 5 && staffSeen.orders.items.length <= 25, "the staff dashboard lists the orders");
+
+  // Retention (last, because the sweep reaches every event in the database): 90 days after the event ends, every order (paid ones too) loses buyer details; money fields and status stay.
+  const retained = await makeEvent("retention");
+  await enableModule(admin, retained.eventId, "day-passes");
+  await saveDayPassSettings(retained.eventId, userId, { holdMinutes: 30, maxUnpaidPerEmail: 4 });
+  const retainedType = await makeRaceType(retained.eventId, "Retention pass", 10);
+  const keep = async (tag: string, paid: boolean, cancel = false) => {
+    const placed = await order(retained.slug, retainedType, 1, tag);
+    const id = await orderId(retained.eventId, placed.confirmationCode);
+    if (paid) await act(retained.eventId, id, { action: "MARK_PAID", method: "CHECK", reference: "1001" });
+    if (cancel) await act(retained.eventId, id, { action: "CANCEL", reason: `Typed reason ${tag}` });
+    return id;
+  };
+  const retainedPaid = await keep("ret-paid", true);
+  const retainedCancelled = await keep("ret-cancel", false, true);
+  const retainedPending = await keep("ret-pending", false);
+  const beforeMoney = await getDayPassMoneySummary(retained.eventId);
+  const rowsBefore = await prisma.dayPassOrder.findMany({ where: { eventId: retained.eventId }, orderBy: { id: "asc" } });
+  const inside = new Date(window.endsAt.getTime() + 89 * 86_400_000);
+  const outside = new Date(window.endsAt.getTime() + 91 * 86_400_000);
+  await deleteExpiredDayPassBuyerDetails(inside);
+  assert((await prisma.dayPassOrder.count({ where: { eventId: retained.eventId, buyerEmail: null } })) === 0, "89 days after the event ends nothing is deleted yet");
+  const swept = await deleteExpiredDayPassBuyerDetails(outside);
+  assert(swept.deleted >= 3 && swept.events >= 1, "91 days after, orders are deleted");
+  const rowsAfter = await prisma.dayPassOrder.findMany({ where: { eventId: retained.eventId }, orderBy: { id: "asc" } });
+  for (const [index, row] of rowsAfter.entries()) {
+    const was = rowsBefore[index]!;
+    assert(row.buyerName === null && row.buyerEmail === null && row.cancelReason === null && row.buyerClearedAt !== null && row.requestFingerprint.startsWith("cleared:"), "buyer details, typed reason and derived fingerprint are removed");
+    assert(row.status === was.status && row.totalCents === was.totalCents && row.confirmationCode === was.confirmationCode && row.paymentMethod === was.paymentMethod && row.paymentReference === was.paymentReference && row.paidAt?.getTime() === was.paidAt?.getTime(), "status, amount, code and payment record are unchanged");
+  }
+  assert(rowsAfter.some((row) => row.id === retainedPaid && row.status === "PAID") && rowsAfter.some((row) => row.id === retainedCancelled && row.status === "CANCELLED") && rowsAfter.some((row) => row.id === retainedPending), "paid, cancelled and unpaid orders are all covered");
+  const afterMoney = await getDayPassMoneySummary(retained.eventId);
+  assert(JSON.stringify(afterMoney) === JSON.stringify(beforeMoney), "the money summary is the same after deletion");
+  const retentionAudit = await prisma.auditLog.findMany({ where: { eventId: retained.eventId, action: "DAY_PASS_BUYER_DETAILS_EXPIRED" } });
+  assert(retentionAudit.length === 1 && JSON.stringify(retentionAudit[0]!.metadata) === JSON.stringify({ count: 3 }) && !JSON.stringify(retentionAudit[0]).includes("example.test"), "one audit entry with a count only");
+  const concurrent = await Promise.all([deleteExpiredDayPassBuyerDetails(outside), deleteExpiredDayPassBuyerDetails(outside)]);
+  assert(concurrent.every((entry) => entry.deleted === 0), "runs after the first find nothing left");
+  assert((await prisma.auditLog.count({ where: { eventId: retained.eventId, action: "DAY_PASS_BUYER_DETAILS_EXPIRED" } })) === 1, "and add no audit entries");
+  assert(isCode(await caught(act(retained.eventId, retainedPending, { action: "MARK_PAID", method: "CASH" })), "ORDER_NOT_ACTIONABLE"), "a deleted order can't be changed by staff");
 
   console.log("Day passes verification passed.");
 }

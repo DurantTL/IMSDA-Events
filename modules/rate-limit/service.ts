@@ -532,15 +532,34 @@ function placedRules(request: Request, eventSlug: string, configuration: RateLim
 export async function reserveDayPassPlacedOrder(request: Request, eventSlug: string, now: Date = new Date()) {
   const configuration = getRateLimitConfiguration();
   const rules = placedRules(request, eventSlug, configuration).map((input) => rule(input, configuration));
-  const outcome = await enforceRateLimitRules(rules, { now });
+  // One rule at a time, narrowest last: a request the first limit refuses never touches the second, so counts on the
+  // second are not spent by requests that could not have been granted anyway.
+  const consumed: RateLimitRule[] = [];
+  const decisions: RateLimitOutcome["decisions"] = [];
+  let allowed = true;
+  try {
+    for (const entry of rules) {
+      const result = await enforceRateLimitRules([entry], { now });
+      consumed.push(entry);
+      decisions.push(...result.decisions);
+      if (!result.allowed) { allowed = false; break; }
+    }
+  } catch (error) {
+    await giveBack(consumed, now);
+    throw error;
+  }
   let released = false;
   const release = async () => {
     if (released) return;
     released = true;
-    await Promise.all(rules.map((entry) => refundRateLimitRule(entry, { now }).catch((error) => logError("Unable to give back a day pass order slot", error))));
+    await giveBack(consumed, now);
   };
-  if (!outcome.allowed) await release();
-  return { outcome, release };
+  if (!allowed) await release();
+  return { outcome: { allowed, decisions } satisfies RateLimitOutcome, release };
+}
+
+async function giveBack(rules: readonly RateLimitRule[], now: Date) {
+  await Promise.all(rules.map((entry) => refundRateLimitRule(entry, { now }).catch((error) => logError("Unable to give back a day pass order slot", error))));
 }
 
 export async function checkPublicRegistrationRateLimit(

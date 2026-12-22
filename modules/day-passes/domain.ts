@@ -194,3 +194,11 @@ export const dayPassStatusTone: Record<DayPassDisplayStatus, "green" | "gold" | 
   HOLD_EXPIRED: "coral",
   CANCELLED: "neutral",
 };
+
+/** Buyer name and email are deleted from every order this many days after the event ends (owner decision, December 22). */
+export const DAY_PASS_BUYER_RETENTION_DAYS = 90;
+
+/** Orders for events that ended before this moment are due for buyer details to be deleted. */
+export function dayPassRetentionCutoff(now: Date) {
+  return new Date(now.getTime() - DAY_PASS_BUYER_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+}

@@ -9,7 +9,7 @@ import { SecurityCheck, type SecurityCheckConfig, type SecurityCheckHandle } fro
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { dateTimeInZone } from "@/lib/format-date-time";
-import { formatDayPassDate, formatDayPassMoney, MAX_PER_TYPE_PER_ORDER } from "@/modules/day-passes/domain";
+import { DAY_PASS_BUYER_RETENTION_DAYS, formatDayPassDate, formatDayPassMoney, MAX_PER_TYPE_PER_ORDER } from "@/modules/day-passes/domain";
 import styles from "./public-day-passes-form.module.css";
 
 type PassOption = { id: string; name: string; validOn: string; priceCents: number; remaining: number };
@@ -141,6 +141,7 @@ export function PublicDayPassesForm({ eventSlug, eventName, passes, securityChec
       <label>Your email
         <EmailInput error={errors.email} errorId={`${ids}-email`} id={`${ids}-email-field`} label="Email" name="buyerEmail" onValueChange={setEmail} required showNow={Boolean(errors.email)} value={email} />
       </label>
+      <p className={styles.facts}>We keep your name and email with this order, and delete them {DAY_PASS_BUYER_RETENTION_DAYS} days after the event ends. The order itself and its payment record stay.</p>
       <HoneypotField onChange={setWebsite} value={website} />
       <SecurityCheck action="registration" config={securityCheck} handleRef={check} />
       <SubmitButton label="Place order" submitting={submitting} submittingLabel="Placing order…" />

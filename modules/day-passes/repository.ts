@@ -458,7 +458,7 @@ export async function applyDayPassOrderAction(eventId: string, orderId: string, 
       const closing = order.status === "PENDING";
       await tx.dayPassOrder.update({
         where: { id: orderId },
-        data: { buyerName: null, buyerEmail: null, requestFingerprint: `cleared:${randomUUID()}`, buyerClearedAt: now, buyerClearedByUserId: actorUserId, actionRequestId: input.clientRequestId, ...(closing ? { status: "CANCELLED", cancelledAt: now, cancelledByUserId: actorUserId, cancelReason: "Hold ended; buyer details cleared." } : {}) },
+        data: { buyerName: null, buyerEmail: null, requestFingerprint: `cleared:${randomUUID()}`, buyerClearedAt: now, buyerClearedByUserId: actorUserId, actionRequestId: input.clientRequestId, cancelReason: null, ...(closing ? { status: "CANCELLED", cancelledAt: now, cancelledByUserId: actorUserId, cancelReason: "Hold ended; buyer details cleared." } : {}) },
       });
       await writeAuditLog({
         eventId, actorUserId, action: "DAY_PASS_BUYER_CLEARED", entityType: "DayPassOrder", entityId: orderId,

@@ -31,6 +31,8 @@ import { PATCH as patchType } from "@/app/api/events/[eventId]/day-passes/types/
 import { POST as postAction } from "@/app/api/events/[eventId]/day-passes/orders/[orderId]/actions/route";
 import {
   canClearBuyer,
+  DAY_PASS_BUYER_RETENTION_DAYS,
+  dayPassRetentionCutoff,
   dayPassOrderActionSchema,
   dayPassStatusTone,
   dayWithinEvent,
@@ -229,6 +231,11 @@ describe("day pass rules", () => {
     expect(dayWithinEvent("2027-06-06", starts, ends, "America/Chicago")).toBe(true);
     expect(dayWithinEvent("2027-06-01", starts, ends, "America/Chicago")).toBe(false);
     expect(dayWithinEvent("2027-06-07", starts, ends, "America/Chicago")).toBe(false);
+  });
+
+  it("makes buyer details due for deletion 90 days after the event ends", () => {
+    expect(DAY_PASS_BUYER_RETENTION_DAYS).toBe(90);
+    expect(dayPassRetentionCutoff(new Date("2027-09-10T12:00:00Z")).toISOString()).toBe("2027-06-12T12:00:00.000Z");
   });
 
   it("gives every displayed status a chip colour", () => {

@@ -341,14 +341,14 @@ export function DayPassOrderActions({ eventId, orderId, code, status, totalCents
             )}
             {open === "CANCEL" && (
               <>
-                <p className={styles.note}>This frees the passes. The reason stays on the order after buyer details are cleared, so leave names and contact details out of it. A paid order can&apos;t be cancelled here, because that would be a refund.</p>
+                <p className={styles.note}>This frees the passes. A paid order can&apos;t be cancelled here, because that would be a refund.</p>
                 <label>Reason
                   <textarea maxLength={300} name="reason" required rows={3} {...fp("reason")} />
                   <FieldError id={`${ids}-reason-error`}>{errors.reason}</FieldError>
                 </label>
               </>
             )}
-            {open === "CLEAR_BUYER" && <p className={styles.note}>This removes the buyer&apos;s name and email from this order, which was never paid. The order, its passes and its total stay for the record, and so does any reason typed when it was cancelled, so don&apos;t put personal details in a reason. It can&apos;t be undone.</p>}
+            {open === "CLEAR_BUYER" && <p className={styles.note}>This removes the buyer&apos;s name and email from this order, which was never paid. The order, its passes and its total stay for the record, and a typed cancel reason is removed too. It can&apos;t be undone.</p>}
             <div className="form-actions">
               <button className="secondary-button" disabled={submitting} type="button" onClick={requestClose}>Back</button>
               <SubmitButton label={buttonLabels[open]} submitting={submitting} submittingLabel="Saving…" />

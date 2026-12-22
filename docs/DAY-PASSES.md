@@ -21,9 +21,8 @@ Nobody else (registration staff, check-in staff, read-only staff, another event'
 orders or change anything. The page and every staff route check finance access on the event on the server.
 
 4. **Clear buyer details** from an order that was never paid (cancelled, or its hold ended). The order, passes and total stay;
-   the name and email are removed, and the stored retry fingerprint is overwritten with a value not derived from them. A hold that
-   ended is closed in the same step, so a cleared order can't be paid later. A reason typed when an order was cancelled stays, so the
-   dialogs ask staff to leave personal details out of reasons.
+   the name and email are removed, and the stored retry fingerprint is overwritten with a value not derived from them. A typed
+   cancel reason is removed too. A hold that ended is closed in the same step, so a cleared order can't be paid later.
 
 Order limits are counted inside the same transaction as the sale and use the buyer's email. The public order route also has two
 rate limits per address: a loose one on every attempt, and a tighter one that counts only orders actually placed (a person who
@@ -73,8 +72,17 @@ refuse it too), and the module stays on while the event has orders.
 Buyer name and email are stored on the order for the office to find and contact the buyer. The audit trail records ids, counts,
 amounts and status changes, never the buyer's details or the typed reason.
 
-## Open question for the office
+## How long buyer details are kept
 
-- **How long do day pass orders (buyer names and emails) have to be kept?** Until a period is decided, nothing deletes them
-  on its own. Finance staff can clear the details from an order that was never paid; paid orders keep theirs. A retention
-  period for paid orders is a human decision.
+Buyer name and email are deleted from every day pass order, paid ones included, **90 days after the event ends** (owner decision,
+December 22). The scheduled outbox sweep runs `deleteExpiredDayPassBuyerDetails` on every pass (job `day-pass-buyer-retention`,
+shown with the other sweep jobs). It removes the name, the email, a typed cancel reason and the stored retry fingerprint, and
+stamps the order as cleared. It is idempotent (only orders still holding details are touched, so two runs never double count)
+and works in batches of 500. Each event gets one audit entry with a count only, never a name, email or order id.
+
+What stays: the order, its pass lines, amounts, payment method and reference, status and confirmation code. Money reporting reads
+only those, so the money report, the closeout note and the day pass totals do not change. Status is not touched either: an unpaid
+order whose hold ended stays as it was, and a cleared order can no longer be changed by staff.
+
+The same removal is what **Clear buyer details** does for a never-paid order before the 90 days are up (it also closes a lapsed
+hold). The public order form states the 90-day rule next to the email field.
