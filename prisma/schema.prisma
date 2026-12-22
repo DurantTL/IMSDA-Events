@@ -2165,6 +2165,8 @@ model AdminAlertFeedReceipt {
 }
 
 model Event {
+  onlineSettings OnlineEventSettings?
+  onlineSessions OnlineSession[]
   formUploadSettings FormUploadFieldSetting[]
   formUploads FormUpload[]
   constituencyDelegates ConstituencyDelegate[]
@@ -14426,4 +14428,45 @@ model ClubEquipmentLoan {
   @@index([organizationId, returnedAt])
   @@index([itemId])
   @@index([borrowerMemberId])
+}
+
+/// Online sessions (#86): how the event is delivered and what to tell attendees if the provider fails. No row means the defaults.
+enum OnlineEventFormat {
+  ONLINE
+  HYBRID
+}
+
+model OnlineEventSettings {
+  eventId              String            @id
+  format               OnlineEventFormat @default(HYBRID)
+  fallbackInstructions String?
+  updatedAt            DateTime          @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
+/// One online session. The three links are sealed (`modules/online-sessions/links.ts`); a hint holds only the host name.
+model OnlineSession {
+  id                      String   @id @default(cuid())
+  eventId                 String
+  title                   String
+  description             String?
+  startsAt                DateTime
+  endsAt                  DateTime
+  opensMinutesBefore      Int      @default(30)
+  closesMinutesAfter      Int      @default(30)
+  sealedJoinUrl           String?
+  joinUrlHint             String?
+  sealedHostUrl           String?
+  hostUrlHint             String?
+  sealedRecordingUrl      String?
+  recordingUrlHint        String?
+  /// Last day (YYYY-MM-DD in the event's time zone, inclusive) the recording is offered.
+  recordingAvailableUntil String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId, startsAt])
 }
