@@ -6,6 +6,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { removeProfilePhotosForPerson } from "@/modules/profile-photos/repository";
 import { removeMemberPhotosForPerson } from "@/modules/profile-photos/member-photos";
 import { markEventPhotosForRemoval, removeMarkedEventPhotos } from "@/modules/event-photos/erasure";
+import { removeFormUploadsForPerson } from "@/modules/form-uploads/repository";
 import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/disclosure-matrix";
 
 /**
@@ -54,11 +55,13 @@ export type AnonymizePersonInput = {
 /**
  * Anonymizes the declared personal fields of one person. Idempotent: a person
  * already anonymized is returned unchanged with `alreadyAnonymized: true` and
- * writes nothing to those. Changes only the `Person` row, plus the anonymization
- * record and one audit entry; it never reads or changes payments, the ledger,
- * consent or acknowledgment evidence or audit rows. Event photos are the one
- * exception (#314): the person's registrations are read to find them, and they
- * are marked for removal, on a repeat call too.
+ * writes nothing to those. Changes only the `Person` row, plus the anonymization record and one audit entry; it never
+ * reads or changes payments, the ledger, consent or acknowledgment evidence or audit rows. Event photos (#314) read the
+ * person's registrations to find the photos and mark them for removal, on a repeat call too.
+ *
+ * After the commit it also deletes the person's photos, and uploaded form files on registrations with nobody else on them
+ * (files on a retention hold, and on shared registrations, are kept); `formFiles` in the result counts them, and is null
+ * when they could not be looked up (the retention sweep retries).
  */
 export async function anonymizePerson(input: AnonymizePersonInput) {
   const approvalReference = input.approvalReference.trim();
@@ -118,5 +121,6 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
   await removeProfilePhotosForPerson(result.personId);
   await removeMemberPhotosForPerson(result.personId);
   await removeMarkedEventPhotos();
-  return result;
+  const formFiles = await removeFormUploadsForPerson(result.personId, input.approvedByUserId);
+  return { ...result, formFiles };
 }

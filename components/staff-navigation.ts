@@ -174,6 +174,7 @@ export const staffPageTitles = {
   eventBudget: "Budget sheet",
   baptismFollowUp: "Baptism follow-up",
   recognitions: "Recognitions",
+  walletPasses: "Wallet passes",
   constituencySession: "Constituency session",
   constituencyCheckIn: "Delegate check-in",
   constituencyQuorum: "Quorum dashboard",
@@ -268,6 +269,7 @@ const subpageRules: readonly SubpageRule[] = [
   ["/more/baptism-follow-up", "prefix", staffPageTitles.baptismFollowUp],
   ["/more/event-staffing", "prefix", staffPageTitles.eventStaffing],
   ["/more/recognitions", "prefix", staffPageTitles.recognitions],
+  ["/more/wallet-passes", "prefix", staffPageTitles.walletPasses],
   ["/more/constituency-session/check-in", "exact", staffPageTitles.constituencyCheckIn],
   ["/more/constituency-session/quorum", "exact", staffPageTitles.constituencyQuorum],
   ["/more/constituency-session/churches", "exact", staffPageTitles.constituencyChurches],
@@ -853,6 +855,7 @@ export function buildMoreDirectoryCards({
     { key: "recognitions", group: "people-access", allowed: clubEvent && has("MANAGE_REGISTRATION"), href: `/more/recognitions${eventQuery}`, icon: Award, title: "Recognitions", description: "Mark who earned a pin, patch or star, undo a mark, and see totals and a hand-out list for each club.", cta: "Open recognitions" },
     // The constituency session delegate list (#2047): a system administrator only, on any event where the module is on.
     { key: "constituency-session", group: "people-access", allowed: isSystemAdmin, href: `/more/constituency-session${eventQuery}`, icon: Vote, title: "Constituency session", description: "The delegate list for the conference constituency session: import it, search and filter by church, area and type, and add, edit or remove a delegate.", cta: "Open delegates" },
+    { key: "wallet-passes", group: "content-sales", allowed: has("CONFIGURE_EVENT"), href: `/more/wallet-passes${eventQuery}`, icon: WalletCards, title: "Wallet passes", description: "An optional Apple Wallet or Google Wallet button beside each ticket. See whether it is ready for this event.", cta: "Open wallet passes" },
     { key: "event-budget", group: "reports", allowed: clubEvent && (clubOversight || has("MANAGE_FINANCE") || has("VIEW_REPORTS")), href: `/more/budget${eventQuery}`, icon: WalletCards, title: "Budget sheet", description: "A one-page planning budget: income and head counts fill in from registrations, add the costs, and compare with last year.", cta: "Open budget sheet" },
     { key: "event-staffing", group: "people-access", allowed: clubEvent && (clubOversight || has("VIEW_EVENT")), href: `/more/event-staffing${eventQuery}`, icon: UsersRound, title: "Event staffing", description: "List the event's activities, who leads each one, which adults help and how many lifeguards and TLTs each still needs, then print or download it.", cta: "Open event staffing" },
     { key: "event-patches", group: "setup", allowed: clubEvent && has("CONFIGURE_EVENT"), href: `/more/event-patches${eventQuery}`, icon: Trophy, title: "Event patches", description: "Link the patch or pin a club event gives, so directors are suggested it for every member who attended.", cta: "Link patches" },

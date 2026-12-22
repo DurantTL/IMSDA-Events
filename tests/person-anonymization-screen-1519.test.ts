@@ -7,7 +7,12 @@ const mocks = vi.hoisted(() => ({
   writeAuditLog: vi.fn(),
   getCurrentSession: vi.fn(),
   removeProfilePhotosForPerson: vi.fn(),
+  countFormUploadsForPerson: vi.fn(),
+  removeFormUploadsForPerson: vi.fn(),
+  countFormUploadsOnRegistrationsOf: vi.fn(),
+  listMergedRecordIds: vi.fn(),
 }));
+vi.mock("@/modules/people/person-merge-repository", () => ({ listMergedRecordIds: mocks.listMergedRecordIds }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/event-photos/erasure", () => ({ markEventPhotosForRemoval: vi.fn(), removeMarkedEventPhotos: vi.fn() }));
@@ -15,6 +20,11 @@ vi.mock("@/lib/prisma", () => ({ getPrisma: mocks.getPrisma }));
 vi.mock("@/lib/request-context", () => ({ withRequestContext: (handler: unknown) => handler }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
+vi.mock("@/modules/form-uploads/repository", () => ({
+  countFormUploadsForPerson: mocks.countFormUploadsForPerson,
+  removeFormUploadsForPerson: mocks.removeFormUploadsForPerson,
+  countFormUploadsOnRegistrationsOf: mocks.countFormUploadsOnRegistrationsOf,
+}));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/profile-photos/repository", () => ({ removeProfilePhotosForPerson: mocks.removeProfilePhotosForPerson }));
 
@@ -26,7 +36,8 @@ import {
   openPersonForAnonymization,
   searchPeopleForAnonymization,
 } from "@/modules/people/anonymization-staff";
-import { ANONYMIZATION_CONFIRMATION_WORD as FORM_WORD, ANONYMIZATION_REASON_MIN } from "@/components/person-anonymization-form";
+import { ANONYMIZATION_CONFIRMATION_WORD as FORM_WORD, ANONYMIZATION_REASON_MIN, formFileResultText } from "@/components/person-anonymization-form";
+import { mergedRecordsText } from "@/components/person-anonymization-text";
 
 const person = { findMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() };
 const user = { findUnique: vi.fn() };
@@ -51,6 +62,10 @@ beforeEach(() => {
   mocks.getPrisma.mockReturnValue({ person, $transaction: (callback: (client: typeof tx) => unknown) => callback(tx) });
   mocks.writeAuditLog.mockResolvedValue(undefined);
   mocks.removeProfilePhotosForPerson.mockResolvedValue(undefined);
+  mocks.countFormUploadsForPerson.mockResolvedValue({ toDelete: 2, keptOnHold: 1, onSharedRegistrations: 4, registrationsToCheck: [] });
+  mocks.removeFormUploadsForPerson.mockResolvedValue({ deleted: 2, keptOnHold: 1, failed: 0, onSharedRegistrations: 4 });
+  mocks.countFormUploadsOnRegistrationsOf.mockResolvedValue(0);
+  mocks.listMergedRecordIds.mockResolvedValue(["person-1"]);
   user.findUnique.mockResolvedValue({ globalRole: "SYSTEM_ADMIN" });
   person.findUnique.mockResolvedValue({ id: "person-1", anonymizedAt: null });
   person.updateMany.mockResolvedValue({ count: 1 });
@@ -103,7 +118,11 @@ describe("POST anonymize a person (#1519)", () => {
   it("anonymizes with one audit entry and a record that keeps the reason, without the reason or any personal value in the audit log", async () => {
     const response = await post({ reason: "  Request 2026-14  ", confirmation: "ANONYMIZE" });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ personId: "person-1", alreadyAnonymized: false });
+    expect(await response.json()).toEqual({
+      personId: "person-1", alreadyAnonymized: false, formFiles: { deleted: 2, keptOnHold: 1, failed: 0, onSharedRegistrations: 4 },
+      mergedRecords: { count: 0, formFiles: 0 },
+    });
+    expect(mocks.removeFormUploadsForPerson).toHaveBeenCalledWith("person-1", "usr-admin");
 
     expect(person.updateMany).toHaveBeenCalledWith({
       where: { id: "person-1", anonymizedAt: null },
@@ -179,11 +198,35 @@ describe("finding and opening a person (#1519)", () => {
     });
     const preview = await openPersonForAnonymization("usr-admin", "person-1");
     expect(preview).toEqual({
-      personId: "person-1", anonymized: false, registrationCount: 3,
+      personId: "person-1", anonymized: false, registrationCount: 3, formFiles: { toDelete: 2, keptOnHold: 1, onSharedRegistrations: 4, registrationsToCheck: [] },
+      mergedRecords: { count: 0, formFiles: 0 },
       current: { name: "Avery Sample", email: "avery@example.test", phone: "(515) 555-0100" },
     });
     expect(mocks.writeAuditLog.mock.calls[0][0].metadata).toMatchObject({ surface: "ANONYMIZATION_PERSON_OPENED", resultIds: ["person-1"] });
     expect(JSON.stringify(mocks.writeAuditLog.mock.calls[0][0])).not.toContain("555-0100");
+  });
+});
+
+describe("merged records (#1519)", () => {
+  it("warns about the records merged with this person that are not anonymized, with their file count", async () => {
+    mocks.listMergedRecordIds.mockResolvedValue(["person-0", "person-1", "person-2"]);
+    person.findMany.mockResolvedValue([{ id: "person-0" }]);
+    mocks.countFormUploadsOnRegistrationsOf.mockResolvedValue(3);
+    person.findUnique.mockResolvedValue({
+      id: "person-1", firstName: "Avery", lastName: "Sample", normalizedEmail: null, phone: null, anonymizedAt: null, _count: { heldRegistrations: 0 },
+    });
+    const preview = await openPersonForAnonymization("usr-admin", "person-1");
+    expect(preview.mergedRecords).toEqual({ count: 1, formFiles: 3 });
+    expect(person.findMany).toHaveBeenCalledWith({ where: { id: { in: ["person-0", "person-2"] }, anonymizedAt: null }, select: { id: true } });
+    expect(mocks.countFormUploadsOnRegistrationsOf).toHaveBeenCalledWith(["person-0"]);
+    expect(mergedRecordsText(preview.mergedRecords)).toBe("1 other record is merged with this person and is not anonymized. Anonymize each one too. Uploaded form files on their registrations: 3.");
+  });
+
+  it("still reports the anonymization when merged records cannot be checked", async () => {
+    mocks.listMergedRecordIds.mockRejectedValue(new Error("synthetic lookup failure"));
+    const response = await post(valid);
+    expect(response.status).toBe(200);
+    expect((await response.json()).mergedRecords).toBeNull();
   });
 });
 
@@ -209,6 +252,11 @@ describe("GET the people search route (#1519)", () => {
 });
 
 describe("the screen (#1519)", () => {
+  it("says which files were not deleted", () => {
+    expect(formFileResultText({ deleted: 1, keptOnHold: 0, failed: 0, onSharedRegistrations: 2 }))
+      .toBe("Deleted 1 uploaded form file. Not deleted: 2 uploaded form files on shared registrations, check by hand.");
+  });
+
   const read = (file: string) => readFileSync(join(process.cwd(), file), "utf8");
 
   it("keeps the form's confirmation word and reason length in step with the server", () => {
@@ -220,6 +268,16 @@ describe("the screen (#1519)", () => {
     expect(read("app/(workspace)/people/anonymize/page.tsx")).toMatch(/isDisclosureAllowed\("ANONYMIZATION_RECORD", staffIdentityAudience\(user\), "EDIT"\)\) redirect\("\/no-access"\)/);
     expect(read("app/api/people/[personId]/anonymize/route.ts")).toContain("requirePersonAnonymizationPermission()");
     expect(read("app/(workspace)/people/page.tsx")).toMatch(/canReviewPeopleMatches && <li><a href="\/people\/anonymize"/);
+  });
+
+  it("lists the registrations to check by hand, linked, also for an anonymized person", () => {
+    const page = read("app/(workspace)/people/anonymize/page.tsx");
+    expect(page).toContain("Registrations to check by hand");
+    expect(page).toContain("/people?event=${encodeURIComponent(item.eventId)}&registration=${encodeURIComponent(item.registrationId)}");
+    // Outside the panels that are hidden once the person is anonymized.
+    expect(page).toMatch(/\) : null\}\s*<PersonAnonymizationForm/);
+    expect(page.indexOf("Registrations to check by hand")).toBeGreaterThan(page.indexOf("Uploaded form files"));
+    expect(page).toMatch(/\)\}\s*\{preview\.formFiles\.registrationsToCheck\.length > 0/);
   });
 
   it("says what is replaced, what stays and that it cannot be undone", () => {

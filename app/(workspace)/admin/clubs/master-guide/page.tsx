@@ -42,7 +42,7 @@ const BASE = "/admin/clubs/master-guide";
  * Master Guide conference approval and the investiture list (#1698). Only a system administrator or an active Clubs
  * Administrator; anyone else is sent to "no access" and a signed-out visitor to sign in. The first section is the last step of
  * the approval chain; the second lists conference-approved candidates of the clubs that use the feature, with a CSV export.
- * Names, club, ministry, dates and mentor only: never a birth date, health, insurance or guardian detail.
+ * Names, club, ministry, dates, mentor and checklist progress only: never a birth date, health, insurance or guardian detail.
  */
 export default async function MasterGuideInvestiturePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { user } = await getCurrentSession();
@@ -79,8 +79,8 @@ export default async function MasterGuideInvestiturePage({ searchParams }: { sea
         <div className="public-manage-card">
           <PortalSectionHeading eyebrow="Investiture" title="Investiture list" />
           <p className="field-help">
-            Candidates the conference approved, in clubs that use Master Guide tracking. Name, club, ministry, approval date and
-            mentor only. Approved candidates stay on this list even if the club is later made inactive; a club that turns the
+            Candidates the conference approved, in clubs that use Master Guide tracking. Name, club, ministry, approval date,
+            mentor and checklist count only. Approved candidates stay on this list even if the club is later made inactive; a club that turns the
             feature off drops off it.
           </p>
           <GetFilterForm key={investitureQueryString(filters, sort)} className={styles.toolbar} action={BASE}>
@@ -126,6 +126,7 @@ export default async function MasterGuideInvestiturePage({ searchParams }: { sea
                       <th role="columnheader" scope="col">Ministry</th>
                       <ColumnHeader column="approved" label="Approved" sorting={sorting} />
                       <th role="columnheader" scope="col">Mentor</th>
+                      <th role="columnheader" scope="col">Checklist</th>
                     </tr>
                   </thead>
                   <tbody role="rowgroup">
@@ -136,6 +137,7 @@ export default async function MasterGuideInvestiturePage({ searchParams }: { sea
                         <td {...cardCell("Ministry")}>{clubKindLabel(row.clubKind)}</td>
                         <td {...cardCell("Approved")}>{investitureDate(row.approvedOn)}</td>
                         <td {...cardCell("Mentor")} translate="no">{row.mentorName ?? "Not set"}</td>
+                        <td {...cardCell("Checklist")}>{row.checklist}</td>
                       </tr>
                     ))}
                   </tbody>

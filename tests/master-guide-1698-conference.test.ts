@@ -93,6 +93,8 @@ const stored = (id: string, name: [string, string], club: string, approvedAt: st
   conferenceApprovedAt: new Date(approvedAt),
   person: { firstName: name[0], lastName: name[1] },
   organization: { name: club, clubKind: "PATHFINDER" },
+  requirementEdition: "nad-2024",
+  requirementRecords: [],
   ...extra,
 });
 
@@ -247,7 +249,7 @@ describe("the conference approval", () => {
 
   it("lists only candidates the Area Coordinator approved, in conference clubs that use the feature", async () => {
     mocks.prisma.masterGuideCandidate.findMany.mockResolvedValue([
-      { id: "c2", startedOn: new Date("2025-01-05T00:00:00.000Z"), mentorName: null, clubApprovedAt: new Date("2026-10-01T00:00:00.000Z"), areaApprovedAt: new Date("2026-10-20T00:00:00.000Z"), person: { firstName: "Blake", lastName: "Sample" }, organization: { name: "Beta", clubKind: "ADVENTURER" } },
+      { id: "c2", startedOn: new Date("2025-01-05T00:00:00.000Z"), mentorName: null, clubApprovedAt: new Date("2026-10-01T00:00:00.000Z"), areaApprovedAt: new Date("2026-10-20T00:00:00.000Z"), person: { firstName: "Blake", lastName: "Sample" }, organization: { name: "Beta", clubKind: "ADVENTURER" }, requirementEdition: "nad-2024", requirementRecords: [] },
     ]);
     const rows = await listConferenceApprovalQueue(now);
     expect(mocks.prisma.masterGuideCandidate.findMany.mock.calls[0]![0].where).toMatchObject({
@@ -276,8 +278,8 @@ describe("the investiture list and its export", () => {
 
   it("filters by club year or an approval date range, ignores anything else, and sorts oldest first", () => {
     const rows: InvestitureRow[] = [
-      { id: "c1", name: "Avery Sample", organizationId: "o1", clubName: "Alpha", clubKind: "PATHFINDER", clubYear: "2026-27", approvedOn: "2026-10-05", startedOn: "2025-01-05", mentorName: null },
-      { id: "c2", name: "Blake Sample", organizationId: "o2", clubName: "Beta", clubKind: "ADVENTURER", clubYear: "2025-26", approvedOn: "2025-12-01", startedOn: "2024-01-05", mentorName: "Sam Sample" },
+      { id: "c1", name: "Avery Sample", organizationId: "o1", clubName: "Alpha", clubKind: "PATHFINDER", clubYear: "2026-27", approvedOn: "2026-10-05", startedOn: "2025-01-05", checklist: "0 of 27", mentorName: null },
+      { id: "c2", name: "Blake Sample", organizationId: "o2", clubName: "Beta", clubKind: "ADVENTURER", clubYear: "2025-26", approvedOn: "2025-12-01", startedOn: "2024-01-05", checklist: "0 of 27", mentorName: "Sam Sample" },
     ];
     expect(parseInvestitureFilters({ clubYear: "2026-27", from: "bad", to: "2026-02-31" })).toEqual({ clubYear: "2026-27", from: null, to: null });
     expect(parseInvestitureFilters({ clubYear: "<script>" })).toEqual({ clubYear: null, from: null, to: null });
@@ -312,7 +314,7 @@ describe("the investiture list and its export", () => {
   });
 
   it("builds the header and one line per candidate with the ministry and an empty mentor", () => {
-    const [header, line] = investitureCsvRows([{ id: "c1", name: "Avery Sample", organizationId: "o1", clubName: "Alpha", clubKind: "ADVENTURER", clubYear: "2026-27", approvedOn: "2026-10-05", startedOn: "2025-01-05", mentorName: null }]);
+    const [header, line] = investitureCsvRows([{ id: "c1", name: "Avery Sample", organizationId: "o1", clubName: "Alpha", clubKind: "ADVENTURER", clubYear: "2026-27", approvedOn: "2026-10-05", startedOn: "2025-01-05", checklist: "0 of 27", mentorName: null }]);
     expect(header).toEqual([...INVESTITURE_CSV_HEADER]);
     expect(line).toEqual(["Avery Sample", "Alpha", "Adventurer club", "2026-27", "2026-10-05", "2025-01-05", ""]);
   });

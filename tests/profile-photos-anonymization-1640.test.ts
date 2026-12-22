@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({ removePhotos: vi.fn(), transaction: vi.fn() })
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/event-photos/erasure", () => ({ markEventPhotosForRemoval: vi.fn(), removeMarkedEventPhotos: vi.fn() }));
+vi.mock("@/modules/form-uploads/repository", () => ({ removeFormUploadsForPerson: vi.fn(async () => null) }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ $transaction: mocks.transaction }) }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: vi.fn() }));
 vi.mock("@/modules/profile-photos/repository", () => ({ removeProfilePhotosForPerson: mocks.removePhotos }));
@@ -31,7 +32,7 @@ describe("anonymization removes linked staff photos (#1640)", () => {
     mocks.removePhotos.mockImplementation(async () => {
       expect(mocks.transaction).toHaveBeenCalledTimes(1);
     });
-    expect(await anonymizePerson(input)).toEqual({ personId: "p1", alreadyAnonymized: false });
+    expect(await anonymizePerson(input)).toEqual({ personId: "p1", alreadyAnonymized: false, formFiles: null });
     expect(mocks.removePhotos).toHaveBeenCalledWith("p1");
   });
 
@@ -43,7 +44,7 @@ describe("anonymization removes linked staff photos (#1640)", () => {
 
   it("retries the cleanup on a repeat call", async () => {
     transactionFor({ id: "p1", anonymizedAt: new Date() });
-    expect(await anonymizePerson(input)).toEqual({ personId: "p1", alreadyAnonymized: true });
+    expect(await anonymizePerson(input)).toEqual({ personId: "p1", alreadyAnonymized: true, formFiles: null });
     expect(mocks.removePhotos).toHaveBeenCalledWith("p1");
   });
 });
