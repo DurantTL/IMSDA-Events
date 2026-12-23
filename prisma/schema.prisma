@@ -1424,6 +1424,9 @@ model AttendeeAccount {
   visitingClubRequests         VisitingClubRequest[]
   credential                   AttendeeCredential?
   youthAccount                 YouthAccount?
+  /// A system administrator said this account is not the under-18 roster member it looked like; never matched again.
+  youthMatchClearedAt          DateTime?
+  youthMatchClearedByUserId    String?
   identities                   AttendeeIdentity[]
   sessions                     AttendeeSession[]
   tokens                       AttendeeAccountToken[]
