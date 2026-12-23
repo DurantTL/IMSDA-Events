@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Users } from "lucide-react";
 import { useConfirm } from "@/components/use-confirm";
 import { submitJson } from "@/lib/submit-json";
@@ -22,6 +22,7 @@ export function YouthAccountsSwitch({ initial }: { initial: YouthAccountsSwitchS
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const noticeRef = useRef<HTMLParagraphElement>(null);
   const [matched, setMatched] = useState(initial.matched ?? []);
   const { confirm, confirmDialog } = useConfirm();
 
@@ -35,6 +36,8 @@ export function YouthAccountsSwitch({ initial }: { initial: YouthAccountsSwitchS
       if (!response.ok) throw new Error((response.body as { message?: string } | null)?.message ?? "The match could not be cleared.");
       setMatched((rows) => rows.filter((item) => item.accountId !== row.accountId));
       setNotice(`The limits are off ${row.name}'s account.`);
+      // The pressed button is gone: keep the keyboard on the message about it.
+      requestAnimationFrame(() => noticeRef.current?.focus());
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The match could not be cleared.");
     } finally {
@@ -51,6 +54,10 @@ export function YouthAccountsSwitch({ initial }: { initial: YouthAccountsSwitchS
       const body = response.body as { enabled?: boolean; setAt?: string; message?: string } | null;
       if (!response.ok || typeof body?.enabled !== "boolean") throw new Error(body?.message ?? "The switch could not be changed.");
       setState({ enabled: body.enabled, setAt: body.setAt ?? null });
+      if (body.enabled) {
+        const current = await fetch("/api/admin/platform-settings/youth-accounts", { cache: "no-store" });
+        if (current.ok) setMatched(((await current.json()) as YouthAccountsSwitchState).matched ?? []);
+      }
       setNotice(body.enabled ? "Youth accounts are on." : "Youth accounts are off.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The switch could not be changed.");
@@ -82,7 +89,7 @@ export function YouthAccountsSwitch({ initial }: { initial: YouthAccountsSwitchS
             {matched.map((row) => (
               <li key={row.accountId}>
                 <span><strong>{row.name}</strong> · {row.email} · {row.clubName}</span>
-                <button className="secondary-button" disabled={busy} onClick={() => void clearMatch(row)} type="button">Not this child</button>
+                <button aria-label={`Not this child: ${row.name}, ${row.email}`} className="secondary-button" disabled={busy} onClick={() => void clearMatch(row)} type="button">Not this child</button>
               </li>
             ))}
           </ul>
@@ -90,7 +97,7 @@ export function YouthAccountsSwitch({ initial }: { initial: YouthAccountsSwitchS
       )}
       {confirmDialog}
       {error && <p className="form-error" role="alert">{error}</p>}
-      {notice && <p className="inline-notice" role="status">{notice}</p>}
+      {notice && <p className="inline-notice" ref={noticeRef} role="status" tabIndex={-1}>{notice}</p>}
     </section>
   );
 }

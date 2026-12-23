@@ -74,7 +74,7 @@ export default async function AttendeeSignUpPage({
             </div>
           )}
           {!invite && <AccountComingSoonNotice />}
-          {youthOn && <p className="inline-notice">This sign-up is for adults 18 and over. TLTs aged 13 to 17 use the club code button below.</p>}
+          {youthOn && <p className="inline-notice" style={{ marginBottom: 12 }}>This sign-up is for adults 18 and over. TLTs aged 13 to 17 use the club code button below.</p>}
           {errorMessage && <p className="form-error" role="alert">{errorMessage}</p>}
           {googleAvailable && (
             <>

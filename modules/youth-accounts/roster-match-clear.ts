@@ -10,6 +10,7 @@ export async function clearRosterMatch(accountId: string, actorUserId: string, n
       where: { id: accountId, youthMatchClearedAt: null },
       data: { youthMatchClearedAt: now, youthMatchClearedByUserId: actorUserId },
     });
+    // Already cleared, or no such account.
     if (result.count !== 1) return false;
     await writeAuditLog({
       actorUserId,

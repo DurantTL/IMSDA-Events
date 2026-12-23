@@ -17,7 +17,9 @@ async function postHandler(request: Request) {
   }
   try {
     const input = bodySchema.parse(await request.json());
-    await clearRosterMatch(input.accountId, user.id);
+    if (!(await clearRosterMatch(input.accountId, user.id))) {
+      return Response.json({ error: "NOT_FOUND", message: "That account was not found, or was already cleared." }, { status: 404 });
+    }
     return Response.json({ cleared: true });
   } catch (error) {
     if (error instanceof z.ZodError || error instanceof SyntaxError) {
