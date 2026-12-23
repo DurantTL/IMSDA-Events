@@ -781,6 +781,7 @@ enum MessageTemplateKey {
   CLUB_CHARGE_RECEIPT
   /// A parent's sign-up was received; carries the private status link (#485).
   PARENT_SIGNUP_RECEIVED
+  YOUTH_PARENT_APPROVAL
   /// A parent's sign-up was declined (#485).
   PARENT_SIGNUP_DECLINED
   PARENT_SIGNUPS_HELD
@@ -1422,6 +1423,7 @@ model AttendeeAccount {
   requirementProgressSigned    RequirementProgress[] @relation("RequirementProgressSignedOffBy")
   visitingClubRequests         VisitingClubRequest[]
   credential                   AttendeeCredential?
+  youthAccount                 YouthAccount?
   identities                   AttendeeIdentity[]
   sessions                     AttendeeSession[]
   tokens                       AttendeeAccountToken[]
@@ -2206,6 +2208,10 @@ model PlatformSettings {
   clubMemberPhotosEnabled    Boolean            @default(false)
   clubMemberPhotosSetAt      DateTime?
   clubMemberPhotosSetByUserId String?
+  /// TLT youth accounts with parent approval. OFF by default. Each change is audited.
+  youthAccountsEnabled       Boolean            @default(false)
+  youthAccountsSetAt         DateTime?
+  youthAccountsSetByUserId   String?
   /// Alerts to a Discord channel (#2048). The channel webhook address is a secret: it is sealed with `lib/secret-box.ts`
   /// (purpose `discord-alert-webhook`), never read back to a browser, and never written to a log or an audit row.
   /// `discordWebhookLast4` is the last 4 characters of the address, the only part ever shown.
@@ -3479,6 +3485,7 @@ model Person {
   eventStaffingAssignments   EventStaffingAssignment[]
 
   @@index([lastName, firstName])
+  youthAccounts YouthAccount[]
 }
 
 model Household {
@@ -3857,6 +3864,8 @@ model Organization {
   @@index([normalizedName])
   @@index([guestEventId])
   parentIntakes       ClubParentIntake[]
+  youthAccounts     YouthAccount[]
+  youthAccountCodes YouthAccountCode[]
 }
 
 /**
@@ -8011,6 +8020,7 @@ model ClubRosterMember {
   @@index([unitId])
   parentSignups       ClubParentSubmission[]
   parentInvitations   ClubParentInvitation[]
+  youthAccountCodes   YouthAccountCode[]
 }
 
 /// A unit of a club for one club year (#1690, optional feature `club-units`): a name, and a counselor, captain and scribe
@@ -15635,6 +15645,56 @@ model ClubQuizQuestion {
   quiz ClubQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
 
   @@index([quizId, position])
+}
+
+/// A one-time code a director or deputy makes so one TLT aged 13 to 17 can make their own account. Only the hash is kept.
+model YouthAccountCode {
+  id                 String    @id @default(cuid())
+  organizationId     String
+  rosterMemberId     String
+  codeHash           String    @unique
+  expiresAt          DateTime
+  usedAt             DateTime?
+  revokedAt          DateTime?
+  createdByAccountId String?
+  createdByUserId    String?
+  createdAt          DateTime  @default(now())
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember @relation(fields: [rosterMemberId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, rosterMemberId])
+}
+
+/// Marks an attendee account as a youth's. While the holder is under 18 it works only after a parent's approval and until
+/// it is switched off. The birth date is sealed with the roster birth date key, and kept here so removing the roster
+/// member changes nothing about the account.
+model YouthAccount {
+  id              String    @id @default(cuid())
+  accountId       String    @unique
+  organizationId  String?
+  personId        String?
+  sealedBirthDate String?
+  parentEmail     String?
+  parentMessageId String?   @unique
+  tokenHash       String?   @unique
+  linkExpiresAt   DateTime?
+  approvedAt      DateTime?
+  /// The first approval ever; never cleared.
+  firstApprovedAt DateTime?
+  /// The first decline ever; never cleared.
+  firstDeclinedAt DateTime?
+  declinedAt      DateTime?
+  switchedOffAt   DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  account      AttendeeAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  organization Organization?   @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  person       Person?         @relation(fields: [personId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId])
+  @@index([personId])
 }
 
 /// A copy of one Square payout (money Square sends to the bank), read from Square and never changed by the app (#2340).

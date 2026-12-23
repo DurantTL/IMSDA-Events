@@ -11,6 +11,8 @@ import { accountNeedsSecondStep } from "@/modules/attendee-accounts/sign-in-gate
 import { currentStaffActingContext } from "@/modules/organizations/staff-act-as";
 import type { ClubKindValue } from "@/modules/organizations/club-kind";
 import { ALL_CLUB_KINDS, areaClubWhere, grantMinistries, parseMinistriesInput } from "@/modules/organizations/area-coordinator-ministries-domain";
+import { isMinorYouth } from "@/modules/youth-accounts/gate";
+import { isMinorYouthAccountId } from "@/modules/youth-accounts/gate";
 
 /**
  * Area Coordinators (#387): see the clubs of their ministry (#843: Pathfinder, Adventurer or both, named on the
@@ -37,9 +39,9 @@ export function areaGrantActive(grant: { revokedAt: Date | null; expiresAt: Date
 export async function isAreaCoordinator(attendeeAccountId: string, now = new Date()) {
   const grant = await getPrisma().areaCoordinatorGrant.findUnique({
     where: { attendeeAccountId },
-    select: { revokedAt: true, expiresAt: true },
+    select: { revokedAt: true, expiresAt: true, attendeeAccount: { select: { youthAccount: { select: { sealedBirthDate: true } } } } },
   });
-  return areaGrantActive(grant, now);
+  return areaGrantActive(grant, now) && !isMinorYouth(grant?.attendeeAccount?.youthAccount, now);
 }
 
 /**
@@ -175,6 +177,9 @@ export async function applyAreaCoordinatorChange(
 ) {
   const account = await tx.attendeeAccount.findUnique({ where: { id: attendeeAccountId }, select: { id: true } });
   if (!account) throw new AreaCoordinatorError("ACCOUNT_NOT_FOUND", "That account could not be found.");
+  if (on && await isMinorYouthAccountId(tx, attendeeAccountId, now)) {
+    throw new AreaCoordinatorError("ACCOUNT_NOT_FOUND", "Area Coordinator roles are for adults.");
+  }
   // A new or revived grant starts with the ministries the caller names (an accepted invite's choice), else Pathfinder.
   const starting = options.ministries ? grantMinistries(options.ministries) : ["PATHFINDER" as ClubKindValue];
   let ministries: ClubKindValue[] = starting;

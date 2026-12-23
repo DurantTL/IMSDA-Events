@@ -13,6 +13,8 @@ import { anonymizePerson } from "@/modules/people/anonymization";
 
 function transactionFor(person: { id: string; anonymizedAt: Date | null } | null) {
   const tx = {
+    // No youth account in these fixtures.
+    youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     $executeRaw: vi.fn(),
     user: { findUnique: vi.fn(async () => ({ globalRole: "SYSTEM_ADMIN" })) },
     personMerge: { findMany: vi.fn(async () => []) },

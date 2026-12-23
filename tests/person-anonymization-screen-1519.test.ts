@@ -50,7 +50,9 @@ const personMerge = { findMany: vi.fn(async () => []) };
 const networkingProfile = { findMany: vi.fn(async () => []), deleteMany: vi.fn() };
 const networkingMeeting = { updateMany: vi.fn() };
 const networkingReport = { updateMany: vi.fn() };
-const tx = { $executeRaw: vi.fn(), person, user, personMatchCandidate, personAnonymization, exhibitorContact, exhibitorLead, attendeeAccount, networkingProfile, networkingMeeting, networkingReport, personMerge };
+// No youth account in these fixtures.
+const youthAccount = { updateMany: async () => ({ count: 0 }) };
+const tx = { youthAccount, $executeRaw: vi.fn(), person, user, personMatchCandidate, personAnonymization, exhibitorContact, exhibitorLead, attendeeAccount, networkingProfile, networkingMeeting, networkingReport, personMerge };
 
 const post = (body: unknown, personId = "person-1") =>
   (anonymizeRoute as unknown as (request: Request, context: unknown) => Promise<Response>)(
@@ -136,8 +138,8 @@ describe("POST anonymize a person (#1519)", () => {
       where: { id: "person-1", anonymizedAt: null },
       data: expect.objectContaining(PERSON_ANONYMIZED_REPLACEMENTS),
     });
-    // Only the Person row is written: nothing about registrations, payments, consent or audit rows is touched.
-    expect(Object.keys(tx).filter((key) => key !== "$executeRaw")).toEqual(["person", "user", "personMatchCandidate", "personAnonymization", "exhibitorContact", "exhibitorLead", "attendeeAccount", "networkingProfile", "networkingMeeting", "networkingReport", "personMerge"]);
+    // Only the Person row and the youth account are written: nothing about registrations, payments, consent or audit rows is touched.
+    expect(Object.keys(tx).filter((key) => key !== "$executeRaw")).toEqual(["youthAccount", "person", "user", "personMatchCandidate", "personAnonymization", "exhibitorContact", "exhibitorLead", "attendeeAccount", "networkingProfile", "networkingMeeting", "networkingReport", "personMerge"]);
     expect(personAnonymization.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ personId: "person-1", approvedByUserId: "usr-admin", approvalReference: "Request 2026-14" }),
     });

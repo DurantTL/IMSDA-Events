@@ -26,6 +26,9 @@ import { healthRecordsEnabled } from "@/modules/health-records/flag";
 import { HealthRecordError } from "@/modules/health-records/errors";
 import { healthEntryStatusesForMembers, healthRecordFlagsForRoster, healthSummariesForMembers } from "@/modules/health-records/repository";
 import { clubTltDetailsVisible, listClubTltDetails } from "@/modules/tlt-directory/club-view";
+import { YouthAccountPanel } from "@/components/youth-account-panel";
+import { siteBaseUrl } from "@/modules/calendar/subscribe";
+import { getYouthAccountPanel } from "@/modules/youth-accounts/director";
 import { clubAccessClosed } from "@/components/club-access-closed";
 import { clubMemberPhotosEnabled } from "@/modules/profile-photos/member-photos";
 import { rosterRowsOfferingPhoto } from "@/modules/profile-photos/member-photo-viewing";
@@ -105,6 +108,8 @@ export default async function ClubRosterPage({
   const tltDetails = clubTltDetailsVisible(access, readOnly)
     ? await listClubTltDetails(organizationId, members.filter((member) => member.isTlt).map((member) => member.id))
     : undefined;
+  // TLT youth accounts: director and deputy only, and only while the platform switch is on (null otherwise).
+  const youthAccounts = access.capabilities.manageTeam && !readOnly ? await getYouthAccountPanel(organizationId) : null;
   const registrationHref = registrationReturnTo(organizationId, returnToParam);
   const nextYearOffer = access.capabilities.manageTeam && !readOnly && carryForwardOversightOpen(new Date())
     ? await getCarryForwardOffer(organizationId)
@@ -178,6 +183,7 @@ export default async function ClubRosterPage({
         tltDetails={tltDetails}
         units={units ?? undefined}
       />
+      {youthAccounts && youthAccounts.length > 0 && <YouthAccountPanel organizationId={organizationId} rows={youthAccounts} signUpAddress={`${siteBaseUrl()}/account/youth-join`} />}
       {canTransfer && <ClubTransfersPanel organizationId={organizationId} />}
     </>
   );

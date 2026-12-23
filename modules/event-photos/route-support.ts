@@ -8,6 +8,7 @@ import { AccessDeniedError } from "@/modules/access/authorization";
 import { readAsset } from "@/modules/events/asset-storage";
 import { EventPhotoRequestError } from "@/modules/event-photos/errors";
 import { EventPhotoError } from "@/modules/event-photos/processing";
+import { youthSocialRefusal } from "@/modules/youth-accounts/social";
 
 export const privatePhotoHeaders = {
   "Cache-Control": "private, no-store, max-age=0",
@@ -24,6 +25,8 @@ export async function photoAttendee() {
   if (current.via !== "attendee" || !current.account) {
     return { response: photoJson({ error: "UNAUTHENTICATED", message: "Sign in as an attendee to use event photos." }, { status: 401 }) };
   }
+  const youthRefusal = youthSocialRefusal(current.account);
+  if (youthRefusal) return { response: youthRefusal };
   if (await attendeeSignInStepPending()) {
     return { response: photoJson({ error: "SECOND_STEP_REQUIRED", message: "Finish signing in first." }, { status: 403 }) };
   }

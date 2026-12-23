@@ -47,6 +47,8 @@ function fakeDatabase() {
     person: member.personId ? db.people.find((person) => person.id === member.personId) ?? null : null,
   });
   const client = {
+    // No youth account in these fixtures.
+    youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     $executeRaw: async () => { db.calls.push("lock"); return 0; },
     $queryRaw: async () => { db.calls.push("person-row-lock"); return []; },
     $executeRawUnsafe: async () => 0,

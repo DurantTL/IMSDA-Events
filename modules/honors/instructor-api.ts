@@ -8,6 +8,7 @@ import { attendeeSecondStepPending } from "@/modules/attendee-accounts/portal-se
 import { HonorInstructorError } from "@/modules/honors/instructor-repository";
 import { BULK_MARK_ACTIONS } from "@/modules/honors/instructor-domain";
 import { classChangeEmailChoices } from "@/modules/honors/class-change-domain";
+import { YOUTH_SOCIAL_MESSAGE, mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 
 /**
  * The signed-in instructor, and only the person themselves: a staff member
@@ -21,6 +22,7 @@ export async function requireInstructorAccount() {
   if (!account || via !== "attendee") {
     throw new AccessDeniedError("Sign in with your own account to see your classes.", 401, "AUTHENTICATION_REQUIRED");
   }
+  if (!mayUseSocialFeatures(account)) throw new AccessDeniedError(YOUTH_SOCIAL_MESSAGE, 403, "PERMISSION_DENIED");
   // Rosters hold young people's names: the same second step club roles pass applies here (#833).
   if (await attendeeSecondStepPending()) {
     throw new AccessDeniedError("Finish two-step sign-in to see your classes.", 403, "PERMISSION_DENIED");

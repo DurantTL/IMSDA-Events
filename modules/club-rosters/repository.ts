@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { ClubRosterBaptized, ClubRosterChurchMember, ClubRosterSchoolGrade, ClubRosterSchoolType, Prisma } from "@prisma/client";
+import { syncYouthAccountBirthDate } from "@/modules/youth-accounts/birth-date-sync";
 import { getPrisma } from "@/lib/prisma";
 import { removeRosterMemberPhotoQuietly } from "@/modules/profile-photos/member-photos";
 import { canRosterMemberHavePhoto } from "@/modules/profile-photos/member-photo-domain";
@@ -522,6 +523,9 @@ export async function updateRosterMember(
         ...(input.birthDate === undefined ? {} : { sealedBirthDate: sealBirthDate(input.birthDate), reportedAge: null }),
       },
     });
+    if (input.birthDate && member.personId) {
+      await syncYouthAccountBirthDate(tx, { personId: member.personId, birthDate: input.birthDate, organizationId, actor });
+    }
     if (input.guardians) {
       // An old saved phone left alone passes; a changed one must be valid (#855). Stored rows are this member's only.
       const storedGuardians = await tx.clubRosterGuardian.findMany({ where: { rosterMemberId: memberId }, select: { position: true, phone: true, email: true } });

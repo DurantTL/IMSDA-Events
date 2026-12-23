@@ -64,7 +64,9 @@ export default async function AttendeeAccountOverviewPage() {
 
   // An invited person is added to the club with their invited role as soon as they reach their account with the
   // invited address verified; a failure leaves the invite showing with its Accept button.
-  if (via === "attendee") {
+  // A youth account under 18 takes no role, so invites are neither accepted nor offered.
+  const mayHoldRoles = via === "attendee" && !account.minorYouth;
+  if (mayHoldRoles) {
     const accepted = await acceptOpenInvitesForAccount({ id: account.id, verifiedEmail: account.verifiedEmail }).catch((error: unknown) => {
       logError("Automatic club invite acceptance failed", error, { accountId: account.id });
       return [];
@@ -91,13 +93,13 @@ export default async function AttendeeAccountOverviewPage() {
     getAttendeeMfaStatus(account.id),
     listDirectedClubs(account.id),
     // Only the person themselves may accept, so staff viewing an account don't see them.
-    via === "attendee" ? listInvitesForAccount(account.verifiedEmail) : Promise.resolve([]),
+    mayHoldRoles ? listInvitesForAccount(account.verifiedEmail) : Promise.resolve([]),
     // Area Coordinator invites (#1276), matched and accepted the same way.
-    via === "attendee" ? listAreaCoordinatorInvitesForAccount(account.verifiedEmail) : Promise.resolve([]),
+    mayHoldRoles ? listAreaCoordinatorInvitesForAccount(account.verifiedEmail) : Promise.resolve([]),
     // Null unless this is the person's own session with an active Area Coordinator grant and second step (#656).
     currentAreaCoordinator(),
     // Honors Weekend instructor invites (#833): like club invites, only the person themselves may accept.
-    via === "attendee" ? listInstructorInvitesForAccount(account.verifiedEmail) : Promise.resolve([]),
+    mayHoldRoles ? listInstructorInvitesForAccount(account.verifiedEmail) : Promise.resolve([]),
     via === "attendee" ? accountIsInstructor(account.id) : Promise.resolve(false),
     // The person's own event staffing assignments (#1678), read only; a failed read shows nothing rather than failing the page.
     listOwnAssignments(account).catch((error: unknown) => {

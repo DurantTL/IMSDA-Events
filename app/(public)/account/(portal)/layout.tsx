@@ -29,6 +29,7 @@ import { isLeaderDirectoryEnabled } from "@/modules/leader-directory/repository"
 import { currentStaffActingContext } from "@/modules/organizations/staff-act-as";
 import { clubDirectorRoleLabels } from "@/modules/organizations/director-grants-domain";
 import { systemRoleText } from "@/modules/access/role-descriptions";
+import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 
 /**
  * The signed-in attendee area, the account shell: one top bar (`AccountShellBar`, the shared top bar for the family account,
@@ -46,12 +47,15 @@ import { systemRoleText } from "@/modules/access/role-descriptions";
  * act-as record instead.
  */
 export default async function AccountPortalLayout({ children }: { children: React.ReactNode }) {
-  const [{ account, via, sessionId }, staffSession, acting] = await Promise.all([
+  const [{ account, via, sessionId, youthHeld }, staffSession, acting] = await Promise.all([
     getCurrentAttendee(),
     getCurrentSession(),
     currentStaffActingContext(),
   ]);
-  if (!account && !acting) redirect(await attendeeSignInRedirectPath());
+  if (!account && !acting) {
+    if (youthHeld) redirect("/account/youth-waiting");
+    redirect(await attendeeSignInRedirectPath());
+  }
   // A club role without two-step sign-in enters its emailed code first; one with it confirms it (staff viewing an
   // account use their own). Their own pages open after that; club pages ask for a real second step themselves (#1410).
   const signInStep = account && via === "attendee" ? await accountNeedsSignInStep(account.id, sessionId) : "OK";
@@ -92,12 +96,14 @@ export default async function AccountPortalLayout({ children }: { children: Reac
     : [[], false, [], false];
 
   const openClubInvite = await openClubInvitePromise;
+  // A youth account under 18 has no contact-sharing or networking tabs.
+  const social = chromeAccount ? mayUseSocialFeatures(chromeAccount) : false;
   // Exhibitor tabs (#87): only for someone listed on a booth, or who has shared their card. A failed lookup hides them.
-  const exhibitorTabs = chromeAccount
+  const exhibitorTabs = chromeAccount && social
     ? await exhibitorNavFlags(chromeAccount).catch(() => ({ boothLeads: false, sharedContacts: false }))
     : { boothLeads: false, sharedContacts: false };
   // The Networking tab (#87): a profile to manage or an event that offers it to them. A failed lookup hides it.
-  const networking = chromeAccount
+  const networking = chromeAccount && social
     ? await hasNetworkingTab(chromeAccount).catch(() => false)
     : false;
 

@@ -242,6 +242,7 @@ const NOT_CHECKED_CENTRALLY: Record<string, string> = {
   "public/constituency/church/[token]": "no event",
   "public/constituency/church/[token]/[submissionId]": "no event",
   "public/health-records/[token]": "club health record, not an event record",
+  "public/youth-approval/[token]": "a parent's decision on an account, not an event record",
   "public/registration-recovery": "sends a private link so a past registration can still be viewed",
   "public/unsubscribe/[token]": "email preference",
   "webhooks/paypal-club": "money that moved is always recorded",

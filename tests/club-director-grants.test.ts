@@ -43,6 +43,8 @@ const now = new Date("2026-10-01T12:00:00Z");
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`);
 
 const client = {
+  // No youth account in these fixtures.
+  youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
   organization: { findUnique: mocks.findOrganization },
   attendeeAccount: { findUnique: mocks.findAccount },
   clubDirectorGrant: {
