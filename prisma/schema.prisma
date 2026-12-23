@@ -5626,6 +5626,8 @@ model MerchandiseCatalog {
   /// the history).
   approvedByUserId String?
   approvedAt       DateTime?
+  /// Square card payment and buying after registration (#147). Off until a system administrator turns it on; cleared when sales are closed.
+  onlinePaymentEnabled Boolean       @default(false)
   createdAt DateTime                 @default(now())
   updatedAt DateTime                 @updatedAt
 
@@ -5674,6 +5676,7 @@ model MerchandiseOrder {
   createdBy     User?                          @relation("MerchandiseOrderCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
   lines         MerchandiseOrderLine[]
   statusChanges MerchandiseOrderStatusChange[]
+  cardPayments  MerchandiseCardPayment[]
 
   @@unique([eventId, clientRequestId])
   @@unique([eventId, receiptNumber])
@@ -5686,6 +5689,38 @@ model MerchandiseOrder {
 /// live-reference conveniences only, all nullable and `SetNull` on delete — so
 /// a later price change, product rename, or variant deletion/disablement can
 /// never rewrite an existing order line (issue #144 acceptance criteria).
+/// One Square card payment attempt for a merchandise order (#147). Kept apart from PaymentAttempt so merchandise money never touches a registration's balance.
+model MerchandiseCardPayment {
+  id                     String               @id @default(cuid())
+  orderId                String
+  eventId                String
+  environment            String
+  clientIdempotencyKey   String               @unique
+  providerIdempotencyKey String               @unique
+  requestFingerprint     String
+  /// The registration id while the payment is in flight: one merchandise card payment at a time per registration.
+  activeRegistrationKey  String?              @unique
+  amountCents            Int
+  feeCents               Int                  @default(0)
+  status                 PaymentAttemptStatus @default(PROCESSING)
+  providerPaymentId      String?              @unique
+  providerStatus         String?
+  failureCode            String?
+  failureMessage         String?
+  /// Set when Square took money that did not apply cleanly (order cancelled, already paid, amount differs); staff resolve it.
+  needsReviewReason      String?
+  requestCount           Int                  @default(1)
+  lastRequestedAt        DateTime
+  completedAt            DateTime?
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @updatedAt
+
+  order MerchandiseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+  @@index([eventId, status])
+}
+
 model MerchandiseOrderLine {
   id                     String                  @id @default(cuid())
   orderId                String

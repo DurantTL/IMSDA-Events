@@ -59,12 +59,16 @@ export function buildPublicMerchandiseOffer(
   catalog: MerchandiseProjectionInput,
   sold: SoldQuantities,
   now = new Date().toISOString(),
+  artworkUrl?: (assetId: string) => string,
 ): PublicMerchandiseOffer | null {
   const { projected, byId } = visibleVariants(catalog, now);
-  const products = projected.products.map((product) => ({
+  const products = projected.products.map((product) => {
+    const artwork = catalog.products.find((candidate) => candidate.id === product.id)?.artwork;
+    return {
     id: product.id,
     name: product.name,
     description: product.description,
+    ...(artwork && artworkUrl ? { image: { url: artworkUrl(artwork.assetId), altText: artwork.altText } } : {}),
     variants: product.variants.flatMap((variant) => {
       const entry = byId.get(variant.id);
       const availability = entry?.variant.availability;
@@ -77,9 +81,11 @@ export function buildPublicMerchandiseOffer(
         minQuantity: availability.minQuantity,
         maxQuantity: availability.maxQuantity ?? defaultMerchandiseMaxQuantity,
         soldOut: remaining !== null && remaining < availability.minQuantity,
+        ...(availability.salesEndsAt ? { salesEndsAt: availability.salesEndsAt } : {}),
       }];
     }),
-  })).filter((product) => product.variants.length > 0);
+    };
+  }).filter((product) => product.variants.length > 0);
   return products.length > 0 ? { products } : null;
 }
 
@@ -88,6 +94,8 @@ export type PlanRegistrationMerchandiseInput = {
   registrationId: string;
   purchaserSnapshot: Record<string, unknown>;
   lines: RequestedMerchandiseLine[];
+  /** Defaults to the order made with the registration; buying later (#147) names its own. */
+  clientRequestId?: string;
 };
 
 /**
@@ -154,7 +162,7 @@ export function planRegistrationMerchandiseOrder(
     eventId: input.eventId,
     registrationId: input.registrationId,
     purchaserSnapshot: input.purchaserSnapshot,
-    clientRequestId: `registration:${input.registrationId}`,
+    clientRequestId: input.clientRequestId ?? `registration:${input.registrationId}`,
     feeCents: 0,
     taxCents: 0,
     lines: input.lines.map(({ variantId, quantity }) => ({ variantId, quantity })),

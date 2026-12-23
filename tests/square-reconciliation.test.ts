@@ -43,6 +43,7 @@ function squareListing(payments: Array<Record<string, unknown>>, cursor?: string
 
 function prismaStub(overrides: Record<string, unknown> = {}) {
   return {
+    merchandiseCardPayment: { findFirst: vi.fn().mockResolvedValue(null) },
     payment: { findFirst: vi.fn().mockResolvedValue(null) },
     paymentAttempt: { findFirst: vi.fn().mockResolvedValue(null) },
     registration: {
@@ -204,5 +205,22 @@ describe("Square reconciliation report", () => {
     expect(url).toContain("location_id=main-location");
     expect(url).toContain("begin_time=2026-07-01");
     expect(fetcher.mock.calls[0]![1]).toMatchObject({ method: "GET" });
+  });
+});
+
+describe("merchandise order payments", () => {
+  const row = { status: "PROCESSING", providerPaymentId: null, amountCents: 8_000, needsReviewReason: null };
+  it.each([
+    ["not recorded", {}, "MERCHANDISE_APPLICABLE"],
+    ["a different amount", { amountCents: 7_000 }, "MERCHANDISE_AMOUNT_MISMATCH"],
+    ["another payment already held", { providerPaymentId: "square-other" }, "MERCHANDISE_SECOND_PAYMENT"],
+    ["recorded", { status: "SUCCEEDED", providerPaymentId: "square-payment-ext-1" }, "RECORDED"],
+    ["recorded but flagged", { status: "SUCCEEDED", providerPaymentId: "square-payment-ext-1", needsReviewReason: "OUT_OF_STOCK" }, "MERCHANDISE_NEEDS_REVIEW"],
+    ["flagged for a second payment only", { status: "SUCCEEDED", providerPaymentId: "square-payment-ext-1", needsReviewReason: "SECOND_PAYMENT" }, "RECORDED"],
+  ])("reports %s", async (_name, change, code) => {
+    const merchandiseCardPayment = { findFirst: vi.fn().mockResolvedValue({ ...row, ...change }) };
+    const result = await report(prismaStub({ merchandiseCardPayment }), squareListing([squarePayment({ reference_id: "row-1" })]));
+    expect(result.findings[0]!.code).toBe(code);
+    expect(isActionable(result.findings[0]!)).toBe(code !== "RECORDED");
   });
 });

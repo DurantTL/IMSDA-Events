@@ -183,6 +183,17 @@ export async function attachSquarePaymentToRegistration(
     );
   }
 
+  const merchandise = await prisma.merchandiseCardPayment.findFirst({
+    where: { OR: [{ providerPaymentId: provider.id }, ...(provider.referenceId ? [{ id: provider.referenceId }] : [])] },
+    select: { id: true },
+  });
+  if (merchandise) {
+    throw new SquareMatchOperationError(
+      "PAYMENT_ALREADY_RECORDED",
+      "That Square payment is for a merchandise order, so it cannot be attached to a registration. Check the merchandise order and the payment in Square.",
+    );
+  }
+
   const registration = await prisma.registration.findFirst({
     where: { id: registrationId, eventId },
     select: {
