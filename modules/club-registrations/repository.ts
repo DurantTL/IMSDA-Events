@@ -1,7 +1,9 @@
 import "server-only";
 
+import { getClubKind } from "@/modules/organizations/club-profile-repository";
+import { clubMemberWording, eventOffersClubKind, normalizeClubKind } from "@/modules/organizations/club-kind";
 import { sharedRegisterByDate, type LocationRegisterBy } from "@/modules/club-registrations/register-by";
-import { CLUB_EVENT_GATE, clubMayUseEvent } from "@/modules/club-registrations/event-gate";
+import { CLUB_EVENT_GATE, CLUB_KIND_NOT_OFFERED_MESSAGE, clubMayStartRegistration, clubMayUseEvent } from "@/modules/club-registrations/event-gate";
 import { Prisma, RegistrationFormStatus } from "@prisma/client";
 import { closesRegistration, effectiveLifecycleState } from "@/modules/events/lifecycle-state";
 import { getPrisma } from "@/lib/prisma";
@@ -34,6 +36,7 @@ import {
   GUEST_NOT_PATHFINDER_MAX_AGE,
   GUEST_NOT_PATHFINDER_MIN_AGE,
   childRoleToPathfinder,
+  withClubMemberLabels,
   snapshotIsYouthNotPathfinder,
   CHILD_GUEST_TEAM_MESSAGE,
   CHILD_GUEST_NO_ROLE_MESSAGE,
@@ -195,6 +198,7 @@ export const clubEventSelect = {
   waitlistEnabled: true,
   billingMode: true,
   supportContact: true,
+  clubKinds: true,
 } satisfies Prisma.EventSelect;
 
 export type ClubEvent = Prisma.EventGetPayload<{ select: typeof clubEventSelect }>;
@@ -305,9 +309,16 @@ export async function locationSeatCounts(client: Pick<Prisma.TransactionClient, 
  */
 export async function listClubEvents(organizationId: string, now = new Date()) {
   // A visiting guest club (#835) sees only its own event; a conference club has no guestEventId and sees them all.
-  const guest = await getPrisma().organization.findUnique({ where: { id: organizationId }, select: { guestEventId: true } });
+  const guest = await getPrisma().organization.findUnique({ where: { id: organizationId }, select: { guestEventId: true, clubKind: true } });
+  const kind = normalizeClubKind(guest?.clubKind);
   const events = await getPrisma().event.findMany({
-    where: { ...CLUB_EVENT_GATE, endsAt: { gte: now }, ...(guest?.guestEventId ? { id: guest.guestEventId } : {}) },
+    // An event for the other kind of club (#1517) is listed only when this club already registered for it. A guest club's own
+    // event was opened for them, whichever kinds it is for.
+    where: {
+      ...CLUB_EVENT_GATE,
+      endsAt: { gte: now },
+      ...(guest?.guestEventId ? { id: guest.guestEventId } : { OR: [{ clubKinds: { has: kind } }, { clubRegistrations: { some: { organizationId } } }] }),
+    },
     orderBy: { startsAt: "asc" },
     select: {
       ...clubEventSelect,
@@ -338,7 +349,10 @@ export async function listClubEvents(organizationId: string, now = new Date()) {
     const form = await publishedClubForm(event.id);
     const problem = form ? clubFormProblem(form.definition) : "The event has no published registration form yet.";
     const registration = event.clubRegistrations[0]?.registration ?? null;
-    const draft = event.clubRegistrationDrafts[0] ?? null;
+    // No new drafts to continue on an event that is no longer offered to this kind of club.
+    const offered = Boolean(guest?.guestEventId) || eventOffersClubKind(event.clubKinds, kind);
+    const drafts = offered ? event.clubRegistrationDrafts : [];
+    const draft = drafts[0] ?? null;
     const multipleTeams = event.teamSettings?.allowMultipleTeams === true;
     // A club may register another team at any open location, so where its first team is does not decide
     // what the event looks like to it (#809); an event without teams keeps following the registration's location.
@@ -384,7 +398,7 @@ export async function listClubEvents(organizationId: string, now = new Date()) {
         }))
         : [],
       drafts: multipleTeams
-        ? event.clubRegistrationDrafts.map((row) => ({ draftKey: row.draftKey, teamName: row.teamName, updatedAt: row.updatedAt.toISOString(), selectedCount: row.selectedMemberIds.length }))
+        ? drafts.map((row) => ({ draftKey: row.draftKey, teamName: row.teamName, updatedAt: row.updatedAt.toISOString(), selectedCount: row.selectedMemberIds.length }))
         : [],
     });
   }
@@ -790,6 +804,10 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
   // An event without teams has the one registration and the one draft it always had, under the empty keys.
   const selectedTeamKey = multipleTeams ? selection.teamKey ?? null : NO_TEAM_KEY;
   const selectedDraftKey = multipleTeams ? selection.draftKey ?? null : NO_TEAM_KEY;
+  const club = await getPrisma().organization.findUnique({ where: { id: organizationId }, select: { guestEventId: true, clubKind: true } });
+  const clubKind = normalizeClubKind(club?.clubKind);
+  // False only for a club keeping its access through a registration it already has (#1517).
+  const canStartRegistration = Boolean(club?.guestEventId) || eventOffersClubKind(event.clubKinds, clubKind);
   const [form, members, clubRegistration, draft, identity, eventLocations, registeredTeams, savedDrafts] = await Promise.all([
     publishedClubForm(event.id),
     activeRosterFor(getPrisma(), organizationId, event),
@@ -950,7 +968,12 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
     // The event's active locations (#413). Empty: the event works as always.
     locations: eventLocations.map((location) => clubLocationView(event, location, seatCounts.get(location.id) ?? 0, now)),
     problem,
-    experience,
+    // An Adventurer club reads "Adventurer" where the form's role question says Pathfinder (#1517); stored values are unchanged.
+    experience: experience && { ...experience, form: { ...experience.form, definition: withClubMemberLabels(experience.form.definition, clubKind) } },
+    /** The club's kind (#1517), for member wording. */
+    clubKind,
+    /** False when the event is for the other kind of club and this club only keeps the registration it already has. */
+    canStartRegistration,
     lockedAttendeeFieldKeys: experience ? lockedAttendeeFieldKeys(experience.form.definition) : [],
     /** The event form's attendee age question, if it has one (#639). */
     attendeeAgeKey: experience ? attendeeAgeKey(experience.form.definition) : null,
@@ -974,7 +997,7 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
         attendeeCount: row.registration._count.attendees,
         locationName: row.registration.location?.name ?? null,
       })),
-      drafts: savedDrafts.map((row) => ({
+      drafts: (canStartRegistration ? savedDrafts : []).map((row) => ({
         draftKey: row.draftKey,
         teamName: row.teamName,
         updatedAt: row.updatedAt.toISOString(),
@@ -1078,7 +1101,7 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
         }),
       }
       : null,
-    draft: draft
+    draft: draft && canStartRegistration
       ? {
         draftKey: draft.draftKey,
         teamName: draft.teamName,
@@ -1155,6 +1178,9 @@ export async function saveClubRegistrationDraft(
     throw new ClubRegistrationError("DRAFT_TOO_LARGE", "This draft is too large to save.");
   }
   const event = await requireClubEventForClub(organizationId, eventId);
+  if (event.clubKinds?.length === 1 && !(await clubMayStartRegistration(organizationId, eventId))) {
+    throw new ClubRegistrationError("EVENT_NOT_FOUND", CLUB_KIND_NOT_OFFERED_MESSAGE);
+  }
   const teamSettings = await getTeamSettings(eventId);
   const draftKey = clubDraftKey(teamSettings, input.draftKey);
   const members = await activeRosterFor(getPrisma(), organizationId, event);
@@ -1297,6 +1323,8 @@ export function clubAttendeePreparer(organizationId: string, actor?: ClubRegistr
       ? clubDirectoryOwnedResponses(definition as RegistrationFormDefinition, await clubDirectoryIdentity(tx, organizationId))
       : {};
     const resolved: Awaited<ReturnType<ClubSubmissionContext["prepareAttendees"]>>["attendees"] = new Map();
+    // Member wording for the refusals below (#1517); only an extra person can raise them.
+    const clubKind = guestsById.size > 0 ? (await tx.organization.findUnique({ where: { id: organizationId }, select: { clubKind: true } }))?.clubKind : null;
     const rewritten = attendees.map((attendee) => {
       const guestId = guestIdFromClientId(attendee.clientId);
       if (guestId !== null) {
@@ -1309,9 +1337,9 @@ export function clubAttendeePreparer(organizationId: string, actor?: ClubRegistr
         }
         // A child who isn't a Pathfinder (#1666) is never added to a team: teams take team members and coaches only.
         const ageRuleProblem = guestAgeRuleProblem(guest);
-        if (ageRuleProblem) throw new PublicRegistrationError("CLUB_ATTENDEES_INVALID", ageRuleProblem);
-        if (teamSettings && (guestIsChild(guest) || guestIsYouthNotPathfinder(guest))) throw new PublicRegistrationError("CLUB_ATTENDEES_INVALID", CHILD_GUEST_TEAM_MESSAGE);
-        if (guestIsChild(guest) && !formOffersChildRole(definition as RegistrationFormDefinition)) throw new PublicRegistrationError("CLUB_ATTENDEES_INVALID", CHILD_GUEST_NO_ROLE_MESSAGE);
+        if (ageRuleProblem) throw new PublicRegistrationError("CLUB_ATTENDEES_INVALID", clubMemberWording(ageRuleProblem, clubKind));
+        if (teamSettings && (guestIsChild(guest) || guestIsYouthNotPathfinder(guest))) throw new PublicRegistrationError("CLUB_ATTENDEES_INVALID", clubMemberWording(CHILD_GUEST_TEAM_MESSAGE, clubKind));
+        if (guestIsChild(guest) && !formOffersChildRole(definition as RegistrationFormDefinition)) throw new PublicRegistrationError("CLUB_ATTENDEES_INVALID", clubMemberWording(CHILD_GUEST_NO_ROLE_MESSAGE, clubKind));
         // An extra person's typed age is their age on the event's age date (#809).
         const role = teamRoleFor({ responses: attendee.responses, maxMemberAge: teamSettings?.maxMemberAge ?? null, formAsksRole: formAsksRole(definition), age: guest.age });
         resolved.set(attendee.clientId, {
@@ -1782,12 +1810,12 @@ export async function amendClubRegistration(
     const requestedMark = input.keptGuestNotPathfinder?.[guestId];
     // An event with team rules (Pathfinder Bible Experience) has no such mark: it is refused, and nothing about it is written.
     const youthAge = !teamSettings && ageOnEventDate !== null && ageOnEventDate >= GUEST_NOT_PATHFINDER_MIN_AGE && ageOnEventDate <= GUEST_NOT_PATHFINDER_MAX_AGE;
-    if (teamSettings && requestedMark === true) throw new ClubRegistrationError("ATTENDEES_INVALID", CHILD_GUEST_TEAM_MESSAGE);
-    if (requestedMark === true && !youthAge) throw new ClubRegistrationError("ATTENDEES_INVALID", GUEST_NOT_PATHFINDER_AGE_MESSAGE);
+    if (teamSettings && requestedMark === true) throw new ClubRegistrationError("ATTENDEES_INVALID", clubMemberWording(CHILD_GUEST_TEAM_MESSAGE, await getClubKind(organizationId)));
+    if (requestedMark === true && !youthAge) throw new ClubRegistrationError("ATTENDEES_INVALID", clubMemberWording(GUEST_NOT_PATHFINDER_AGE_MESSAGE, await getClubKind(organizationId)));
     const youthMark = youthAge && (requestedMark ?? registeredYouthMark);
     // The mark decides whether they take a class seat, so a change is made with their classes, not silently here (as for a group).
     if (youthAge && youthMark !== registeredYouthMark) {
-      const markMessage = `Changing the Not a Pathfinder choice for ${formatPersonName({ firstName: typeof snapshot.firstName === "string" ? snapshot.firstName : "", lastName: typeof snapshot.lastName === "string" ? snapshot.lastName : "" }) || "this person"} changes whether they use a class seat. Remove their classes first, change it, then choose classes again.`;
+      const markMessage = `Changing the ${clubMemberWording("Not a Pathfinder", await getClubKind(organizationId))} choice for ${formatPersonName({ firstName: typeof snapshot.firstName === "string" ? snapshot.firstName : "", lastName: typeof snapshot.lastName === "string" ? snapshot.lastName : "" }) || "this person"} changes whether they use a class seat. Remove their classes first, change it, then choose classes again.`;
       if ((await getPrisma().honorEnrollment.count({ where: { registrationAttendeeId: current.id } })) > 0) throw new ClubRegistrationError("ATTENDEES_INVALID", markMessage);
       // Checked again inside the amendment's transaction, so a class picked a moment ago cannot slip past.
       markChangedAttendees.push({ id: current.id, message: markMessage });
@@ -1835,9 +1863,9 @@ export async function amendClubRegistration(
     const person: RosterPerson = { firstName: guest.firstName, lastName: guest.lastName, ageOnEventDate: guest.age, gender: null };
     const clientId = clubGuestClientId(guest.id);
     const ageRuleProblem = guestAgeRuleProblem(guest);
-    if (ageRuleProblem) throw new ClubRegistrationError("ATTENDEES_INVALID", ageRuleProblem);
-    if (teamSettings && (guestIsChild(guest) || guestIsYouthNotPathfinder(guest))) throw new ClubRegistrationError("ATTENDEES_INVALID", CHILD_GUEST_TEAM_MESSAGE);
-    if (guestIsChild(guest) && !formOffersChildRole(definition)) throw new ClubRegistrationError("ATTENDEES_INVALID", CHILD_GUEST_NO_ROLE_MESSAGE);
+    if (ageRuleProblem) throw new ClubRegistrationError("ATTENDEES_INVALID", clubMemberWording(ageRuleProblem, await getClubKind(organizationId)));
+    if (teamSettings && (guestIsChild(guest) || guestIsYouthNotPathfinder(guest))) throw new ClubRegistrationError("ATTENDEES_INVALID", clubMemberWording(CHILD_GUEST_TEAM_MESSAGE, await getClubKind(organizationId)));
+    if (guestIsChild(guest) && !formOffersChildRole(definition)) throw new ClubRegistrationError("ATTENDEES_INVALID", clubMemberWording(CHILD_GUEST_NO_ROLE_MESSAGE, await getClubKind(organizationId)));
     const ownedRole = guestOwnedRole(definition, guest);
     const responses = {
       ...(guestIsYouthNotPathfinder(guest) ? childRoleToPathfinder(definition, input.attendeeResponses[clientId] ?? {}) : (input.attendeeResponses[clientId] ?? {})),

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { eventOffersClubKind } from "@/modules/organizations/club-kind";
 import { getPrisma } from "@/lib/prisma";
 import { clubsComplianceReminderCounts } from "@/modules/background-checks/repository";
 import {
@@ -105,7 +106,7 @@ export async function listAreaClubEvents(clubYear: string, options: { kinds: rea
   const yearStart = new Date(`${clubYear.slice(0, 4)}-09-01T00:00:00Z`);
   const yearEnd = new Date(`${Number(clubYear.slice(0, 4)) + 1}-09-01T00:00:00Z`);
   const [clubs, events] = await Promise.all([
-    prisma.organization.findMany({ where: areaClubWhere(options.kinds), orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    prisma.organization.findMany({ where: areaClubWhere(options.kinds), orderBy: { name: "asc" }, select: { id: true, name: true, clubKind: true } }),
     prisma.event.findMany({
       where: { isPublished: true, audience: "CLUB", endsAt: { gte: yearStart }, startsAt: { lt: yearEnd } },
       orderBy: { startsAt: "asc" },
@@ -114,6 +115,7 @@ export async function listAreaClubEvents(clubYear: string, options: { kinds: rea
         name: true,
         startsAt: true,
         timezone: true,
+        clubKinds: true,
         clubRegistrations: {
           select: { organizationId: true, registration: { select: { status: true, _count: { select: { attendees: { where: { countsForEvent: true } } } } } } },
         },
@@ -140,7 +142,8 @@ export async function listAreaClubEvents(clubYear: string, options: { kinds: rea
       name: event.name,
       startsAt: event.startsAt.toISOString(),
       timezone: event.timezone,
-      clubs: clubs.map((club) => {
+      // A club of the kind this event is not for (#1517) is not "not registered": it is left out unless it did register.
+      clubs: clubs.filter((club) => registrations.has(club.id) || eventOffersClubKind(event.clubKinds, club.clubKind)).map((club) => {
         const registration = registrations.get(club.id);
         const status = registration ? registrationStatusFor(registration.status) : drafts.has(club.id) ? "DRAFT" : "NOT_REGISTERED";
         return {

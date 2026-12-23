@@ -161,6 +161,8 @@ export type SourceEventDetails = {
   hotelInstructions: string | null;
   audience: "GENERAL" | "CLUB";
   billingMode: "ATTENDEE_PAY" | "DEFERRED_ORGANIZATION_INVOICE";
+  /** Which clubs can register (#1517); absent means both. */
+  clubKinds?: Array<"PATHFINDER" | "ADVENTURER">;
 };
 
 export type SourceCommunitySettings = {

@@ -1,3 +1,4 @@
+import { clubMemberWording, normalizeClubKind } from "@/modules/organizations/club-kind";
 import { z } from "zod";
 import { EMAIL_FIELD_MESSAGE } from "@/lib/field-validation";
 import { DIRECTORY_NOT_LISTED_VALUE, isAgeFieldKey, notListedCompanions, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
@@ -247,6 +248,29 @@ export function childRoleToPathfinder(definition: RegistrationFormDefinition, re
   if (answer !== "child" && answer !== "underage") return responses;
   const pathfinder = field.options.find((option) => option.trim().toLowerCase() === "pathfinder");
   return pathfinder ? { ...responses, [field.key]: pathfinder } : responses;
+}
+
+/**
+ * The role question's "Pathfinder" choice shown as "Adventurer" to an Adventurer club (#1517). Only the label: the stored
+ * answer, pricing and conditions still use the form's own value. A Pathfinder club gets the definition it was given.
+ */
+export function withClubMemberLabels<T extends RegistrationFormDefinition>(definition: T, clubKind: string | null | undefined): T {
+  if (normalizeClubKind(clubKind) !== "ADVENTURER") return definition;
+  return {
+    ...definition,
+    sections: definition.sections.map((section) => ({
+      ...section,
+      fields: section.fields.map((field) => {
+        if (field.key !== "attendee_type") return field;
+        const relabelled = Object.fromEntries(
+          field.options
+            .filter((option) => option.trim().toLowerCase() === "pathfinder")
+            .map((option) => [option, clubMemberWording(field.optionLabels?.[option] ?? option, clubKind)]),
+        );
+        return { ...field, optionLabels: { ...field.optionLabels, ...relabelled } };
+      }),
+    })),
+  };
 }
 
 export const CHILD_GUEST_NO_ROLE_MESSAGE = "This form has no Child role, so a child who isn't a Pathfinder can't be added. Choose Pathfinder or Adult.";
@@ -660,6 +684,16 @@ function optionsByName(field: RegistrationFormField) {
 }
 
 /**
+ * The form's option for a roster role. An Adventurer club's youth role, "Adventurer", answers the form's "Pathfinder"
+ * choice when the form has no Adventurer one (#1517); that choice is shown to them as "Adventurer".
+ */
+function roleOption(byName: Map<string, string>, rosterRole: string | null | undefined) {
+  const role = rosterRole?.trim().toLowerCase();
+  if (!role) return undefined;
+  return byName.get(role) ?? (role === "adventurer" ? byName.get("pathfinder") : undefined);
+}
+
+/**
  * A starting answer for the form's roster-role question (e.g. Pathfinder,
  * TLT, Staff, Child), so a director doesn't re-pick it for every person. The
  * roster's own role wins when it matches an option; otherwise its type does
@@ -672,8 +706,7 @@ export function rosterRolePrefill(definition: RegistrationFormDefinition, person
   const field = roleField(definition);
   if (!field) return {};
   const byName = optionsByName(field);
-  const role = person.role?.trim().toLowerCase();
-  const fromRole = role ? byName.get(role) : undefined;
+  const fromRole = roleOption(byName, person.role);
   const typeNames = person.attendeeType ? TYPE_OPTION_NAMES[person.attendeeType] ?? [] : [];
   const fromType = fromRole ? undefined : typeNames.map((name) => byName.get(name)).find(Boolean);
   const option = fromRole ?? fromType;
@@ -690,7 +723,7 @@ export function unmatchedRosterRole(definition: RegistrationFormDefinition, pers
   if (!field) return null;
   const role = person.role?.trim();
   if (!role) return null;
-  return optionsByName(field).has(role.toLowerCase()) ? null : role;
+  return roleOption(optionsByName(field), role) ? null : role;
 }
 
 /**

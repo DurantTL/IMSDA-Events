@@ -1,5 +1,6 @@
 import "server-only";
 
+import { clubMayStartRegistration } from "@/modules/club-registrations/event-gate";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { suppressionNote } from "@/modules/communications/delivery-hold";
 import { loadEventEmailSettings } from "@/modules/communications/effective-delivery";
@@ -701,6 +702,10 @@ export async function submitGeneralLinkRegistration(
     pickedOrganizationId: picked?.id ?? null, allowMultipleTeams: teamSettings?.allowMultipleTeams === true, now,
     definition, formSlug: form.slug, submission: input,
   });
+  // An event for one kind of club (#1517): the other kind is told now, not left waiting for a team staff could never confirm.
+  if (picked && event.clubKinds?.length === 1 && !(await clubMayStartRegistration(picked.id, event.id))) {
+    throw new GeneralLinkError("CLUB_INVALID", "That club can't register for this event. Choose another club, or contact the conference office.");
+  }
   const matches = picked ? await emailIsDirectorOrDeputyOf(prisma, picked.id, directorEmail, now) : false;
   const directorName = formatPersonName(prepared.identity);
   const attendeeNames = typed.people.map((person) => formatPersonName(person));

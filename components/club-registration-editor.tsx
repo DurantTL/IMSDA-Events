@@ -1,5 +1,6 @@
 "use client";
 
+import { clubMemberWording } from "@/modules/organizations/club-kind";
 import { inlineFieldProblem } from "@/lib/field-validation";
 import { ageInputAttributes } from "@/modules/attendee-types/age-limits";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -190,10 +191,10 @@ export function ClubRegistrationEditor({ organizationId, workspace }: { organiza
     const notPathfinder = !teamRules && guestType === "YOUTH" && data.get("notPathfinder") === "on";
     if (!teamRules) {
       const problem = (message: string) => { setGuestTypeProblem(message); setError(""); };
-      if (!guestType) return problem("Choose Pathfinder, Adult, or Child.");
-      if (guestType === "ADULT" && age < 18) return problem("An adult must be 18 or older. Choose Pathfinder for someone younger.");
+      if (!guestType) return problem(clubMemberWording("Choose Pathfinder, Adult, or Child.", workspace.clubKind));
+      if (guestType === "ADULT" && age < 18) return problem(clubMemberWording("An adult must be 18 or older. Choose Pathfinder for someone younger.", workspace.clubKind));
       if (guestType !== "ADULT" && age >= 18) return problem("Someone 18 or older is registered as an Adult.");
-      if (guestType === "UNDERAGE" && age >= 10) return problem(GUEST_CHILD_AGE_MESSAGE);
+      if (guestType === "UNDERAGE" && age >= 10) return problem(clubMemberWording(GUEST_CHILD_AGE_MESSAGE, workspace.clubKind));
     }
     const emailCheck = inlineFieldProblem("Email", "email", email, undefined, true);
     if (emailCheck.blocking) {
@@ -507,12 +508,12 @@ export function ClubRegistrationEditor({ organizationId, workspace }: { organiza
               <li className={styles.row} key={guest.guestId}>
                 <span className={styles.who}>
                   <strong translate="no">{guest.lastName}, {guest.firstName}</strong>
-                  <small>This event only{guest.guestChild ? " · Child" : ""}{keptMarks[guest.guestId!] ? " · Youth guest (not a Pathfinder)" : ""}{guest.ageOnEventDate !== null ? <> · Age <span translate="no">{guest.ageOnEventDate}</span></> : ""}</small>
+                  <small>This event only{guest.guestChild ? " · Child" : ""}{keptMarks[guest.guestId!] ? clubMemberWording(" · Youth guest (not a Pathfinder)", workspace.clubKind) : ""}{guest.ageOnEventDate !== null ? <> · Age <span translate="no">{guest.ageOnEventDate}</span></> : ""}</small>
                 </span>
                 {!workspace.teams.settings && youthAgeRange(guest.ageOnEventDate) && (
                   <label className={styles.mark}>
                     <input checked={keptMarks[guest.guestId!] === true} onChange={(event) => { const checked = event.currentTarget.checked; setKeptMarks((current) => ({ ...current, [guest.guestId!]: checked })); }} type="checkbox" />
-                    <span>Not a Pathfinder (for example, a sibling who isn&apos;t in the club)</span>
+                    <span>{clubMemberWording("Not a Pathfinder (for example, a sibling who isn't in the club)", workspace.clubKind)}</span>
                   </label>
                 )}
                 <button aria-label={`Remove ${guest.firstName} ${guest.lastName}`} className="text-button" onClick={() => setKeptGuestIds((current) => current.filter((id) => id !== guest.guestId))} type="button">
@@ -524,7 +525,7 @@ export function ClubRegistrationEditor({ organizationId, workspace }: { organiza
               <li className={styles.row} key={guest.id}>
                 <span className={styles.who}>
                   <strong translate="no">{guest.lastName}, {guest.firstName}</strong>
-                  <small>This event only · {guestIsYouthNotPathfinder(guest) ? "Youth guest (not a Pathfinder) · " : guestIsChild(guest) ? "Child · " : ""}Age <span translate="no">{guest.age}</span></small>
+                  <small>This event only · {guestIsYouthNotPathfinder(guest) ? clubMemberWording("Youth guest (not a Pathfinder) · ", workspace.clubKind) : guestIsChild(guest) ? "Child · " : ""}Age <span translate="no">{guest.age}</span></small>
                 </span>
                 <button aria-label={`Remove ${guest.firstName} ${guest.lastName}`} className="text-button" onClick={() => setNewGuests((current) => current.filter((candidate) => candidate.id !== guest.id))} type="button">
                   <Trash2 aria-hidden="true" size={14} /> Remove
@@ -539,7 +540,7 @@ export function ClubRegistrationEditor({ organizationId, workspace }: { organiza
               <label>First name<input autoComplete="off" maxLength={80} name="firstName" required /></label>
               <label>Last name<input autoComplete="off" maxLength={80} name="lastName" required /></label>
               <label>{workspace.event.ageAsOf ? `Age on ${formatCalendarDate(workspace.event.ageDate)}` : "Age at the event"}<input {...ageInputAttributes} name="age" onChange={(event) => setGuestAgeText(event.currentTarget.value)} required type="number" value={guestAgeText} /></label>
-              {!workspace.teams.settings && <ClubGuestTypeFields age={guestAgeText} error={guestTypeProblem} offersChild={offersChild} />}
+              {!workspace.teams.settings && <ClubGuestTypeFields clubKind={workspace.clubKind} age={guestAgeText} error={guestTypeProblem} offersChild={offersChild} />}
               <label>Email (optional)<input aria-invalid={guestEmailProblem ? true : undefined} autoComplete="off" inputMode="email" maxLength={254} name="email" onBlur={(event) => setGuestEmailProblem(inlineFieldProblem("Email", "email", event.currentTarget.value.trim(), undefined, true).message)} type="email" />{guestEmailProblem && <small className="field-error" role="alert">{guestEmailProblem}</small>}</label>
             </div>
             <div className="club-registration-toolbar">

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { clubMemberWording } from "@/modules/organizations/club-kind";
 import { COUNTED_WITH_ANOTHER_TEAM_NOTE } from "@/modules/club-teams/shared-coach-seats-domain";
 import { ClubSetupHelp } from "@/components/role-setup-help";
 import Link from "next/link";
@@ -88,12 +89,14 @@ export default async function ClubEventRegistrationPage({
   // A team this club never registered (another club's, a stale link, a made-up key), or one on an event without teams, is not found.
   if (requestedTeam && (!multipleTeams || !workspace.registration)) notFound();
   const eventBase = `/account/clubs/${organizationId}/events/${eventId}`;
-  const canStartTeam = !workspace.problem && workspace.event.phase === "OPEN" && Boolean(workspace.experience);
+  const canStartTeam = workspace.canStartRegistration && !workspace.problem && workspace.event.phase === "OPEN" && Boolean(workspace.experience);
   // The first team goes straight to its form: there is nothing to choose between yet.
   if (multipleTeams && !workspace.registration && !requestedDraftKey && canStartTeam
     && workspace.teams.registered.length === 0 && workspace.teams.drafts.length === 0) {
     redirect(`${eventBase}?draft=${crypto.randomUUID().replaceAll("-", "")}`);
   }
+  // An event for the other kind of club (#1517): the club keeps its registrations but cannot start another.
+  if (!workspace.canStartRegistration && !workspace.registration && requestedDraftKey) notFound();
   // Whether the page is showing one team (registered, or being started) rather than the list of the club's teams.
   const showingTeam = !multipleTeams || Boolean(workspace.registration) || requestedDraftKey !== null;
   const teamQuery = workspace.registration?.teamKey ? `?team=${encodeURIComponent(workspace.registration.teamKey)}` : "";
@@ -231,6 +234,8 @@ export default async function ClubEventRegistrationPage({
               <p className="public-manage-empty">{workspace.problem} Let the event team know so they can fix the form.</p>
               <ClubSetupHelp base={`/account/clubs/${organizationId}`} context="the registration form" id="event-form-problem" />
             </>
+          ) : !workspace.canStartRegistration ? (
+            <p className="public-manage-empty">This event isn&apos;t open to your kind of club, so no more teams can be added.</p>
           ) : (
             <>
               <p className="public-manage-empty">
@@ -314,7 +319,7 @@ export default async function ClubEventRegistrationPage({
                 <span>
                   <strong translate="no">{attendee.lastName}, {attendee.firstName}</strong>
                   {attendee.ageOnEventDate !== null && <small>Age {attendee.ageOnEventDate} at the event</small>}
-                  {attendee.temporary && <small>Not on your roster · this event only{attendee.guestChild ? " · Child" : ""}{attendee.guestYouthNotPathfinder ? " · Youth guest (not a Pathfinder)" : ""}</small>}
+                  {attendee.temporary && <small>Not on your roster · this event only{attendee.guestChild ? " · Child" : ""}{attendee.guestYouthNotPathfinder ? clubMemberWording(" · Youth guest (not a Pathfinder)", workspace.clubKind) : ""}</small>}
                   {attendee.teamRole === "COACH" && <small>Coach</small>}
                   {attendee.countsForEvent === false && <small>{COUNTED_WITH_ANOTHER_TEAM_NOTE}</small>}
                   {attendee.alternate && <small>Alternate</small>}

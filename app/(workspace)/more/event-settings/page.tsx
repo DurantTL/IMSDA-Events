@@ -23,6 +23,8 @@ import { eventAllowsArchiveDownload } from "@/modules/reporting/event-archive";
 import { resolveEventContext } from "@/modules/events/selection";
 import { staffPageTitles } from "@/components/staff-navigation";
 import { PageHeader } from "@/components/page-header";
+import { EventClubKindsPanel } from "@/components/event-club-kinds-panel";
+import { CLUB_KINDS } from "@/modules/organizations/club-kind";
 import { EventClubOptionsGroup } from "@/components/event-club-options-group";
 import { RegistrationThemePanel } from "@/components/registration-theme-panel";
 import { getRegistrationThemeEditorState } from "@/modules/registration-themes/repository";
@@ -47,6 +49,9 @@ export default async function EventSettingsPage({
   const { user } = await getCurrentSession();
   const [settings, archiveFacts, locations, coordinators, teamSettings, generalLink, linkNotice, platform, emailSettings, mapSiteOptions] = await Promise.all([getEventSettings(event.id), findEventArchiveFacts(event.id), listEventLocations(event.id), listActiveAreaCoordinators(), getTeamSettings(event.id), getGeneralLinkSettings(event.id), getCalendarLinkNotice(event.id), getPlatformSettings(), loadEventEmailSettings(getPrisma(), event.id), listMapSiteOptions()]);
   if (!settings) notFound();
+  const clubKinds = settings.audience === "CLUB"
+    ? (await getPrisma().event.findUnique({ where: { id: event.id }, select: { clubKinds: true } }))?.clubKinds ?? [...CLUB_KINDS]
+    : [];
   const registrationTheme = await getRegistrationThemeEditorState(event.id);
   return (
     <>
@@ -62,6 +67,7 @@ export default async function EventSettingsPage({
       <RegistrationThemePanel key={`registration-look-${event.id}`} eventId={event.id} initialState={registrationTheme} />
       {settings.audience === "CLUB" && (
         <EventClubOptionsGroup>
+          <EventClubKindsPanel key={`club-kinds-${event.id}`} eventId={event.id} initialClubKinds={clubKinds} />
           <EventTeamSettingsPanel key={`teams-${event.id}`} eventId={event.id} initialSettings={teamSettings} />
           {generalLink && (
             <EventGeneralLinkPanel

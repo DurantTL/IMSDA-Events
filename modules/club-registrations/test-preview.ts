@@ -173,6 +173,8 @@ export async function getClubTestPreview(eventId: string, formId: string, versio
       teams: { multiple: teamSettings?.allowMultipleTeams === true, settings: teamSettings, registered: [], drafts: [] },
       registration: null,
       draft: null,
+      clubKind: "PATHFINDER" as const,
+      canStartRegistration: true,
     },
   };
 }

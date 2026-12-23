@@ -2402,6 +2402,8 @@ model Event {
   /// navigation, club registration oversight, and club reports key off this
   /// field, not the billing mode.
   audience             EventAudience      @default(GENERAL)
+  /// Which kinds of club can register for a CLUB event (#1517). Both by default. A guest club (#835) may always use its own event.
+  clubKinds            ClubKind[]     @default([PATHFINDER, ADVENTURER])
   seminarPreferenceClosesOn          String?
   seminarPreferenceSelfServiceLocked Boolean @default(false)
   /// Lodging for this event, rendered into messages through the

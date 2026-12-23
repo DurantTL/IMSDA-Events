@@ -11,7 +11,7 @@ export function EventClubOptionsGroup({ children }: { children: ReactNode }) {
     <section aria-labelledby="club-event-options-title" className={styles.group} id="club-event-options">
       <div className={styles.intro}>
         <h2 id="club-event-options-title" tabIndex={-1}>Club event options</h2>
-        <p>Team rules and the general registration link apply to this event only. Each has its own save.</p>
+        <p>Which clubs can register, team rules and the general registration link apply to this event only. Each has its own save.</p>
       </div>
       {children}
     </section>
