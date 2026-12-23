@@ -16,6 +16,7 @@ import type { MfaStatus } from "@/components/mfa-manager";
 import { getProfilePhotoState } from "@/modules/profile-photos/repository";
 import { accountMayHaveOwnPhoto, getMemberPhotoState, listLinkedRosterPhotos } from "@/modules/profile-photos/member-photos";
 import { staffSessionCookie } from "@/modules/security/session-cookies";
+import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 
 /**
  * Data for the one shared profile view (#543, #646). The staff and attendee
@@ -94,7 +95,7 @@ export async function loadProfileData(sessions: ProfileSessions, twoStep: string
     : null;
   // The registration account's own photo (#1640), adults only: the account holder adds, changes or removes it.
   // Not offered when a linked person has an active youth or under-18 roster row.
-  const mayHaveOwnPhoto = attendeeAccount && !secondStepPending ? await accountMayHaveOwnPhoto(attendeeAccount.id) : false;
+  const mayHaveOwnPhoto = attendeeAccount && !secondStepPending && mayUseSocialFeatures(attendeeAccount) ? await accountMayHaveOwnPhoto(attendeeAccount.id) : false;
   const attendeePhotoState = attendeeAccount && mayHaveOwnPhoto ? await getMemberPhotoState({ kind: "account", id: attendeeAccount.id }) : null;
   // Photos a director added for the roster rows of the people linked to this account, so the person can remove them.
   const linkedRosterPhotos = attendeeAccount && !secondStepPending ? await listLinkedRosterPhotos(attendeeAccount.id) : [];

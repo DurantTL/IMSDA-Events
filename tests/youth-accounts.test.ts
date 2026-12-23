@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   youthFindFirst: vi.fn(),
   youthUpdateMany: vi.fn(),
   youthUpsert: vi.fn(),
+  youthUpdate: vi.fn(),
   codeFind: vi.fn(),
   codeUpdateMany: vi.fn(),
   memberFind: vi.fn(),
@@ -24,7 +25,7 @@ vi.mock("@/lib/prisma", () => {
   const client = {
     platformSettings: { findUnique: mocks.settings },
     attendeeSession: { findUnique: mocks.sessionFind },
-    youthAccount: { findUnique: mocks.youthFind, findFirst: mocks.youthFindFirst, updateMany: mocks.youthUpdateMany, upsert: mocks.youthUpsert },
+    youthAccount: { findUnique: mocks.youthFind, findFirst: mocks.youthFindFirst, updateMany: mocks.youthUpdateMany, upsert: mocks.youthUpsert, update: mocks.youthUpdate },
     youthAccountCode: { findUnique: mocks.codeFind, updateMany: mocks.codeUpdateMany },
     clubRosterMember: { findFirst: mocks.memberFind },
     clubDirectorGrant: { findMany: mocks.grants },
@@ -45,7 +46,7 @@ vi.mock("@/modules/youth-accounts/email", () => ({ queueYouthParentEmail: mocks.
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { listDirectedClubs } from "@/modules/organizations/director-access";
 import { normalizeYouthCode, youthAgeProblem } from "@/modules/youth-accounts/domain";
-import { decideAsParent, resolveParentLink } from "@/modules/youth-accounts/parent";
+import { decideAsParent, resendParentEmail, resolveParentLink } from "@/modules/youth-accounts/parent";
 import { beginYouthSignUp } from "@/modules/youth-accounts/signup";
 
 const NOW = new Date("2027-03-01T18:00:00Z");
@@ -225,5 +226,57 @@ describe("the parent's link", () => {
     await expect(decideAsParent("t", "approve")).rejects.toMatchObject({ code: "LINK_INVALID" });
     await decideAsParent("t", "switch-off");
     expect(mocks.youthUpdateMany.mock.calls[1][0].data).toEqual({ switchedOffAt: NOW });
+  });
+});
+
+describe("declining and asking a parent again", () => {
+  function waiting(overrides: Record<string, unknown> = {}) {
+    mocks.youthFind.mockResolvedValue({
+      id: "youth-1", organizationId: "club-1", ...youthRow(), linkExpiresAt: new Date("2027-03-10T00:00:00Z"), parentEmail: "parent@example.test",
+      person: { firstName: "Sample", lastName: "Teen" }, organization: { name: "Sample Club" },
+      account: { id: "acct-1", email: "teen@example.test", displayName: "Sample Teen" }, ...overrides,
+    });
+    mocks.youthUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.queueParent.mockResolvedValue("message-2");
+  }
+
+  it("records a decline once and audits it without names or addresses", async () => {
+    waiting();
+    await decideAsParent("t", "decline");
+    expect(mocks.youthUpdateMany.mock.calls[0][0]).toMatchObject({ where: { approvedAt: null, declinedAt: null }, data: { declinedAt: NOW } });
+    expect(mocks.audit.mock.calls[0][0]).toMatchObject({ action: "YOUTH_ACCOUNT_DECLINED" });
+    expect(JSON.stringify(mocks.audit.mock.calls[0][0])).not.toMatch(/example\.test|Sample Teen/);
+  });
+
+  it("refuses when another press got there first", async () => {
+    waiting();
+    mocks.youthUpdateMany.mockResolvedValue({ count: 0 });
+    await expect(decideAsParent("t", "decline")).rejects.toMatchObject({ code: "LINK_INVALID" });
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("resends to the same address", async () => {
+    waiting();
+    await expect(resendParentEmail("youth-1", undefined)).resolves.toBe("message-2");
+    expect(mocks.youthUpdate).not.toHaveBeenCalled();
+    expect(mocks.queueParent.mock.calls[0][1]).toMatchObject({ youthAccountId: "youth-1", parentEmail: "parent@example.test" });
+    expect(mocks.audit.mock.calls[0][0]).toMatchObject({ action: "YOUTH_ACCOUNT_PARENT_EMAIL_RESENT" });
+  });
+
+  it("resends to a corrected address", async () => {
+    waiting();
+    await resendParentEmail("youth-1", "Other@example.test");
+    expect(mocks.youthUpdate).toHaveBeenCalledWith({ where: { id: "youth-1" }, data: { parentEmail: "other@example.test" } });
+    expect(mocks.queueParent.mock.calls[0][1]).toMatchObject({ parentEmail: "other@example.test" });
+  });
+
+  it.each([
+    ["the youth's own address", {}, "Teen@example.test", "PARENT_EMAIL_SAME"],
+    ["after a decline", { declinedAt: approved }, undefined, "NOT_POSSIBLE"],
+    ["once approved", { approvedAt: approved }, undefined, "NOT_POSSIBLE"],
+  ])("won't resend to %s", async (_label, overrides, address, code) => {
+    waiting(overrides);
+    await expect(resendParentEmail("youth-1", address)).rejects.toMatchObject({ code });
+    expect(mocks.queueParent).not.toHaveBeenCalled();
   });
 });

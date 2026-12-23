@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { AccountPageBanner } from "@/components/account-page-banner";
 import { BoothShareForm } from "@/components/booth-share-form";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
@@ -9,6 +9,7 @@ import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-r
 import { loadBooth } from "@/modules/exhibitor-leads/account-repository";
 import { BOOTH_UNAVAILABLE_MESSAGE, SHARE_REFUSED_MESSAGE } from "@/modules/exhibitor-leads/domain";
 import { checkExhibitorRateLimit } from "@/modules/rate-limit/service";
+import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 
 export const metadata: Metadata = { title: "Share your contact card", robots: { index: false, follow: false, nocache: true }, referrer: "no-referrer" };
 export const dynamic = "force-dynamic";
@@ -18,6 +19,7 @@ export default async function BoothPage({ params }: { params: Promise<{ token: s
   const { token } = await params;
   const { account } = await getCurrentAttendee();
   if (!account) redirect(await attendeeSignInRedirectPath());
+  if (!mayUseSocialFeatures(account)) notFound();
   await requireAttendeeSignInStep();
   const limit = await checkExhibitorRateLimit(new Request("http://booth.invalid/", { headers: await headers() }), account.id, "read");
   const booth = limit.allowed ? await loadBooth(account, token) : null;
