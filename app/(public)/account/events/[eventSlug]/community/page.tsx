@@ -65,13 +65,16 @@ export default async function AttendeeCommunityPage({
   }
 
   const rulesShown = community.settings.isEnabled && !community.closed;
+  // On phones the side column sits under the feed, so what staff marked as pressing also goes above it.
+  const published = hub.announcements.filter((announcement) => announcement.publishedAt);
+  const pressing = published.filter((announcement) => announcement.pinnedAt || announcement.priority === "URGENT");
 
   return (
     <main className="public-registration-page attendee-event-hub">
       <header className="public-registration-header">
         <div className="public-registration-header-inner">
           <BrandLink className="public-registration-brand public-event-brand-link" wordmark />
-          <Link className="text-button" href={staffPreview ? `${eventPath}?preview=staff` : eventPath}>
+          <Link className={`text-button ${styles.back}`} href={staffPreview ? `${eventPath}?preview=staff` : eventPath}>
             <ArrowLeft size={15} aria-hidden="true" /> Back to the event page
           </Link>
         </div>
@@ -98,9 +101,14 @@ export default async function AttendeeCommunityPage({
         initialTopic={topic}
         key={staffPreview ? topic ?? "all" : "attendee"}
         previewPath={staffPreview ? `${eventPath}/community?preview=staff` : undefined}
+        lead={pressing.length > 0
+          ? <section aria-label="Pinned and urgent announcements"><EventAnnouncements announcements={pressing} /></section>
+          : published.length > 0
+            ? <a className="secondary-button" href="#community-announcements">{`Announcements (${published.length})`}</a>
+            : undefined}
         side={(
           <>
-            <section className={styles.sideCard}>
+            <section className={styles.sideCard} id="community-announcements">
               <h2>Announcements</h2>
               <EventAnnouncements announcements={hub.announcements} />
             </section>

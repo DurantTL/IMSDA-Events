@@ -12,6 +12,7 @@ import type {
 import { getPrisma } from "@/lib/prisma";
 import { matchingRegistrationIdsForVerifiedEmail } from "@/modules/attendee-accounts/registrations-repository";
 import {
+  closeAfterRetentionMessage,
   communityClosesAt,
   defaultCommunityCloseAfterDays,
   defaultCommunityConduct,
@@ -27,6 +28,7 @@ export class CommunityError extends Error {
       | "COMMUNITY_NOT_FOUND"
       | "COMMUNITY_DISABLED"
       | "COMMUNITY_CLOSED"
+      | "COMMUNITY_CLOSES_AFTER_RETENTION"
       | "COMMUNITY_CONDUCT_REQUIRED"
       | "COMMUNITY_POSTS_DISABLED"
       | "COMMUNITY_REPLIES_DISABLED"
@@ -886,6 +888,10 @@ export async function updateCommunitySettings(
     ...(input.closeAfterDays === undefined ? {} : { closeAfterDays: input.closeAfterDays }),
   };
   const existing = await getPrisma().eventCommunitySettings.findUnique({ where: { eventId } });
+  // Posts cannot stay open past the day they are deleted.
+  if (input.closeAfterDays !== undefined && input.closeAfterDays > input.retentionDays) {
+    throw new CommunityError("COMMUNITY_CLOSES_AFTER_RETENTION", closeAfterRetentionMessage(input.retentionDays));
+  }
   const conductChanged = Boolean(
     existing && existing.conductText !== settingsInput.conductText,
   );
@@ -964,17 +970,21 @@ export async function pinCommunityPost(
 ) {
   const post = await getPrisma().communityPost.findFirst({
     where: { id: input.postId, eventId },
-    select: { id: true, parentId: true, status: true, authorDeletedAt: true },
+    select: { id: true },
   });
   if (!post) throw new CommunityError("COMMUNITY_POST_NOT_FOUND", "That post does not exist.", 404);
-  if (input.pinned && (post.parentId || post.status !== "PUBLISHED" || post.authorDeletedAt)) {
-    throw new CommunityError("COMMUNITY_POST_NOT_EDITABLE", "Only a visible conversation can be pinned.", 409);
-  }
   return getPrisma().$transaction(async (tx) => {
-    const updated = await tx.communityPost.update({
-      where: { id: post.id },
+    // The condition is part of the write, so a post hidden or deleted a moment ago is not pinned.
+    const updated = await tx.communityPost.updateMany({
+      where: {
+        id: post.id,
+        ...(input.pinned ? { parentId: null, status: "PUBLISHED" as const, authorDeletedAt: null } : {}),
+      },
       data: { pinnedAt: input.pinned ? new Date() : null },
     });
+    if (updated.count === 0) {
+      throw new CommunityError("COMMUNITY_POST_NOT_EDITABLE", "Only a visible conversation can be pinned.", 409);
+    }
     await tx.auditLog.create({
       data: {
         eventId,
@@ -986,7 +996,6 @@ export async function pinCommunityPost(
         summary: `Community post ${input.pinned ? "pinned" : "unpinned"}.`,
       },
     });
-    return updated;
   });
 }
 

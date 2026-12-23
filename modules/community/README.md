@@ -18,7 +18,8 @@ removing or deleting a post unpins it.
 The community closes `closeAfterDays` (default 30) after the event ends. From
 then on attendees get no posts, replies, notifications or search results and
 every write, including deleting their own post, is refused. Staff moderation is
-unchanged, and so is retention pruning.
+unchanged, and so is retention pruning. A save cannot set the community to stay
+open longer than posts are kept.
 
 Posting requires acceptance of the current conduct version. Changing the
 conduct text increments that version, so every participant must accept the

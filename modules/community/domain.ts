@@ -24,6 +24,10 @@ export function communityClosesAt(eventEndsAt: Date, closeAfterDays: number) {
   return new Date(eventEndsAt.getTime() + closeAfterDays * 24 * 60 * 60 * 1_000);
 }
 
+export function closeAfterRetentionMessage(retentionDays: number) {
+  return `Posts are deleted ${retentionDays} days after the event, so the community cannot stay open longer than that. Choose an earlier closing time, or keep discussion longer.`;
+}
+
 export function isCommunityClosed(eventEndsAt: Date, closeAfterDays: number, now = new Date()) {
   return communityClosesAt(eventEndsAt, closeAfterDays) <= now;
 }

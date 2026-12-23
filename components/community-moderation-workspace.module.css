@@ -3,3 +3,11 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+.stack select {
+  min-height: 44px;
+}
+
+.problem {
+  color: var(--coral);
+}

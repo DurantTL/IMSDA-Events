@@ -3,6 +3,8 @@
 .band h1 { margin: 0; font-weight: 800; color: var(--card); font-size: var(--type-public-title); line-height: 1.25; }
 .intro { margin: 8px 0 0; font-size: var(--type-public-body); line-height: 1.5; }
 
+.back { flex-direction: row; flex: none; gap: 6px; align-items: center; white-space: nowrap; }
+
 .sideCard { display: grid; gap: 10px; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-overlay); background: var(--card); box-shadow: var(--shadow); padding: 18px; }
 .sideCard h2 { margin: 0; font-weight: 800; font-size: var(--heading-group); line-height: 1.3; }
 .rules { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--type-public-label); line-height: 1.55; }

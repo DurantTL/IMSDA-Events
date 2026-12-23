@@ -6,7 +6,7 @@ import { Eye, Flag, MessageSquareWarning, Pin, Save, ShieldCheck, UsersRound } f
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { EmptyState } from "@/components/empty-state";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
-import { communityTopicLabels, type CommunityTopic } from "@/modules/community/domain";
+import { closeAfterRetentionMessage, communityTopicLabels, type CommunityTopic } from "@/modules/community/domain";
 import styles from "./community-moderation-workspace.module.css";
 
 type StaffCommunity = {
@@ -86,6 +86,7 @@ export function moderationFormEdited(form: HTMLFormElement, baseStatus: string, 
 
 export function CommunityModerationWorkspace({ community }: { community: StaffCommunity }) {
   const [busy, setBusy] = useState(false);
+  const [pinning, setPinning] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [posts, setPosts] = useState(community.posts);
   const [nextPostCursor, setNextPostCursor] = useState(community.nextPostCursor);
@@ -155,8 +156,14 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
     }
   }
 
+  const closesAfterDeletion = Number(settings.closeAfterDays) > Number(settings.retentionDays);
+
   function saveSettings(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (closesAfterDeletion) {
+      setError(closeAfterRetentionMessage(Number(settings.retentionDays)));
+      return;
+    }
     const form = new FormData(event.currentTarget);
     void action({
       action: "UPDATE_SETTINGS",
@@ -198,7 +205,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
   }
 
   return (
-    <div className="community-moderation-stack">
+    <div className={`community-moderation-stack ${styles.stack}`}>
       {error && <p className="inline-notice error" role="alert">{error}</p>}
 
       <section className="panel community-settings-panel">
@@ -234,6 +241,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
               <option value="365">1 year after</option>
             </select>
             <small>After this, attendees can no longer read, post or react. Staff moderation here is unchanged.</small>
+            {closesAfterDeletion && <small className={styles.problem} role="alert">{closeAfterRetentionMessage(Number(settings.retentionDays))}</small>}
           </label>
           <label>
             <span>Delete discussion after the event</span>
@@ -318,8 +326,8 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
               <button className="secondary-button" disabled={busy} type="submit">Apply</button>
             </form>
             {(post.pinnedAt || (post.status === "PUBLISHED" && !post.authorDeletedAt)) && (
-              <button className="secondary-button" disabled={busy} onClick={() => void action({ action: "PIN_POST", postId: post.id, pinned: !post.pinnedAt })} type="button">
-                <Pin size={15} aria-hidden="true" /> {post.pinnedAt ? "Unpin" : "Pin to top"}
+              <button className="secondary-button" disabled={busy} onClick={() => { setPinning(post.id); void action({ action: "PIN_POST", postId: post.id, pinned: !post.pinnedAt }); }} type="button">
+                <Pin size={15} aria-hidden="true" /> {busy && pinning === post.id ? "Saving…" : post.pinnedAt ? "Unpin" : "Pin to top"}
               </button>
             )}
             {post.replies.map((reply) => (

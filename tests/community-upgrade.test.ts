@@ -5,7 +5,8 @@ vi.mock("server-only", () => ({}));
 const db = vi.hoisted(() => ({
   event: { findFirst: vi.fn(), findUnique: vi.fn() },
   communityParticipation: { findUnique: vi.fn(), upsert: vi.fn() },
-  communityPost: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
+  communityPost: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+  eventCommunitySettings: { findUnique: vi.fn(), upsert: vi.fn() },
   communityReaction: { createMany: vi.fn(), deleteMany: vi.fn() },
   communityNotification: { findMany: vi.fn(), count: vi.fn(), updateMany: vi.fn(), createMany: vi.fn() },
   communityReport: { create: vi.fn() },
@@ -33,6 +34,7 @@ import {
   searchAttendeeCommunityPosts,
   setCommunityAmen,
   updateCommunityNotifications,
+  updateCommunitySettings,
 } from "@/modules/community/repository";
 
 const account = { id: "account-1", verifiedEmail: "person@example.test", displayName: "Synthetic Person" };
@@ -59,6 +61,7 @@ beforeEach(() => {
   db.communityPost.findMany.mockResolvedValue([]);
   db.communityPost.create.mockResolvedValue({ id: "post-new" });
   db.communityNotification.findMany.mockResolvedValue([]);
+  db.communityPost.updateMany.mockResolvedValue({ count: 1 });
   db.communityParticipation.findUnique.mockClear();
   db.$transaction.mockImplementation(async (run) => run({
     ...db,
@@ -109,6 +112,15 @@ describe("closing period", () => {
   });
 });
 
+describe("closing and deletion", () => {
+  it("will not keep the community open past the day posts are deleted", async () => {
+    await expect(updateCommunitySettings("event-1", "staff-1", {
+      isEnabled: true, allowNewPosts: true, allowReplies: true, conductText: "x".repeat(40), retentionDays: 7, closeAfterDays: 30,
+    })).rejects.toMatchObject({ code: "COMMUNITY_CLOSES_AFTER_RETENTION" });
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+});
+
 describe("topics and pinned posts", () => {
   it("reads a topic from the address and ignores anything else", () => {
     expect(parseCommunityTopic("rides")).toBe("RIDES");
@@ -150,18 +162,17 @@ describe("topics and pinned posts", () => {
   it("pins a visible conversation and audits it", async () => {
     db.communityPost.findFirst.mockResolvedValue({ id: "post-1", parentId: null, status: "PUBLISHED", authorDeletedAt: null });
     await pinCommunityPost("event-1", "staff-1", { postId: "post-1", pinned: true });
-    expect(db.communityPost.update.mock.calls[0]![0].data.pinnedAt).toBeInstanceOf(Date);
+    const write = db.communityPost.updateMany.mock.calls[0]![0];
+    expect(write.where).toEqual({ id: "post-1", parentId: null, status: "PUBLISHED", authorDeletedAt: null });
+    expect(write.data.pinnedAt).toBeInstanceOf(Date);
     expect(db.auditLog.create.mock.calls[0]![0].data).toMatchObject({ action: "COMMUNITY_POST_PINNED", actorUserId: "staff-1" });
   });
 
-  it.each([
-    ["a reply", { id: "r", parentId: "post-1", status: "PUBLISHED", authorDeletedAt: null }],
-    ["a hidden post", { id: "h", parentId: null, status: "HIDDEN", authorDeletedAt: null }],
-    ["a deleted post", { id: "d", parentId: null, status: "PUBLISHED", authorDeletedAt: new Date() }],
-  ])("will not pin %s", async (_name, post) => {
-    db.communityPost.findFirst.mockResolvedValue(post);
-    await expect(pinCommunityPost("event-1", "staff-1", { postId: post.id, pinned: true })).rejects.toMatchObject({ code: "COMMUNITY_POST_NOT_EDITABLE" });
-    expect(db.communityPost.update).not.toHaveBeenCalled();
+  it("refuses with a conflict, and no audit row, when the post is no longer a visible conversation", async () => {
+    db.communityPost.findFirst.mockResolvedValue({ id: "post-1" });
+    db.communityPost.updateMany.mockResolvedValue({ count: 0 });
+    await expect(pinCommunityPost("event-1", "staff-1", { postId: "post-1", pinned: true })).rejects.toMatchObject({ code: "COMMUNITY_POST_NOT_EDITABLE", status: 409 });
+    expect(db.auditLog.create).not.toHaveBeenCalled();
   });
 
   it("unpins a post that staff hide", async () => {

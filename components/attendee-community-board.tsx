@@ -94,6 +94,7 @@ export function AttendeeCommunityBoard({
   initialTopic = null,
   previewPath,
   side,
+  lead,
 }: {
   community: AttendeeCommunityBoardData;
   initialTopic?: CommunityTopic | null;
@@ -101,9 +102,18 @@ export function AttendeeCommunityBoard({
   previewPath?: string;
   /** Announcements, rules and other side content, rendered on the server. */
   side: ReactNode;
+  /** Shown above the feed on narrow screens only, where the side column falls below it. */
+  lead?: ReactNode;
 }) {
   const preview = Boolean(previewPath);
-  const [busy, setBusy] = useState(false);
+  // The action in progress, so only the button that started it changes its label (B10).
+  const [working, setWorking] = useState<string | null>(null);
+  const busy = working !== null;
+  const [notice, setNotice] = useState("");
+  const [feedFailed, setFeedFailed] = useState(false);
+  // One Amen request per post at a time, so quick taps cannot leave the page and the saved value apart.
+  const amenInFlight = useRef(new Set<string>());
+  const [amenPending, setAmenPending] = useState<ReadonlySet<string>>(new Set());
   const { confirm, confirmDialog } = useConfirm();
   const [error, setError] = useState("");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -121,6 +131,7 @@ export function AttendeeCommunityBoard({
   const allowNavigation = useUnsavedChangesGuard(hasUnsentDraft, "You have a post or reply that is not sent. Leave this page and discard it?");
   const endpoint = `/api/attendee/events/${encodeURIComponent(community.eventId)}/community`;
   const draftPrefix = `imsda-community-draft:${community.eventId}:`;
+  const noticeKey = `imsda-community-notice:${community.eventId}`;
   const unread = community.notifications.filter((notification) => !notification.read);
   const readable = community.settings.isEnabled && !community.closed && community.participation.conductAccepted;
 
@@ -147,6 +158,21 @@ export function AttendeeCommunityBoard({
     });
     return () => window.cancelAnimationFrame(frame);
   }, [draftPrefix, preview, community.closed]);
+
+  // A confirmation carried over the reload that follows a new post or reply.
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      try {
+        const saved = window.sessionStorage.getItem(noticeKey);
+        if (!saved) return;
+        window.sessionStorage.removeItem(noticeKey);
+        setNotice(saved);
+      } catch {
+        // Without storage the new post itself is the confirmation.
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [noticeKey]);
 
   function saveDraft(parentId: string | undefined, body: string) {
     const key = draftKey(parentId);
@@ -183,9 +209,10 @@ export function AttendeeCommunityBoard({
     if (!response.ok) throw new Error(result.message ?? "The community action failed.");
   }
 
-  async function action(body: Record<string, unknown>, onSuccess?: () => void) {
-    setBusy(true);
+  async function action(key: string, body: Record<string, unknown>, onSuccess?: () => void) {
+    setWorking(key);
     setError("");
+    setNotice("");
     try {
       await send(body);
       onSuccess?.();
@@ -194,12 +221,15 @@ export function AttendeeCommunityBoard({
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "The community action failed.";
       setError(body.action === "CREATE_POST" ? `${message} Your draft is still saved on this device.` : message);
-      setBusy(false);
+      setWorking(null);
     }
   }
 
   /** Amen updates in place, so the reader keeps their spot; a refusal puts the count back. */
   async function toggleAmen(post: AttendeeCommunityPost) {
+    if (amenInFlight.current.has(post.id)) return;
+    amenInFlight.current.add(post.id);
+    setAmenPending(new Set(amenInFlight.current));
     const amen = !post.hasAmen;
     const set = (value: boolean) => setPosts((current) => updatePost(current, post.id, (item) => item.hasAmen === value
       ? item
@@ -211,6 +241,9 @@ export function AttendeeCommunityBoard({
     } catch (caught) {
       set(!amen);
       setError(caught instanceof Error ? caught.message : "The community action failed.");
+    } finally {
+      amenInFlight.current.delete(post.id);
+      setAmenPending(new Set(amenInFlight.current));
     }
   }
 
@@ -221,23 +254,36 @@ export function AttendeeCommunityBoard({
       confirmLabel: `Delete ${kind}`,
       destructive: true,
     }))) return;
-    void action({ action: "DELETE_POST", postId: id });
+    void action(`delete:${id}`, { action: "DELETE_POST", postId: id });
   }
 
   function submitPost(event: React.FormEvent<HTMLFormElement>, parentId?: string) {
     event.preventDefault();
-    void action({
+    void action(`create:${draftKey(parentId)}`, {
       action: "CREATE_POST",
       body: drafts[draftKey(parentId)] ?? "",
       parentId: parentId ?? null,
       ...(parentId ? {} : { topic: composeTopic }),
-    }, () => clearDraft(parentId));
+    }, () => {
+      clearDraft(parentId);
+      // Under another topic's filter the new post would be out of sight, so the reload shows its topic.
+      if (!parentId && topic && topic !== composeTopic) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("topic", composeTopic.toLowerCase());
+        window.history.pushState(null, "", url);
+      }
+      try {
+        window.sessionStorage.setItem(noticeKey, parentId ? "Your reply is posted." : "Your post is up.");
+      } catch {
+        // See the confirmation note above.
+      }
+    });
   }
 
   function submitReport(event: React.FormEvent<HTMLFormElement>, postId: string) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void action({
+    void action(`report:${postId}`, {
       action: "REPORT_POST",
       postId,
       reason: String(form.get("reason") ?? "OTHER"),
@@ -248,7 +294,7 @@ export function AttendeeCommunityBoard({
   function submitEdit(event: React.FormEvent<HTMLFormElement>, postId: string) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void action({ action: "EDIT_POST", postId, body: String(form.get("body") ?? "") });
+    void action(`edit:${postId}`, { action: "EDIT_POST", postId, body: String(form.get("body") ?? "") });
   }
 
   // Server-side topic filter and paging: each load takes a ticket so an older answer never replaces a newer one.
@@ -257,6 +303,7 @@ export function AttendeeCommunityBoard({
     const ticket = ++feedTicket.current;
     setLoadingFeed(true);
     setError("");
+    setFeedFailed(false);
     try {
       const params = new URLSearchParams();
       if (cursor) params.set("cursor", cursor);
@@ -269,7 +316,14 @@ export function AttendeeCommunityBoard({
       setPosts((current) => cursor ? [...current, ...loaded.filter((post) => !current.some((item) => item.id === post.id))] : loaded);
       setNextPostCursor(result.nextPostCursor ?? null);
     } catch (caught) {
-      if (ticket === feedTicket.current) setError(caught instanceof Error ? caught.message : "Unable to load conversations.");
+      if (ticket !== feedTicket.current) return;
+      setError(caught instanceof Error ? caught.message : "Unable to load conversations.");
+      // Another topic's posts and cursor must not stay under this one.
+      if (!cursor) {
+        setPosts([]);
+        setNextPostCursor(null);
+        setFeedFailed(true);
+      }
     } finally {
       if (ticket === feedTicket.current) setLoadingFeed(false);
     }
@@ -379,6 +433,7 @@ export function AttendeeCommunityBoard({
               <button
                 aria-pressed={post.hasAmen}
                 className={`secondary-button ${styles.pill} ${post.hasAmen ? styles.pillOn : ""}`}
+                disabled={amenPending.has(post.id)}
                 onClick={() => void toggleAmen(post)}
                 type="button"
               >
@@ -399,7 +454,7 @@ export function AttendeeCommunityBoard({
                     value={drafts[draftKey(post.id)] ?? ""}
                   />
                   <p className={styles.note}>Draft saved on this device.</p>
-                  <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">Post reply</button>
+                  <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">{working === `create:${post.id}` ? "Posting…" : "Post reply"}</button>
                 </form>
               </details>
             )}
@@ -409,11 +464,11 @@ export function AttendeeCommunityBoard({
                   <summary className={styles.pill}><Pencil size={16} aria-hidden="true" /> Edit</summary>
                   <form className={styles.form} onSubmit={(event) => submitEdit(event, post.id)}>
                     <textarea aria-label={`Edit your ${kind}`} defaultValue={post.body} maxLength={1500} name="body" required rows={3} />
-                    <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">Save changes</button>
+                    <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">{working === `edit:${post.id}` ? "Saving…" : "Save changes"}</button>
                   </form>
                 </details>
                 <button className={`secondary-button ${styles.pill}`} disabled={busy} onClick={() => void deleteOwn(post.id, kind)} type="button">
-                  <Trash2 size={16} aria-hidden="true" /> Delete
+                  <Trash2 size={16} aria-hidden="true" /> {working === `delete:${post.id}` ? "Deleting…" : "Delete"}
                 </button>
               </>
             )}
@@ -429,7 +484,7 @@ export function AttendeeCommunityBoard({
                     <option value="OTHER">Other</option>
                   </select>
                   <textarea aria-label="Report detail" maxLength={500} name="detail" placeholder="Optional detail for the event team" rows={2} />
-                  <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">Send private report</button>
+                  <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">{working === `report:${post.id}` ? "Sending…" : "Send private report"}</button>
                 </form>
               </details>
             )}
@@ -481,7 +536,9 @@ export function AttendeeCommunityBoard({
       )}
 
       <div className={styles.feed}>
+        {lead && <div className={styles.lead}>{lead}</div>}
         {error && <p className="inline-notice error" role="alert">{error}</p>}
+        {notice && <p className="inline-notice success" role="status">{notice}</p>}
 
         {community.closed ? (
           <section className={`${styles.card} ${styles.state}`}>
@@ -500,8 +557,8 @@ export function AttendeeCommunityBoard({
             <ShieldCheck size={28} aria-hidden="true" />
             <h2>Community conduct agreement</h2>
             <p className={styles.conduct}>{community.settings.conductText}</p>
-            <button className={`primary-button ${styles.primary}`} disabled={busy} onClick={() => void action({ action: "ACCEPT_CONDUCT" })} type="button">
-              <CheckCircle2 size={16} aria-hidden="true" /> Accept and join
+            <button className={`primary-button ${styles.primary}`} disabled={busy} onClick={() => void action("accept", { action: "ACCEPT_CONDUCT" })} type="button">
+              <CheckCircle2 size={16} aria-hidden="true" /> {working === "accept" ? "Joining…" : "Accept and join"}
             </button>
           </section>
         ) : (
@@ -575,14 +632,20 @@ export function AttendeeCommunityBoard({
                 </fieldset>
                 <div className={styles.composeSend}>
                   <p className={styles.note}>Drafts stay on this device until sent.</p>
-                  <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit"><Send size={16} aria-hidden="true" /> Post</button>
+                  <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit"><Send size={16} aria-hidden="true" /> {working === "create:new-post" ? "Posting…" : "Post"}</button>
                 </div>
               </form>
             )}
 
             <section aria-busy={loadingFeed} aria-label={`${topicLabel(topic)} conversations`} className={styles.posts}>
               {posts.map((post) => renderPost(post))}
-              {posts.length === 0 && !loadingFeed && (
+              {feedFailed && !loadingFeed && (
+                <div className={`${styles.card} ${styles.empty}`}>
+                  <p>These conversations did not load.</p>
+                  <button className={`secondary-button ${styles.pill}`} onClick={() => void loadFeed(topic)} type="button">Try again</button>
+                </div>
+              )}
+              {posts.length === 0 && !loadingFeed && !feedFailed && (
                 <p className={`${styles.card} ${styles.empty}`}>
                   {topic ? `No ${communityTopicLabels[topic]} conversations yet.` : "No conversations yet."}
                   {!preview && community.settings.allowNewPosts ? " Start one above." : " Check back soon."}
@@ -608,7 +671,7 @@ export function AttendeeCommunityBoard({
               <span className={styles.note}>In-app notifications</span>
               <select
                 disabled={busy}
-                onChange={(event) => void action({ action: "UPDATE_NOTIFICATIONS", preference: event.target.value })}
+                onChange={(event) => void action("preference", { action: "UPDATE_NOTIFICATIONS", preference: event.target.value })}
                 value={community.participation.notificationPreference}
               >
                 <option value="NONE">None</option>
@@ -631,8 +694,8 @@ export function AttendeeCommunityBoard({
                     ))}
                   </ul>
                 </details>
-                <button className={`secondary-button ${styles.pill}`} disabled={busy} onClick={() => void action({ action: "MARK_NOTIFICATIONS_READ" })} type="button">
-                  Mark {unread.length} read
+                <button className={`secondary-button ${styles.pill}`} disabled={busy} onClick={() => void action("read", { action: "MARK_NOTIFICATIONS_READ" })} type="button">
+                  {working === "read" ? "Saving…" : `Mark ${unread.length} read`}
                 </button>
               </>
             ) : <p className={styles.note}>No unread activity.</p>}
