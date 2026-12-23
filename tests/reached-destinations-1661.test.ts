@@ -42,9 +42,9 @@ function passing(entry: ReachedDestination): DestinationSearchContext {
 }
 
 describe("the registry", () => {
-  it("lists the 40 pages once each", () => {
-    expect(reachedDestinations).toHaveLength(40);
-    expect(reachedRoutes.size).toBe(40);
+  it("lists the 41 pages once each", () => {
+    expect(reachedDestinations).toHaveLength(41);
+    expect(reachedRoutes.size).toBe(41);
     expect(systemEntries).toHaveLength(6);
   });
 
@@ -197,7 +197,7 @@ describe("search finds each page for a viewer who may open it", () => {
 
   it("shows only the finance pages, the meal closeout and the item closeout to a finance-only viewer", () => {
     const routes = routesIn(as("MANAGE_FINANCE"));
-    expect(routes).toHaveLength(14);
+    expect(routes).toHaveLength(15);
     expect(routes.filter((route) => !route.startsWith("/finance/") && route !== "/more/ledger-health").sort()).toEqual(["/more/issued-assets/closeout", "/more/kitchen-report/closeout"]);
   });
 
