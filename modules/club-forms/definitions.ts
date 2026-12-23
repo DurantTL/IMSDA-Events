@@ -735,6 +735,78 @@ const adventurerApplication: ClubFormTemplateSeed = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// 12. The same application in Spanish: the conference's "Club de Aventureros, Formulario de inscripción" (obvious typos and
+// accents fixed). Same field keys and protections as the English form. A fluent reader must check it before it is turned on.
+
+const spanishAnswers: Record<string, Partial<RegistrationFormField>> = {
+  club_name: { label: "Nombre del club de Aventureros" },
+  child_name: { label: "Nombre del niño" },
+  birth_date: { label: "Fecha de nacimiento" },
+  // Grade numbers alone, so the (off) roster mapping still reads them.
+  grade: { label: "Grado", options: ["Pre-K", "Kindergarten", "1", "2", "3", "4"] },
+  parent_names: { label: "Nombre de los padres" },
+  street: { label: "Calle" },
+  city: { label: "Ciudad" },
+  state: { label: "Estado" },
+  zip: { label: "Código postal" },
+  phone_home: { label: "Teléfono de casa" },
+  phone_emergency: { label: "Teléfono de emergencia" },
+  church: { label: "Iglesia" },
+  church_other: { label: "Nombre de la iglesia" },
+  school: { label: "Escuela" },
+  classes_invested: { label: "Marque la(s) clase(s) en la(s) que ha invertido este niño", options: ["Corderito", "Castorcito", "Abejita Industriosa", "Rayito de Sol", "Constructor", "Manos Ayudadoras"] },
+  child_signature: { label: "Firma del niño aventurero (escriba el nombre completo)", helpText: "Escribir el nombre es la firma. Un padre o tutor puede ayudar a un niño pequeño a escribirlo." },
+  child_signature_date: { label: "Fecha de la firma del niño" },
+  approval_agreement: { label: "He leído y acepto las declaraciones de aprobación y consentimiento anteriores." },
+  parent_signature: { label: "Firma del padre/tutor (escriba el nombre completo)", helpText: "Escribir su nombre aquí es su firma." },
+  parent_name: { label: "Imprima el nombre de los padres" },
+  cell_phone: { label: "Teléfono móvil" },
+  email: { label: "Dirección de correo electrónico" },
+  parent_signature_date: { label: "Fecha de la firma del padre/tutor" },
+};
+
+const spanishSectionTitles: Record<string, string> = {
+  sec_child: "Información del solicitante",
+  sec_statement: "Declaración del niño",
+  sec_approval: "Aprobación/Consentimiento de los padres/tutores",
+};
+
+const adventurerApplicationEs: ClubFormTemplateSeed = {
+  ...adventurerApplication,
+  key: "adventurer_membership_application_es",
+  name: "Adventurer Club Membership Application (Español)",
+  description: "Spanish version of the Adventurer Club Membership Application. For Adventurer clubs only. The Spanish text needs a fluent reader's check before use.",
+  sortOrder: 111,
+  sectionNotes: {
+    sec_child: [
+      "Voto: Porque Jesús me ama, siempre haré lo mejor.",
+      "Ley: Jesús puede ayudarme a: Ser obediente, ser puro, ser leal, ser bondadoso, ser respetuoso, ser atento, ser útil, ser alegre, ser considerado, ser reverente.",
+    ],
+    sec_statement: [
+      "Yo quiero unirme al Club de Aventureros indicado arriba. Asistiré a las reuniones, actividades, excursiones y otras actividades del club. Llevaré con orgullo el uniforme de Aventurero y obedeceré las normas del club. Seré alegre, servicial, honesto, amable y cortés.",
+    ],
+    sec_approval: [
+      "Como padre/tutor, entendemos que el Club de Aventureros es un programa activo que incluye muchas oportunidades de servicio, la aventura, la diversión, y el aprendizaje. Apoyaré al programa haciendo lo siguiente",
+      "1. Animando a mi Aventurero a tomar parte activa en todas las funciones y reuniones del club.",
+      "2. Asistiendo a los eventos para apoyar a mi Aventurero.",
+      "3. Ayudando a los líderes del club sirviendo como un ayudante cuando sea necesario.",
+      "4. No presentando cargos legales ante cualquier miembro individual del personal del club en evento de una lesión accidental.",
+      "5. Dando permiso al Aventurero mencionado arriba para asistir a las actividades del club.",
+    ],
+  },
+  definition: {
+    title: "Club de Aventureros: Formulario de inscripción",
+    description: "Formulario de inscripción de un niño en un Club de Aventureros de la {organizationName}. El padre o tutor aprueba y firma.",
+    confirmationMessage: "Gracias por completar el formulario. Su respuesta ha sido registrada.",
+    sections: adventurerApplication.definition.sections.map((english) => ({
+      ...english,
+      title: spanishSectionTitles[english.id]!,
+      fields: english.fields.map((item) => ({ ...item, ...spanishAnswers[item.key] })),
+    })),
+  },
+};
+
 export const clubFormTemplateSeeds: readonly ClubFormTemplateSeed[] = [
   membershipApplication,
   staffForm,
@@ -747,6 +819,7 @@ export const clubFormTemplateSeeds: readonly ClubFormTemplateSeed[] = [
   canCollecting,
   photoRelease,
   adventurerApplication,
+  adventurerApplicationEs,
 ];
 
 /** The staff note on a form limited to Adventurer clubs. */

@@ -25,6 +25,9 @@ export const ADVENTURER_PARENT_GUARDIAN_NAME_LABEL = "Parent/Guardian Name";
 export const ADVENTURER_PARENT_GUARDIAN_SIGNATURE_LABEL = "Parent/Guardian Signature";
 export const ADVENTURER_CHILD_PARENT_ACTIVITY_LABEL = "Held a Child/Parent activity?";
 
+/** The conference's own Spanish wording of the purpose statement (obvious typos fixed). */
+export const ADVENTURER_PURPOSE_STATEMENT_ES = "El propósito de tener un Programa de Aventureros es proporcionar oportunidades para que los padres y los niños trabajen juntos con el propósito de unir, nutrir y fortalecer la unidad familiar para el bien de sus hijos. El programa está diseñado para niños en edad preescolar hasta el cuarto grado junto con sus padres. Nosotros, los abajo firmantes, hemos leído, entendido y estamos totalmente de acuerdo con el propósito de Aventurarse y estamos de acuerdo en apoyar este programa a través de aquellos medios con los que el Señor ha bendecido a esta iglesia, incluyendo las finanzas, el personal voluntario, la obtención de un lugar para reunirse, el transporte en las salidas, y otras necesidades que puedan surgir en el cumplimiento de este ministerio y para ayudar y apoyar el trabajo del ministerio de Aventurarse en la conferencia.";
+
 export const VERBATIM_ALLOWED_TEXTS: readonly string[] = [
   ADVENTURER_PURPOSE_STATEMENT,
   ADVENTURER_ANNUAL_INTRO,
@@ -32,6 +35,7 @@ export const VERBATIM_ALLOWED_TEXTS: readonly string[] = [
   ADVENTURER_PARENT_GUARDIAN_NAME_LABEL,
   ADVENTURER_PARENT_GUARDIAN_SIGNATURE_LABEL,
   ADVENTURER_CHILD_PARENT_ACTIVITY_LABEL,
+  ADVENTURER_PURPOSE_STATEMENT_ES,
 ];
 
 function normalizeWhitespace(text: string) {
