@@ -13,7 +13,11 @@ import styles from "@/components/event-photo-moderation.module.css";
 /** The event photo part of the staff moderation area (#314): takedown requests, re-checks and new photos. */
 const PHOTOS_PER_PAGE = 24;
 
-export function EventPhotoModeration({ queue }: { queue: StaffEventPhotoQueue }) {
+export function EventPhotoModeration({ queue, archived = false }: {
+  queue: StaffEventPhotoQueue;
+  /** The event is archived (#159): photos can be taken down or rejected, not approved or kept against a request. */
+  archived?: boolean;
+}) {
   const [page, setPage] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -46,7 +50,8 @@ export function EventPhotoModeration({ queue }: { queue: StaffEventPhotoQueue })
 
   function card(photo: StaffEventPhoto, kind: "takedown" | "recheck" | "pending" | "approved") {
     const showsChildren = photo.childrenShown !== "NONE";
-    const needsDecision = kind === "pending" || kind === "recheck" || (kind === "takedown" && (photo.status === "PENDING" || photo.needsRecheck));
+    const needsDecision = !archived
+      && (kind === "pending" || kind === "recheck" || (kind === "takedown" && (photo.status === "PENDING" || photo.needsRecheck)));
     const src = `${base}/${encodeURIComponent(photo.id)}/file`;
     return (
       <li className={styles.card} key={`${kind}:${photo.id}`}>
@@ -63,11 +68,13 @@ export function EventPhotoModeration({ queue }: { queue: StaffEventPhotoQueue })
             <p><strong>Removal request: {eventPhotoTakedownLabels[takedown.reason]}</strong></p>
             <p>From {takedown.reporterName} {takedown.reporterEmail}</p>
             {takedown.detail && <p>{takedown.detail}</p>}
-            <div className={styles.actions}>
-              <button className="secondary-button" disabled={busy} onClick={() => void act({ action: "DISMISS_TAKEDOWN", takedownId: takedown.id })} type="button">
-                Keep photo, close request
-              </button>
-            </div>
+            {!archived && (
+              <div className={styles.actions}>
+                <button className="secondary-button" disabled={busy} onClick={() => void act({ action: "DISMISS_TAKEDOWN", takedownId: takedown.id })} type="button">
+                  Keep photo, close request
+                </button>
+              </div>
+            )}
           </div>
         ))}
         {needsDecision && showsChildren && (
@@ -121,6 +128,7 @@ export function EventPhotoModeration({ queue }: { queue: StaffEventPhotoQueue })
             Only people registered for this event see approved photos. If a child is shown and you are not sure every child
             has permission, do not approve it. Do not approve a photo that shows a child when the uploader says none are shown.
           </p>
+          {archived && <p>This event is archived, so photos can be removed or not approved, but not approved or kept against a removal request.</p>}
         </div>
       </div>
       <details className={styles.children}>

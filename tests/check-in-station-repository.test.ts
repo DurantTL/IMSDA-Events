@@ -203,6 +203,7 @@ describe("start, stop, revoke and list (#892)", () => {
     const resolved = {
       station: { id: "station_1", eventId: "event_1", label: "Front desk tablet", expiresAt: endsAt },
       eventName: "Synthetic Camp Meeting",
+      eventReadOnly: false,
       starter: { id: "user_1", displayName: "Casey Staff" },
       permissions: ["MANAGE_CHECK_IN" as const],
       capabilities: { canCheckIn: true, canRecordPayments: false },

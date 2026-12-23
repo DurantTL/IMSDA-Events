@@ -253,6 +253,6 @@ describe("staff routes", () => {
 
   it("still shows a saved link on an archived event, but changes nothing there", () => {
     expect(archivedWriteTarget("POST", "/api/events/e1/online-sessions/s1/link")).toBeNull();
-    expect(archivedWriteTarget("POST", "/api/events/e1/online-sessions")).toEqual({ eventId: "e1" });
+    expect(archivedWriteTarget("POST", "/api/events/e1/online-sessions")).toEqual({ kind: "event", eventId: "e1" });
   });
 });

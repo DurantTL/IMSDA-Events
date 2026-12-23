@@ -8,6 +8,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { formatInTimeZone } from "@/modules/calendar/conference-format";
 import { wallTimeToInstant, zoneOffsetMs } from "@/modules/communications/scheduled-email-domain";
 import { findAdultSelvesAtEvent } from "@/modules/event-adults/repository";
+import { EVENT_ARCHIVED_SELF_SERVICE_MESSAGE, isArchivedReadOnly } from "@/modules/events/archived-read-only";
 import {
   meetingRequestSchema, meetingResponseSchema, NETWORKING_MODULE_KEY, NOT_ELIGIBLE_MESSAGE, PENDING_REQUESTS_MAX, PEOPLE_PAGE_SIZE,
   PERSON_GONE_MESSAGE, profileInputSchema, REQUESTS_PER_PERSON_MAX, safetySchema, searchWords, TIME_TAKEN_MESSAGE,
@@ -33,7 +34,7 @@ const profileSelect = { id: true, attendeeAccountId: true, displayName: true, he
 type ProfileRow = { id: string; attendeeAccountId: string; displayName: string; headline: string; interests: string; church: string };
 
 const liveRegistration = ["SUBMITTED", "CONFIRMED", "WAITLISTED"] as ("SUBMITTED" | "CONFIRMED" | "WAITLISTED")[];
-const eventSelect = { id: true, name: true, startsAt: true, endsAt: true, timezone: true } as const;
+const eventSelect = { id: true, name: true, startsAt: true, endsAt: true, timezone: true, archivedAt: true, isBillingContainer: true } as const;
 /** A profile someone is taking part with: not left, not removed. */
 const active = { removedAt: null, withdrawnAt: null } as const;
 
@@ -42,10 +43,14 @@ async function moduleEvent(client: Client, eventId: string) {
   const event = await client.event.findFirst({ where: { id: eventId, ...moduleOn }, select: { ...eventSelect, ...eventEndSelect } });
   return event && { ...event, endsAt: effectiveEventEnd(event) };
 }
-/** The same, and the event hasn't ended: networking closes when it does. */
-async function liveEvent(client: Client, eventId: string, now = new Date()) {
+/**
+ * For a change that needs a live event: networking closes when it ends, and an archived one is view-only (#159) and says so.
+ */
+async function openEventForChange(client: Client, eventId: string) {
   const event = await moduleEvent(client, eventId);
-  return event && event.endsAt >= now ? event : null;
+  if (isArchivedReadOnly(event)) throw new NetworkingError("UNAVAILABLE", EVENT_ARCHIVED_SELF_SERVICE_MESSAGE);
+  if (!event || event.endsAt < new Date()) throw new NetworkingError("UNAVAILABLE", UNAVAILABLE_MESSAGE);
+  return event;
 }
 
 /** Whether staff removed this account, or any account of the same person, from the event's networking. */
@@ -94,8 +99,7 @@ async function adultSelf(client: Client, account: Account, eventId: string) {
 
 /** Module on, adult registered here, opted in and not removed: what every networking action needs. */
 async function requireParticipant(client: Client, account: Account, eventId: string) {
-  const event = await liveEvent(client, eventId);
-  if (!event) throw new NetworkingError("UNAVAILABLE", UNAVAILABLE_MESSAGE);
+  const event = await openEventForChange(client, eventId);
   const self = await adultSelf(client, account, eventId);
   if (!self) throw new NetworkingError("NOT_ELIGIBLE", NOT_ELIGIBLE_MESSAGE);
   const profile = await client.networkingProfile.findFirst({ where: { eventId, attendeeAccountId: account.id, ...active }, select: profileSelect });
@@ -108,7 +112,7 @@ export async function saveProfile(account: Account, raw: unknown) {
   const values = { displayName, headline, interests, church };
   await getPrisma().$transaction(async (tx) => {
     await lockAccounts(tx, [account.id]);
-    if (!await liveEvent(tx, eventId)) throw new NetworkingError("UNAVAILABLE", UNAVAILABLE_MESSAGE);
+    await openEventForChange(tx, eventId);
     const self = await adultSelf(tx, account, eventId);
     if (!self) throw new NetworkingError("NOT_ELIGIBLE", NOT_ELIGIBLE_MESSAGE);
     if (await removedHere(tx, eventId, account.id, self.personIds)) throw new NetworkingError("NOT_ELIGIBLE", "The event team removed this profile from networking. Ask them if you think that is a mistake.");
@@ -359,7 +363,7 @@ export async function loadNetworking(account: Account, eventId: string, query: {
     client.event.findUnique({ where: { id: eventId }, select: { name: true } }),
     client.networkingProfile.findFirst({ where: { eventId, attendeeAccountId: account.id }, select: { ...profileSelect, removedAt: true, withdrawnAt: true } }),
   ]);
-  const event = on && on.endsAt >= new Date() ? on : null;
+  const event = on && on.endsAt >= new Date() && !isArchivedReadOnly(on) ? on : null;
   const self = event ? await adultSelf(client, account, eventId) : null;
   const joined = Boolean(own && !own.removedAt && !own.withdrawnAt);
   // Past meetings are for reporting, which needs the module on and someone who once joined.
@@ -423,7 +427,7 @@ export async function listNetworkingEvents(account: Account, now = new Date()): 
       where: { attendeeAccountId: account.id },
       select: { eventId: true, removedAt: true, withdrawnAt: true, event: { select: { name: true, modules: { where: { moduleKey: NETWORKING_MODULE_KEY }, select: { id: true } } } } },
     }),
-    client.event.findMany({ where: { ...moduleOn, ...mayStillBeOpen(now) }, orderBy: [{ startsAt: "asc" }, { id: "asc" }], select: { id: true, name: true, ...eventEndSelect } }),
+    client.event.findMany({ where: { ...moduleOn, ...mayStillBeOpen(now), archivedAt: null }, orderBy: [{ startsAt: "asc" }, { id: "asc" }], select: { id: true, name: true, ...eventEndSelect } }),
   ]);
   const events = new Map<string, NetworkingListing>();
   for (const event of joinable.filter((candidate) => effectiveEventEnd(candidate) >= now)) {
@@ -460,7 +464,7 @@ export async function hasNetworkingTab(account: Account, now = new Date()) {
     ? { id: { in: [...(await loadPersonTrees(client, [link.personId])).get(link.personId)!] } }
     : { normalizedEmail: account.verifiedEmail.trim().toLowerCase() };
   const attendees = await client.registrationAttendee.findMany({
-    where: { person, registration: { status: { in: liveRegistration } }, event: { ...moduleOn, ...mayStillBeOpen(now) } },
+    where: { person, registration: { status: { in: liveRegistration } }, event: { ...moduleOn, ...mayStillBeOpen(now), archivedAt: null } },
     select: { event: { select: eventEndSelect } },
   });
   return attendees.some(({ event }) => effectiveEventEnd(event) >= now);
@@ -472,7 +476,7 @@ export async function hasNetworkingTab(account: Account, now = new Date()) {
  */
 export async function hubNetworking(account: Account, eventSlug: string, now = new Date()) {
   const client = getPrisma();
-  const event = await client.event.findFirst({ where: { slug: eventSlug, ...moduleOn }, select: { id: true, ...eventEndSelect } });
+  const event = await client.event.findFirst({ where: { slug: eventSlug, ...moduleOn, archivedAt: null }, select: { id: true, ...eventEndSelect } });
   if (!event || effectiveEventEnd(event) < now) return null;
   const self = await adultSelf(client, account, event.id);
   if (!self || await removedHere(client, event.id, account.id, self.personIds)) return null;

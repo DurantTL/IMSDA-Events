@@ -123,3 +123,4 @@
 .cisStatusConflict { border: 1px solid var(--coral); background: var(--coral-soft); color: var(--coral); }
 .cisAttention { border: 2px solid var(--coral); }
 .cisQueuedRow { border-style: dashed; }
+.cisArchivedNotice { margin: 0; border: 2px solid var(--coral); border-radius: var(--radius-card); background: var(--coral-soft); color: var(--ink); padding: 12px 16px; font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; }

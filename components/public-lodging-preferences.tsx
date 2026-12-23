@@ -103,7 +103,7 @@ export function PublicLodgingPreferences({ token, initialView }: { token: string
         <h2 id="public_manage_lodging_title">Lodging</h2>
         <p>
           Tell us what you would like. This is a request, not a reservation: the event team assigns rooms and sites later.
-          {view.canEdit ? ` You can change it through ${view.deadline}.` : view.closedReason === "DEADLINE_PASSED" ? ` Changes closed after ${view.deadline}. Contact the event team to change it.` : view.closedReason === "VERIFICATION_REQUIRED" ? " This event verifies every change. To change this, contact the event team." : ""}
+          {view.canEdit ? ` You can change it through ${view.deadline}.` : view.closedReason === "DEADLINE_PASSED" ? ` Changes closed after ${view.deadline}. Contact the event team to change it.` : view.closedReason === "VERIFICATION_REQUIRED" ? " This event verifies every change. To change this, contact the event team." : view.closedReason === "ARCHIVED" ? " This event is archived, so this can't be changed." : ""}
           {view.changeRequested ? " A change you asked for is waiting for the event team." : ""}
         </p>
       </div>
@@ -208,7 +208,7 @@ function Roommates({ view, base, run, disabled, onDirtyChange }: {
   return (
     <div>
       <h3>Rooming with someone</h3>
-      <p>Ask to room with another registration using their name and confirmation code. It counts as a match only when they ask for you too, or the event team approves it. We never show anyone else&apos;s contact details.</p>
+      {view.closedReason === "ARCHIVED" ? (view.roommates.length === 0 ? <p>No rooming requests were made.</p> : null) : <p>Ask to room with another registration using their name and confirmation code. It counts as a match only when they ask for you too, or the event team approves it. We never show anyone else&apos;s contact details.</p>}
       {view.roommates.length > 0 ? <ul>{view.roommates.map((row) => <li key={row.id}>
         {row.who}: {row.status === "MATCHED" ? "matched" : row.status === "WAITING" ? "waiting for them to ask for you too" : "not matched"}{" "}
         {view.canEdit ? <button type="button" disabled={disabled} onClick={() => void run(() => send(`${base}/roommates`, "POST", { action: "withdraw", requestId: row.id }), "Request withdrawn.")}>Withdraw</button> : null}

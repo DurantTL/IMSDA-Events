@@ -607,6 +607,14 @@ export async function requireClubEvent(eventId: string): Promise<ClubEvent> {
 }
 
 /**
+ * The same event for a view that only reads, so an archived one still loads (#159). Never use it to change anything.
+ */
+export async function findClubEventForView(eventId: string): Promise<ClubEvent | null> {
+  const { isPublished, audience, billingMode } = CLUB_EVENT_GATE;
+  return getPrisma().event.findFirst({ where: { id: eventId, isPublished, audience, billingMode }, select: clubEventSelect });
+}
+
+/**
  * The club event for one club (#835). A visiting guest club (`guestEventId` set) may use only its own event; any other
  * event reads as not found, exactly as a missing one does. A conference club (no `guestEventId`) is unchanged.
  */
