@@ -38,6 +38,7 @@ export type ChurchClubSummaryInput = {
     id: string;
     name: string;
     joinedOn?: string | null;
+    replacedFrom?: string | null;
     leaders: ReadonlyArray<{ displayName: string; role: string }>;
     members: number;
     adultsAndStaff: number;
@@ -66,7 +67,7 @@ export function shapeChurchClubSummary(input: ChurchClubSummaryInput, clubYear: 
     .map((club): ChurchClubRow => {
       const byMonth = new Map(club.reports.map((report) => [report.reportMonth, report]));
       const months = clubYearMonths(clubYear).map((month) => {
-        const cell = monthCell(month, byMonth.get(month), now, club.joinedOn ?? null);
+        const cell = monthCell(month, byMonth.get(month), now, club.joinedOn ?? null, club.replacedFrom ?? null);
         return { month, label: reportMonthLabel(month), status: cell.status } satisfies ChurchClubMonth;
       });
       // A club with several registrations for one event (teams) lists the event once.
@@ -98,4 +99,5 @@ export const churchClubMonthWords: Record<MonthStatus, string> = {
   MISSING: "Missing",
   DUE: "Due",
   FUTURE: "Not yet due",
+  ADVENTURER: "Adventurer report",
 };

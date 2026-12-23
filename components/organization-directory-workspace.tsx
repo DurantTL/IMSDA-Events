@@ -574,6 +574,7 @@ export function OrganizationDirectoryWorkspace({
                           <li>{editor.check.removes.rosterMembers} roster {editor.check.removes.rosterMembers === 1 ? "entry" : "entries"}, with their birth dates</li>
                           <li>{editor.check.removes.clubRoles} club admin {editor.check.removes.clubRoles === 1 ? "role" : "roles"} and {editor.check.removes.invites} {editor.check.removes.invites === 1 ? "invite" : "invites"}</li>
                           <li>{editor.check.removes.monthlyReports} {editor.check.removes.monthlyReports === 1 ? "Monthly Record" : "Monthly Records"} and the club profile</li>
+                          {(editor.check.removes.adventurerReports ?? 0) > 0 && <li>{editor.check.removes.adventurerReports} Adventurer monthly {editor.check.removes.adventurerReports === 1 ? "report" : "reports"}</li>}
                           {editor.check.removes.documents > 0 && <li>{editor.check.removes.documents} uploaded club {editor.check.removes.documents === 1 ? "document" : "documents"}, and the stored {editor.check.removes.documents === 1 ? "file" : "files"}</li>}
                         </>
                       )}

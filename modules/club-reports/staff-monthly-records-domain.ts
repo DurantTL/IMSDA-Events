@@ -18,8 +18,8 @@ import { firstParam } from "@/lib/search-params";
 export const STAFF_RECORDS_ROW_LIMIT = 10;
 
 /** The visible state of one club's record for the month, in the order the table sorts them. */
-export type StaffRecordKind = "MISSING" | "DRAFT" | "DUE" | "TO_REVIEW" | "REVIEWED" | "NOT_YET_DUE";
-const kindOrder: StaffRecordKind[] = ["MISSING", "DRAFT", "DUE", "TO_REVIEW", "REVIEWED", "NOT_YET_DUE"];
+export type StaffRecordKind = "MISSING" | "DRAFT" | "DUE" | "TO_REVIEW" | "REVIEWED" | "NOT_YET_DUE" | "ADVENTURER";
+const kindOrder: StaffRecordKind[] = ["MISSING", "DRAFT", "DUE", "TO_REVIEW", "REVIEWED", "NOT_YET_DUE", "ADVENTURER"];
 
 export const staffRecordKindDisplay: Record<StaffRecordKind, { icon: string; word: string }> = {
   MISSING: { icon: "✕", word: "Missing" },
@@ -28,6 +28,7 @@ export const staffRecordKindDisplay: Record<StaffRecordKind, { icon: string; wor
   TO_REVIEW: { icon: "●", word: "To review" },
   REVIEWED: { icon: "✓", word: "Reviewed" },
   NOT_YET_DUE: { icon: "○", word: "Not yet due" },
+  ADVENTURER: { icon: "○", word: "Adventurer report" },
 };
 
 /** Shared `.status-chip` tone for each record state (#1351). */
@@ -38,6 +39,7 @@ export const staffRecordKindTone: Record<StaffRecordKind, "green" | "gold" | "pu
   TO_REVIEW: "purple",
   REVIEWED: "green",
   NOT_YET_DUE: "neutral",
+  ADVENTURER: "neutral",
 };
 
 export type StaffRecordAction = "Review" | "Open" | "Club";
@@ -67,6 +69,7 @@ export function staffRecordKind(status: MonthStatus, reviewed?: boolean): StaffR
     case "DRAFT": return "DRAFT";
     case "MISSING": return "MISSING";
     case "DUE": return "DUE";
+    case "ADVENTURER": return "ADVENTURER";
     default: return "NOT_YET_DUE";
   }
 }
@@ -76,7 +79,7 @@ export function buildStaffRecordRows(clubs: readonly AreaClubSummary[], month: s
     const cell = club.months.find((entry) => entry.month === month) ?? { month, status: "FUTURE" as MonthStatus, points: null };
     const kind = staffRecordKind(cell.status, cell.reviewed);
     // Same rule as the directory: not submitted or submitted and not reviewed, never a month not yet due.
-    const state = cell.status === "FUTURE" ? null : recordState(cell);
+    const state = cell.status === "FUTURE" || cell.status === "ADVENTURER" ? null : recordState(cell);
     return {
       id: club.id, name: club.name, church: club.church, kind, late: cell.status === "LATE", points: cell.points,
       needsAttention: state === "NOT_SUBMITTED" || state === "SUBMITTED",

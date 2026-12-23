@@ -94,7 +94,7 @@ export type CoordinatorMonthRow = {
   year: Array<{ month: string; state: RecordState }>;
 };
 
-const stateOrder: Record<RecordState, number> = { NOT_SUBMITTED: 0, NOT_DUE: 1, SUBMITTED: 2 };
+const stateOrder: Record<RecordState, number> = { NOT_SUBMITTED: 0, NOT_DUE: 1, SUBMITTED: 2, ADVENTURER: 3 };
 
 /** One row per club for the month: Not submitted, then Not due yet, then Submitted; ties keep the club list's order. */
 export function coordinatorMonthRows(clubs: readonly AreaClubSummary[], month: string, now: Date): CoordinatorMonthRow[] {
@@ -117,7 +117,7 @@ export function coordinatorMonthRows(clubs: readonly AreaClubSummary[], month: s
 export function coordinatorMonthSummary(clubs: readonly AreaClubSummary[], month: string, now: Date) {
   const statuses = clubs.map((club) => clubRecordStatus(club, month, now));
   return {
-    clubs: clubs.length,
+    clubs: statuses.filter((status) => status.state !== "ADVENTURER").length,
     submitted: statuses.filter((status) => status.state === "SUBMITTED").length,
     late: statuses.filter((status) => status.state === "SUBMITTED" && status.detail === "late").length,
     notSubmitted: statuses.filter((status) => status.state === "NOT_SUBMITTED").length,

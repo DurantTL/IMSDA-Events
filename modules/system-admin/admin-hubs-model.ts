@@ -138,6 +138,7 @@ const clubCards = {
     },
   },
   records: { href: clubsAdminRecordsHref, gate: hubGates.clubs, metrics: ["lateRecords"], status: lateStatus },
+  adventurerReports: { href: "/admin/clubs/adventurer-reports", description: "Turn the Adventurer clubs' own monthly report on or off, and read submitted reports.", gate: hubGates.clubs },
   applications: { href: "/admin/clubs/applications", gate: hubGates.clubs, metrics: ["applicationsWaiting"], status: (read) => waiting(read("applicationsWaiting")!, "waiting", "None waiting") },
   transfers: { href: "/admin/clubs/transfers", gate: hubGates.clubs, metrics: ["openTransfers"], status: (read) => waiting(read("openTransfers")!, "open", "None open") },
   sterling: { href: "/admin/organizations/background-checks", gate: hubGates.system },
@@ -222,7 +223,7 @@ const hubDefs: Record<HubKey, HubDef> = {
     groups: [
       // The Youth directory (#1685) is for system administrators and Youth Admins; a Clubs Administrator without that grant never sees the card.
       { title: "Directory", cards: [clubCards.clubsAndChurches, clubCards.summary, clubCards.leaders, { href: "/admin/youth", gate: hubGates.system }] },
-      { title: "Records", cards: [clubCards.records] },
+      { title: "Records", cards: [clubCards.records, clubCards.adventurerReports] },
       { title: "Changes", cards: [clubCards.applications, clubCards.transfers] },
     ],
   },
@@ -240,6 +241,7 @@ const hubDefs: Record<HubKey, HubDef> = {
           clubCards.records,
           { href: "/admin/clubs/reports/year-end", description: "Each club's end-of-year report for the club year.", gate: hubGates.clubs },
           { href: "/admin/clubs/summary?view=points#points", description: "Club points for the year, club by club.", gate: hubGates.clubs },
+          clubCards.adventurerReports,
         ],
       },
       {

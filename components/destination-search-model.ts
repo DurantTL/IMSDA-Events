@@ -106,6 +106,7 @@ const destinationKeywords: Record<string, readonly string[]> = {
   "/admin/clubs": ["clubs dashboard", "what is waiting", "club year"],
   "/admin/clubs/reports": ["review monthly records", "records to review", "review records", "club reports"],
   [clubsAdminRecordsHref]: ["monthly record", "monthly records", "monthly report", "monthly reports", "club reports", "records"],
+  "/admin/clubs/adventurer-reports": ["adventurer report", "adventurers monthly", "adventurer club report"],
   "/admin/clubs/reports/year-end": ["year end", "pathfinder year", "annual report"],
   "/admin/clubs/leaders": ["club invites", "invite club", "club invitation", "director invite", "waiting invites"],
   "/admin/clubs/import": ["upload clubs", "csv", "bulk clubs"],

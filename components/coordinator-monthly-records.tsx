@@ -37,6 +37,7 @@ const stateWords: Record<RecordState, { icon: string; word: string }> = {
   SUBMITTED: { icon: "✓", word: "Submitted" },
   NOT_SUBMITTED: { icon: "✕", word: "Not submitted" },
   NOT_DUE: { icon: "○", word: "Not due yet" },
+  ADVENTURER: { icon: "○", word: "Adventurer report" },
 };
 
 type ViewProps = { clubYear: string; month: string; query: string };
@@ -75,7 +76,9 @@ export function CoordinatorMonthPicker({ clubYear, month, query, clubs, now }: V
             >
               <span aria-hidden="true" className={styles.monthName}>{shortMonth(total.month)}</span>
               <span className="sr-only">{reportMonthLabel(total.month)}</span>
-              <small><span aria-hidden="true">{total.submitted}/{total.clubs}</span><span className="sr-only">, {total.submitted} of {total.clubs} submitted</span></small>
+              {total.clubs === 0 && clubs.length > 0
+                ? <small><span aria-hidden="true">—</span><span className="sr-only">, Adventurer report</span></small>
+                : <small><span aria-hidden="true">{total.submitted}/{total.clubs}</span><span className="sr-only">, {total.submitted} of {total.clubs} submitted</span></small>}
             </Link>
           </li>
         ))}

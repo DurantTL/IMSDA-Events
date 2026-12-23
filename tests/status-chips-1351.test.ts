@@ -7,7 +7,7 @@ const read = (path: string) => readFileSync(path, "utf8");
 
 describe("status chips and badges use the shared classes (#1351)", () => {
   it("maps record and rule states to the approved tones", () => {
-    expect(staffRecordKindTone).toEqual({ MISSING: "coral", DRAFT: "gold", DUE: "gold", TO_REVIEW: "purple", REVIEWED: "green", NOT_YET_DUE: "neutral" });
+    expect(staffRecordKindTone).toEqual({ MISSING: "coral", DRAFT: "gold", DUE: "gold", TO_REVIEW: "purple", REVIEWED: "green", NOT_YET_DUE: "neutral", ADVENTURER: "neutral" });
     expect(masterAwardStatusTone).toEqual({ DRAFT: "gold", ACTIVE: "green", INACTIVE: "neutral" });
   });
 

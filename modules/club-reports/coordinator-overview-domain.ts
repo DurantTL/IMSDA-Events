@@ -13,7 +13,7 @@ import { clubYearMonths, formatDueDate, reportDueDate, reportMonthLabel } from "
 /** The text every coordinator page uses for who-is-in-scope. It claims no ministry or area filter. */
 export const COORDINATOR_SCOPE_TEXT = "All active clubs available to this role";
 
-export type RecordState = "SUBMITTED" | "NOT_SUBMITTED" | "NOT_DUE";
+export type RecordState = "SUBMITTED" | "NOT_SUBMITTED" | "NOT_DUE" | "ADVENTURER";
 
 /** The calendar month before `now`'s, as "YYYY-MM". */
 function previousCalendarMonth(now: Date) {
@@ -53,6 +53,7 @@ export function clubRecordStatus(club: AreaClubSummary, month: string, now: Date
   const cell = club.months.find((entry) => entry.month === month);
   if (cell?.status === "SUBMITTED") return { state: "SUBMITTED", label: "Submitted", detail: null };
   if (cell?.status === "LATE") return { state: "SUBMITTED", label: "Submitted", detail: "late" };
+  if (cell?.status === "ADVENTURER") return { state: "ADVENTURER", label: "Adventurer report", detail: null };
   // A month still under way (or not begun) is not a follow-up item, whatever the club has started.
   if (!monthHasEnded(month, now) || cell?.status === "FUTURE") return { state: "NOT_DUE", label: "Not due yet", detail: null };
   if (cell?.status === "DRAFT") return { state: "NOT_SUBMITTED", label: "Not submitted", detail: "draft saved" };
@@ -69,7 +70,7 @@ export type CoordinatorOverview = {
   activeClubs: number;
   /** Clubs that submitted the month's record: the numerator of "3 of 6 October records". */
   submittedCount: number;
-  /** Every club in scope: the denominator. */
+  /** Every club in scope that owes a Monthly Record that month: the denominator. */
   recordDenominator: number;
   rosterMembers: number;
   /** True when the stated month has not ended: nothing is listed as follow-up yet. */
@@ -85,6 +86,8 @@ export function buildCoordinatorOverview(clubs: readonly AreaClubSummary[], club
   const statuses = clubs.map((club) => ({ club, status: clubRecordStatus(club, month, now) }));
   const submittedCount = statuses.filter((entry) => entry.status.state === "SUBMITTED").length;
   const monthNotDue = !monthHasEnded(month, now);
+  // Clubs on the Adventurer report that month owe no Monthly Record.
+  const recordDenominator = statuses.filter((entry) => entry.status.state !== "ADVENTURER").length;
   const monthName = new Date(`${month}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
   return {
     clubYear,
@@ -94,11 +97,12 @@ export function buildCoordinatorOverview(clubs: readonly AreaClubSummary[], club
     dueText: formatDueDate(reportDueDate(month)),
     activeClubs: clubs.length,
     submittedCount,
-    recordDenominator: clubs.length,
+    recordDenominator,
     rosterMembers: clubs.reduce((sum, club) => sum + club.rosterSize, 0),
     monthNotDue,
     followUp: statuses.filter((entry) => entry.status.state === "NOT_SUBMITTED").map((entry) => entry.club),
-    recordsText: monthNotDue && submittedCount === 0 ? "Not due yet" : `${submittedCount} of ${clubs.length} ${monthName} records`,
+    recordsText: clubs.length > 0 && recordDenominator === 0 ? "Adventurer report"
+      : monthNotDue && submittedCount === 0 ? "Not due yet" : `${submittedCount} of ${recordDenominator} ${monthName} records`,
   };
 }
 
@@ -123,7 +127,7 @@ export function coordinatorMonthlyTotals(clubs: readonly AreaClubSummary[], club
     return {
       month,
       label: reportMonthLabel(month),
-      clubs: clubs.length,
+      clubs: clubs.length - count("ADVENTURER"),
       submitted: count("SUBMITTED"),
       notSubmitted: count("NOT_SUBMITTED"),
       notDue: count("NOT_DUE"),

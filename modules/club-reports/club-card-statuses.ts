@@ -1,5 +1,6 @@
 import { getPrisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
+import { loadReplacedFrom } from "@/modules/adventurer-reports/coverage";
 import { rosterYearView } from "@/modules/club-rosters/domain";
 import { completedHonorsCount, clubRecordsCounts, type ClubCardCounts } from "@/modules/club-reports/club-card-status-domain";
 import { clubJoinSelect, clubJoinedOn } from "@/modules/club-reports/domain";
@@ -53,10 +54,11 @@ export async function loadClubCardStatuses(
     jobs.push(safe(async () => {
       const [reports, club] = await Promise.all([
         prisma.clubMonthlyReport.findMany({ where: { organizationId, clubYear }, select: { reportMonth: true, status: true, totalPoints: true, onTimePoints: true } }),
-        prisma.organization.findUnique({ where: { id: organizationId }, select: clubJoinSelect }),
+        prisma.organization.findUnique({ where: { id: organizationId }, select: { clubKind: true, ...clubJoinSelect } }),
       ]);
       if (!club) throw new Error("club not found");
-      return clubRecordsCounts({ clubYear, reports, joinedOn: clubJoinedOn(club), now });
+      const replacedFrom = (await loadReplacedFrom([{ id: organizationId, clubKind: club.clubKind }])).get(organizationId) ?? null;
+      return clubRecordsCounts({ clubYear, reports, joinedOn: clubJoinedOn(club), replacedFrom, now });
     }).then((value) => { counts.records = value; }));
   }
   await Promise.all(jobs);

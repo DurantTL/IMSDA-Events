@@ -1,5 +1,5 @@
 import { calendarDateIn } from "@/modules/calendar/domain";
-import { clubYearMonths, isLockedForClub, isOnTime, reportMonthBeforeJoined, reportMonthLabel } from "@/modules/club-reports/domain";
+import { clubYearMonths, isLockedForClub, isOnTime, monthNotDueForClub, reportMonthLabel } from "@/modules/club-reports/domain";
 
 /**
  * Club portal usage numbers (#1560, ADR 0021). Pure counting over timestamps the club portal already stores: nothing
@@ -29,7 +29,7 @@ export type ClubSignal = { clubId: string; module: ClubModuleKey; at: Date };
 export type ClubItemKind = "formSubmitted" | "madeFormReply" | "orderPlaced";
 export type ClubItem = { clubId: string; kind: ClubItemKind; at: Date };
 
-export type AnalyticsClub = { id: string; name: string; joinedOn: string | null };
+export type AnalyticsClub = { id: string; name: string; joinedOn: string | null; replacedFrom?: string | null };
 
 export const ACTIVE_WINDOW_DAYS = 90;
 export const MONTHS_SHOWN = 12;
@@ -163,6 +163,8 @@ export type RecordMonthRow = {
   /** Whole percent of submitted records that were on time, or null with none submitted. */
   onTimePercent: number | null;
   closed: boolean;
+  /** No record is owed because every club here files the Adventurer report that month. */
+  adventurer?: boolean;
 };
 
 /** Whether a submitted record was on time: from when it was first submitted, else from the on-time points it holds. */
@@ -177,7 +179,7 @@ export function recordsByMonth(clubYear: string, clubs: readonly AnalyticsClub[]
   return clubYearMonths(clubYear).filter((month) => month <= current).map((month) => {
     const forMonth = inYear.filter((record) => record.reportMonth === month);
     const filedBy = new Map(forMonth.map((record) => [record.clubId, record]));
-    const due = clubs.filter((club) => filedBy.has(club.id) || !(club.joinedOn && reportMonthBeforeJoined(month, club.joinedOn)));
+    const due = clubs.filter((club) => !monthNotDueForClub(month, club.joinedOn, filedBy.has(club.id), club.replacedFrom));
     const dueIds = new Set(due.map((club) => club.id));
     const submitted = forMonth.filter((record) => record.status === "SUBMITTED" && dueIds.has(record.clubId));
     const onTime = submitted.filter(recordOnTime).length;
@@ -194,6 +196,7 @@ export function recordsByMonth(clubYear: string, clubs: readonly AnalyticsClub[]
       notYetDue: closed ? null : unfiled,
       onTimePercent: submitted.length > 0 ? Math.round((onTime / submitted.length) * 100) : null,
       closed,
+      ...(due.length === 0 && clubs.length > 0 && clubs.every((club) => club.replacedFrom && month >= club.replacedFrom) ? { adventurer: true } : {}),
     };
   });
 }

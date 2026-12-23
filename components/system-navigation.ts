@@ -97,6 +97,7 @@ export const systemNavGroups: readonly SystemNavGroup[] = [
     items: [
       { href: "/admin/organizations", label: "Clubs and churches", description: "The directory of every club and church.", icon: Church },
       { href: clubsAdminRecordsHref, label: "Monthly Records", description: "Monthly Records, club by club and month by month.", icon: FileText, alsoActiveFor: ["/admin/clubs/reports"] },
+      { href: "/admin/clubs/adventurer-reports", label: "Adventurer monthly report", description: "Turn the Adventurer clubs' own monthly report on or off, and read submitted reports.", icon: FileText },
       { href: "/admin/clubs/summary", label: "Club summary", description: "How every club is doing at a glance.", icon: BarChart3 },
       { href: "/admin/clubs/applications", label: "New club applications", description: "Applications waiting for review.", icon: UserPlus },
       { href: "/admin/clubs/leaders", label: "Club leaders", description: "Every current Director, Deputy, Registrar and Reporter across clubs, and the invites still waiting.", icon: Users, alsoActiveFor: ["/admin/clubs/invites"] },
@@ -258,6 +259,8 @@ const systemTitleRules: readonly SystemTitleRule[] = [
   [/^\/admin\/clubs\/reports(\/|$)/, "Review monthly records"],
   [/^\/admin\/clubs\/records-export(\/|$)/, "Export Monthly Records and Points"],
   [/^\/admin\/clubs\/roster-export(\/|$)/, "Export rosters"],
+  [/^\/admin\/clubs\/adventurer-reports\/[^/]+\/[^/]+(\/|$)/, "Adventurer report"],
+  [/^\/admin\/clubs\/adventurer-reports(\/|$)/, "Adventurer monthly report"],
   [/^\/admin\/clubs\/summary(\/|$)/, "Club summary"],
   [/^\/admin\/clubs\/transfers(\/|$)/, "Club member transfers"],
   [/^\/admin\/clubs\/awards(\/|$)/, "Club awards"],

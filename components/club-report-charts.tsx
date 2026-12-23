@@ -103,7 +103,8 @@ export function recordsChartDescription(props: Pick<RecordsByMonthChartProps, "c
     const series = props.variant === "staff" ? staffSeries(total as MonthlyStatusTotals) : coordinatorSeries(total as CoordinatorMonthTotals);
     return `${shortMonth(total.month)}: ${series.map((entry) => `${number(entry.value)} ${entry.label.toLowerCase()}`).join(", ")}`;
   });
-  const clubs = props.totals[0]?.clubs ?? 0;
+  // A month leaves out clubs on the Adventurer report, so the first month may count fewer clubs than the year has.
+  const clubs = Math.max(0, ...props.totals.map((total) => total.clubs));
   return `Stacked column chart of monthly records for ${plural(clubs, "club", "clubs")}, club year ${props.clubYear}, September to August. ${parts.join(". ")}. The same numbers are in the table.`;
 }
 
@@ -349,6 +350,7 @@ function staffItem(cell: MonthCell): StripItem {
     case "DRAFT": return { month: cell.month, icon: "✎", word: "Draft", className: styles.stripDraft!, started: true };
     case "MISSING": return { month: cell.month, icon: "✕", word: "Missing", className: styles.seriesHatch!, started: true };
     case "DUE": return { month: cell.month, icon: "◷", word: "Due", className: styles.stripDue!, started: true };
+    case "ADVENTURER": return { month: cell.month, icon: "○", word: "Adventurer report", className: styles.seriesPale!, started: false };
     default: return { month: cell.month, icon: "○", word: "Not yet due", className: styles.seriesPale!, started: false };
   }
 }
@@ -357,6 +359,7 @@ const coordinatorWords: Record<RecordState, { icon: string; word: string; classN
   SUBMITTED: { icon: "✓", word: "Submitted", className: styles.seriesDark! },
   NOT_SUBMITTED: { icon: "✕", word: "Not submitted", className: styles.seriesHatch! },
   NOT_DUE: { icon: "○", word: "Not due yet", className: styles.seriesPale! },
+  ADVENTURER: { icon: "○", word: "Adventurer report", className: styles.seriesPale! },
 };
 
 export type YearStripProps = {
@@ -372,7 +375,7 @@ export type YearStripProps = {
 export function YearStrip(props: YearStripProps) {
   const items: StripItem[] = props.variant === "staff"
     ? props.cells.map(staffItem)
-    : props.states.map((entry) => ({ month: entry.month, ...coordinatorWords[entry.state], started: entry.state !== "NOT_DUE" }));
+    : props.states.map((entry) => ({ month: entry.month, ...coordinatorWords[entry.state], started: entry.state !== "NOT_DUE" && entry.state !== "ADVENTURER" }));
   const label = `${props.clubName ? `${props.clubName}, year` : "Year"} at a glance: ${items.map((item) => `${shortMonth(item.month)} ${item.word}`).join(", ")}.`;
   const squareClass = (item: StripItem) => `${styles.stripCell} ${item.className}${item.month === props.selectedMonth ? ` ${styles.stripSelected}` : ""}`;
   const { recordHref } = props;

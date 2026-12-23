@@ -69,7 +69,7 @@ export function ClubReportsConference({
     }
   }
 
-  const missingTotal = clubs.reduce((sum, club) => sum + months.filter((month) => !club.reports[month] && !monthNotDueForClub(month, club.joinedOn, false) && isLockedForClub(month, today)).length, 0);
+  const missingTotal = clubs.reduce((sum, club) => sum + months.filter((month) => !club.reports[month] && !monthNotDueForClub(month, club.joinedOn, club.draftMonths?.includes(month) ?? false, club.replacedFrom) && isLockedForClub(month, today)).length, 0);
 
   return (
     <section className="page-stack">
@@ -115,13 +115,14 @@ export function ClubReportsConference({
                   {months.map((month) => {
                     const report = club.reports[month];
                     // A month before a new club joined is shown like a future month: nothing is owed for it (#1410).
-                    const future = month > now.slice(0, 7) || monthNotDueForClub(month, club.joinedOn, false);
+                    const future = month > now.slice(0, 7) || monthNotDueForClub(month, club.joinedOn, club.draftMonths?.includes(month) ?? false, club.replacedFrom);
                     const href = viewOnlyReportHref
                       ? `${viewOnlyReportHref.base}/${encodeURIComponent(club.id)}/${month}${viewOnlyReportHref.query}`
                       : withRecordFrom(`/admin/clubs/reports/${encodeURIComponent(club.id)}/${month}`, from);
                     if (report) {
                       return <td key={month} {...cardCell(shortMonth(month))}><Link className={styles.cellLink} href={href}>{report.totalPoints}</Link>{!report.onTime && <small> late</small>}{report.reviewed && <small> reviewed</small>}</td>;
                     }
+                    if (club.replacedFrom && month >= club.replacedFrom && !monthNotDueForClub(month, club.joinedOn, false)) return <td key={month} {...cardCell(shortMonth(month))} className="club-reports-future">Adventurer report</td>;
                     if (future) return <td key={month} {...cardCell(shortMonth(month))} className="club-reports-future">—</td>;
                     if (viewOnly) {
                       return <td key={month} {...cardCell(shortMonth(month))} className={isLockedForClub(month, today) ? "club-reports-missing" : "club-reports-due"}>{isLockedForClub(month, today) ? "Missing" : "Due"}</td>;

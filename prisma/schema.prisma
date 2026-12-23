@@ -3827,6 +3827,7 @@ model Organization {
   newClubApplicationCreated   NewClubApplication?  @relation("NewClubApplicationCreatedClub")
   visitingClubRequestCreated  VisitingClubRequest? @relation("VisitingClubRequestCreatedClub")
   monthlyReports     ClubMonthlyReport[]
+  adventurerMonthlyReports AdventurerMonthlyReport[]
   yearEndReports     ClubYearEndReport[]
   meetingNotes       ClubMeetingNote[]
   yearStandings      ClubYearStanding[]
@@ -4243,6 +4244,43 @@ model ClubMonthlyReport {
   @@unique([organizationId, reportMonth])
   @@index([clubYear, reportMonth])
   @@index([clubYear, status])
+}
+
+/// The conference switch for the Adventurer clubs' own monthly report. At most one row; no row means off.
+model AdventurerMonthlyReportSetting {
+  id              String   @id @default("single")
+  enabled         Boolean  @default(false)
+  /// First month ("YYYY-MM") that Adventurer clubs report on the Adventurer report.
+  startMonth      String?
+  /// Day (1-28) of the following month a report is due; null means no due date. Only labels Due or Late.
+  dueDay          Int?
+  updatedByUserId String?
+  updatedAt       DateTime @updatedAt
+}
+
+/// One Adventurer club's monthly report. `definition` keeps the wording as it was answered.
+model AdventurerMonthlyReport {
+  id                   String           @id @default(cuid())
+  organizationId       String
+  clubYear             String
+  reportMonth          String
+  status               ClubReportStatus @default(DRAFT)
+  answers              Json
+  definition           Json
+  /// Typed in by the director; never added up.
+  totalPoints          Int?
+  firstSubmittedAt     DateTime?
+  submittedAt          DateTime?
+  submittedByAccountId String?
+  updatedByAccountId   String?
+  updatedByUserId      String?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, reportMonth])
+  @@index([status, reportMonth])
 }
 
 enum MonthlyRecordItemOutcome {

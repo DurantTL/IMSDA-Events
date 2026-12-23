@@ -11,7 +11,7 @@ import { registrationStatusWords } from "@/modules/registrations/status-words";
  * Sterling Volunteers shows counts, never names or notes (#479).
  */
 
-export type MonthStatus = "SUBMITTED" | "LATE" | "DRAFT" | "MISSING" | "DUE" | "FUTURE";
+export type MonthStatus = "SUBMITTED" | "LATE" | "DRAFT" | "MISSING" | "DUE" | "FUTURE" | "ADVENTURER";
 
 export const monthStatusLabels: Record<MonthStatus, string> = {
   SUBMITTED: "Submitted",
@@ -20,6 +20,7 @@ export const monthStatusLabels: Record<MonthStatus, string> = {
   MISSING: "Missing",
   DUE: "Due",
   FUTURE: "Not yet due",
+  ADVENTURER: "Adventurer report",
 };
 
 /** `reviewed` (#1246) is true only for a submitted record a Clubs Administrator has marked Reviewed. */
@@ -38,6 +39,8 @@ export type AreaSummaryInput = {
   registrationOnTime: boolean;
   /** The day the club joined, for a club made through a new-club application (#1410); null or absent keeps every month. */
   joinedOn?: string | null;
+  /** First month an Adventurer club reports on its own report instead; null or absent while that is off. */
+  replacedFrom?: string | null;
   backgroundChecks: { missing: number; notInCompliance: number; expiringSoon: number };
   reports: ReadonlyArray<{ reportMonth: string; status: "DRAFT" | "SUBMITTED"; totalPoints: number; onTimePoints: number; reviewedAt?: Date | null }>;
   /** Attendance points applied for events in this club year (#1677), with the event as the reason. Optional so older callers keep compiling. */
@@ -85,19 +88,23 @@ export function monthCell(
   report: AreaSummaryInput["reports"][number] | undefined,
   now: Date,
   joinedOn: string | null = null,
+  replacedFrom: string | null = null,
 ): MonthCell {
   if (report?.status === "SUBMITTED") {
     return { month, status: report.onTimePoints > 0 ? "SUBMITTED" : "LATE", points: report.totalPoints, reviewed: Boolean(report.reviewedAt) };
   }
   if (report?.status === "DRAFT") return { month, status: "DRAFT", points: null };
   // Before the club joined, with no report: nothing is owed, so it is "not yet due" like a future month (#1410).
-  if (month > calendarDateIn(now).slice(0, 7) || monthNotDueForClub(month, joinedOn, false)) return { month, status: "FUTURE", points: null };
+  if (monthNotDueForClub(month, joinedOn, false)) return { month, status: "FUTURE", points: null };
+  // The club reports this month on the Adventurer report instead, so it is neither due nor missing.
+  if (replacedFrom && month >= replacedFrom) return { month, status: "ADVENTURER", points: null };
+  if (month > calendarDateIn(now).slice(0, 7)) return { month, status: "FUTURE", points: null };
   return { month, status: isLockedForClub(month, now) ? "MISSING" : "DUE", points: null };
 }
 
 export function summarizeClub(input: AreaSummaryInput, clubYear: string, now: Date): AreaClubSummary {
   const byMonth = new Map(input.reports.map((report) => [report.reportMonth, report]));
-  const months = clubYearMonths(clubYear).map((month) => monthCell(month, byMonth.get(month), now, input.joinedOn ?? null));
+  const months = clubYearMonths(clubYear).map((month) => monthCell(month, byMonth.get(month), now, input.joinedOn ?? null, input.replacedFrom ?? null));
   const submittedReports = input.reports.filter((report) => report.status === "SUBMITTED");
   const submittedMonths = months.filter((cell) => cell.status === "SUBMITTED" || cell.status === "LATE");
   return {
@@ -159,7 +166,8 @@ export function monthlyStatusTotals(clubs: readonly AreaClubSummary[], clubYear:
     return {
       month,
       label: reportMonthLabel(month),
-      clubs: clubs.length,
+      // A club on the Adventurer report that month is not one of the clubs a Monthly Record is expected from.
+      clubs: clubs.length - count((cell) => cell.status === "ADVENTURER"),
       submitted,
       late: count((cell) => cell.status === "LATE"),
       reviewed,

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 
 const isConferenceClub = (org: Row | undefined, where?: Row) => Boolean(org) && org!.type === "CLUB" && (org!.guestEventId ?? null) === null && (!where || where.guestEventId === null);
 const client = {
+  adventurerMonthlyReportSetting: { findUnique: async () => null },
   clubRosterMember: {
     groupBy: async ({ where }: { where: Row }) => {
       if (db.fail) throw new Error("database is down");

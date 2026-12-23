@@ -71,7 +71,7 @@ export default async function ClubNumbersPage({ params, searchParams }: { params
             <ul aria-label="Club headline numbers" className={styles.tiles}>
               <li><strong>{model.lastActivityOn ? formatInConferenceTime(new Date(`${model.lastActivityOn}T12:00:00Z`), { month: "short", day: "numeric", year: "numeric" }) : "None"}</strong><span>{model.lastActivityOn ? "Latest activity" : "No activity in the last 12 months"}</span></li>
               <li><strong>{model.partsUsedLast90.length} of {CLUB_MODULES.length}</strong><span>Parts of the portal used in the last {ACTIVE_WINDOW_DAYS} days</span></li>
-              <li><strong>{model.recordsByMonth.filter((row) => row.closed && row.submitted > 0).length} of {model.recordsByMonth.filter((row) => row.closed).length}</strong><span>Monthly Records submitted for past months this year</span></li>
+              <li><strong>{model.recordsByMonth.filter((row) => row.closed && row.submitted > 0).length} of {model.recordsByMonth.filter((row) => row.closed && !row.adventurer).length}</strong><span>Monthly Records submitted for past months this year</span></li>
             </ul>
 
             <section aria-labelledby="club-numbers-records">
@@ -80,7 +80,7 @@ export default async function ClubNumbersPage({ params, searchParams }: { params
               <Table
                 caption={`Monthly Records by month, club year ${yearLabel(clubYear)}`}
                 head={["Month", "Status", "On time"]}
-                rows={model.recordsByMonth.map((row) => [row.label, row.due === 0 ? "Not due" : row.submitted > 0 ? "Submitted" : row.closed ? "Missing" : "Not yet due", row.submitted > 0 ? (row.onTime > 0 ? "Yes" : "Late") : row.closed && row.due > 0 ? "No" : "Not applicable"])}
+                rows={model.recordsByMonth.map((row) => [row.label, row.adventurer ? "Adventurer report" : row.due === 0 ? "Not due" : row.submitted > 0 ? "Submitted" : row.closed ? "Missing" : "Not yet due", row.submitted > 0 ? (row.onTime > 0 ? "Yes" : "Late") : row.closed && row.due > 0 ? "No" : "Not applicable"])}
               />
               <Table
                 caption="Monthly Records by club year (months already past their due date)"

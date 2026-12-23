@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
+import { loadReplacedFrom } from "@/modules/adventurer-reports/coverage";
 import { clubJoinSelect, clubJoinedOn } from "@/modules/club-reports/domain";
 import { normalizeClubKind } from "@/modules/organizations/club-kind";
 import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
@@ -46,7 +47,8 @@ async function loadYear(clubYear: string): Promise<YearInput> {
       select: { organizationId: true },
     }),
   ]);
-  const clubs: CommunityClub[] = organizations.map((club) => ({ id: club.id, kind: normalizeClubKind(club.clubKind), district: club.district, joinedOn: clubJoinedOn(club) }));
+  const replacedFrom = await loadReplacedFrom(organizations);
+  const clubs: CommunityClub[] = organizations.map((club) => ({ id: club.id, kind: normalizeClubKind(club.clubKind), district: club.district, joinedOn: clubJoinedOn(club), ...(replacedFrom.has(club.id) ? { replacedFrom: replacedFrom.get(club.id)! } : {}) }));
   return {
     clubYear,
     clubs,

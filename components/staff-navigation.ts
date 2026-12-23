@@ -397,6 +397,7 @@ export const clubsAdminGroups: readonly ClubsNavGroup[] = [
     items: [
       { href: clubsAdminRecordsHref, label: "Monthly Records", icon: FileText },
       { href: "/admin/clubs/reports/year-end", label: "Club Year-End Reports", icon: Trophy },
+      { href: "/admin/clubs/adventurer-reports", label: "Adventurer monthly report", icon: FileText },
       { href: "/admin/clubs/summary?view=points#points", label: "Points", icon: Star },
       { href: "/admin/clubs/records-export", label: "Export Monthly Records and Points", icon: Download },
       { href: "/admin/clubs/roster-export", label: "Export rosters", icon: Download },
