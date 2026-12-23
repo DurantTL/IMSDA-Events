@@ -46,6 +46,7 @@ import { TranslateHint } from "@/components/translate-hint";
 import { AutoEventHeader, AutoEventInfoCards } from "@/components/auto-event-info-cards";
 import { parseBlockData } from "@/modules/events/content-schemas";
 import { getServerEnv } from "@/lib/env";
+import { mainSiteHref } from "@/modules/events/event-site-links";
 import { directionsTargets } from "@/modules/events/directions";
 import { announcementBodyForDisplay } from "@/modules/communications/message-file-rules";
 import homeStyles from "@/components/public-home-page.module.css";
@@ -70,6 +71,8 @@ export function PublicEventLandingView({
   pageHref = (pageSlug) => eventWebsitePagePath(landing.event.slug, pageSlug),
   photoTakedownText = null,
   onlineSchedule = null,
+  canonicalUrl,
+  mainOrigin,
 }: {
   landing: PublicEventLanding;
   hubContent: HubContent;
@@ -87,12 +90,16 @@ export function PublicEventLandingView({
   photoTakedownText?: string | null;
   /** Online sessions (#86): format, titles and times only. Never a link, provider, fallback or recording. */
   onlineSchedule?: PublicOnlineSchedule | null;
+  /** The one address the event is shared by (#2330); unset, the main site's `/events/<slug>`. */
+  canonicalUrl?: string;
+  /** Set on the event website's own address (#2330): links to this site's other pages go there, and nothing is counted. */
+  mainOrigin?: string;
 }) {
   // Directions come from the typed place only (#1213). The share link is the canonical address built from the saved
   // slug, never the route param or the visitor's own URL, and only for an event others can open (#1214).
   const directions = directionsTargets({ location: landing.event.location, sites: landing.event.sites });
   const shareUrl = !preview && landing.event.isPublished && !landing.event.archivedAt
-    ? new URL(`/events/${encodeURIComponent(landing.event.slug)}`, getServerEnv().APP_BASE_URL).toString()
+    ? canonicalUrl ?? new URL(`/events/${encodeURIComponent(landing.event.slug)}`, getServerEnv().APP_BASE_URL).toString()
     : null;
   const whereProps = { directions, shareUrl, shareTitle: landing.event.name };
 
@@ -147,7 +154,7 @@ export function PublicEventLandingView({
         </Link>
       )}
       {lifecycle.action === "ADD_TO_CALENDAR" && (
-        <AddToCalendarLink href={`/events/${encodeURIComponent(landing.event.slug)}/event.ics`} label={lifecycle.ctaLabel} />
+        <AddToCalendarLink href={mainSiteHref(`/events/${encodeURIComponent(landing.event.slug)}/event.ics`, mainOrigin)} label={lifecycle.ctaLabel} />
       )}
     </section>
   );
@@ -276,9 +283,9 @@ export function PublicEventLandingView({
   const page = (
     <main className={`public-registration-page public-event-page ${homeStyles.page} ${styles.eventPage}${website ? ` ${styles.website}` : ""}`}>
       {website
-        ? <EventWebsiteHeader eventName={landing.event.name} logo={branding?.logo} menu={navigation.links} register={navigation.register} />
+        ? <EventWebsiteHeader eventName={landing.event.name} logo={branding?.logo} menu={navigation.links} register={navigation.register} mainOrigin={mainOrigin} />
         : <PublicSiteBar current="events" currentKind="location" />}
-      {!preview && <PublicMetricsBeacon hits={[{ metric: "EVENT_PAGE_VIEW", dimension: landing.event.slug }]} />}
+      {!preview && !mainOrigin && <PublicMetricsBeacon hits={[{ metric: "EVENT_PAGE_VIEW", dimension: landing.event.slug }]} />}
       <SiteNoticesView notices={activeNotices(hubContent, calendarDateIn(new Date()))} />
       <TranslateHint />
       {banner}
@@ -317,6 +324,7 @@ export function PublicEventLandingView({
       )}
 
       <ClubDirectorSignInNotice
+        mainOrigin={mainOrigin}
         event={{
           audience: landing.event.audience,
           slug: landing.event.slug,
@@ -406,7 +414,7 @@ export function PublicEventLandingView({
       {helpSection}
       {!website && <EventPageFooter hubContent={hubContent} />}
       </div>
-      {website && <EventWebsiteFooter event={landing.event} detailsUrl={landing.links.detailsUrl} links={navigation.links} register={navigation.register} contact={contact} hubContent={hubContent} />}
+      {website && <EventWebsiteFooter event={landing.event} detailsUrl={landing.links.detailsUrl} links={navigation.links} register={navigation.register} contact={contact} hubContent={hubContent} mainOrigin={mainOrigin} />}
     </main>
   );
   // With no look to apply (or no website) the scope adds nothing to the page.

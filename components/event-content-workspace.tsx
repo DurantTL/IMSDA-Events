@@ -296,7 +296,10 @@ export function EventContentWorkspace({
   websiteSaved = false,
   initialPages = [],
   page,
+  websiteAddressPanel = null,
 }: {
+  /** The event website's own address (#2330); only drawn while the server has a base domain set. */
+  websiteAddressPanel?: React.ReactNode;
   initialPages?: EventWebsitePageRecord[];
   /** Set when editing one extra page (#2312): the same section editor, saved to that page alone. */
   page?: EventWebsitePageRecord;
@@ -916,6 +919,7 @@ export function EventContentWorkspace({
             onDirtyChange={setWebsiteDirty}
             onSaved={(next) => setWebsiteEnabled(next.isEnabled)}
           />
+          {websiteAddressPanel}
           <EventWebsitePagesPanel
             eventId={eventId}
             eventSlug={eventSlug}

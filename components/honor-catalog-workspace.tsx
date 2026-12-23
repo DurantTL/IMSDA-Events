@@ -21,6 +21,7 @@ import { HonorCategoryLabel } from "@/components/honor-category-label";
 import { honorCategoryLabels } from "@/modules/honors/domain";
 import { searchHonors } from "@/modules/honors/honor-search";
 import { HonorLabels } from "@/components/honor-labels";
+import { HonorClassListReview } from "@/components/honor-class-list-review";
 import { filterByApproval, filterByPatch, stockedFirst, type ApprovalFilter, type PatchFilter } from "@/modules/honors/honor-labels";
 
 /** Sorts from the headers, in the address (#1458); the catalog stays in the order the server gave until a column is chosen. */
@@ -229,6 +230,7 @@ export function HonorCatalogWorkspace({ initialHonors, showEventLink = false }: 
           )}
           <span className={styles.toolbarTools}>{importDialog}{requirementsImportDialog}</span>
         </div>
+        <HonorClassListReview honors={honors} onChange={setHonors} />
         <section className="panel dense-rows">
           <div className="section-heading">
             <div>

@@ -5,6 +5,7 @@ import { redactTokenPath } from "@/lib/token-path";
 import { withNoStore } from "@/lib/live-list-response";
 import { classifyPausableArea } from "@/modules/system-admin/area-pause-model";
 import { archivedWriteTarget } from "@/modules/events/archived-read-only";
+import { refuseEventSiteApiRequest } from "@/modules/events/event-site-host";
 
 /**
  * One correlation ID per request, reachable from anywhere inside it.
@@ -76,6 +77,9 @@ export function withRequestContext<Arguments extends unknown[]>(
     };
 
     const response = await runWithRequestContext(context, async () => {
+      // An event website address answers only its event's public files (#2330).
+      const elsewhere = refuseEventSiteApiRequest(request);
+      if (elsewhere) return elsewhere;
       const path = rawPath(request.url);
       // A paused area refuses the change before the handler runs (#1518). Only a request that matches an area reads the switch.
       // Loaded on demand so every other route (and anything that imports this file) never pulls in the database client.
