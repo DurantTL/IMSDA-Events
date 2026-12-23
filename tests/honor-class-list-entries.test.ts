@@ -34,6 +34,20 @@ describe("class-list entries in the honor catalog", () => {
     ]);
   });
 
+  it("ignores accents, and reads Papier as Paper", () => {
+    const rows = suggestRealHonors([
+      honor("DECOUPAGE", "Découpage"),
+      honor("MACRAME", "Macramé"),
+      honor("MAORI-LORE", "Māori Lore"),
+      honor("PAPER-MACHE", "Paper Maché"),
+      honor("CH1DECOUPAGE", "Decoupage", listing),
+      honor("CH1MACRAME", "Macrame", listing),
+      honor("CH1MAORILORE", "Maori Lore", listing),
+      honor("CH1PAPIERMACHE", "Papier Mache 2", listing),
+    ]);
+    expect(rows.map((row) => row.suggestion?.code)).toEqual(["DECOUPAGE", "MACRAME", "MAORI-LORE", "PAPER-MACHE"]);
+  });
+
   it("the catalog import refuses a class listing and a second code for a name already there", () => {
     const rows = parseHonorCsv([
       "Code,Name,Description",

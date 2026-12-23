@@ -17,11 +17,17 @@ export function isClassListEntry(honor: { code: string; description: string }) {
   return looksLikeClassListing(honor.description) || /^CH[12][A-Z]+[0-9]?[A-Z]*$/.test(honor.code);
 }
 
-const key = (name: string) => normalizeHonorText(stripZeroWidth(name)).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** A name as a person would compare it: no accents or punctuation ("Decoupage" is "Découpage"), and "Papier" is "Paper". */
+export const honorNameKey = (name: string) => normalizeHonorText(stripZeroWidth(name))
+  .normalize("NFKD")
+  .replace(/\p{M}+/gu, "")
+  .replace(/[^\p{L}\p{N}]+/gu, " ")
+  .trim()
+  .replace(/\bpapier\b/g, "paper");
 
 /** The names to try, best first. A trailing 1 or 2 on a class-list entry is only a second session of the same honor. */
 function candidateKeys(name: string) {
-  const exact = key(name);
+  const exact = honorNameKey(name);
   const unnumbered = exact.replace(/ [12](?= advanced$|$)/, "");
   return unnumbered === exact ? [exact] : [exact, unnumbered];
 }
@@ -36,7 +42,7 @@ export function suggestRealHonors<T extends ClassListHonor>(honors: readonly T[]
   const real = new Map<string, T>();
   for (const honor of honors) {
     if (isClassListEntry(honor)) continue;
-    const name = key(honor.name);
+    const name = honorNameKey(honor.name);
     const held = real.get(name);
     if (!held || rank(honor) < rank(held)) real.set(name, honor);
   }
