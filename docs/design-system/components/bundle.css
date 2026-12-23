@@ -1986,8 +1986,8 @@ table.table-cards-huge.table-cards-huge > tbody > tr > td[colspan] { display: bl
   .amendment-attendee-card h4, .amendment-attendees .inline-heading h4,
   .message-test-form h2, .message-detail-head h2, .confirmation-resend-form h3,
   .report-field-heading h3, .roster-report-group h3, .badge-background-heading h3,
-  .attendee-hub-announcement-list h3, .attendee-community-conduct h3,
-  .attendee-timeline-official h3, .roster-guardian-slot h3, .club-assignments-block h3,
+  .attendee-hub-announcement-list h3,
+  .roster-guardian-slot h3, .club-assignments-block h3,
   .transfer-section h3, .choice-filter-head h3, .event-module-card-link h3,
   .auto-info-card h4 { font-size: 1rem; }
 }
