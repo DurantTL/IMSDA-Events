@@ -14,8 +14,10 @@ import { telHref, type FormsHelpContact } from "@/modules/system-admin/forms-hel
  * short bottom sheet on a phone. Every section starts collapsed (native details), so only headings show until tapped.
  * Dialog behavior (focus trap, Escape, focus back to the button) comes from the shared useAccessibleDialog hook.
  */
-export function FormsHelp({ contact, className, labelClassName, label = "Help" }: {
+export function FormsHelp({ contact, className, labelClassName, label = "Help", mainSiteHref }: {
   contact: FormsHelpContact;
+  /** On an event website's own address (#2330), which takes no posts: reports are made from the main site. */
+  mainSiteHref?: string;
   /** The button's words. The dialog keeps its "Forms help" title. The shared top bar says "Help". */
   label?: string;
   className?: string;
@@ -52,7 +54,7 @@ export function FormsHelp({ contact, className, labelClassName, label = "Help" }
                 <X aria-hidden="true" size={18} />
               </button>
             </div>
-            <FormsHelpSections contact={contact} />
+            <FormsHelpSections contact={contact} mainSiteHref={mainSiteHref} />
           </section>
         </div>,
         document.body,
@@ -71,7 +73,7 @@ export function FormsHelpRow({ contact, align = "start" }: { contact: FormsHelpC
 }
 
 /** The four collapsed sections (the last is Report a problem, #1483). Exported so the content can be tested without opening the dialog. */
-export function FormsHelpSections({ contact }: { contact: FormsHelpContact }) {
+export function FormsHelpSections({ contact, mainSiteHref }: { contact: FormsHelpContact; mainSiteHref?: string }) {
   return (
     <div className={styles.sections}>
       <details className={styles.section}>
@@ -109,7 +111,14 @@ export function FormsHelpSections({ contact }: { contact: FormsHelpContact }) {
           {contact.phone && <p><a href={telHref(contact.phone)} translate="no">{contact.phone}</a></p>}
         </div>
       </details>
-      <ProblemReportSection />
+      {mainSiteHref ? (
+        <details className={styles.section}>
+          <summary>Report a problem</summary>
+          <div className={styles.body}>
+            <p>Problem reports are sent from the main site. <a href={mainSiteHref}>Open the main site</a> and choose Help there.</p>
+          </div>
+        </details>
+      ) : <ProblemReportSection />}
     </div>
   );
 }

@@ -59,6 +59,7 @@ export function PublicEventWebsitePageView({
   pageHref,
   banner = null,
   contact = null,
+  mainOrigin,
 }: {
   landing: PublicEventLanding;
   page: { id: string; title: string; sections: EventContentSectionRecord[] };
@@ -71,6 +72,8 @@ export function PublicEventWebsitePageView({
   banner?: ReactNode;
   /** The "Contact <organization>" link from the stored branding (#2026); null hides it. */
   contact?: { href: string; label: string } | null;
+  /** Set on the event website's own address (#2330): links to this site's other pages go there. */
+  mainOrigin?: string;
 }) {
   const website = landing.website;
   const branding = website ? resizedRegistrationBrandingImages(resolveRegistrationBranding(website.theme), assetUrl) : undefined;
@@ -97,6 +100,7 @@ export function PublicEventWebsitePageView({
             logo={branding?.logo}
             menu={navigation.links}
             register={navigation.register}
+            mainOrigin={mainOrigin}
           />
         )
         : <PublicSiteBar current="events" currentKind="location" />}
@@ -143,7 +147,7 @@ export function PublicEventWebsitePageView({
         {page.sections.some((section) => section.kind === "EMBED") && <EventEmbedFullLoad />}
         {!website && <EventPageFooter hubContent={hubContent} />}
       </div>
-      {website && <EventWebsiteFooter event={landing.event} detailsUrl={landing.links.detailsUrl} links={navigation.links} register={navigation.register} contact={contact} hubContent={hubContent} />}
+      {website && <EventWebsiteFooter event={landing.event} detailsUrl={landing.links.detailsUrl} links={navigation.links} register={navigation.register} contact={contact} hubContent={hubContent} mainOrigin={mainOrigin} />}
     </main>
   );
   return (
