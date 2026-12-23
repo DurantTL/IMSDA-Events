@@ -8,6 +8,8 @@ type ClubYearRow = {
   /** Attendance points from events (#1677), part of Year to date; left out means none. */
   eventPoints?: number;
   joinedOn?: string | null;
+  replacedFrom?: string | null;
+  draftMonths?: readonly string[];
   reports: Record<string, { totalPoints: number; onTime: boolean }>;
 };
 
@@ -21,7 +23,7 @@ export function clubYearReportCsv(clubYear: string, clubs: readonly ClubYearRow[
     const cells = months.map((month) => {
       const report = club.reports[month];
       if (report) return report.totalPoints;
-      return isLockedForClub(month, now) && !monthNotDueForClub(month, club.joinedOn, false) ? "missing" : "";
+      return isLockedForClub(month, now) && !monthNotDueForClub(month, club.joinedOn, club.draftMonths?.includes(month) ?? false, club.replacedFrom) ? "missing" : "";
     });
     rows.push([
       club.name,

@@ -2,6 +2,7 @@ import "server-only";
 
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { getPrisma } from "@/lib/prisma";
+import { loadReplacedFrom } from "@/modules/adventurer-reports/coverage";
 import { hasClubsAdministration } from "@/modules/access/admin-roles";
 import type { AuthenticatedUser } from "@/modules/access/authorization";
 import {
@@ -24,8 +25,9 @@ async function getChurchClubSummary(churchId: string, clubYear: string, now = ne
   const clubs = await prisma.organization.findMany({
     where: { ...conferenceClubWhere(), parentOrganizationId: churchId },
     orderBy: { name: "asc" },
-    select: { id: true, name: true, ...clubJoinSelect },
+    select: { id: true, name: true, clubKind: true, ...clubJoinSelect },
   });
+  const replacedFrom = await loadReplacedFrom(clubs);
   const clubIds = clubs.map((club) => club.id);
   const yearStart = new Date(`${clubYear.slice(0, 4)}-09-01T00:00:00Z`);
   const yearEnd = new Date(`${Number(clubYear.slice(0, 4)) + 1}-09-01T00:00:00Z`);
@@ -72,6 +74,7 @@ async function getChurchClubSummary(churchId: string, clubYear: string, now = ne
       id: club.id,
       name: club.name,
       joinedOn: clubJoinedOn(club),
+      replacedFrom: replacedFrom.get(club.id) ?? null,
       leaders: grants
         .filter((grant) => grant.organizationId === club.id && directorGrantIsActive(grant, now))
         .map((grant) => ({ displayName: grant.attendeeAccount.displayName, role: grant.role })),

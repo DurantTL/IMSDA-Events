@@ -165,8 +165,9 @@ export function monthsNotSubmitted(
   clubYear: string,
   now: Date,
   joinedOn: string | null,
+  replacedFrom: string | null = null,
 ): number {
   const started = new Set(reports.map((report) => report.reportMonth));
   const submitted = new Set(reports.filter((report) => report.status === "SUBMITTED").map((report) => report.reportMonth));
-  return reportableMonths(clubYear, now, { joinedOn, keep: started }).filter((month) => monthHasEnded(month, now) && !submitted.has(month)).length;
+  return reportableMonths(clubYear, now, { joinedOn, keep: started, replacedFrom }).filter((month) => monthHasEnded(month, now) && !submitted.has(month)).length;
 }

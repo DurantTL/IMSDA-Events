@@ -1,4 +1,9 @@
 import type { Metadata } from "next";
+import { AdventurerReportForm } from "@/components/adventurer-report-form";
+import { getAdventurerReportSetting } from "@/modules/adventurer-reports/coverage";
+import { adventurerReportDefinition } from "@/modules/adventurer-reports/definition";
+import { ADVENTURER_REPORTS_OFF, adventurerStatusText, reportKindFor } from "@/modules/adventurer-reports/domain";
+import { listAdventurerReportsForClubYear } from "@/modules/adventurer-reports/repository";
 import { ClubEventPointsList } from "@/components/club-event-points";
 import { ClubSetupHelp } from "@/components/role-setup-help";
 import Link from "next/link";
@@ -86,6 +91,21 @@ export default async function ClubRecordsPage({
   const joinedOn = reportYear.joinedOn;
   const switcherMonths = reportableMonths(clubYear, now, { joinedOn, keep: new Set(reportsByMonth.keys()) });
   const submittedReports = reportYear.reports.filter((entry) => entry.status === "SUBMITTED");
+  // An Adventurer club's own monthly report, only while the conference has it switched on.
+  const adventurerClub = access.club.clubKind === "ADVENTURER";
+  const adventurerSetting = adventurerClub ? await getAdventurerReportSetting() : ADVENTURER_REPORTS_OFF;
+  const adventurerReports = adventurerSetting.enabled ? await listAdventurerReportsForClubYear(organizationId, clubYear) : [];
+  const adventurerByMonth = new Map(adventurerReports.map((entry) => [entry.reportMonth, entry]));
+  const usesAdventurerReport = (candidate: string) => reportKindFor({
+    setting: adventurerSetting,
+    clubKind: access.club.clubKind,
+    reportMonth: candidate,
+    hasPathfinderRecord: reportsByMonth.has(candidate),
+    hasAdventurerReport: adventurerByMonth.has(candidate),
+  }) === "ADVENTURER";
+  const adventurerMonth = usesAdventurerReport(month);
+  const adventurerReport = adventurerByMonth.get(month);
+  const submittedCount = submittedReports.length + adventurerReports.filter((entry) => entry.status === "SUBMITTED").length;
   // The export only serves the previous, current and next club year.
   const exportable = clubYearChoices(now).includes(clubYear);
   const due = reportDueDate(month);
@@ -120,8 +140,8 @@ export default async function ClubRecordsPage({
         </div>
         <div className="club-home-stat">
           <Clock3 size={20} aria-hidden="true" />
-          <strong>{submittedReports.length}</strong>
-          <span>{submittedReports.length === 1 ? "report submitted" : "reports submitted"}</span>
+          <strong>{submittedCount}</strong>
+          <span>{submittedCount === 1 ? "report submitted" : "reports submitted"}</span>
         </div>
         <div className="club-home-stat">
           <CheckCircle2 size={20} aria-hidden="true" />
@@ -133,12 +153,34 @@ export default async function ClubRecordsPage({
 
       <nav aria-label={`Months of the ${clubYear} club year`} className="public-manage-card">
         <div className="public-manage-card-heading">
-          <p className="public-registration-eyebrow">Reports are due the 10th of the next month</p>
+          <p className="public-registration-eyebrow">
+            {!adventurerSetting.enabled ? "Reports are due the 10th of the next month"
+              : adventurerSetting.dueDay === null ? "Adventurer monthly report" : `Adventurer reports are due day ${adventurerSetting.dueDay} of the next month`}
+          </p>
           <h2>Monthly Records</h2>
         </div>
         {switcherMonths.length === 0 && <><p className="public-manage-empty">Not due for this club yet.</p><ClubSetupHelp base={`/account/clubs/${organizationId}`} context="Monthly Records" id="records-not-due" /></>}
         <ul className="public-manage-club-list">
           {[...switcherMonths].reverse().map((candidate) => {
+            if (usesAdventurerReport(candidate)) {
+              const own = adventurerByMonth.get(candidate);
+              return (
+                <li key={candidate}>
+                  {own?.status === "SUBMITTED" ? <CheckCircle2 size={17} aria-hidden="true" /> : <CircleAlert size={17} aria-hidden="true" />}
+                  <span>
+                    <strong>{reportMonthLabel(candidate)}</strong>
+                    <small>{adventurerStatusText(candidate, own, adventurerSetting.dueDay, now)}</small>
+                  </span>
+                  {candidate === month
+                    ? <span aria-current="page" className="count-badge">Viewing</span>
+                    : (
+                      <Link aria-label={`Open ${reportMonthLabel(candidate)}`} className="secondary-button club-event-action" href={`${recordsBase}?month=${candidate}`} scroll={false}>
+                        Open <ArrowRight size={14} aria-hidden="true" />
+                      </Link>
+                    )}
+                </li>
+              );
+            }
             const filed = reportsByMonth.get(candidate);
             const submitted = filed?.status === "SUBMITTED";
             const candidateDue = formatDueDate(reportDueDate(candidate));
@@ -187,26 +229,42 @@ export default async function ClubRecordsPage({
         scoreCounts={scoreCounts}
       />
 
-      <ClubReportForm
-        allowDraft
-        asDialog
-        clubKind={access.club.clubKind}
-        dueLabel={formatDueDate(due)}
-        endpoint={`${apiBase}/reports/${month}`}
-        expectedOnTime={report?.firstSubmittedAt ? onTimePoints(month, new Date(report.firstSubmittedAt)) : locked ? 0 : ON_TIME_POINTS}
-        initial={report}
-        itemDecisions={areaReview.switchOn ? areaReview.decisions : undefined}
-        key={`${month}:${report?.updatedAt ?? "new"}`}
-        monthLabel={reportMonthLabel(month)}
-        notesPrefill={notesPrefill}
-        prefill={prefill}
-        readOnly={Boolean(report?.firstSubmittedAt) && locked}
-        returnedOnly={Boolean(report?.firstSubmittedAt) && reopenable && isLockedForClub(month, now)
-          ? areaReview.decisions.filter((decision) => decision.outcome === "RETURNED").map((decision) => decision.itemKey)
-          : undefined}
-        showReturnedNotice
-        reopenEndpoint={`${apiBase}/reports/${month}/reopen`}
-      />
+      {adventurerMonth ? (
+        <section className="page-stack" aria-labelledby="adventurer-report-heading">
+          <div className="public-manage-card">
+            <p className="public-registration-eyebrow">{adventurerStatusText(month, adventurerReport, adventurerSetting.dueDay, now)}</p>
+            <h2 id="adventurer-report-heading">{reportMonthLabel(month)} Adventurer report</h2>
+          </div>
+          <AdventurerReportForm
+            definition={adventurerReportDefinition()}
+            endpoint={`${apiBase}/adventurer-reports/${month}`}
+            initial={adventurerReport ?? null}
+            key={month}
+            monthLabel={reportMonthLabel(month)}
+          />
+        </section>
+      ) : (
+        <ClubReportForm
+          allowDraft
+          asDialog
+          clubKind={access.club.clubKind}
+          dueLabel={formatDueDate(due)}
+          endpoint={`${apiBase}/reports/${month}`}
+          expectedOnTime={report?.firstSubmittedAt ? onTimePoints(month, new Date(report.firstSubmittedAt)) : locked ? 0 : ON_TIME_POINTS}
+          initial={report}
+          itemDecisions={areaReview.switchOn ? areaReview.decisions : undefined}
+          key={`${month}:${report?.updatedAt ?? "new"}`}
+          monthLabel={reportMonthLabel(month)}
+          notesPrefill={notesPrefill}
+          prefill={prefill}
+          readOnly={Boolean(report?.firstSubmittedAt) && locked}
+          returnedOnly={Boolean(report?.firstSubmittedAt) && reopenable && isLockedForClub(month, now)
+            ? areaReview.decisions.filter((decision) => decision.outcome === "RETURNED").map((decision) => decision.itemKey)
+            : undefined}
+          showReturnedNotice
+          reopenEndpoint={`${apiBase}/reports/${month}/reopen`}
+        />
+      )}
 
       <section className="public-manage-card" aria-labelledby="club-year-end-heading">
         <div className="public-manage-card-heading">

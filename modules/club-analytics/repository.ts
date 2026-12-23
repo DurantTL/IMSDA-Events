@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
+import { loadReplacedFrom } from "@/modules/adventurer-reports/coverage";
 import { listMadeFormUsage } from "@/modules/club-made-forms/usage";
 import { clubJoinSelect, clubJoinedOn } from "@/modules/club-reports/domain";
 import { ALL_CLUB_KINDS, areaClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
@@ -18,9 +19,10 @@ export async function loadClubUsage(now: Date, clubYears: readonly string[]): Pr
   const orgs = await prisma.organization.findMany({
     where: areaClubWhere(ALL_CLUB_KINDS),
     orderBy: { name: "asc" },
-    select: { id: true, name: true, ...clubJoinSelect },
+    select: { id: true, name: true, clubKind: true, ...clubJoinSelect },
   });
-  const clubs: AnalyticsClub[] = orgs.map((club) => ({ id: club.id, name: club.name, joinedOn: clubJoinedOn(club) }));
+  const replacedFrom = await loadReplacedFrom(orgs);
+  const clubs: AnalyticsClub[] = orgs.map((club) => ({ id: club.id, name: club.name, joinedOn: clubJoinedOn(club), replacedFrom: replacedFrom.get(club.id) ?? null }));
   return loadUsageForClubs(clubs, now, clubYears);
 }
 
@@ -31,10 +33,11 @@ export async function loadClubUsage(now: Date, clubYears: readonly string[]): Pr
 export async function loadOwnClubUsage(organizationId: string, now: Date, clubYears: readonly string[]): Promise<ClubUsageData | null> {
   const org = await getPrisma().organization.findFirst({
     where: { AND: [areaClubWhere(ALL_CLUB_KINDS), { id: organizationId }] },
-    select: { id: true, name: true, ...clubJoinSelect },
+    select: { id: true, name: true, clubKind: true, ...clubJoinSelect },
   });
   if (!org) return null;
-  return loadUsageForClubs([{ id: org.id, name: org.name, joinedOn: clubJoinedOn(org) }], now, clubYears);
+  const replacedFrom = (await loadReplacedFrom([org])).get(org.id) ?? null;
+  return loadUsageForClubs([{ id: org.id, name: org.name, joinedOn: clubJoinedOn(org), replacedFrom }], now, clubYears);
 }
 
 async function loadUsageForClubs(clubs: AnalyticsClub[], now: Date, clubYears: readonly string[]): Promise<ClubUsageData> {

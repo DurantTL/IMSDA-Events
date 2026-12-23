@@ -107,7 +107,7 @@ export default async function ClubHomePage({
       load(listUpcomingDeadlines()),
       access.capabilities.submitReports ? load(getClubReportYear(organizationId, clubYear)) : Promise.resolve(null),
     ]);
-    const { steps, deadlines } = reportYear && reportYear !== "ERROR" ? monthlyRecordSteps(reportYear.reports, clubYear, base, now, reportYear.joinedOn) : { steps: [], deadlines: {} };
+    const { steps, deadlines } = reportYear && reportYear !== "ERROR" ? monthlyRecordSteps(reportYear.reports, clubYear, base, now, reportYear.joinedOn, reportYear.replacedFrom) : { steps: [], deadlines: {} };
     const reportsFailed = reportYear === "ERROR";
     const reporterChecklist = buildClubChecklist({
       base,
@@ -117,7 +117,7 @@ export default async function ClubHomePage({
       rosterCount: null,
       registeredEventCount: null,
       hasOpenEvents: false,
-      monthsNotSubmitted: reportYear && reportYear !== "ERROR" ? monthsNotSubmitted(reportYear.reports, clubYear, now, reportYear.joinedOn) : null,
+      monthsNotSubmitted: reportYear && reportYear !== "ERROR" ? monthsNotSubmitted(reportYear.reports, clubYear, now, reportYear.joinedOn, reportYear.replacedFrom) : null,
       sterlingReminders: null,
     });
     // The due tasks come first, straight after the back link (#1894); with none, the card is not shown at all.
@@ -202,7 +202,7 @@ export default async function ClubHomePage({
     else steps.push(...rosterSteps(members, base));
     if (reportYear === "ERROR") unavailable.push("Monthly Records");
     else if (reportYear) {
-      const records = monthlyRecordSteps(reportYear.reports, clubYear, base, now, reportYear.joinedOn);
+      const records = monthlyRecordSteps(reportYear.reports, clubYear, base, now, reportYear.joinedOn, reportYear.replacedFrom);
       steps.push(...records.steps);
       Object.assign(deadlines, records.deadlines);
     }
@@ -233,7 +233,7 @@ export default async function ClubHomePage({
         rosterCount: members === "ERROR" ? null : members.filter((member) => member.status === "ACTIVE").length,
         registeredEventCount: events === "ERROR" || !events ? null : events.filter((event) => event.registration && ["SUBMITTED", "CONFIRMED", "WAITLISTED"].includes(event.registration.status)).length,
         hasOpenEvents: events !== "ERROR" && Boolean(events) && events!.some((event) => event.available && event.phase === "OPEN"),
-        monthsNotSubmitted: reportYear === "ERROR" || !reportYear ? null : monthsNotSubmitted(reportYear.reports, clubYear, now, reportYear.joinedOn),
+        monthsNotSubmitted: reportYear === "ERROR" || !reportYear ? null : monthsNotSubmitted(reportYear.reports, clubYear, now, reportYear.joinedOn, reportYear.replacedFrom),
         sterlingReminders: compliance === "ERROR" || !compliance ? null : complianceReminders(compliance, `${base}/roster`).length,
       });
 

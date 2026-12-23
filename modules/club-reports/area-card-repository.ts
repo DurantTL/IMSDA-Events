@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
+import { loadReplacedFrom } from "@/modules/adventurer-reports/coverage";
 import { clubsComplianceReminderCounts } from "@/modules/background-checks/repository";
 import { clubJoinSelect, clubJoinedOn } from "@/modules/club-reports/domain";
 import {
@@ -37,7 +38,7 @@ export type AreaCoordinatorCard = {
 /** Counts of active clubs needing attention, without building the full per-club summary. */
 async function loadClubsNeedingAttention(clubYear: string, now: Date, kinds: readonly ClubKindValue[]) {
   const prisma = getPrisma();
-  const clubs = await prisma.organization.findMany({ where: areaClubWhere(kinds), select: { id: true, ...clubJoinSelect } });
+  const clubs = await prisma.organization.findMany({ where: areaClubWhere(kinds), select: { id: true, clubKind: true, ...clubJoinSelect } });
   const clubIds = clubs.map((club) => club.id);
   const [reports, checks] = await Promise.all([
     prisma.clubMonthlyReport.findMany({
@@ -46,7 +47,7 @@ async function loadClubsNeedingAttention(clubYear: string, now: Date, kinds: rea
     }),
     clubsComplianceReminderCounts(clubIds, clubYear),
   ]);
-  return { ...clubsNeedingAttention({ clubIds, clubYear, now, reports, checks, joinedOn: new Map(clubs.map((club) => [club.id, clubJoinedOn(club)])) }), clubYear };
+  return { ...clubsNeedingAttention({ clubIds, clubYear, now, reports, checks, joinedOn: new Map(clubs.map((club) => [club.id, clubJoinedOn(club)])), replacedFrom: await loadReplacedFrom(clubs) }), clubYear };
 }
 
 /**

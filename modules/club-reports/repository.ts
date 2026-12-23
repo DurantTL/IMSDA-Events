@@ -3,6 +3,8 @@ import "server-only";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { loadReplacedFrom } from "@/modules/adventurer-reports/coverage";
+import { monthlyReportKindFor } from "@/modules/adventurer-reports/repository";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { areaReturnAllowsChange, returnedItemKeys, supersedeCurrentReviews } from "@/modules/club-reports/area-review";
 import { noteRecordSubmitted } from "@/modules/club-reports/submission-notices";
@@ -38,6 +40,7 @@ export type ClubReportErrorCode =
   | "CLUB_REPORT_MONTH_INVALID"
   | "CLUB_REPORT_YEAR_INVALID"
   | "CLUB_REPORT_CONFLICT"
+  | "CLUB_REPORT_REPLACED"
   | "CLUB_REPORT_INVALID_POINTS"
   | "CLUB_REPORT_NOT_SUBMITTED"
   | "CLUB_REPORT_NOT_FOUND"
@@ -135,14 +138,16 @@ export async function getClubJoinedOn(organizationId: string): Promise<string | 
 /** A club's year: every month, its report if any, the year-to-date standing, the event points applied (#1677), and the day it joined (new-club applications only). */
 export async function getClubReportYear(organizationId: string, clubYear: string) {
   const prisma = getPrisma();
-  const [reports, standing, joinedOn, eventPoints] = await Promise.all([
+  const [reports, standing, club, eventPoints] = await Promise.all([
     prisma.clubMonthlyReport.findMany({ where: { organizationId, clubYear }, select: reportSelect, orderBy: { reportMonth: "asc" } }),
     prisma.clubYearStanding.findUnique({ where: { organizationId_clubYear: { organizationId, clubYear } }, select: { registrationOnTime: true } }),
-    getClubJoinedOn(organizationId),
+    prisma.organization.findUnique({ where: { id: organizationId }, select: { clubKind: true, ...clubJoinSelect } }),
     // Attendance points applied for events (#1677): the club's own total and the event behind each, never a person.
     loadClubEventPoints(clubYear, [organizationId]),
   ]);
-  return { reports: reports.map(serializeReport), registrationOnTime: standing?.registrationOnTime ?? false, joinedOn, eventPoints: eventPoints.get(organizationId) ?? noEventPoints };
+  const joinedOn = club ? clubJoinedOn(club) : null;
+  const replacedFrom = club ? (await loadReplacedFrom([{ id: organizationId, clubKind: club.clubKind }])).get(organizationId) ?? null : null;
+  return { reports: reports.map(serializeReport), registrationOnTime: standing?.registrationOnTime ?? false, joinedOn, replacedFrom, eventPoints: eventPoints.get(organizationId) ?? noEventPoints };
 }
 
 /**
@@ -187,6 +192,10 @@ export async function saveClubReport(
         investitureDate: true, classLevels: true, points: true, honors: true,
       },
     });
+    // A month an Adventurer club reports on its own report takes no new Pathfinder record.
+    if (!existing && (await monthlyReportKindFor(organizationId, club.clubKind, reportMonth, tx)) === "ADVENTURER") {
+      throw new ClubReportError("CLUB_REPORT_REPLACED", "This club uses the Adventurer monthly report for that month.");
+    }
     // A staff "act as" director (#442) gets exactly the club's rules — never
     // the conference office's power to change a report after its due date.
     const isClub = "accountId" in actor || Boolean(actor.actAsId);
@@ -355,7 +364,7 @@ export async function listClubReportsForYear(clubYear: string) {
     prisma.organization.findMany({
       where: conferenceClubWhere(),
       orderBy: { name: "asc" },
-      select: { id: true, name: true, parentOrganization: { select: { name: true } }, ...clubJoinSelect },
+      select: { id: true, name: true, clubKind: true, parentOrganization: { select: { name: true } }, ...clubJoinSelect },
     }),
     prisma.clubMonthlyReport.findMany({
       where: { clubYear, status: "SUBMITTED" },
@@ -365,6 +374,12 @@ export async function listClubReportsForYear(clubYear: string) {
     // Attendance points applied for events (#1677), so Year to date matches the points boards.
     loadClubEventPoints(clubYear),
   ]);
+  const replacedFrom = await loadReplacedFrom(clubs);
+  // A covered month with a Pathfinder draft keeps the Pathfinder record, so it is still owed. Only the month is read.
+  const drafts = replacedFrom.size === 0 ? [] : await prisma.clubMonthlyReport.findMany({
+    where: { clubYear, status: "DRAFT", organizationId: { in: [...replacedFrom.keys()] } },
+    select: { organizationId: true, reportMonth: true },
+  });
   const onTimeByClub = new Map(standings.map((standing) => [standing.organizationId, standing.registrationOnTime]));
   return clubs.map((club) => ({
     id: club.id,
@@ -375,6 +390,10 @@ export async function listClubReportsForYear(clubYear: string) {
     eventPoints: eventPoints.get(club.id)?.total ?? 0,
     /** The day it joined, for a club made through a new-club application; null otherwise. */
     joinedOn: clubJoinedOn(club),
+    /** First month the club reports on the Adventurer report instead, and the months it still has a draft record for. */
+    ...(replacedFrom.has(club.id)
+      ? { replacedFrom: replacedFrom.get(club.id)!, draftMonths: drafts.filter((draft) => draft.organizationId === club.id).map((draft) => draft.reportMonth) }
+      : {}),
     reports: Object.fromEntries(reports
       .filter((report) => report.organizationId === club.id)
       .map((report) => [report.reportMonth, { totalPoints: report.totalPoints, onTime: report.onTimePoints > 0, reviewed: Boolean(report.reviewedAt) }])) as Record<string, { totalPoints: number; onTime: boolean; reviewed: boolean }>,

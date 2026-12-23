@@ -25,7 +25,7 @@ describe("Club administration uses the hub pattern (#1568)", () => {
   it("groups every destination as the approved mockup does, with the registries' titles", () => {
     expect(titles(system)).toEqual([
       ["Clubs", ["Club summary", "Clubs and churches", "New club applications", "Club member transfers", "Sterling Volunteers"]],
-      ["Records and points", ["Monthly Records", "Club Year-End Reports", "Points"]],
+      ["Records and points", ["Monthly Records", "Club Year-End Reports", "Points", "Adventurer monthly report"]],
       ["Club events and forms", ["Club events", "Club forms", "Public club forms page"]],
       ["People", ["Club leaders", "Staff and access"]],
       ["Catalogs and imports", ["Honor catalog", "Club supply catalog", "Conference club orders", "Import clubs", "Import health records"]],

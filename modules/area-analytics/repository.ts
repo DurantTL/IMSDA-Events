@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
+import { loadReplacedFrom } from "@/modules/adventurer-reports/coverage";
 import { calendarDateIn } from "@/modules/calendar/domain";
 import { areaReviewSwitchClubYear } from "@/modules/club-reports/area-review";
 import { listRecordsToReview } from "@/modules/club-reports/area-review-queue";
@@ -46,7 +47,7 @@ export async function getAreaAnalytics(kinds: readonly ClubKindValue[], now = ne
   }
   const prisma = getPrisma();
   const clubWhere = areaClubWhere(kinds);
-  const clubs = await prisma.organization.findMany({ where: clubWhere, select: { id: true, name: true, ...clubJoinSelect } });
+  const clubs = await prisma.organization.findMany({ where: clubWhere, select: { id: true, name: true, clubKind: true, ...clubJoinSelect } });
   const clubIds = clubs.map((club) => club.id);
   // The window for "answered in the last 12 months": from the first day of the oldest month, as a Central calendar date.
   const windowStart = new Date(`${months[0]}-01T00:00:00Z`);
@@ -78,13 +79,14 @@ export async function getAreaAnalytics(kinds: readonly ClubKindValue[], now = ne
     for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
     return counts;
   };
+  const replacedFrom = await loadReplacedFrom(clubs);
   // Overdue months per club, by the same rule as the club's own dashboard (`monthlyReportProgress`).
   const overdue = new Map<string, number>();
   for (const club of clubs) {
     const own = reports.filter((report) => report.organizationId === club.id);
     const filed = new Set(own.filter((report) => report.status === "SUBMITTED").map((report) => report.reportMonth));
     const kept = new Set(own.map((report) => report.reportMonth));
-    const missing = monthlyReportProgress(clubYear, now, filed, clubJoinedOn(club), kept).missing;
+    const missing = monthlyReportProgress(clubYear, now, filed, clubJoinedOn(club), kept, replacedFrom.get(club.id) ?? null).missing;
     if (missing > 0) overdue.set(club.id, missing);
   }
   const rows = buildClubRows(clubs.map((club) => ({ id: club.id, name: club.name })), {

@@ -40,10 +40,11 @@ export function clubRecordsCounts(input: {
   clubYear: string;
   reports: ReadonlyArray<{ reportMonth: string; status: "DRAFT" | "SUBMITTED"; totalPoints: number; onTimePoints: number }>;
   joinedOn: string | null;
+  replacedFrom?: string | null;
   now: Date;
 }) {
   const byMonth = new Map(input.reports.map((report) => [report.reportMonth, report]));
-  const cells = clubYearMonths(input.clubYear).map((month) => monthCell(month, byMonth.get(month), input.now, input.joinedOn));
+  const cells = clubYearMonths(input.clubYear).map((month) => monthCell(month, byMonth.get(month), input.now, input.joinedOn, input.replacedFrom ?? null));
   return {
     submitted: cells.filter((cell) => cell.status === "SUBMITTED" || cell.status === "LATE").length,
     missing: cells.filter((cell) => cell.status === "MISSING").length,

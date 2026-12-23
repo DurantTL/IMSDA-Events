@@ -5,6 +5,8 @@ import { ClubReportForm } from "@/components/club-report-form";
 import { ClubReportReview } from "@/components/club-report-review";
 import { hasClubsAdministration } from "@/modules/access/admin-roles";
 import { getCurrentSession } from "@/modules/access/current-session";
+import { monthlyReportKindFor } from "@/modules/adventurer-reports/repository";
+import Link from "next/link";
 import { clubPageReturnHref } from "@/modules/club-reports/club-page-links";
 import { recordBackLink } from "@/modules/club-reports/record-return-domain";
 import { getPrisma } from "@/lib/prisma";
@@ -42,6 +44,18 @@ export default async function StaffClubReportPage({
   if (!isReportMonth(month) || month > calendarDateIn(now).slice(0, 7)) notFound();
   const club = await getPrisma().organization.findUnique({ where: { id: organizationId }, select: { type: true, name: true, clubKind: true } });
   if (!club || club.type !== "CLUB") notFound();
+  if ((await monthlyReportKindFor(organizationId, club.clubKind, month)) === "ADVENTURER") {
+    // No Pathfinder record can be filed here: this month is the club's Adventurer report.
+    return (
+      <section className="page-stack">
+        <AdminPageHeader path={`/admin/clubs/reports/${organizationId}/${month}`} />
+        <div className="page-intro"><div><p className="eyebrow">Monthly Record</p><h2 translate="no">{club.name}</h2></div></div>
+        <div className="panel" role="status">
+          <p>This club uses the Adventurer monthly report for {reportMonthLabel(month)}. <Link className="text-button" href="/admin/clubs/adventurer-reports">Open Adventurer monthly reports</Link></p>
+        </div>
+      </section>
+    );
+  }
   const [report, rosterPrefill, review, areaReview] = await Promise.all([getClubReport(organizationId, month), reportPrefill(organizationId, now), getClubReportReview(organizationId, month), getItemDecisionsForRecord(organizationId, month, { includeReviewer: true })]);
   const prefill = { ...rosterPrefill, averageAttendance: null, honors: [] };
   const clubYear = clubYearFor(new Date(`${month}-15T12:00:00Z`));

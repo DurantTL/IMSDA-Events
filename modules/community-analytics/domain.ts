@@ -10,7 +10,7 @@ import { CLUB_KINDS, clubKindLabel, type ClubKindValue } from "@/modules/organiz
 /** "Area" on this page means a ministry (Pathfinder or Adventurer) and, separately, the church district a club is filed under. */
 export const NO_DISTRICT = "District not set";
 
-export type CommunityClub = { id: string; kind: ClubKindValue; district: string | null; joinedOn: string | null };
+export type CommunityClub = { id: string; kind: ClubKindValue; district: string | null; joinedOn: string | null; replacedFrom?: string | null };
 export type RosterCount = { organizationId: string; attendeeType: string; count: number };
 export type ReportFact = { organizationId: string; reportMonth: string; status: string; firstSubmittedAt: Date | null };
 
@@ -75,7 +75,7 @@ export function figuresFor(input: YearInput, now: Date, include: (club: Communit
     const submitted = new Map(own.filter((report) => report.status === "SUBMITTED").map((report) => [report.reportMonth, report]));
     const withAny = new Set(own.map((report) => report.reportMonth));
     for (const month of months) {
-      if (monthNotDueForClub(month, club.joinedOn, withAny.has(month))) continue;
+      if (monthNotDueForClub(month, club.joinedOn, withAny.has(month), club.replacedFrom)) continue;
       recordsDue += 1;
       const report = submitted.get(month);
       if (!report) continue;

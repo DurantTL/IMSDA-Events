@@ -358,6 +358,8 @@ export function staffPlaceFor(pathname: string, params: { get(name: string): str
   if (under(pathname, "/admin/clubs/records-export") || under(pathname, "/admin/clubs/roster-export")) {
     return place("clubs", params.get("from") === "youth" ? "youth-directory" : "club-summary");
   }
+  // The Adventurer monthly report's settings and submitted reports light Monthly records; it is not one of its views.
+  if (under(pathname, "/admin/clubs/adventurer-reports")) return place("clubs", "monthly-records");
   if (under(pathname, "/admin/clubs/summary")) {
     // Points and Monthly Records are two views of one tab, so one area lights for both (Reports holds only whole-system reports).
     if (view === "points") return place("clubs", "monthly-records", clubPointsHref);

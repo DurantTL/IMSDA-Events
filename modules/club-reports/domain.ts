@@ -130,11 +130,12 @@ export function clubYearMonths(clubYear: string) {
  * Months of the club year a club can report on now: through the current month. For a club created through a
  * new-club application (#1410), pass `joinedOn` to skip months before it joined; `keep` names months it filed
  * anyway, which stay. Every view (Records page, staff overview, club home) reads the months through here.
+ * `replacedFrom` (an Adventurer club with its own report switched on) leaves out the months from then, unless kept.
  */
-export function reportableMonths(clubYear: string, now: Date, joined: { joinedOn?: string | null; keep?: ReadonlySet<string> } = {}) {
+export function reportableMonths(clubYear: string, now: Date, joined: { joinedOn?: string | null; keep?: ReadonlySet<string>; replacedFrom?: string | null } = {}) {
   const current = calendarDateIn(now).slice(0, 7);
   return clubYearMonths(clubYear).filter((month) =>
-    month <= current && (!joined.joinedOn || joined.keep?.has(month) || !reportMonthBeforeJoined(month, joined.joinedOn)));
+    month <= current && (joined.keep?.has(month) || !monthNotDueForClub(month, joined.joinedOn, false, joined.replacedFrom)));
 }
 
 export function reportMonthLabel(reportMonth: string) {
@@ -180,8 +181,9 @@ export function monthlyReportProgress(
   joinedOn: string | null = null,
   /** Months with any report, drafts included, which stay listed whatever the join day. Defaults to the filed months. */
   keepMonths: ReadonlySet<string> = filedMonths,
+  replacedFrom: string | null = null,
 ): MonthlyReportProgress {
-  const due = reportableMonths(clubYear, now, { joinedOn, keep: keepMonths });
+  const due = reportableMonths(clubYear, now, { joinedOn, keep: keepMonths, replacedFrom });
   const unfiled = due.filter((month) => !filedMonths.has(month));
   const missing = unfiled.filter((month) => isLockedForClub(month, now));
   const dueSoon = unfiled.filter((month) => !isLockedForClub(month, now));
@@ -222,8 +224,11 @@ export function clubJoinedOn(club: { createdAt: Date; newClubApplicationCreated:
 
 /**
  * A month the club owes nothing for because it joined later and has no report for it. A month with any report,
- * draft included, is never hidden: one rule on every page ("keep any month with a report").
+ * draft included, is never hidden: one rule on every page ("keep any month with a report"). The same holds for a month
+ * from `replacedFrom` on, which an Adventurer club reports on its own report instead.
  */
-export function monthNotDueForClub(month: string, joinedOn: string | null | undefined, hasReport: boolean) {
-  return Boolean(joinedOn) && !hasReport && reportMonthBeforeJoined(month, joinedOn!);
+export function monthNotDueForClub(month: string, joinedOn: string | null | undefined, hasReport: boolean, replacedFrom: string | null = null) {
+  if (hasReport) return false;
+  if (replacedFrom && month >= replacedFrom) return true;
+  return Boolean(joinedOn) && reportMonthBeforeJoined(month, joinedOn!);
 }

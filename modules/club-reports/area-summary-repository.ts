@@ -2,6 +2,7 @@ import "server-only";
 
 import { eventOffersClubKind } from "@/modules/organizations/club-kind";
 import { getPrisma } from "@/lib/prisma";
+import { loadReplacedFrom } from "@/modules/adventurer-reports/coverage";
 import { clubsComplianceReminderCounts } from "@/modules/background-checks/repository";
 import {
   registrationStatusFor,
@@ -32,7 +33,7 @@ export async function getAreaClubsSummary(
   const clubs = await prisma.organization.findMany({
     where: areaClubWhere(options.kinds),
     orderBy: { name: "asc" },
-    select: { id: true, name: true, city: true, parentOrganization: { select: { name: true, city: true } }, ...clubJoinSelect },
+    select: { id: true, name: true, clubKind: true, city: true, parentOrganization: { select: { name: true, city: true } }, ...clubJoinSelect },
   });
   const clubIds = clubs.map((club) => club.id);
   const [reports, standings, rosterGroups, adultGroups, grants, eventPoints] = await Promise.all([
@@ -71,6 +72,7 @@ export async function getAreaClubsSummary(
   const onTime = new Map(standings.map((standing) => [standing.organizationId, standing.registrationOnTime]));
   const roster = new Map(rosterGroups.map((group) => [group.organizationId, group._count._all]));
   const adults = new Map(adultGroups.map((group) => [group.organizationId, group._count._all]));
+  const replacedFrom = await loadReplacedFrom(clubs);
   return clubs.map((club) =>
     summarizeClub({
       id: club.id,
@@ -85,6 +87,7 @@ export async function getAreaClubsSummary(
       adultCount: adults.get(club.id) ?? 0,
       registrationOnTime: onTime.get(club.id) ?? false,
       joinedOn: clubJoinedOn(club),
+      replacedFrom: replacedFrom.get(club.id) ?? null,
       backgroundChecks: checks.get(club.id) ?? { missing: 0, notInCompliance: 0, expiringSoon: 0 },
       reports: reports.filter((report) => report.organizationId === club.id),
       attendancePoints: eventPoints.get(club.id),
