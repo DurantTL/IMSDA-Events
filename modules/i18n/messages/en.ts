@@ -136,6 +136,7 @@ export const en = {
   "code.setUp": "Enter your code, then set up two-step sign-in",
   "home.title": "Your account",
   "home.hello": "Hello, {name}",
+  "home.youthMatched": "Some features are off because this account looks like it belongs to someone under 18 on a club roster. If you are an adult, ask the conference office to check it.",
   "home.intro": "Here are your event plans and anything you need to finish.",
   "home.bannerLabel": "Page title",
   "home.eventsEyebrow": "Your events",

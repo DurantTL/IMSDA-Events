@@ -165,13 +165,9 @@ export default async function AttendeeAccountOverviewPage() {
 
       <EnglishContent language={language}><Suspense fallback={null}><PayPalReturnNotice /></Suspense></EnglishContent>
 
-      <EnglishContent language={language}>
-      {account.youthMatched && (
-        <p className="inline-notice">
-          Some features are off because this account looks like it belongs to someone under 18 on a club roster. If you are an adult, ask the conference office to check it.
-        </p>
-      )}
+      {account.youthMatched && <p className="inline-notice">{t("home.youthMatched")}</p>}
 
+      <EnglishContent language={language}>
       {invites.length > 0 && <ClubInviteAccept invites={invites} fill="first" />}
       {areaInvites.length > 0 && <AreaCoordinatorInviteAccept invites={areaInvites} fill={invites.length > 0 ? "none" : "first"} />}
       {instructorInvites.length > 0 && <InstructorInviteAccept invites={instructorInvites} fill={invites.length > 0 || areaInvites.length > 0 ? "none" : "first"} />}

@@ -138,6 +138,7 @@ export const es: Record<MessageKey, string> = {
   "code.setUp": "Escriba su código y luego configure el inicio en dos pasos",
   "home.title": "Su cuenta",
   "home.hello": "Hola, {name}",
+  "home.youthMatched": "Algunas funciones están desactivadas porque esta cuenta parece pertenecer a un menor de 18 años que está en la lista de un club. Si usted es adulto, pida a la oficina de la conferencia que lo revise.",
   "home.intro": "Aquí están sus planes de eventos y lo que le falta por completar.",
   "home.bannerLabel": "Título de la página",
   "home.eventsEyebrow": "Sus eventos",
