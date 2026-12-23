@@ -11,6 +11,7 @@ import { NeedsAttention, StatusComplete } from "@/components/needs-attention";
 import { ClassStatus } from "@/components/class-status";
 import { ClassRequirementNotes } from "@/components/class-requirement-notes";
 import { ClassWaitlistPanel } from "@/components/class-waitlist-panel";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { classChoiceReadiness, readinessSummaryText } from "@/modules/honors/class-readiness";
 import { attendeeTypeLabel as typeLabel, seatsNote, unavailableReason } from "@/modules/honors/class-picker-view";
 import { honorsNoteKey } from "@/modules/honors/registration-picks";
@@ -24,6 +25,10 @@ type Attendee = ClassSelectionWorkspace["attendees"][number];
  * Choosing Honors Weekend classes for each person on a club registration.
  * These checks only guide the director; the server enforces every rule.
  */
+function picksKey(picks: Record<string, string[]>) {
+  return JSON.stringify(Object.entries(picks).filter(([, ids]) => ids.length > 0).map(([id, ids]) => [id, [...ids].sort()]).sort(([a], [b]) => String(a).localeCompare(String(b))));
+}
+
 export function ClubClassPicker({
   canOverrideRequirements = false,
   endpoint,
@@ -115,6 +120,10 @@ export function ClubClassPicker({
 
   // The waitlist panel returns the whole workspace after a join, accept or decline (#831). A person whose saved classes changed
   // (an accepted seat) takes the server's picks; everyone else keeps what is on screen, unsaved changes included.
+  // Picks not yet saved: warn before leaving the page. Order and empty entries do not count.
+  const unsaved = picksKey(selections) !== picksKey(workspace.selections);
+  useUnsavedChangesGuard(unsaved);
+
   function applyWaitlistWorkspace(next: ClassSelectionWorkspace) {
     setSelections((current) => {
       const merged = { ...current };
@@ -126,6 +135,8 @@ export function ClubClassPicker({
       return merged;
     });
     setWorkspace(next);
+    // A waitlist accept or decline changes who still needs a class, so the page's own summary must follow.
+    router.refresh();
   }
 
   async function save() {
