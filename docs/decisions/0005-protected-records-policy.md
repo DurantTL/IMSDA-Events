@@ -1428,6 +1428,8 @@ to club forms yet (the retention work is on hold).
 
 ## Addendum: youth account birth date (December 23, 2026)
 
+Status: **Proposed.** Recorded 2026-12-23; awaiting approval.
+
 A TLT's own account (13 to 17, approved by a parent) keeps a second sealed copy of
 the roster birth date, in `YouthAccount.sealedBirthDate`.
 

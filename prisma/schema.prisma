@@ -15619,6 +15619,8 @@ model YouthAccount {
   tokenHash       String?   @unique
   linkExpiresAt   DateTime?
   approvedAt      DateTime?
+  /// The first approval ever; never cleared.
+  firstApprovedAt DateTime?
   declinedAt      DateTime?
   switchedOffAt   DateTime?
   createdAt       DateTime  @default(now())

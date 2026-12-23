@@ -225,7 +225,9 @@ describe("the parent's link", () => {
     link({ approvedAt: approved });
     await expect(decideAsParent("t", "approve")).rejects.toMatchObject({ code: "LINK_INVALID" });
     await decideAsParent("t", "switch-off");
-    expect(mocks.youthUpdateMany.mock.calls[1][0].data).toEqual({ switchedOffAt: NOW });
+    // The first approval is kept apart, and a switch-off leaves it alone.
+    expect(mocks.youthUpdateMany.mock.calls[1][0]).toEqual({ where: { id: "youth-1", firstApprovedAt: null }, data: { firstApprovedAt: NOW } });
+    expect(mocks.youthUpdateMany.mock.calls[2][0].data).toEqual({ switchedOffAt: NOW });
   });
 });
 

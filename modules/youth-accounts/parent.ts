@@ -69,6 +69,7 @@ export async function decideAsParent(token: string, decision: ParentDecision, no
       data: change.data,
     });
     if (result.count !== 1) throw invalidParentLink();
+    if (decision === "approve") await tx.youthAccount.updateMany({ where: { id: row.id, firstApprovedAt: null }, data: { firstApprovedAt: now } });
     await writeAuditLog({
       action: change.action,
       entityType: "YouthAccount",

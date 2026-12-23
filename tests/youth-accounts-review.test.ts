@@ -42,6 +42,15 @@ vi.mock("@/modules/club-rosters/birth-dates", async (load) => ({
   openBirthDateOrNull: mocks.birth,
   sealBirthDate: (value: string) => `sealed:${value}`,
 }));
+vi.mock("@/modules/rate-limit/service", async (load) => ({
+  ...(await load<Record<string, unknown>>()),
+  checkAttendeeSignUpRateLimit: async () => ({ allowed: true }),
+  checkYouthParentEmailRateLimit: mocks.recipientLimit,
+}));
+vi.mock("@/modules/rate-limit/domain", async (load) => ({ ...(await load<Record<string, unknown>>()), applyRateLimitHeaders: (response: Response) => response }));
+vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
+vi.mock("@/modules/security/turnstile", () => ({ requireTurnstile: async () => null, TURNSTILE_ACTIONS: { attendeeSignUp: "attendee-sign-up" } }));
+vi.mock("@/modules/access/passwords", async (load) => ({ ...(await load<Record<string, unknown>>()), validateChosenPassword: async () => null }));
 vi.mock("@/modules/youth-accounts/email", () => ({ queueYouthParentEmail: mocks.queueParent }));
 vi.mock("@/modules/access/admin-roles", async (load) => ({
   ...(await load<Record<string, unknown>>()),
@@ -82,6 +91,8 @@ import {
   restartYouthApproval,
   switchOffYouthAccountAsDirector,
 } from "@/modules/youth-accounts/director";
+import { POST as signUpRoute } from "@/app/api/attendee/youth/sign-up/route";
+import { decideVisitingClubRequest } from "@/modules/visiting-clubs/repository";
 import { canonicalEmail } from "@/modules/youth-accounts/domain";
 import { isYouthAccountHeld } from "@/modules/youth-accounts/gate";
 import { resendParentEmail } from "@/modules/youth-accounts/parent";
@@ -153,7 +164,21 @@ describe("a minor is given no role", () => {
     db("organization.findFirst").mockResolvedValue({ id: "club-1", name: "Sample Club", type: "CLUB", isActive: true, guestEventId: null, guestEvent: null });
     db("attendeeAccount.findUnique").mockResolvedValue({ id: teen.id, email: teen.verifiedEmail, status: "ACTIVE", emailVerifiedAt: NOW, disabledAt: null });
     await expect(createDirectorGrant("club-1", { email: teen.verifiedEmail, role: "DIRECTOR", reason: "Test" } as never, "u")).rejects.toThrow("adults");
-    await expect(grantClubTeamRole("club-1", { email: teen.verifiedEmail, role: "REGISTRAR" } as never, director)).rejects.toThrow("adults");
+    await expect(grantClubTeamRole("club-1", { email: teen.verifiedEmail, role: "REGISTRAR" } as never, director)).rejects.toThrow();
+    expect(db("clubDirectorGrant.create")).not.toHaveBeenCalled();
+  });
+
+  it("with the same wording as a missing account, to a club leader", async () => {
+    db("organization.findUnique").mockResolvedValue({ id: "club-1", name: "Sample Club", type: "CLUB", isActive: true, guestEventId: null, guestEvent: null });
+    db("attendeeAccount.findUnique").mockResolvedValue({ id: teen.id, email: teen.verifiedEmail, status: "ACTIVE", emailVerifiedAt: NOW, disabledAt: null });
+    await expect(grantClubTeamRole("club-1", { email: teen.verifiedEmail, role: "REGISTRAR" } as never, director)).rejects.toThrow("No active, verified account uses that email.");
+  });
+
+  it("by approving a visiting club request", async () => {
+    db("visitingClubRequest.findUnique").mockResolvedValue({ id: "r", status: "PENDING", eventId: "e", submittedByAccountId: teen.id, event: { name: "Sample" } });
+    db("event.findFirst").mockResolvedValue({ id: "e", endsAt: new Date("2027-04-01T00:00:00Z") });
+    db("attendeeAccount.findUnique").mockResolvedValue({ id: teen.id, disabledAt: null });
+    await expect(decideVisitingClubRequest({ id: "u", globalRole: "SYSTEM_ADMIN" }, "r", { decision: "approve" })).rejects.toMatchObject({ code: "ACCOUNT_NOT_FOUND" });
     expect(db("clubDirectorGrant.create")).not.toHaveBeenCalled();
   });
 
@@ -231,9 +256,9 @@ describe("what a director may do", () => {
     ownAccount();
     db("youthAccount.deleteMany").mockResolvedValue({ count: 1 });
     await removeUnapprovedYouthAccount("club-1", director, "youth-1");
-    expect(db("youthAccount.deleteMany")).toHaveBeenCalledWith({ where: { id: "youth-1", approvedAt: null } });
+    expect(db("youthAccount.deleteMany")).toHaveBeenCalledWith({ where: { id: "youth-1", firstApprovedAt: null, declinedAt: null } });
     expect(db("attendeeCredential.deleteMany")).toHaveBeenCalledWith({ where: { accountId: "acct-1" } });
-    expect(db("attendeeSession.updateMany")).toHaveBeenCalled();
+    expect(db("attendeeSession.deleteMany")).toHaveBeenCalled();
     expect(db("attendeeAccount.update").mock.calls[0][0].data).toEqual({ status: "PENDING_VERIFICATION", emailVerifiedAt: null });
     expect(mocks.audit.mock.calls[0][0]).toMatchObject({ action: "YOUTH_ACCOUNT_REMOVED" });
   });
@@ -283,6 +308,29 @@ describe("sign-up and resend", () => {
     for (const route of ["youth/sign-up", "youth/parent-email", "clubs/[organizationId]/youth-accounts"]) {
       expect(readFileSync(`app/api/attendee/${route}/route.ts`, "utf8")).toContain("checkYouthParentEmailRateLimit(canonicalEmail(");
     }
+  });
+});
+
+describe("the parent mailbox limit on sign-up", () => {
+  const post = () => signUpRoute(new Request("http://localhost/api/attendee/youth/sign-up", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "http://localhost" },
+    body: JSON.stringify({ email: "teen@example.test", displayName: "T", password: "correct horse battery", code: "AAAA", parentEmail: "parent@example.test" }),
+  }));
+
+  it("is not counted for a code that can't be used", async () => {
+    db("youthAccountCode.findUnique").mockResolvedValue(null);
+    expect((await post()).status).toBeGreaterThanOrEqual(400);
+    expect(mocks.recipientLimit).not.toHaveBeenCalled();
+  });
+
+  it("is counted once the code is good", async () => {
+    db("youthAccountCode.findUnique").mockResolvedValue({ id: "code-1", organizationId: "club-1", rosterMemberId: "m", expiresAt: new Date("2027-03-05T00:00:00Z"), usedAt: null, revokedAt: null });
+    db("clubRosterMember.findFirst").mockResolvedValue({ personId: "person-1", sealedBirthDate: "sealed", person: null, organization: { name: "Sample Club", isActive: true } });
+    mocks.recipientLimit.mockResolvedValue({ allowed: false });
+    expect((await post()).status).toBe(429);
+    expect(mocks.recipientLimit).toHaveBeenCalledWith("parent@example.test");
+    expect(db("youthAccountCode.updateMany")).not.toHaveBeenCalled();
   });
 });
 

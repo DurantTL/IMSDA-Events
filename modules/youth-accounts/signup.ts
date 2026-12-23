@@ -97,7 +97,7 @@ export async function beginYouthSignUp(input: z.infer<typeof youthSignUpSchema>,
     });
     return { signUp, parentMessageId };
   } catch (error) {
-    // Nothing was made, so the code can be used again. An address that already has an account does spend it.
+    // The sign-up did not finish, so the code is made usable again.
     await prisma.youthAccountCode.updateMany({ where: { id: code.id, usedAt: now }, data: { usedAt: null } });
     throw error;
   }

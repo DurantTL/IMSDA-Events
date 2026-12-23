@@ -103,7 +103,7 @@ export function YouthAccountPanel({ organizationId, rows }: { organizationId: st
                     Ask the parent again
                   </button>
                 )}
-                {row.account && !row.account.everApproved && (
+                {row.account && !row.account.everApproved && !row.account.declined && (
                   <button
                     className="secondary-button"
                     disabled={busy}

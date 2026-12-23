@@ -126,6 +126,7 @@ async function findOwnYouthAccount(tx: Prisma.TransactionClient, organizationId:
       sealedBirthDate: true,
       parentEmail: true,
       approvedAt: true,
+      firstApprovedAt: true,
       declinedAt: true,
       switchedOffAt: true,
       person: { select: { firstName: true, lastName: true } },
@@ -193,18 +194,25 @@ export async function restartYouthApproval(organizationId: string, actor: YouthA
 }
 
 /**
- * Takes a never-approved sign-in off the TLT, for an address that turned out to be wrong. The approval requirement goes,
- * and so does the way in: the password and sessions are removed and the address has to be signed up and verified again.
+ * Takes a sign-up that no parent has approved or declined off the TLT, for an address that turned out to be wrong. The
+ * account is left unverified, with nothing to sign in with, so the address has to be signed up and verified again.
  */
 export async function removeUnapprovedYouthAccount(organizationId: string, actor: YouthActor, youthAccountId: string, now = new Date()) {
   if (!(await youthAccountsEnabled())) throw youthNotAvailable();
   await getPrisma().$transaction(async (tx) => {
     const row = await findOwnYouthAccount(tx, organizationId, youthAccountId, now);
-    const removed = await tx.youthAccount.deleteMany({ where: { id: row.id, approvedAt: null } });
-    if (removed.count !== 1) throw new YouthAccountError("NOT_POSSIBLE", "An approved account can't be removed. Switch it off instead.");
-    await tx.attendeeCredential.deleteMany({ where: { accountId: row.accountId } });
-    await tx.attendeeSession.updateMany({ where: { accountId: row.accountId, revokedAt: null }, data: { revokedAt: now } });
-    await tx.attendeeAccount.update({ where: { id: row.accountId }, data: { status: "PENDING_VERIFICATION", emailVerifiedAt: null } });
+    if (row.declinedAt) throw new YouthAccountError("NOT_POSSIBLE", "The parent declined this account. Use Ask the parent again.");
+    const removed = await tx.youthAccount.deleteMany({ where: { id: row.id, firstApprovedAt: null, declinedAt: null } });
+    if (removed.count !== 1) throw new YouthAccountError("NOT_POSSIBLE", "An account a parent has decided on can't be removed. Switch it off instead.");
+    const accountId = row.accountId;
+    await tx.attendeeAccountToken.updateMany({ where: { accountId, usedAt: null }, data: { usedAt: now, codeHash: null, sealedCode: null } });
+    await tx.attendeeStepUpCode.updateMany({ where: { accountId, consumedAt: null }, data: { consumedAt: now, codeHash: null, sealedCode: null } });
+    await tx.attendeeCredential.deleteMany({ where: { accountId } });
+    await tx.attendeeSession.deleteMany({ where: { accountId } });
+    await tx.attendeeIdentity.deleteMany({ where: { accountId } });
+    await tx.attendeePasskey.deleteMany({ where: { accountId } });
+    await tx.attendeeMfaEnrollment.deleteMany({ where: { accountId } });
+    await tx.attendeeAccount.update({ where: { id: accountId }, data: { status: "PENDING_VERIFICATION", emailVerifiedAt: null } });
     await auditDirector(tx, actor, organizationId, row.id, "YOUTH_ACCOUNT_REMOVED", "A club director removed a youth account that was never approved.");
   });
 }
@@ -223,6 +231,7 @@ export type YouthPanelRow = {
     parentEmailMismatch: boolean;
     emailConfirmed: boolean;
     everApproved: boolean;
+    declined: boolean;
   } | null;
 };
 
@@ -260,6 +269,7 @@ export async function getYouthAccountPanel(organizationId: string, now = new Dat
       sealedBirthDate: true,
       parentEmail: true,
       approvedAt: true,
+      firstApprovedAt: true,
       declinedAt: true,
       switchedOffAt: true,
       account: { select: { status: true } },
@@ -291,7 +301,8 @@ export async function getYouthAccountPanel(organizationId: string, now = new Dat
           parentEmail: account.parentEmail,
           parentEmailMismatch: Boolean(account.parentEmail) && onRoster.length > 0 && !onRoster.includes(canonicalEmail(account.parentEmail!)),
           emailConfirmed: account.account.status === "ACTIVE",
-          everApproved: Boolean(account.approvedAt),
+          everApproved: Boolean(account.firstApprovedAt),
+          declined: Boolean(account.declinedAt),
         },
       });
     }

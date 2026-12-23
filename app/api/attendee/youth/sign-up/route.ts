@@ -19,7 +19,7 @@ import { youthApiError, youthJson } from "@/modules/youth-accounts/api-errors";
 import { canonicalEmail } from "@/modules/youth-accounts/domain";
 import { youthNotAvailable } from "@/modules/youth-accounts/errors";
 import { youthAccountsEnabled } from "@/modules/youth-accounts/gate";
-import { beginYouthSignUp, youthSignUpSchema } from "@/modules/youth-accounts/signup";
+import { assertParentEmailDiffers, beginYouthSignUp, findUsableYouthCode, youthSignUpSchema } from "@/modules/youth-accounts/signup";
 
 /**
  * A TLT starts their own account with a club code. Same sign-up rules as any attendee account, and the same answer
@@ -54,6 +54,9 @@ async function postHandler(request: Request) {
     const passwordError = await validateChosenPassword(input.password, { email: input.email, displayName: input.displayName });
     if (passwordError) return limited(youthJson({ error: "WEAK_PASSWORD", message: passwordError }, { status: 400 }));
 
+    // The address limit is counted only for a request that could send an email.
+    assertParentEmailDiffers(input.email, input.parentEmail);
+    await findUsableYouthCode(input.code);
     if (!(await checkYouthParentEmailRateLimit(canonicalEmail(input.parentEmail))).allowed) {
       return limited(youthJson({ error: "RATE_LIMITED", message: "Too many sign-up attempts. Try again later." }, { status: 429 }));
     }

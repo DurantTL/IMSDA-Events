@@ -233,6 +233,9 @@ export async function revokeDirectorGrant(
   return listDirectorGrants(organizationId, now);
 }
 
+const NO_TEAM_ACCOUNT_MESSAGE =
+  "No active, verified account uses that email. Ask them to create one at /account/sign-up and verify their email, then try again.";
+
 /**
  * The club's current team as its own director or deputy sees it (#375):
  * active roles only, with names and account emails. No staff reasons or
@@ -301,7 +304,7 @@ export async function grantClubTeamRole(
   if (account && (account.status !== "ACTIVE" || account.disabledAt)) {
     throw new OrganizationOperationError(
       "ATTENDEE_ACCOUNT_NOT_FOUND",
-      "No active, verified account uses that email. Ask them to create one at /account/sign-up and verify their email, then try again.",
+      NO_TEAM_ACCOUNT_MESSAGE,
     );
   }
   const hasVerifiedAccount = Boolean(account?.emailVerifiedAt);
@@ -319,7 +322,7 @@ export async function grantClubTeamRole(
       throw new OrganizationOperationError("VISITING_CLUB_PAST_WINDOW", VISITING_CLUB_PAST_WINDOW_MESSAGE);
     }
     if (await isMinorYouthAccountId(tx, accountId, now)) {
-      throw new OrganizationOperationError("ATTENDEE_ACCOUNT_NOT_FOUND", "Club roles are for adults.");
+      throw new OrganizationOperationError("ATTENDEE_ACCOUNT_NOT_FOUND", NO_TEAM_ACCOUNT_MESSAGE);
     }
     const existing = await tx.clubDirectorGrant.findMany({
       where: { organizationId, attendeeAccountId: accountId, revokedAt: null },
