@@ -45,7 +45,7 @@ function source(overrides: Partial<SourceConfiguration> = {}): SourceConfigurati
     },
     moduleToggles: {
       waitlistEnabled: true, autoPromoteWaitlist: true, collectsShirtSizes: true, checksAdultBackgrounds: false, hostedPaymentLinkEnabled: false,
-      community: { isEnabled: true, allowNewPosts: true, allowReplies: true, conductText: "Be kind.", retentionDays: 30 },
+      community: { isEnabled: true, allowNewPosts: true, allowReplies: true, conductText: "Be kind.", retentionDays: 30, closeAfterDays: 30 },
     },
     contentSections: [{ kind: "RICH_TEXT", title: "Welcome", body: "Text", position: 1, links: [], assetLinkCount: 0 }],
     registrationForms: [{ formId: "form-1", name: "Retreat form", slug: "retreat-form", versionId: "form-version-4", versionNumber: 4, definition: formDefinition() }],

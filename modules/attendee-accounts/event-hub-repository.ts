@@ -28,7 +28,7 @@ const eventHubEventSelect = {
   announcements: {
     where: { status: "PUBLISHED" as const },
     orderBy: [
-      { pinnedAt: "desc" as const },
+      { pinnedAt: { sort: "desc" as const, nulls: "last" as const } },
       { publishedAt: "desc" as const },
       { updatedAt: "desc" as const },
     ],

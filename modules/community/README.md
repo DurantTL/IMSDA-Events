@@ -5,6 +5,22 @@ publishes its conduct agreement. Only a verified attendee account that still
 matches an active submitted or confirmed registration can view or mutate it.
 Staff preview never impersonates an attendee and cannot post.
 
+The attendee page is `/account/events/[eventSlug]/community`; the event page
+only shows the official updates and a card linking to it.
+
+Each top-level post has a topic (General, Questions, Rides, Prayer). The feed
+filters by topic on the server; replies belong to their post's topic. A person
+may add one "Amen" to a visible post or reply and take it back, under the same
+access and conduct checks as posting. Staff can pin a visible top-level post;
+pinned posts lead the first page and are left out of the dated pages. Hiding,
+removing or deleting a post unpins it.
+
+The community closes `closeAfterDays` (default 30) after the event ends. From
+then on attendees get no posts, replies, notifications or search results and
+every write, including deleting their own post, is refused. Staff moderation is
+unchanged, and so is retention pruning. A save cannot set the community to stay
+open longer than posts are kept.
+
 Posting requires acceptance of the current conduct version. Changing the
 conduct text increments that version, so every participant must accept the
 revision before posting again. Discussion is intentionally one reply level deep

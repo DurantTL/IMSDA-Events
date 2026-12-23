@@ -2,7 +2,7 @@ import { z } from "zod";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { attendeeSignInStepPending } from "@/modules/attendee-accounts/portal-second-step";
-import { attendeeCommunityActionSchema, attendeeCommunitySearchSchema } from "@/modules/community/domain";
+import { attendeeCommunityActionSchema, attendeeCommunitySearchSchema, parseCommunityTopic } from "@/modules/community/domain";
 import {
   acceptCommunityConduct,
   CommunityError,
@@ -13,6 +13,7 @@ import {
   getAttendeeCommunityPostPage,
   reportCommunityPost,
   searchAttendeeCommunityPosts,
+  setCommunityAmen,
   updateCommunityNotifications,
 } from "@/modules/community/repository";
 import { logError } from "@/lib/logger";
@@ -69,16 +70,16 @@ async function postHandler(
     // A club role that still owes its emailed sign-in code (#1410) has not finished signing in.
     if (await attendeeSignInStepPending()) return signInStepRequired();
     const input = attendeeCommunityActionSchema.parse(await request.json());
-    if (input.action === "CREATE_POST") {
+    if (input.action === "CREATE_POST" || input.action === "SET_AMEN") {
       rateLimit = await checkAttendeeCommunityPostRateLimit(
         request,
         current.account.id,
         eventId,
-        input.parentId ? "reply" : "post",
+        input.action === "SET_AMEN" ? "amen" : input.parentId ? "reply" : "post",
       );
       if (!rateLimit.allowed) {
         return applyRateLimitHeaders(
-          json({ message: "You are posting too quickly. Please wait and try again." }, { status: 429 }),
+          json({ message: "You are doing that too quickly. Please wait and try again." }, { status: 429 }),
           rateLimit,
         );
       }
@@ -92,6 +93,9 @@ async function postHandler(
         break;
       case "CREATE_POST":
         await createCommunityPost(current.account, eventId, input);
+        break;
+      case "SET_AMEN":
+        await setCommunityAmen(current.account, eventId, input);
         break;
       case "EDIT_POST":
         await editCommunityPost(current.account, eventId, input);
@@ -138,13 +142,18 @@ async function getHandler(
     if (await attendeeSignInStepPending()) return signInStepRequired();
     const params = new URL(request.url).searchParams;
     const cursor = params.get("cursor");
+    const topic = parseCommunityTopic(params.get("topic"));
     if (cursor !== null) {
       const validCursor = z.string().min(1).max(100).parse(cursor);
-      return json(await getAttendeeCommunityPostPage(current.account, eventId, validCursor));
+      return json(await getAttendeeCommunityPostPage(current.account, eventId, validCursor, topic));
     }
     const query = attendeeCommunitySearchSchema.parse(params.get("q") ?? "");
     // An empty search is the board's normal list, paged by cursor like any other load.
-    if (query === "") return json(await getAttendeeCommunityPostPage(current.account, eventId));
+    if (query === "") {
+      return json(topic
+        ? await getAttendeeCommunityPostPage(current.account, eventId, undefined, topic)
+        : await getAttendeeCommunityPostPage(current.account, eventId));
+    }
     return json({ results: await searchAttendeeCommunityPosts(current.account, eventId, query) });
   } catch (error) {
     return apiError(error);

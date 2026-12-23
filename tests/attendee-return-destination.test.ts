@@ -42,9 +42,8 @@ vi.mock("@/modules/attendee-accounts/event-hub-repository", () => ({
   getAttendeeEventHub: mocks.getAttendeeEventHub,
   getStaffEventHubPreview: vi.fn(),
 }));
-vi.mock("@/modules/community/repository", () => ({ getAttendeeCommunity: vi.fn(), getStaffCommunity: vi.fn() }));
+vi.mock("@/modules/community/repository", () => ({ getAttendeeCommunitySummary: vi.fn(), getStaffCommunitySummary: vi.fn() }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: async () => ({ user: null }) }));
-vi.mock("@/components/attendee-community-board", () => ({ AttendeeCommunityBoard: () => null }));
 vi.mock("@/modules/club-rosters/access", () => ({ getRosterAccessStateForPage: mocks.getRosterAccessStateForPage }));
 vi.mock("@/modules/attendee-accounts/passkeys", () => ({ getPasskeySettings: vi.fn(), passkeysConfigured: async () => false }));
 vi.mock("@/modules/attendee-accounts/mfa-service", () => ({ getAttendeeMfaStatus: vi.fn() }));

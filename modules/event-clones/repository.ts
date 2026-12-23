@@ -179,7 +179,7 @@ export async function loadSourceConfiguration(db: Db, eventId: string): Promise<
       hostedPaymentLinkEnabled: event.hostedPaymentLinkEnabled,
       operationalPacketConfig: event.operationalPacketConfig,
       community: community
-        ? { isEnabled: community.isEnabled, allowNewPosts: community.allowNewPosts, allowReplies: community.allowReplies, conductText: community.conductText, retentionDays: community.retentionDays }
+        ? { isEnabled: community.isEnabled, allowNewPosts: community.allowNewPosts, allowReplies: community.allowReplies, conductText: community.conductText, retentionDays: community.retentionDays, closeAfterDays: community.closeAfterDays }
         : null,
       ...(teamSettings ? {
         teamSettings: {

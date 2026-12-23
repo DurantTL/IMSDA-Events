@@ -144,7 +144,7 @@ async function buildPopulatedSource(): Promise<Fixture> {
     { label: "Welcome", type: "SECTION", value: "Welcome" },
     { label: "Office", type: "URL", value: "https://example.test/office" },
   ] } });
-  await prisma.eventCommunitySettings.create({ data: { eventId, isEnabled: true, allowReplies: false, retentionDays: 45 } });
+  await prisma.eventCommunitySettings.create({ data: { eventId, isEnabled: true, allowReplies: false, retentionDays: 45, closeAfterDays: 21 } });
   await prisma.eventAttendeeType.createMany({ data: [
     { eventId, code: "ADULT", label: "Adult", minimumAge: 18 },
     { eventId, code: "YOUTH", label: "Youth", minimumAge: 10, maximumAge: 17, sortOrder: 1 },
@@ -388,7 +388,7 @@ async function run() {
     "the packet sections and grouping choice are copied with the module settings (#155)",
   );
   const community = await prisma.eventCommunitySettings.findUniqueOrThrow({ where: { eventId: cloneId } });
-  assert(community.isEnabled && !community.allowReplies && community.retentionDays === 45 && community.updatedByUserId === adminId, "community settings are copied");
+  assert(community.isEnabled && !community.allowReplies && community.retentionDays === 45 && community.closeAfterDays === 21 && community.updatedByUserId === adminId, "community settings are copied");
 
   const cloneLodging = await Promise.all([
     prisma.eventLodging.count({ where: { eventId: cloneId } }),

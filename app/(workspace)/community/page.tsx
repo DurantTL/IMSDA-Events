@@ -51,7 +51,7 @@ export default async function CommunityPage({
         title="Attendee community"
         description={`Open, pause and moderate the private attendee discussion for ${event.name}.`}
         secondary={(
-          <Link className="secondary-button" href={`/account/events/${encodeURIComponent(event.slug)}?preview=staff`}>
+          <Link className="secondary-button" href={`/account/events/${encodeURIComponent(event.slug)}/community?preview=staff`}>
             <MessagesSquare size={16} aria-hidden="true" /> Attendee preview
           </Link>
         )}

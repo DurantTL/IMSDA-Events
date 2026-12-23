@@ -67,7 +67,7 @@ Two kinds of reference are **not** columns:
 | **S2** | Attendee sign-in and session tables (`AttendeeAccount`) | unchanged | `AttendeeCredential.disabledAt` set for people with staff access (reversible); nothing else | retire after the rollback window |
 | **R** | Role grants: event memberships (User), club director, Area Coordinator, location coordinator, accepted club invite (AttendeeAccount) | unchanged | untouched; roles stay on their side and are read through the link | repoint the staff-side rows |
 | **L** | Person links (`UserPersonLink`, `AttendeeAccountPersonLink`) | unchanged | a mismatch between the two blocks the pair | keep one |
-| **C** | Attendee-owned content: community participation, posts, reports, notifications; outbox recipients | unchanged | untouched | repoint `accountId` columns |
+| **C** | Attendee-owned content: community participation, posts, reports, reactions, notifications; outbox recipients | unchanged | untouched | repoint `accountId` columns |
 | **U** | Actor column pointing at `User`, with FK | unchanged | untouched; history keeps its original actor | rewrite id to survivor |
 | **Un** | Actor column pointing at `User`, plain string, no FK | unchanged | untouched | rewrite id; no database help |
 | **A** | Actor column pointing at `AttendeeAccount`, with FK | unchanged | untouched | rewrite id to survivor |
@@ -153,6 +153,7 @@ resolver helper in slice (b) should expose so no page reads the two columns sepa
 | CommunityPost | `moderatedByUserId` | User | FK, SetNull, optional | U |
 | CommunityReport | `reporterAccountId` | AttendeeAccount | FK, Cascade, required | C |
 | CommunityReport | `resolvedByUserId` | User | FK, SetNull, optional | U |
+| CommunityReaction | `accountId` | AttendeeAccount | FK, Cascade, required | C (one row per post and account: drop duplicates before repointing) |
 | CommunityNotification | `recipientAccountId` | AttendeeAccount | FK, Cascade, required | C |
 | CommunityNotification | `actorAccountId` | AttendeeAccount | FK, Cascade, required | C |
 | AuditLog | `actorUserId` | User | FK, SetNull, optional | U |

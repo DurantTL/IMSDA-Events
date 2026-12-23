@@ -119,7 +119,7 @@ describe("each page has one titled header and is registered (#1585)", () => {
     expect(markup).toContain("Attendee community</h1>");
     expect(markup).not.toContain("Community moderation</h2>");
     expect(markup).not.toContain(">Messages<");
-    expect(markup).toMatch(/<a class="secondary-button" href="\/account\/events\/sample-event\?preview=staff">[\s\S]*?Attendee preview/);
+    expect(markup).toMatch(/<a class="secondary-button" href="\/account\/events\/sample-event\/community\?preview=staff">[\s\S]*?Attendee preview/);
     expect(markup).not.toContain("Attendee experience");
     expect(markup).toContain("moderate");
   });

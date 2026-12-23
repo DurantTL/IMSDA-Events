@@ -9,8 +9,8 @@ const mocks = vi.hoisted(() => ({
   getAttendeeEventHub: vi.fn(),
   getEventHubTitleForViewer: vi.fn(),
   getStaffEventHubPreview: vi.fn(),
-  getAttendeeCommunity: vi.fn(),
-  getStaffCommunity: vi.fn(),
+  getAttendeeCommunitySummary: vi.fn(),
+  getStaffCommunitySummary: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({ notFound: vi.fn(), redirect: vi.fn() }));
@@ -27,8 +27,8 @@ vi.mock("@/modules/attendee-accounts/event-hub-repository", () => ({
   getStaffEventHubPreview: mocks.getStaffEventHubPreview,
 }));
 vi.mock("@/modules/community/repository", () => ({
-  getAttendeeCommunity: mocks.getAttendeeCommunity,
-  getStaffCommunity: mocks.getStaffCommunity,
+  getAttendeeCommunitySummary: mocks.getAttendeeCommunitySummary,
+  getStaffCommunitySummary: mocks.getStaffCommunitySummary,
 }));
 
 import AttendeeEventHubPage, { generateMetadata } from "@/app/(public)/account/events/[eventSlug]/page";
@@ -58,7 +58,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.getCurrentAttendee.mockResolvedValue({ account: { id: "acct-1", verifiedEmail: "guest@example.test" } });
   mocks.getCurrentSession.mockResolvedValue({ user: null });
-  mocks.getAttendeeCommunity.mockResolvedValue(null);
+  mocks.getAttendeeCommunitySummary.mockResolvedValue(null);
 });
 
 describe("hub page copy (#104)", () => {

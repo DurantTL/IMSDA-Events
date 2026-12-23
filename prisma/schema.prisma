@@ -443,6 +443,13 @@ enum CommunityPostStatus {
   REMOVED
 }
 
+enum CommunityPostTopic {
+  GENERAL
+  QUESTIONS
+  RIDES
+  PRAYER
+}
+
 enum CommunityReportReason {
   CONDUCT
   HARASSMENT
@@ -1438,6 +1445,7 @@ model AttendeeAccount {
   communityParticipations      CommunityParticipation[]
   communityPosts               CommunityPost[]          @relation("CommunityPostAuthor")
   communityReports             CommunityReport[]        @relation("CommunityReportReporter")
+  communityReactions           CommunityReaction[]      @relation("CommunityReactionAccount")
   communityNotifications       CommunityNotification[]  @relation("CommunityNotificationRecipient")
   communityNotificationActions CommunityNotification[]  @relation("CommunityNotificationActor")
   /// The person this attendee account is explicitly linked to, if any.
@@ -6088,6 +6096,8 @@ model EventCommunitySettings {
   conductVersion  Int      @default(1)
   conductText     String   @default("Be kind, protect privacy, and keep posts focused on the retreat. Do not share another person's personal information without permission. Event staff may hide content that is unsafe, disruptive, or unrelated to the event.")
   retentionDays   Int      @default(30)
+  /// Days after the event ends that attendees can still read and post.
+  closeAfterDays  Int      @default(30)
   updatedByUserId String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -6122,6 +6132,10 @@ model CommunityPost {
   parentId          String?
   body              String
   status            CommunityPostStatus @default(PUBLISHED)
+  /// Meaningful on top-level posts only; replies keep the default.
+  topic             CommunityPostTopic  @default(GENERAL)
+  /// Set by staff on a published top-level post; cleared when it is hidden, removed or deleted.
+  pinnedAt          DateTime?
   moderatedAt       DateTime?
   moderatedByUserId String?
   moderationNote    String?
@@ -6140,10 +6154,26 @@ model CommunityPost {
   reports       CommunityReport[]
   notifications CommunityNotification[]
   revisions     CommunityPostRevision[]
+  reactions     CommunityReaction[]
 
   @@index([eventId, status, createdAt])
+  @@index([eventId, parentId, topic, createdAt])
   @@index([parentId, createdAt])
   @@index([authorAccountId, createdAt])
+}
+
+/// One "Amen" per person per post or reply.
+model CommunityReaction {
+  id        String   @id @default(cuid())
+  postId    String
+  accountId String
+  createdAt DateTime @default(now())
+
+  post    CommunityPost   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  account AttendeeAccount @relation("CommunityReactionAccount", fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, accountId])
+  @@index([accountId])
 }
 
 /// Immutable prior bodies captured whenever an attendee edits their own post.

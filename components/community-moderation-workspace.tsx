@@ -2,10 +2,11 @@
 
 import { SubmitButton } from "@/components/submit-button";
 import { useState } from "react";
-import { Eye, Flag, MessageSquareWarning, Save, ShieldCheck, UsersRound } from "lucide-react";
+import { Eye, Flag, MessageSquareWarning, Pin, Save, ShieldCheck, UsersRound } from "lucide-react";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { EmptyState } from "@/components/empty-state";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { closeAfterRetentionMessage, communityTopicLabels, type CommunityTopic } from "@/modules/community/domain";
 import styles from "./community-moderation-workspace.module.css";
 
 type StaffCommunity = {
@@ -19,6 +20,7 @@ type StaffCommunity = {
     conductVersion: number;
     conductText: string;
     retentionDays: number;
+    closeAfterDays: number;
   };
   participantCount: number;
   posts: Array<{
@@ -26,6 +28,9 @@ type StaffCommunity = {
     parentId: string | null;
     body: string;
     status: "PUBLISHED" | "HIDDEN" | "REMOVED";
+    topic: CommunityTopic;
+    pinnedAt: string | null;
+    amenCount: number;
     moderationNote: string | null;
     authorDeletedAt: string | null;
     lastEditedAt: string | null;
@@ -39,6 +44,7 @@ type StaffCommunity = {
       parentId: string | null;
       body: string;
       status: "PUBLISHED" | "HIDDEN" | "REMOVED";
+      amenCount: number;
       moderationNote: string | null;
       authorDeletedAt: string | null;
       lastEditedAt: string | null;
@@ -80,6 +86,7 @@ export function moderationFormEdited(form: HTMLFormElement, baseStatus: string, 
 
 export function CommunityModerationWorkspace({ community }: { community: StaffCommunity }) {
   const [busy, setBusy] = useState(false);
+  const [pinning, setPinning] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [posts, setPosts] = useState(community.posts);
   const [nextPostCursor, setNextPostCursor] = useState(community.nextPostCursor);
@@ -90,13 +97,15 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
     allowReplies: community.settings.allowReplies,
     conductText: community.settings.conductText,
     retentionDays: String(community.settings.retentionDays),
+    closeAfterDays: String(community.settings.closeAfterDays),
   });
   const [editedForms, setEditedForms] = useState<ReadonlySet<string>>(new Set());
   const settingsDirty = settings.isEnabled !== community.settings.isEnabled
     || settings.allowNewPosts !== community.settings.allowNewPosts
     || settings.allowReplies !== community.settings.allowReplies
     || settings.conductText !== community.settings.conductText
-    || settings.retentionDays !== String(community.settings.retentionDays);
+    || settings.retentionDays !== String(community.settings.retentionDays)
+    || settings.closeAfterDays !== String(community.settings.closeAfterDays);
   // Dirty while the controls differ from what is saved, or a post or report form has an unsent change. Every
   // successful save reloads the page, so that is allowed through below (#1468).
   const allowNavigation = useUnsavedChangesGuard(settingsDirty || editedForms.size > 0);
@@ -147,8 +156,14 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
     }
   }
 
+  const closesAfterDeletion = settings.isEnabled && Number(settings.closeAfterDays) > Number(settings.retentionDays);
+
   function saveSettings(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (closesAfterDeletion) {
+      setError(closeAfterRetentionMessage(Number(settings.retentionDays)));
+      return;
+    }
     const form = new FormData(event.currentTarget);
     void action({
       action: "UPDATE_SETTINGS",
@@ -157,6 +172,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
       allowReplies: form.get("allowReplies") === "on",
       conductText: String(form.get("conductText") ?? ""),
       retentionDays: Number(form.get("retentionDays")),
+      closeAfterDays: Number(form.get("closeAfterDays")),
     });
   }
 
@@ -189,7 +205,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
   }
 
   return (
-    <div className="community-moderation-stack">
+    <div className={`community-moderation-stack ${styles.stack}`}>
       {error && <p className="inline-notice error" role="alert">{error}</p>}
 
       <section className="panel community-settings-panel">
@@ -212,6 +228,20 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
             <span>Conduct agreement · version {community.settings.conductVersion}</span>
             <textarea value={settings.conductText} onChange={(event) => setSettings((current) => ({ ...current, conductText: event.target.value }))} maxLength={4000} minLength={40} name="conductText" required rows={5} />
             <small>Changing this text requires every participant to accept the new version before posting again.</small>
+          </label>
+          <label>
+            <span>Close the community after the event</span>
+            <select value={settings.closeAfterDays} onChange={(event) => setSettings((current) => ({ ...current, closeAfterDays: event.target.value }))} name="closeAfterDays">
+              <option value="7">7 days after</option>
+              <option value="14">14 days after</option>
+              <option value="30">30 days after</option>
+              <option value="60">60 days after</option>
+              <option value="90">90 days after</option>
+              <option value="180">180 days after</option>
+              <option value="365">1 year after</option>
+            </select>
+            <small>After this, attendees can no longer read, post or react. Staff moderation here is unchanged.</small>
+            {closesAfterDeletion && <small className={styles.problem} role="alert">{closeAfterRetentionMessage(Number(settings.retentionDays))}</small>}
           </label>
           <label>
             <span>Delete discussion after the event</span>
@@ -266,7 +296,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
       <section className="panel community-post-review">
         <div className="section-heading">
           <div><h2>Posts and replies</h2></div>
-          <a className="secondary-button" href={`/account/events/${encodeURIComponent(community.eventSlug)}?preview=staff`}>
+          <a className="secondary-button" href={`/account/events/${encodeURIComponent(community.eventSlug)}/community?preview=staff`}>
             <Eye size={15} aria-hidden="true" /> Preview attendee view
           </a>
         </div>
@@ -279,7 +309,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
               <span className={`status-chip ${post.status === "PUBLISHED" ? "green" : "gold"}`}>{post.status.toLowerCase()}</span>
             </header>
             <p className={styles.wrap}>{post.body}</p>
-            <small>{when(post.createdAt)} · {post.openReports} open reports{post.authorDeletedAt ? ` · author deleted ${when(post.authorDeletedAt)}` : ""}{post.lastEditedAt ? ` · last edited ${when(post.lastEditedAt)}` : ""}</small>
+            <small>{when(post.createdAt)} · {communityTopicLabels[post.topic]}{post.pinnedAt ? " · pinned" : ""} · {post.amenCount} Amen · {post.openReports} open reports{post.authorDeletedAt ? ` · author deleted ${when(post.authorDeletedAt)}` : ""}{post.lastEditedAt ? ` · last edited ${when(post.lastEditedAt)}` : ""}</small>
             {post.revisions.length > 0 && (
               <details className="community-revision-history">
                 <summary>{post.revisions.length} earlier version{post.revisions.length === 1 ? "" : "s"}</summary>
@@ -295,11 +325,16 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
               <input defaultValue={post.moderationNote ?? ""} maxLength={500} name="note" placeholder="Private moderation note" />
               <button className="secondary-button" disabled={busy} type="submit">Apply</button>
             </form>
+            {(post.pinnedAt || (post.status === "PUBLISHED" && !post.authorDeletedAt)) && (
+              <button className="secondary-button" disabled={busy} onClick={() => { setPinning(post.id); void action({ action: "PIN_POST", postId: post.id, pinned: !post.pinnedAt }); }} type="button">
+                <Pin size={15} aria-hidden="true" /> {busy && pinning === post.id ? "Saving…" : post.pinnedAt ? "Unpin" : "Pin to top"}
+              </button>
+            )}
             {post.replies.map((reply) => (
               <article className="community-staff-reply" key={reply.id}>
                 <header><div className={styles.wrap}><strong>{reply.authorName}</strong><small>{reply.authorEmail}</small></div><span>{reply.status.toLowerCase()}</span></header>
                 <p className={styles.wrap}>{reply.body}</p>
-                <small>{when(reply.createdAt)}{reply.authorDeletedAt ? ` · author deleted ${when(reply.authorDeletedAt)}` : ""}{reply.lastEditedAt ? ` · last edited ${when(reply.lastEditedAt)}` : ""}</small>
+                <small>{when(reply.createdAt)} · {reply.amenCount} Amen{reply.authorDeletedAt ? ` · author deleted ${when(reply.authorDeletedAt)}` : ""}{reply.lastEditedAt ? ` · last edited ${when(reply.lastEditedAt)}` : ""}</small>
                 {reply.revisions.length > 0 && (
                   <details className="community-revision-history">
                     <summary>{reply.revisions.length} earlier version{reply.revisions.length === 1 ? "" : "s"}</summary>

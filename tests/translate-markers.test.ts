@@ -18,6 +18,7 @@ const keyFiles = [
   "app/(public)/account/(portal)/registrations/page.tsx",
   "app/(public)/account/(portal)/clubs/[organizationId]/events/[eventId]/page.tsx",
   "app/(public)/account/events/[eventSlug]/page.tsx",
+  "components/attendee-community-board.tsx",
   "components/public-registration-form.tsx",
   "components/public-square-payment.tsx",
   "components/public-attendee-passes.tsx",

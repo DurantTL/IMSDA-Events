@@ -11,13 +11,13 @@ import {
   Eye,
   ListChecks,
   MapPin,
-  Megaphone,
+  MessagesSquare,
   QrCode,
   UsersRound,
 } from "lucide-react";
-import { AttendeeCommunityBoard } from "@/components/attendee-community-board";
 import { AttendeePassGrid } from "@/components/attendee-pass-grid";
 import { BrandLink } from "@/components/brand-link";
+import { EventAnnouncements } from "@/components/event-announcements";
 import { PhotoPermissionPanel } from "@/components/photo-permission-panel";
 import { eventPhotosEventId } from "@/modules/event-photos/access";
 import { OnlineSessionsCard } from "@/components/online-sessions-card";
@@ -36,12 +36,11 @@ import {
 import { walletProvidersForRegistration } from "@/modules/wallet/issue";
 import { resolveEventHubCopy } from "@/modules/attendee-accounts/event-hub-copy";
 import {
-  getAttendeeCommunity,
-  getStaffCommunity,
+  getAttendeeCommunitySummary,
+  getStaffCommunitySummary,
 } from "@/modules/community/repository";
 import { hubNetworking } from "@/modules/networking/account-repository";
-import { announcementBodyForDisplay } from "@/modules/communications/message-file-rules";
-import { formatInConferenceTime, formatInTimeZone } from "@/modules/calendar/conference-format";
+import { formatInTimeZone } from "@/modules/calendar/conference-format";
 import { registrationStatusWordOrRaw } from "@/modules/registrations/status-words";
 import { compactEventDateRange } from "@/modules/calendar/domain";
 import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
@@ -109,9 +108,9 @@ export default async function AttendeeEventHubPage({
   const staffPreview = query.preview === "staff" && Boolean(staffSession.user);
   let hub: AttendeeEventHub;
   let staffPreviewEventId: string | null = null;
-  let attendeeCommunity: NonNullable<Awaited<ReturnType<typeof getAttendeeCommunity>>> | null = null;
+  let attendeeCommunity: Awaited<ReturnType<typeof getAttendeeCommunitySummary>> = null;
   let networking: Awaited<ReturnType<typeof hubNetworking>> = null;
-  let staffCommunity: NonNullable<Awaited<ReturnType<typeof getStaffCommunity>>> | null = null;
+  let staffCommunity: Awaited<ReturnType<typeof getStaffCommunitySummary>> = null;
   // A youth account under 18 reads the announcements and schedule, with no community, networking or photos.
   const youthOnly = !staffPreview && Boolean(attendeeSession.account) && !mayUseSocialFeatures(attendeeSession.account!);
   if (staffPreview && staffSession.user) {
@@ -119,7 +118,7 @@ export default async function AttendeeEventHubPage({
     if (!preview) notFound();
     hub = preview.hub;
     staffPreviewEventId = preview.eventId;
-    staffCommunity = await getStaffCommunity(preview.eventId);
+    staffCommunity = await getStaffCommunitySummary(preview.eventId);
   } else {
     if (!attendeeSession.account) redirect(await attendeeSignInRedirectPath());
     // Same second-step gate as the rest of the portal (#568).
@@ -130,7 +129,7 @@ export default async function AttendeeEventHubPage({
     );
     if (!attendeeHub) notFound();
     hub = attendeeHub;
-    attendeeCommunity = youthOnly ? null : await getAttendeeCommunity(attendeeSession.account, eventSlug);
+    attendeeCommunity = youthOnly ? null : await getAttendeeCommunitySummary(attendeeSession.account, eventSlug);
     networking = youthOnly ? null : await hubNetworking(attendeeSession.account, eventSlug).catch(() => null);
   }
   // Event photos (#314): for the attendee's own session on a published event with the module on.
@@ -148,21 +147,7 @@ export default async function AttendeeEventHubPage({
   const walletProviders = hub.registrations[0] ? await walletProvidersForRegistration(hub.registrations[0].id) : [];
   const textSections = hub.contentSections.filter((section) => section.kind === "RICH_TEXT");
   const resourceSections = hub.contentSections.filter((section) => section.kind === "RESOURCE_LINKS");
-  const staffTimeline = staffCommunity
-    ? [
-        ...hub.announcements
-          .filter((announcement) => announcement.publishedAt)
-          .map((announcement) => ({ kind: "OFFICIAL" as const, occurredAt: announcement.publishedAt!, announcement })),
-        ...(staffCommunity.settings.isEnabled
-          ? staffCommunity.posts.map((post) => ({ kind: "COMMUNITY" as const, occurredAt: post.createdAt, post }))
-          : []),
-      ].sort((left, right) => {
-        const leftPinned = left.kind === "OFFICIAL" && Boolean(left.announcement.pinnedAt);
-        const rightPinned = right.kind === "OFFICIAL" && Boolean(right.announcement.pinnedAt);
-        if (leftPinned !== rightPinned) return leftPinned ? -1 : 1;
-        return right.occurredAt.localeCompare(left.occurredAt);
-      })
-    : [];
+  const communityPath = `/account/events/${encodeURIComponent(hub.event.slug)}/community`;
 
   return (
     <main className="public-registration-page attendee-event-hub">
@@ -324,64 +309,52 @@ export default async function AttendeeEventHubPage({
             </section>
           )}
 
-          {youthOnly && hub.announcements.length > 0 && (
+          <section className="public-manage-card">
+            <div className="public-manage-card-heading">
+              <p className="public-registration-eyebrow">Event updates</p>
+              <h2>Official updates</h2>
+            </div>
+            <EventAnnouncements announcements={hub.announcements} />
+          </section>
+
+          {attendeeCommunity && (
             <section className="public-manage-card">
               <div className="public-manage-card-heading">
-                <h2>Official updates</h2>
+                <MessagesSquare size={20} aria-hidden="true" />
+                <div>
+                  <p className="public-registration-eyebrow">Community</p>
+                  <h2>{`${hub.event.name} Community`}</h2>
+                </div>
               </div>
-              {hub.announcements.map((announcement) => (
-                <article key={announcement.id}>
-                  <h3>{announcement.title}</h3>
-                  <p>{announcementBodyForDisplay(announcement.body)}</p>
-                </article>
-              ))}
+              <p>
+                {attendeeCommunity.closed
+                  ? "This community has closed."
+                  : attendeeCommunity.unreadCount > 0
+                    ? `${attendeeCommunity.unreadCount} new ${attendeeCommunity.unreadCount === 1 ? "notification" : "notifications"} for you.`
+                    : "Questions, rides, prayer and conversation with others registered for this event."}
+              </p>
+              <Link className="secondary-button" href={communityPath}>Open community</Link>
             </section>
           )}
 
-          {attendeeCommunity && (
-            <AttendeeCommunityBoard
-              community={attendeeCommunity}
-              announcements={hub.announcements}
-            />
-          )}
-
           {staffCommunity && (
-            <section className="public-manage-card attendee-community-board attendee-community-staff-preview">
+            <section className="public-manage-card">
               <div className="public-manage-card-heading">
                 <UsersRound size={20} aria-hidden="true" />
                 <div>
                   <p className="public-registration-eyebrow">Community preview</p>
-                  <h2>{staffCommunity.eventName} Community</h2>
+                  <h2>{`${hub.event.name} Community`}</h2>
                 </div>
               </div>
               <p>
-                {staffCommunity.settings.isEnabled
-                  ? "Attendee discussion is enabled. This preview shows shared posts without impersonating a registrant."
-                  : "Attendee discussion is currently disabled."}
+                {!staffCommunity.isEnabled
+                  ? "Attendee discussion is currently disabled."
+                  : staffCommunity.closed
+                    ? "This community has closed to attendees."
+                    : "Attendee discussion is enabled. The preview shows shared posts without impersonating a registrant."}
               </p>
-              {staffTimeline.length > 0 ? (
-                <div className="attendee-community-posts attendee-timeline-items">
-                  {staffTimeline.map((item) => item.kind === "OFFICIAL" ? (
-                    <article className={`attendee-timeline-official is-${item.announcement.priority.toLowerCase()}`} key={`announcement:${item.announcement.id}`}>
-                      <header><div><Megaphone size={15} aria-hidden="true" /><strong>Official update</strong><small>{item.announcement.priority.toLowerCase()}</small></div><time dateTime={item.occurredAt}>{formatInConferenceTime(item.occurredAt, { dateStyle: "medium", timeStyle: "short" })}</time></header>
-                      <h3>{item.announcement.title}</h3><p>{announcementBodyForDisplay(item.announcement.body)}</p>
-                    </article>
-                  ) : (
-                    <article className={`attendee-community-post is-${item.post.status.toLowerCase()}`} key={`post:${item.post.id}`}>
-                      <header><strong>{item.post.authorName}</strong><time dateTime={item.post.createdAt}>{formatInConferenceTime(item.post.createdAt, { dateStyle: "medium", timeStyle: "short" })}</time></header>
-                      <p>{item.post.status === "PUBLISHED" ? item.post.body : "This post is not visible to attendees."}</p>
-                      {item.post.replies.filter((reply) => reply.status === "PUBLISHED").map((reply) => (
-                        <article className="community-staff-reply" key={reply.id}>
-                          <strong>{reply.authorName}</strong><p>{reply.body}</p>
-                        </article>
-                      ))}
-                    </article>
-                  ))}
-                </div>
-              ) : (
-                <p className="public-manage-empty">No shared timeline updates are visible.</p>
-              )}
-              <Link className="secondary-button" href={`/community?event=${encodeURIComponent(staffCommunity.eventId)}`}>
+              <Link className="secondary-button" href={`${communityPath}?preview=staff`}>Preview community page</Link>{" "}
+              <Link className="secondary-button" href={`/community?event=${encodeURIComponent(staffPreviewEventId!)}`}>
                 Open moderation controls
               </Link>
             </section>

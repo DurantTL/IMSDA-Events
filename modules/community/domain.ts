@@ -1,6 +1,37 @@
 import { z } from "zod";
 
 export const communityNotificationPreferences = ["NONE", "REPLIES", "ALL"] as const;
+/** Topics on top-level posts. Replies belong to their post's topic. */
+export const communityTopics = ["GENERAL", "QUESTIONS", "RIDES", "PRAYER"] as const;
+export type CommunityTopic = (typeof communityTopics)[number];
+export const communityTopicLabels: Record<CommunityTopic, string> = {
+  GENERAL: "General",
+  QUESTIONS: "Questions",
+  RIDES: "Rides",
+  PRAYER: "Prayer",
+};
+
+/** A topic from the address bar ("rides" or "RIDES"); anything else means every topic. */
+export function parseCommunityTopic(value: string | null | undefined): CommunityTopic | null {
+  const upper = (value ?? "").toUpperCase();
+  return (communityTopics as readonly string[]).includes(upper) ? upper as CommunityTopic : null;
+}
+
+export const defaultCommunityCloseAfterDays = 30;
+
+/** The community closes this many days after the event ends; from then on attendees read and change nothing. */
+export function communityClosesAt(eventEndsAt: Date, closeAfterDays: number) {
+  return new Date(eventEndsAt.getTime() + closeAfterDays * 24 * 60 * 60 * 1_000);
+}
+
+export function closeAfterRetentionMessage(retentionDays: number) {
+  return `Posts are deleted ${retentionDays} days after the event, so the community cannot stay open longer than that. Choose an earlier closing time, or keep discussion longer.`;
+}
+
+export function isCommunityClosed(eventEndsAt: Date, closeAfterDays: number, now = new Date()) {
+  return communityClosesAt(eventEndsAt, closeAfterDays) <= now;
+}
+
 export const communityReportReasons = ["CONDUCT", "HARASSMENT", "PRIVACY", "SPAM", "OTHER"] as const;
 
 export const attendeeCommunityActionSchema = z.discriminatedUnion("action", [
@@ -13,6 +44,12 @@ export const attendeeCommunityActionSchema = z.discriminatedUnion("action", [
     action: z.literal("CREATE_POST"),
     body: z.string().trim().min(2, "Write at least two characters.").max(1_500),
     parentId: z.string().trim().min(1).max(100).nullable().optional(),
+    topic: z.enum(communityTopics).optional(),
+  }).strict(),
+  z.object({
+    action: z.literal("SET_AMEN"),
+    postId: z.string().trim().min(1).max(100),
+    amen: z.boolean(),
   }).strict(),
   z.object({
     action: z.literal("EDIT_POST"),
@@ -45,6 +82,12 @@ export const staffCommunityActionSchema = z.discriminatedUnion("action", [
     allowReplies: z.boolean(),
     conductText: z.string().trim().min(40).max(4_000),
     retentionDays: z.number().int().min(1).max(365),
+    closeAfterDays: z.number().int().min(1).max(365).optional(),
+  }).strict(),
+  z.object({
+    action: z.literal("PIN_POST"),
+    postId: z.string().trim().min(1).max(100),
+    pinned: z.boolean(),
   }).strict(),
   z.object({
     action: z.literal("MODERATE_POST"),
