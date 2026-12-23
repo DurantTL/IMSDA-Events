@@ -54,6 +54,7 @@ describe("the registry", () => {
     const excluded: Record<string, string> = {
       "/admin/site-content/preview": `${notSearchable}: preview`,
       "/admin/club-forms/public-page/preview": `${notSearchable}: preview`,
+      "/registration-builder/club-test": `${notSearchable}: preview of one form, opened from the form builder`,
       "/more/emergency-plan/print": `${notSearchable}: print view`,
       "/more/reports/clubs/check-in-book": `${notSearchable}: print view`,
       "/more/reports/clubs/team-form": `${notSearchable}: print view`,

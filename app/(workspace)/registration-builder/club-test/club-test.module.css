@@ -1,0 +1,13 @@
+.page {
+  display: grid;
+  gap: 16px;
+}
+
+.page > p {
+  margin: 0;
+}
+
+.page h2.eventName {
+  margin: 0;
+  font-size: max(var(--type-staff-floor, 0px), 1.375rem);
+}
