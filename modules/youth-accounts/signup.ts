@@ -80,6 +80,9 @@ export async function beginYouthSignUp(input: z.infer<typeof youthSignUpSchema>,
       switchedOffAt: null,
     };
     const parentMessageId = await prisma.$transaction(async (tx) => {
+      // A sign-up a parent has refused stays with that TLT.
+      const earlier = await tx.youthAccount.findUnique({ where: { accountId: signUp.accountId }, select: { personId: true, firstDeclinedAt: true } });
+      if (earlier?.firstDeclinedAt && earlier.personId !== code.personId) throw invalidYouthCode();
       const row = await tx.youthAccount.upsert({
         where: { accountId: signUp.accountId },
         create: { accountId: signUp.accountId, ...values },

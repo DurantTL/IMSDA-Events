@@ -70,7 +70,8 @@ export async function decideAsParent(token: string, decision: ParentDecision, no
     });
     if (result.count !== 1) throw invalidParentLink();
     if (decision === "approve") await tx.youthAccount.updateMany({ where: { id: row.id, firstApprovedAt: null }, data: { firstApprovedAt: now } });
-    if (decision === "decline") await tx.youthAccount.updateMany({ where: { id: row.id, firstDeclinedAt: null }, data: { firstDeclinedAt: now } });
+    // A parent's no, by either button, is kept for good.
+    if (decision !== "approve") await tx.youthAccount.updateMany({ where: { id: row.id, firstDeclinedAt: null }, data: { firstDeclinedAt: now } });
     await writeAuditLog({
       action: change.action,
       entityType: "YouthAccount",

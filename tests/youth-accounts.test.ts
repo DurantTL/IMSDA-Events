@@ -228,6 +228,8 @@ describe("the parent's link", () => {
     // The first approval is kept apart, and a switch-off leaves it alone.
     expect(mocks.youthUpdateMany.mock.calls[1][0]).toEqual({ where: { id: "youth-1", firstApprovedAt: null }, data: { firstApprovedAt: NOW } });
     expect(mocks.youthUpdateMany.mock.calls[2][0].data).toEqual({ switchedOffAt: NOW });
+    // A parent's switch-off counts as a lasting no.
+    expect(mocks.youthUpdateMany.mock.calls[3][0]).toEqual({ where: { id: "youth-1", firstDeclinedAt: null }, data: { firstDeclinedAt: NOW } });
   });
 });
 

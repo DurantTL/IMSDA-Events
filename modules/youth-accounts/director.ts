@@ -194,7 +194,7 @@ export async function restartYouthApproval(organizationId: string, actor: YouthA
   });
 }
 
-/** A wrong address can be taken off while the parent has never declined, and nobody has both approved and used it. */
+/** A wrong address can be taken off while the parent has never said no, and nobody has both approved and used it. */
 function canRemove(row: { firstApprovedAt: Date | null; firstDeclinedAt: Date | null; declinedAt: Date | null }, emailConfirmed: boolean) {
   return !row.declinedAt && !row.firstDeclinedAt && (!row.firstApprovedAt || !emailConfirmed);
 }
@@ -224,7 +224,7 @@ export async function removeUnapprovedYouthAccount(organizationId: string, actor
     await tx.attendeePasskey.deleteMany({ where: { accountId } });
     await tx.attendeeMfaEnrollment.deleteMany({ where: { accountId } });
     await tx.attendeeAccount.update({ where: { id: accountId }, data: { status: "PENDING_VERIFICATION", emailVerifiedAt: null } });
-    await auditDirector(tx, actor, organizationId, row.id, "YOUTH_ACCOUNT_REMOVED", "A club director removed a youth account that was never approved.");
+    await auditDirector(tx, actor, organizationId, row.id, "YOUTH_ACCOUNT_REMOVED", "A club director removed a youth sign-up.");
   });
 }
 

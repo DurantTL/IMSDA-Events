@@ -3,7 +3,7 @@
 .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .who { display: grid; gap: 2px; min-width: 0; }
 .name { font-weight: 600; }
-.note { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.note { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .actions button { min-height: 44px; }
 .code { display: inline-block; margin: 4px 0; font-family: var(--font-mono, monospace); font-size: var(--type-public-title); font-weight: 700; overflow-wrap: anywhere; }
