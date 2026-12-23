@@ -33,7 +33,8 @@ themselves. Every form is off until a system administrator turns it on.
 
 ## Forms for one kind of club
 
-A seed's `onlyClubKind` (today only `adventurer_membership_application`, `ADVENTURER`) limits a form to clubs of that
+A seed's `onlyClubKind` (today `adventurer_membership_application` and its Spanish twin
+`adventurer_membership_application_es`, both `ADVENTURER`) limits a form to clubs of that
 `Organization.clubKind`, on or off. It is read from the code by template key, never stored: clubs of the other kind
 don't see it in their lists (director or Area Coordinator), can't fill, save, send or use a link for it, and don't owe
 it when it is required. It can't be an open application (so it is on no public page) and the builder can't copy it.

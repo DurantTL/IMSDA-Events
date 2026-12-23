@@ -796,6 +796,7 @@ const adventurerApplicationEs: ClubFormTemplateSeed = {
     ],
   },
   definition: {
+    language: "es",
     title: "Club de Aventureros: Formulario de inscripción",
     description: "Formulario de inscripción de un niño en un Club de Aventureros de la {organizationName}. El padre o tutor aprueba y firma.",
     confirmationMessage: "Gracias por completar el formulario. Su respuesta ha sido registrada.",

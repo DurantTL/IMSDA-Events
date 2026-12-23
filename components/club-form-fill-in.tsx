@@ -320,6 +320,7 @@ export function ClubFormFillIn(props: Props) {
         event.preventDefault();
         void send(true);
       }}
+      lang={definition.language}
     >
       {summaryItems.length > 0 && <FormErrorSummary action={summaryForSubmit ? "submitting" : "saving"} items={summaryItems} ref={summaryRef} />}
       {props.mode === "club" && (

@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 /** The Spanish twins of the Adventurer forms. */
+import { answerDraftExcludedKeys } from "@/modules/forms/answer-draft";
+import { isSensitiveFieldText } from "@/modules/forms/sensitive-fields";
+import { matchedSensitiveWord } from "@/components/registration-builder/information-mode";
 import { clubFormAllowsClubKind, clubFormTemplateSeeds, filledClubFormTemplateSeeds } from "@/modules/club-forms/definitions";
 import { templateSpecProblems } from "@/modules/club-forms/domain";
 import { rosterMappingProblems } from "@/modules/club-forms/roster-mapping";
@@ -82,5 +85,41 @@ describe("the Spanish Adventurer membership application", () => {
     const filled = filledClubFormTemplateSeeds(BRANDING).find((seed) => seed.key === spanish.key)!;
     expect(templateSpecProblems({ ...filled, definition: registrationFormDefinitionSchema.parse(filled.definition) })).toEqual([]);
     expect(remainingPlaceholders(filled)).toEqual([]);
+  });
+});
+
+describe("Spanish wording is read like English (drafts and refusals)", () => {
+  const parse = (key: string) => formTemplateDefinitionSchema.parse(byKey(key).definition);
+
+  it.each(ENGLISH_KEYS)("%s: the Spanish twin keeps the same keys out of a browser draft", (key) => {
+    expect([...answerDraftExcludedKeys(parse(`${key}_es`))].sort()).toEqual([...answerDraftExcludedKeys(parse(key))].sort());
+    expect(parse(`${key}_es`).language).toBe("es");
+    expect(parse(key).language).toBeUndefined();
+  });
+
+  it("the club application's twin keeps the same keys out of a browser draft", () => {
+    const excluded = (key: string) => {
+      const seed = filledClubFormTemplateSeeds(BRANDING).find((item) => item.key === key)!;
+      return [...answerDraftExcludedKeys(registrationFormDefinitionSchema.parse(seed.definition), seed.sensitiveFieldKeys)].sort();
+    };
+    expect(excluded("adventurer_membership_application_es")).toEqual(excluded("adventurer_membership_application"));
+    expect(excluded("adventurer_membership_application_es")).toContain("child_signature");
+  });
+
+  it.each([
+    "Fecha de nacimiento", "Número de seguro médico", "Numero de seguro medico", "Condición de salud", "Enfermedades",
+    "Nombre de la madre", "Teléfono del tutor", "Contacto de emergencia", "Lesión reciente", "Alergias", "Medicamentos",
+    "Póliza", "Restricciones alimentarias", "Silla de ruedas", "Discapacidad", "¿Cuándo nació?",
+  ])("refuses %s added to a Spanish form, and names the word", (label) => {
+    const definition = structuredClone(parse("adventurer_monthly_report_es"));
+    definition.sections[0]!.fields[0]!.label = label;
+    expect(informationFormDefinitionIssues(definition).length).toBeGreaterThan(0);
+    expect(matchedSensitiveWord(label)).not.toBeNull();
+  });
+
+  it("leaves ordinary Spanish words and English look-alikes alone", () => {
+    for (const text of ["¿Está seguro?", "Saludos", "Nombre del club", "Dirección del director", "Informe nacional", "Iglesia patrocinadora", "Seguridad del campamento", "Potato salad"]) {
+      expect(isSensitiveFieldText(text), text).toBe(false);
+    }
   });
 });

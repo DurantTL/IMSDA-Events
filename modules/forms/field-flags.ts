@@ -1,6 +1,6 @@
 import type { RegistrationFormField } from "@/modules/forms/definition";
 import { isLinkedToBlockedField } from "@/modules/forms/field-dependency-walk";
-import { SENSITIVE_FIELD_STEMS } from "@/modules/forms/sensitive-fields";
+import { foldAccents, SENSITIVE_FIELD_STEMS } from "@/modules/forms/sensitive-fields";
 
 /**
  * Per-field "Show as a filter" and "Sensitive" flags (#743).
@@ -65,7 +65,7 @@ export type FieldFlagContext = {
 };
 
 function words(text: string) {
-  return text.replaceAll("_", " ");
+  return foldAccents(text.replaceAll("_", " "));
 }
 
 /**
@@ -74,7 +74,7 @@ function words(text: string) {
  * answer filter and operational reports.
  */
 export function isHealthTypeField(field: FlagField, sectionTitle = "") {
-  const wording = [words(field.key), field.label, sectionTitle];
+  const wording = [words(field.key), words(field.label), words(sectionTitle)];
   if (wording.some((text) => WORDING_PATTERN.test(text))) return true;
   // Help text and choice text skip the vegetarian / vegan / gluten stems.
   const secondary = [field.helpText ?? "", ...(field.options ?? []), ...Object.values(field.optionLabels ?? {})].map(words);

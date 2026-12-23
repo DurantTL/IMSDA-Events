@@ -1,4 +1,4 @@
-import { ADVENTURER_ANNUAL_INTRO, ADVENTURER_CHILD_PARENT_ACTIVITY_LABEL, ADVENTURER_PARENT_GUARDIAN_NAME_LABEL, ADVENTURER_PARENT_GUARDIAN_SIGNATURE_LABEL, ADVENTURER_PHOTO_RELEASE_TEXT, ADVENTURER_PURPOSE_STATEMENT, ADVENTURER_PURPOSE_STATEMENT_ES } from "@/modules/information-forms/verbatim-texts";
+import { ADVENTURER_ANNUAL_INTRO, ADVENTURER_ANNUAL_INTRO_ES, ADVENTURER_CHILD_PARENT_ACTIVITY_LABEL_ES, ADVENTURER_PARENT_GUARDIAN_NAME_LABEL_ES, ADVENTURER_PARENT_GUARDIAN_SIGNATURE_LABEL_ES, ADVENTURER_CHILD_PARENT_ACTIVITY_LABEL, ADVENTURER_PARENT_GUARDIAN_NAME_LABEL, ADVENTURER_PARENT_GUARDIAN_SIGNATURE_LABEL, ADVENTURER_PHOTO_RELEASE_TEXT, ADVENTURER_PHOTO_RELEASE_TEXT_ES, ADVENTURER_PURPOSE_STATEMENT, ADVENTURER_PURPOSE_STATEMENT_ES } from "@/modules/information-forms/verbatim-texts";
 import type { FormTemplate, RegistrationFormField } from "@/modules/forms/definition";
 
 /**
@@ -188,9 +188,6 @@ const adventurerAnnualRegistration: FormTemplate = {
 // conference's own Spanish forms (obvious typos and accents fixed); strings they do not have are plain translations. A fluent
 // reader must check them before use.
 
-const ADVENTURER_ANNUAL_INTRO_ES = "Debe ser completado y entregado a la oficina de la conferencia cada año escolar antes del 1 de Octubre por el líder aventurero. Este formulario registra a su club en la oficina de la conferencia para el año en curso, actualiza la información de contacto para los boletines, califica a su club para ser invitado a los eventos de Aventureros de toda la conferencia, y asegura que los participantes de Aventureros sean agregados al seguro de la conferencia.";
-const ADVENTURER_PHOTO_RELEASE_TEXT_ES = "Por la presente concedo permiso y autorizo a la {organizationName} y sus Clubes de Aventureros afiliados el derecho irrevocable a utilizar, reproducir y publicar fotografías y vídeos tomados de mí y/o de los hijos menores de edad abajo firmantes, y nuestros nombres, para su uso para todos los fines, en cualquier forma y en cualquier medio de comunicación, incluyendo, sin limitación, publicaciones impresas, sitios web, y fines de divulgación, de cualquier manera o en cualquier medio. Entiendo que dichas fotografías y grabaciones de vídeo de mí pueden ser colocadas en el Internet. Libero a la {organizationName} y a sus Clubes de Aventureros afiliados de cualquier expectativa de confidencialidad para los menores de edad abajo firmantes y para mí mismo, y doy fe de que soy el padre o guardián legal de los niños listados abajo y que tengo la autoridad para consentir y permitir que la {organizationName} y sus Clubes de Aventureros afiliados utilicen sus fotografías, videos y nombres. Reconozco que, dado que la participación es voluntaria, ni los hijos menores ni yo recibiremos ninguna compensación económica. Estoy de acuerdo en que la participación en cualquier publicación y sitio web producido por la {organizationName} y sus Clubes de Aventureros afiliados no me confiere ningún derecho de propiedad y por la presente renuncio al derecho de aprobar el producto final. Libero a la {organizationName}, a sus Clubes de Aventureros afiliados, a sus contratistas y a sus empleados de toda responsabilidad por cualquier reclamo mío o de terceros en relación con mi participación o la participación de los niños menores de edad abajo firmantes. Estoy de acuerdo en que todos los retratos, imágenes, fotografías, grabaciones de vídeo y audio, y cualquier reproducción de los mismos, así como todas las placas, negativos, cintas de grabación y archivos digitales son y seguirán siendo propiedad de la {organizationName} y sus Clubes de Aventureros afiliados. Esta liberación es vinculante para mí y mis herederos, cesionarios y representantes personales.";
-
 export const ADVENTURER_LEVELS_ES = ["Corderitos", "Castorcitos", "Abejitas Industriosas", "Rayitos de Sol", "Constructores", "Manos Ayudadoras"] as const;
 
 export const ADVENTURER_YOUTH_CONTACT_ES = "{youthDepartmentContactLineEs}";
@@ -214,6 +211,7 @@ const adventurerClubApplicationEs: FormTemplate = {
   description: `Spanish version of the Adventurer Program Club Application. ${ADVENTURER_SPANISH_CHECK_NOTE}`,
   audience: "Information",
   definition: {
+    language: "es",
     title: "Solicitud del Club del Programa Aventurero",
     description: "Debe ser completado una sola vez por el Líder de Aventureros de un NUEVO CLUB, firmado por la junta directiva de la iglesia patrocinadora, y entregado a la oficina de la conferencia.",
     confirmationMessage: "Gracias por completar el formulario. Su respuesta ha sido registrada.",
@@ -244,6 +242,7 @@ const adventurerMonthlyReportEs: FormTemplate = {
   description: `Spanish version of the Adventurer Monthly Report. ${ADVENTURER_SPANISH_CHECK_NOTE}`,
   audience: "Information",
   definition: {
+    language: "es",
     title: "Informe Mensual del Aventurero",
     description: "",
     confirmationMessage: "Gracias por completar el formulario. Su respuesta ha sido registrada.",
@@ -270,7 +269,7 @@ const adventurerMonthlyReportEs: FormTemplate = {
         field("rep_awards", "working_on_awards", "¿Trabajando en los parches este mes?", "RADIO", false, { options: yesNoEs, helpText: "Un punto por premio, máximo 3." }),
         field("rep_award_list", "awards_list", "Por favor, enumere los parches", "LONG_TEXT", true, { conditional: { fieldKey: "working_on_awards", operator: "EQUALS", value: "Sí" } }),
         field("rep_trips", "field_trips_or_activities", "Excursiones o actividades extraescolares", "LONG_TEXT", false, { helpText: "Descríbalas. Un punto posible." }),
-        field("rep_child_activity", "child_family_activity", "¿Ha celebrado una actividad para niños y padres este mes?", "RADIO", false, { options: yesNoEs, helpText: "Sí = un punto." }),
+        field("rep_child_activity", "child_family_activity", ADVENTURER_CHILD_PARENT_ACTIVITY_LABEL_ES, "RADIO", false, { options: yesNoEs, helpText: "Sí = un punto." }),
         field("rep_family_network", "family_network_meeting", "¿Ha celebrado una reunión de la Red de Familias este mes?", "RADIO", false, { options: yesNoEs, helpText: "Sí = 2 puntos." }),
         field("rep_family_topics", "family_network_topics", "Por favor, enumere los temas", "LONG_TEXT", true, { conditional: { fieldKey: "family_network_meeting", operator: "EQUALS", value: "Sí" } }),
       ] },
@@ -292,13 +291,14 @@ const adventurerPhotoReleaseEs: FormTemplate = {
   description: `Spanish version of the Adventurer Club Photo and Video Release. ${ADVENTURER_SPANISH_CHECK_NOTE}`,
   audience: "Information",
   definition: {
+    language: "es",
     title: "Club de Aventureros: Formulario de Autorización de Foto y Vídeo",
     description: "",
     confirmationMessage: "Gracias por completar el formulario. Su respuesta ha sido registrada.",
     sections: [
       { id: "adv_rel_signers", title: "Autorización y firmas", description: ADVENTURER_PHOTO_RELEASE_TEXT_ES, fields: [
-        field("rel_signer", "signer_name", "Nombre del padre/tutor", "TEXT", true),
-        field("rel_signer_sig", "signer_signature", "Firma del padre/tutor", "TEXT", true),
+        field("rel_signer", "signer_name", ADVENTURER_PARENT_GUARDIAN_NAME_LABEL_ES, "TEXT", true),
+        field("rel_signer_sig", "signer_signature", ADVENTURER_PARENT_GUARDIAN_SIGNATURE_LABEL_ES, "TEXT", true),
         field("rel_signer_date", "signer_date", "Fecha", "DATE", true),
         field("rel_minor", "minor_name", "Nombre del menor", "TEXT", true),
         field("rel_minor_sig", "minor_signature", "Firma del menor", "TEXT", true),
@@ -316,6 +316,7 @@ const adventurerAnnualRegistrationEs: FormTemplate = {
   description: `Spanish version of the Annual Adventurer Club Registration. ${ADVENTURER_SPANISH_CHECK_NOTE}`,
   audience: "Information",
   definition: {
+    language: "es",
     title: "Inscripción Anual del Club Aventureros",
     description: ADVENTURER_ANNUAL_INTRO_ES,
     confirmationMessage: "Gracias por completar el formulario. Su respuesta ha sido registrada.",

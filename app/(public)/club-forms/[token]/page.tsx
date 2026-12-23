@@ -73,8 +73,8 @@ export default async function PublicClubFormPage({ params }: { params: Promise<{
       <section className="public-registration-hero public-manage-hero">
         <div>
           <p className="public-registration-eyebrow" translate="no">{view.clubName}</p>
-          <h1>{form.definition.title}</h1>
-          {form.definition.description && <p>{form.definition.description}</p>}
+          <h1 lang={form.definition.language}>{form.definition.title}</h1>
+          {form.definition.description && <p lang={form.definition.language}>{form.definition.description}</p>}
           {view.outing?.child && <p data-testid="outing-child-hero">This permission slip is for <strong translate="no">{view.outing.child.name}</strong>.</p>}
           <p>This link works once. After you submit, it stops working.</p>
         </div>

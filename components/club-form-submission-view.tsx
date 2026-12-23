@@ -32,7 +32,7 @@ export function ClubFormSubmissionView({ submission }: { submission: SubmissionV
     && (restricted.has(key) ? !submission.hasSensitiveAnswers : submission.answers[key] === undefined);
 
   return (
-    <article className="club-form-sheet">
+    <article className="club-form-sheet" lang={definition.language}>
       <header className="club-form-sheet-header">
         <p className="public-registration-eyebrow">{`${submission.organization.name} · Club year ${submission.clubYear}`}</p>
         <h2>{definition.title}</h2>

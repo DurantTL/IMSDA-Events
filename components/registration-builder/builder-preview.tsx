@@ -233,7 +233,7 @@ export function BuilderPreview() {
           )}
           <div className="preview-device">
             <div className="preview-browser-bar"><span /><span /><span /></div>
-            <div className={registrationThemeStyle ? `preview-form ${registrationThemePreviewClassName}` : "preview-form"} style={registrationThemeStyle}>
+            <div className={registrationThemeStyle ? `preview-form ${registrationThemePreviewClassName}` : "preview-form"} lang={definition.language} style={registrationThemeStyle}>
               <RegistrationBrandingProvider images={registrationThemeImages}>
                 <RegistrationBannerStrip compact />
                 <RegistrationLogoTile />

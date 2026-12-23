@@ -21,7 +21,19 @@ export const SENSITIVE_FIELD_STEMS: readonly string[] = [
   "injur", "surg", "ill(?:ness)?\\b", "sick", "symptom", "treatment", "anxi", "depress", "adhd", "autis",
   "hearing", "vision", "impair", "lactose", "nut\\s*free", "care\\s*plan",
   "celiac", "intoleran",
+  // Spanish (the Spanish forms), the same categories. Written without accents: text is matched after `foldAccents`.
+  "salud(?:able)?\\b", "enferm", "seguros\\b", "seguro\\s+(?:de|del|medic|social|dental|contra)\\b", "(?:de|del|su|tu|mi|el|un)\\s+seguro\\b", "asegurad", "poliza", "nacimiento", "nacio\\b", "cumpleanos",
+  "padres?\\b", "madres?\\b", "tutor(?:es|a|as)?\\b", "emergencia", "lesion", "herida", "lastimad", "cirug", "quirurgic",
+  "alerg", "dieta\\b", "restriccion", "lactos", "condicion", "limitacion", "discapac", "accesib", "necesidad(?:es)?\\s*especial",
+  "silla\\s*de\\s*ruedas", "movilidad", "embaraz", "terapi", "consejer", "conducta", "comportamiento", "custodia",
+  "recog(?:er|ida)\\b", "antecedentes", "asma\\b", "convulsion", "inhalad", "vacun", "tetanos", "inmuni[sz]", "ansiedad",
+  "depresi", "tdah", "auditiv", "sordera", "sintoma", "tratamiento", "sangre\\b", "padec",
 ];
+
+/** Text with accents removed, so Spanish words match with or without them and `\b` (ASCII only) works beside them. */
+export function foldAccents(text: string) {
+  return text.normalize("NFD").replace(/\p{M}/gu, "");
+}
 
 export function sensitiveFieldPattern(extraStems: readonly string[] = []) {
   return new RegExp(`\\b(?:${[...SENSITIVE_FIELD_STEMS, ...extraStems].join("|")})`, "i");
@@ -31,7 +43,7 @@ const SENSITIVE_FIELD_PATTERN = sensitiveFieldPattern();
 
 /** True when the text (already split into words) reads as a sensitive answer. */
 export function isSensitiveFieldText(text: string) {
-  return SENSITIVE_FIELD_PATTERN.test(text);
+  return SENSITIVE_FIELD_PATTERN.test(foldAccents(text));
 }
 
 /**
@@ -50,5 +62,5 @@ export function isSensitiveField(
     ...(field.options ?? []),
     ...Object.values(field.optionLabels ?? {}),
   ];
-  return parts.some((part) => pattern.test(part.replaceAll("_", " ")));
+  return parts.some((part) => pattern.test(foldAccents(part.replaceAll("_", " "))));
 }

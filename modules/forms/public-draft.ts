@@ -1,4 +1,4 @@
-import { sensitiveFieldPattern } from "@/modules/forms/sensitive-fields";
+import { foldAccents, sensitiveFieldPattern } from "@/modules/forms/sensitive-fields";
 import { fieldPriceWindows, getAttendeeRosterConfig, isBirthDateField, isFieldVisible, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
 import { hasVisibilityRule, visibilityControllerKeys } from "@/modules/forms/visibility-rule";
 
@@ -82,7 +82,7 @@ export type PublicDraftLoad =
   | { status: "version-changed" };
 
 function fieldText(field: Pick<RegistrationFormField, "key" | "label">) {
-  return `${field.key} ${field.label}`
+  return foldAccents(`${field.key} ${field.label}`)
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/[_-]+/g, " ");
 }

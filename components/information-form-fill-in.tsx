@@ -141,7 +141,7 @@ export function InformationFormFillIn({ definition, versionId, slug, eventSlug, 
   }
 
   return (
-    <form className="club-form-fill information-form-fill" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <form className="club-form-fill information-form-fill" lang={definition.language} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       {answerDraft.notice && (
         <DraftRestoredNotice
           kind={answerDraft.notice}
