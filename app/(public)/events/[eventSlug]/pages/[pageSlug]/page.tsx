@@ -11,6 +11,7 @@ import {
 import { eventWebsitePagePath } from "@/modules/events/website-pages";
 import { getPublishedHubContent } from "@/modules/site-content/hub-content";
 import { loadBranding } from "@/modules/system-admin/branding";
+import { brandingContactLink } from "@/modules/system-admin/branding-domain";
 
 export const dynamic = "force-dynamic";
 
@@ -47,8 +48,10 @@ export default async function PublicEventExtraPage({ params }: ExtraPageProps) {
   if (!page) notFound();
   const hubContent = await getPublishedHubContent();
   const autoCards = landing.event.audience === "CLUB" ? await getAutoEventInfoCards(eventSlug) : null;
+  const contact = brandingContactLink(await loadBranding());
   return (
     <PublicEventWebsitePageView
+      contact={contact}
       landing={landing}
       page={page}
       hubContent={hubContent}

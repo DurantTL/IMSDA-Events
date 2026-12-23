@@ -18,11 +18,20 @@
 .backLink:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 /* The event website (#2288): the look's content width, its header photo inside the page gutter, and menu targets. */
 .website :global(.public-event-container) { width: min(100% - 32px, var(--reg-theme-max-width, 1180px)); max-width: var(--reg-theme-max-width, 1180px); }
-.websitePhoto > div:first-child { width: 100%; margin: 0 0 16px; }
+.website { padding-bottom: 0; }
+.websitePhoto > div:first-child { width: 100%; max-height: 320px; margin: 0; border-radius: 0; }
+/* The header photo and the title block read as one card (#2322). */
+.heroCard { overflow: hidden; margin-bottom: 24px; border: 1px solid var(--line); border-radius: var(--radius-modal); background: var(--card); box-shadow: var(--reg-theme-shadow, none); }
+.website .heroCard :global(.public-event-hero), .website .heroCard :global(.auto-info-header), .website .heroCard :global(.public-event-facts) { width: auto; max-width: none; margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+.website .heroCard :global(.public-event-hero), .website .heroCard :global(.auto-info-header) { border-top: 4px solid var(--imsda-gold); }
+.titleBand { --title-band-size: clamp(2rem, 4vw, 3rem); background: var(--imsda-navy); border-top: 4px solid var(--imsda-gold); padding: 28px 44px; color: var(--reg-theme-on-primary, var(--card)); }
+.titleBand p { margin: 0 0 4px; font-size: var(--type-public-label); font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; overflow-wrap: anywhere; }
+.website .titleBand .pageTitle { margin: 0; color: inherit; font-size: var(--title-band-size); }
 .website :global([id^="page-section-"]), .website :global(#registration-options), .website :global(#event-status-title), .website :global(#public-event-help-title), .website :global(#auto-info-help-title) { scroll-margin-top: 16px; }
 @media (max-width: 760px) {
   .eventPage :global(.public-event-hero), .eventPage :global(.auto-info-header) { padding: 26px 22px; }
   .eventPage :global(.public-event-status-block) { padding: 18px; }
+  .titleBand { padding: 22px; }
 }
 /* An extra page's own title (#2312), when it has no header banner. */
 .pageTitle { margin: 0 0 16px; color: var(--imsda-navy); font-size: var(--type-public-title); line-height: 1.15; overflow-wrap: anywhere; }
