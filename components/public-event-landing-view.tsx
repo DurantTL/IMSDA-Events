@@ -6,6 +6,7 @@ import {
   Megaphone,
 } from "lucide-react";
 import { PublicSiteBar } from "@/components/public-site-bar";
+import { EventWebsiteFooter } from "@/components/event-website-footer";
 import { EventWebsiteHeader } from "@/components/event-website-header";
 import { RegistrationBannerStrip } from "@/components/registration-branding";
 import { resizedRegistrationBrandingImages } from "@/components/registration-branding-urls";
@@ -17,7 +18,7 @@ import {
   EventProseSection,
   EventResourcesSection,
   eventPageShape,
-  eventWebsiteMenuLinks,
+  eventWebsiteNavigation,
 } from "@/components/event-page-parts";
 import { registrationThemeStyle, resolveRegistrationBranding, resolveRegistrationTheme } from "@/modules/registration-themes/resolve";
 import { PublicMetricsBeacon } from "@/components/public-metrics-beacon";
@@ -123,7 +124,9 @@ export function PublicEventLandingView({
   const website = landing.website ?? null;
   const themeStyle = website ? registrationThemeStyle(resolveRegistrationTheme(website.theme)) : undefined;
   const branding = website ? resizedRegistrationBrandingImages(resolveRegistrationBranding(website.theme), assetUrl) : undefined;
-  const menu = website ? eventWebsiteMenuLinks(landing, autoCards, { pageHref }) : [];
+  const navigation = eventWebsiteNavigation(landing, autoCards, { pageHref });
+  // The website's header photo and the event's title block are one card (#2322).
+  const photoShown = Boolean(website && branding?.hero && !bannerShown);
   const anchors = website !== null;
   const anchorId = (sectionId: string) => (anchors ? eventWebsiteAnchorId(sectionId) : undefined);
 
@@ -234,30 +237,10 @@ export function PublicEventLandingView({
     </section>
   ) : null;
 
-  const page = (
-    <main className={`public-registration-page public-event-page ${homeStyles.page} ${styles.eventPage}${website ? ` ${styles.website}` : ""}`}>
-      {website
-        ? <EventWebsiteHeader eventName={landing.event.name} logo={branding?.logo} menu={menu} />
-        : <PublicSiteBar current="events" currentKind="location" />}
-      {!preview && <PublicMetricsBeacon hits={[{ metric: "EVENT_PAGE_VIEW", dimension: landing.event.slug }]} />}
-      <SiteNoticesView notices={activeNotices(hubContent, calendarDateIn(new Date()))} />
-      <TranslateHint />
-      {banner}
-
-      {/* One container (#720): every section below shares this width and left
-          edge at every viewport, with the same side gutters on a phone. */}
-      <div className="public-event-container">
-      <Link className={styles.backLink} href="/events">Browse all events</Link>
-      {landing.links.detailsUrl && (
-        <a className="public-event-details-link" href={landing.links.detailsUrl}>
-          Full event details <ExternalLink size={15} aria-hidden="true" />
-        </a>
-      )}
-      {/* The look's header photo, unless the page has its own header banner block. */}
-      {branding?.hero && !bannerShown && <div className={styles.websitePhoto}><RegistrationBannerStrip /></div>}
-      {/* The header banner (#816) comes first and owns the page's h1. With one, the event
-          header below is a plain details row with no second title or hero (#1004); without
-          a banner nothing changes. */}
+  // The header banner (#816) comes first and owns the page's h1. With one, the event details below it are a plain row
+  // with no second title or hero (#1004); without a banner nothing changes.
+  const titleBlock = (
+    <>
       {heroSection && bannerShown && <EventCardTransition name={cardTransitionName}><EventHeroBanner section={heroSection} assetUrl={assetUrl} /></EventCardTransition>}
       {autoCards ? (
         <EventCardTransition name={bannerShown ? null : cardTransitionName}>
@@ -287,6 +270,33 @@ export function PublicEventLandingView({
         </section>
         </EventCardTransition>
       )}
+    </>
+  );
+
+  const page = (
+    <main className={`public-registration-page public-event-page ${homeStyles.page} ${styles.eventPage}${website ? ` ${styles.website}` : ""}`}>
+      {website
+        ? <EventWebsiteHeader eventName={landing.event.name} logo={branding?.logo} menu={navigation.links} register={navigation.register} />
+        : <PublicSiteBar current="events" currentKind="location" />}
+      {!preview && <PublicMetricsBeacon hits={[{ metric: "EVENT_PAGE_VIEW", dimension: landing.event.slug }]} />}
+      <SiteNoticesView notices={activeNotices(hubContent, calendarDateIn(new Date()))} />
+      <TranslateHint />
+      {banner}
+
+      {/* One container (#720): every section below shares this width and left
+          edge at every viewport, with the same side gutters on a phone. */}
+      <div className="public-event-container">
+      {/* On an event website both links are in its footer (#2322). */}
+      {!website && <Link className={styles.backLink} href="/events">Browse all events</Link>}
+      {!website && landing.links.detailsUrl && (
+        <a className="public-event-details-link" href={landing.links.detailsUrl}>
+          Full event details <ExternalLink size={15} aria-hidden="true" />
+        </a>
+      )}
+      {/* The look's header photo, unless the page has its own header banner block. */}
+      {photoShown
+        ? <div className={styles.heroCard}><div className={styles.websitePhoto}><RegistrationBannerStrip /></div>{titleBlock}</div>
+        : titleBlock}
 
       {statusBlock}
 
@@ -394,8 +404,9 @@ export function PublicEventLandingView({
       {!autoCards && optionsLayout}
 
       {helpSection}
-      <EventPageFooter hubContent={hubContent} />
+      {!website && <EventPageFooter hubContent={hubContent} />}
       </div>
+      {website && <EventWebsiteFooter event={landing.event} detailsUrl={landing.links.detailsUrl} links={navigation.links} register={navigation.register} contact={contact} hubContent={hubContent} />}
     </main>
   );
   // With no look to apply (or no website) the scope adds nothing to the page.

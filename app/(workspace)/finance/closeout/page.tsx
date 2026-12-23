@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { staffPageTitles } from "@/components/staff-navigation";
 import { AccessRestricted } from "@/components/access-restricted";
+import { DayPassMoneyNote } from "@/components/day-pass-money-note";
 import { EventCloseoutView } from "@/components/event-closeout";
 import { resolveEventContext } from "@/modules/events/selection";
 import { canSignOff, getCloseoutView } from "@/modules/events/closeout-repository";
@@ -16,5 +17,10 @@ export default async function EventCloseoutPage({ searchParams }: { searchParams
   }
   const data = await getCloseoutView(event.id, { canReadText: canSignOff(permissions) });
   if (!data) notFound();
-  return <EventCloseoutView key={event.id} data={data} canSignOff={canSignOff(permissions)} canManageFinance={permissions.includes("MANAGE_FINANCE")} canOpenMoneyReport={permissions.includes("MANAGE_FINANCE") || permissions.includes("VIEW_REPORTS")} canViewEvent={permissions.includes("VIEW_EVENT")} />;
+  return (
+    <>
+      <EventCloseoutView key={event.id} data={data} canSignOff={canSignOff(permissions)} canManageFinance={permissions.includes("MANAGE_FINANCE")} canOpenMoneyReport={permissions.includes("MANAGE_FINANCE") || permissions.includes("VIEW_REPORTS")} canViewEvent={permissions.includes("VIEW_EVENT")} />
+      {permissions.includes("MANAGE_FINANCE") && <DayPassMoneyNote eventId={event.id} />}
+    </>
+  );
 }

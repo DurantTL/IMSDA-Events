@@ -20,6 +20,7 @@ const definition = (field: object) => ({ sections: [{ fields: [field] }] });
 type Data = {
   rows?: Array<{ eventId: string; moduleKey: string }>;
   products?: string[];
+  dayPassOrders?: string[];
   runs?: string[];
   honorSessions?: string[];
   honorOfferings?: string[];
@@ -34,6 +35,7 @@ function fakePrisma(data: Data) {
   const prisma = {
     eventModule: { findMany: vi.fn(async ({ where }: { where: { eventId: { in: string[] } } }) => (data.rows ?? []).filter((row) => where.eventId.in.includes(row.eventId))) },
     merchandiseProduct: grouped(data.products),
+    dayPassOrder: grouped(data.dayPassOrders),
     programAssignmentRun: grouped(data.runs),
     honorSession: grouped(data.honorSessions),
     honorOffering: grouped(data.honorOfferings),
@@ -122,16 +124,29 @@ describe("module state from data", () => {
 
   it("uses a fixed number of queries however many events there are", async () => {
     const ids = Array.from({ length: 40 }, (_, index) => `event-${index}`);
-    const prisma = fakePrisma({ products: ["event-3"], versions: [{ eventId: "event-9", definition: definition(rankedField) }] });
+    const prisma = fakePrisma({ products: ["event-3"], dayPassOrders: ["event-5"], versions: [{ eventId: "event-9", definition: definition(rankedField) }] });
     const states = await moduleStatesByEvent(ids);
     expect(prisma.eventModule.findMany).toHaveBeenCalledTimes(1);
-    for (const table of [prisma.merchandiseProduct, prisma.programAssignmentRun, prisma.honorSession, prisma.honorOffering, prisma.honorEnrollment]) {
+    for (const table of [prisma.merchandiseProduct, prisma.dayPassOrder, prisma.programAssignmentRun, prisma.honorSession, prisma.honorOffering, prisma.honorEnrollment]) {
       expect(table.groupBy).toHaveBeenCalledTimes(1);
     }
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     expect(states.get("event-3")!.effective.has("merchandise")).toBe(true);
     expect(states.get("event-9")!.effective.has("seminar-assignments")).toBe(true);
     expect(states.get("event-4")!.effective.has("merchandise")).toBe(false);
+    expect(states.get("event-5")!.effective.has("day-passes")).toBe(true);
+    expect(states.get("event-4")!.effective.has("day-passes")).toBe(false);
+  });
+
+  it("keeps Day passes on once the event has orders, with or without a stored row", async () => {
+    fakePrisma({ dayPassOrders: ["event-1"] });
+    const forced = await moduleState("event-1");
+    expect(forced.effective.has("day-passes")).toBe(true);
+    expect(forced.dataForced.has("day-passes")).toBe(true);
+    fakePrisma({ rows: [{ eventId: "event-1", moduleKey: "day-passes" }] });
+    const free = await moduleState("event-1");
+    expect(free.effective.has("day-passes")).toBe(true);
+    expect(free.dataForced.has("day-passes")).toBe(false);
   });
 
   it("returns an empty map and runs no query for no events", async () => {

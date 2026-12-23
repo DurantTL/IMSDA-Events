@@ -64,12 +64,19 @@ concurrency:
   group: visual-check-${{ github.event_name }}-${{ inputs.update && 'update-' || '' }}${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Next's own type check is skipped: the required CI workflow type-checks every pull request.
+env:
+  NEXT_SKIP_BUILD_TYPECHECK: "1"
+
 jobs:
   # Needs a browser and a package that is deliberately not a dependency (playwright-core), like mobile-layout.yml:
   # the runner's Google Chrome is driven, and `--no-save` keeps the lockfile untouched.
   visual-check:
     name: Visual check
     runs-on: ubuntu-latest
+    concurrency:
+      group: pr-lane-visual
+      queue: max
     timeout-minutes: 20
     services:
       postgres:

@@ -121,7 +121,7 @@ describe("event website on the public page (#2288)", () => {
     expect(html).toContain('id="page-section-s1"');
     expect(html).toMatch(/<a href="https:\/\/example\.org\/office" target="_blank" rel="noopener noreferrer">Conference office .*?<span class="sr-only"> \(opens in a new tab\)<\/span><\/a>/);
     expect(html).toContain("--imsda-navy:#14532d");
-    expect(html).toContain("Public Retreat: Retreat logo");
+    expect(html).toContain('alt="Retreat logo"');
     expect(html).toContain('alt="Pine trees"');
   });
 

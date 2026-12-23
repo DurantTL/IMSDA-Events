@@ -405,6 +405,8 @@ export type PublicRegistrationFormProps = {
     /** Classes the director confirmed each person meets, by client id (#832): a class level missing from the roster or a prerequisite honor with no record. */
     honorConfirmations?: Record<string, string[]>;
     submitUrl: string;
+    /** A staff test of a draft as a club director sees it: called after the checks pass, in place of sending anything. */
+    previewSubmit?: () => void;
     onDraftChange?: (draft: { responses: FormResponses; attendees: RosterAttendee[] }) => void;
     onSubmitted?: (result?: { honors?: { error?: string } | null }) => void;
     /**
@@ -1260,6 +1262,7 @@ export function PublicRegistrationForm({
     const validationIssues = actingAsDirectorKeys.size === 0
       ? allValidationIssues
       : allValidationIssues.filter((issue) => !actingAsDirectorKeys.has(issue.key));
+    if (club?.previewSubmit) return validationIssues;
     if (attendeePromoField && attendeeCodes.some(Boolean)) {
       const promoIssues = attendeeCodes.flatMap((code, attendeeIndex) => {
         if (!code) return [];
@@ -1295,6 +1298,11 @@ export function PublicRegistrationForm({
 
   async function applyPromoCode() {
     if (!promoField || !promoCodeValue || promoCodeApplying) return;
+    // The staff test view calls no public endpoint: the draft may not be published.
+    if (club?.previewSubmit) {
+      setPromoCodeNotice("Promo codes aren't checked in a test.");
+      return;
+    }
     const requestBasis = calculationBasis;
     setPromoCodeApplying(true);
     setPromoCodeNotice("Checking this code…");
@@ -1382,6 +1390,7 @@ export function PublicRegistrationForm({
   /** Checks every person's code at once (#397); problems come back per person. */
   async function applyAttendeePromoCodes() {
     if (!attendeePromoField || attendeePromoChecking) return;
+    if (club?.previewSubmit) return;
     const firstCode = attendeeCodes.find(Boolean);
     if (!firstCode) {
       setAttendeePromo(null);
@@ -3534,6 +3543,14 @@ export function PublicRegistrationForm({
         "Review the highlighted fields before submitting.",
         stepForIssue(clientIssues[0]) ?? currentStep,
       );
+      return;
+    }
+
+    // The staff test view saves and sends nothing.
+    if (club?.previewSubmit) {
+      setIssues([]);
+      setError("");
+      club.previewSubmit();
       return;
     }
 

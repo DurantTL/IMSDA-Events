@@ -21,6 +21,7 @@ import { sendDueClubPaymentPlanEmails } from "@/modules/club-payments/plan-email
 import { deleteExpiredClubLedgerReceipts } from "@/modules/club-ledger/receipts";
 import { runHealthAnswerRetentionDryRun, runHealthSnapshotSweep, sealedCopiesEnabled } from "@/modules/health-records/snapshot-hooks";
 import { expireStalePendingTeams } from "@/modules/general-link-registrations/repository";
+import { deleteExpiredDayPassBuyerDetails } from "@/modules/day-passes/retention";
 import { endVisitingClubAccess } from "@/modules/visiting-clubs/access-end";
 import { runAlertScan } from "@/modules/operations/alert-scan";
 import { sweepStaleMerchandisePayments } from "@/modules/merchandise/card-payment-release";
@@ -36,6 +37,7 @@ import {
   EVENT_PAGE_SCHEDULED_PUBLISH_JOB,
   GENERAL_LINK_EXPIRY_JOB,
   VISITING_CLUB_ACCESS_END_JOB,
+  DAY_PASS_RETENTION_JOB,
   HEALTH_SNAPSHOT_SWEEP_JOB,
   HONOR_WATCH_SUMMARIES_JOB,
   INSTRUCTOR_CLASS_EMAILS_JOB,
@@ -487,6 +489,18 @@ async function postHandler(request: Request) {
       visitingAccess !== null,
       visitingAccess ? { ended: visitingAccess.ended, clubs: visitingAccess.clubs, invitesCancelled: visitingAccess.invitesCancelled, clubsDeactivated: visitingAccess.clubsDeactivated } : undefined,
     );
+    // Day passes (#1706): buyer details are deleted 90 days after the event ends. Idempotent, counts only. Its failure must
+    // not make a successful sweep look failed.
+    const dayPassRetention = await deleteExpiredDayPassBuyerDetails().catch((error) => {
+      logError("The day pass buyer details step failed after a successful outbox sweep", error);
+      return null;
+    });
+    await recordStep(
+      DAY_PASS_RETENTION_JOB,
+      "day pass buyer details deletion",
+      dayPassRetention !== null,
+      dayPassRetention ? { deleted: dayPassRetention.deleted, events: dayPassRetention.events } : undefined,
+    );
     // Message files (#845): uploads nothing refers to. It only REPORTS what it would delete unless a human set
     // MESSAGE_FILE_SWEEP_DELETE=true, never touches a file inside the grace period (24 hours at the least) or one
     // anything refers to, and returns counts only. Its failure must not make a successful sweep look failed.
@@ -566,6 +580,7 @@ async function postHandler(request: Request) {
       healthAnswerRetention,
       clubLedgerReceipts,
       generalLinkRetention,
+      dayPassRetention,
       messageFiles,
       locationWaitlistDigest: locationWaitlistDigest && {
         status: locationWaitlistDigest.status,

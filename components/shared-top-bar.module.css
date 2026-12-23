@@ -24,12 +24,6 @@
 /* The skip link is the first thing Tab reaches; it shows only while focused (the `skip-link` class is the same one the staff shell uses). */
 .skip { text-align: center; }
 .nav a, .panelNav a { display: inline-flex; align-items: center; min-height: 44px; border-bottom: 3px solid transparent; padding: 3px 4px 0; color: var(--imsda-navy); font-weight: 700; text-decoration: none; white-space: nowrap; }
-/* Tabs staff name themselves (the event website, #2288): they wrap instead of running off the bar. Below 1024px they move
-   into the Menu panel (the block at the end of this file). */
-.bar[data-wrap] .nav { flex: 1 1 280px; flex-wrap: wrap; justify-content: flex-end; min-width: min(100%, 280px); }
-.bar[data-wrap] .nav a { gap: 4px; white-space: normal; overflow-wrap: anywhere; }
-.bar[data-wrap] .account { margin-left: auto; }
-.bar[data-wrap] .panelNav a { gap: 4px; white-space: normal; overflow-wrap: anywhere; }
 .nav a:hover, .panelNav a:hover { border-bottom-color: var(--imsda-gold); }
 .nav a[aria-current], .panelNav a[aria-current] { border-bottom-color: var(--imsda-gold); }
 .nav a:focus-visible, .panelNav a:focus-visible, .account a:focus-visible, .menuButton:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
@@ -84,19 +78,4 @@
 @media (max-width: 380px) {
   .brand { flex-wrap: wrap; row-gap: 0; }
   .brand :global(.public-registration-secure) { margin-left: 54px; }
-}
-
-/* Staff-named tabs need more room than the site's own, so this bar uses the Menu button up to 1023px (#2288). */
-@media (max-width: 1023px) {
-  .bar[data-wrap] .inner { flex-wrap: wrap; gap: 4px 8px; }
-  .bar[data-wrap] .brand { flex: 1 1 0; }
-  .bar[data-wrap] .nav { display: none; }
-  .bar[data-wrap] .help { margin-left: auto; }
-  .bar[data-wrap] .menuButton { display: inline-flex; flex: 0 0 auto; width: auto; }
-  .bar[data-wrap] .panel { display: none; flex: 0 0 100%; flex-direction: column; align-items: stretch; gap: 4px; border-top: 1px solid var(--line); padding-top: 8px; }
-  .bar[data-wrap] .panel[data-open="true"] { display: flex; }
-  .bar[data-wrap] .panelNav { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
-  .bar[data-wrap] .panelNav a { border-bottom: 0; border-left: 3px solid transparent; padding: 0 12px; }
-  .bar[data-wrap] .panelNav a:hover, .bar[data-wrap] .panelNav a[aria-current] { border-left-color: var(--imsda-gold); }
-  .bar[data-wrap] .account { justify-content: flex-start; margin-left: 0; padding: 4px 0 6px; }
 }

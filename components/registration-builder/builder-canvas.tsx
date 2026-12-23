@@ -7,6 +7,8 @@ import { useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Copy, GripVertical, Plus, Settings2, Trash2 } from "lucide-react";
 import { directorySourceNoun, isDirectoryOptionSource, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
 import { isPublicReviewSection } from "@/modules/forms/public-registration-steps";
+import type { OrganizationDirectory } from "@/modules/organizations/directory-options";
+import { directoryChoices } from "@/modules/organizations/directory-form-options";
 import { fieldTypeLabels } from "./builder-types";
 import { formatCents } from "@/modules/payments/format-cents";
 import { deriveFieldChips } from "./field-chips";
@@ -38,6 +40,12 @@ function informationSummary(field: RegistrationFormField) {
   if (!plain) return "Write the text this block shows.";
   const clipped = plain.length > 160 ? `${plain.slice(0, 157)}...` : plain;
   return field.information?.note ? `${clipped} (with a highlighted note)` : clipped;
+}
+
+/** A directory-sourced question with the live names, so the canvas never draws the typed placeholders behind it. */
+function withLiveChoices(field: RegistrationFormField, directory: OrganizationDirectory | undefined) {
+  if (!directory || !isDirectoryOptionSource(field.optionSource)) return field;
+  return { ...field, options: directoryChoices(field.optionSource, directory) };
 }
 
 /** A picture of the control a respondent gets. Never interactive: it is shown inside the button that selects the question. */
@@ -124,7 +132,7 @@ function CanvasStep({ section, sectionIndex, paletteDrag, onSelect, onAction, on
   onAddToStep: (sectionIndex: number) => void;
   onDropPalette: (sectionIndex: number, index: number) => void;
 }) {
-  const { definition, expandedFieldId, canEdit, dragging, dropField, dropSection, information } = useLoadedBuilder();
+  const { definition, expandedFieldId, canEdit, dragging, dropField, dropSection, information, directory } = useLoadedBuilder();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const review = isPublicReviewSection(definition, section);
@@ -187,7 +195,7 @@ function CanvasStep({ section, sectionIndex, paletteDrag, onSelect, onAction, on
                       onClick={() => onSelect(field.id, sectionIndex)}
                     >
                       <span className="fb-q-label" aria-hidden="true">{field.label}{field.required && field.type !== "INFORMATION" && <span className="fb-required"> *</span>}</span>
-                      <span className="fb-control" aria-hidden="true"><FieldPreviewControl field={field} /></span>
+                      <span className="fb-control" aria-hidden="true"><FieldPreviewControl field={withLiveChoices(field, directory)} /></span>
                       {field.helpText && <span className="fb-field-help" aria-hidden="true">{field.helpText}</span>}
                       {/* Text chips, never colour alone; plain spans inside the button, so they add no tab stops. They are in the button's name above. */}
                       <span className="fb-chips" aria-hidden="true">{chips.map((chip) => <span className={`count-badge fb-q-chip fb-q-chip-${chip.kind}`} key={chip.kind}>{chip.label}</span>)}</span>

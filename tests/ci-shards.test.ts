@@ -107,6 +107,24 @@ describe("CI database-script shards (#1233)", () => {
     }
   });
 
+  it("keeps every part of npm run verify behind the required check of that name", () => {
+    const job = (id: string) => jobs().find((each) => each.id === id)?.lines.join("\n") ?? "";
+    for (const command of ["design-system:check", "npm run lint", "npm run typecheck"]) {
+      expect(job("app-checks"), command).toContain(command);
+    }
+    expect(job("unit-tests")).toContain("npm run test -- --shard=${{ matrix.shard }}/2");
+    expect(job("unit-tests")).toContain("shard: [1, 2]");
+    expect(job("app-build")).toContain("prisma migrate diff");
+    expect(job("app-build")).toContain("- run: npm run build");
+    const gate = job("verify-app");
+    expect(gate).toContain("name: npm run verify");
+    expect(gate).toContain("always()");
+    expect(gate).toContain("needs: [scope, app-checks, unit-tests, app-build]");
+    expect(gate).toContain('[ "$RESULTS" = "success success success success" ]');
+    // The builds skip Next's type check only because app-checks runs it.
+    expect(workflow).toContain('NEXT_SKIP_BUILD_TYPECHECK: "1"');
+  });
+
   it("gates the required verify check on npm run verify and every shard", () => {
     const verify = all.find((job) => job.id === "verify");
     expect(verify).toBeDefined();
@@ -117,14 +135,15 @@ describe("CI database-script shards (#1233)", () => {
     expect(needs).not.toBeNull();
     const needed = new Set(needs![1].split(",").map((id) => id.trim()));
     for (const job of all) {
-      if (
-        SHARD_JOB.test(job.id) ||
-        job.id === "verify-app" ||
-        job.id === "scope"
-      ) {
+      // Every pull request job feeds the aggregate; the others run only on main.
+      if (!["verify", "main-smoke", "report-main-failure"].includes(job.id)) {
         expect(needed.has(job.id), job.id).toBe(true);
       }
     }
+    // Only the database, HTTP and journey shards may be skipped by the scope job.
+    expect(verify!.lines.join("\n")).toContain(
+      '["scope", "verify-app", "app-checks", "unit-tests", "app-build"].includes(job)',
+    );
     expect(
       all.filter((job) => SHARD_JOB.test(job.id)).length,
     ).toBeGreaterThanOrEqual(2);

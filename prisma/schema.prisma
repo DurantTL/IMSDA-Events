@@ -255,6 +255,13 @@ enum MerchandiseOrderAction {
   CHANGE_SIZE
 }
 
+/// A day pass order (#1706). No refunded or comped state: refunds and waivers are human steps built separately.
+enum DayPassOrderStatus {
+  PENDING
+  PAID
+  CANCELLED
+}
+
 enum MerchandiseInventoryPolicy {
   UNLIMITED
   TRACKED
@@ -2556,6 +2563,10 @@ model Event {
   campStoreItems                      CampStoreItem[]
   merchandiseOrderLines               MerchandiseOrderLine[]
   merchandiseOrderStatusChanges       MerchandiseOrderStatusChange[]
+  dayPassSettings                     DayPassSettings?
+  dayPassTypes                        DayPassType[]
+  dayPassOrders                       DayPassOrder[]
+  dayPassOrderLines                   DayPassOrderLine[]
   attendeeTypes                       EventAttendeeType[]
   attendeeClassifications             EventAttendeeClassification[]
   tags                                EventTag[]
@@ -3723,6 +3734,8 @@ model Organization {
   clubEquipmentLoans   ClubEquipmentLoan[]
   clubScoringItems     ClubScoringItem[]
   clubUnitScores       ClubUnitScore[]
+  clubDocuments        ClubDocument[]
+  clubQuizzes          ClubQuiz[]
   id                   String           @id @default(cuid())
   scholarshipContributions ScholarshipContribution[]
   scholarshipAwards    ScholarshipAward[]
@@ -5745,6 +5758,106 @@ model MerchandiseOrderStatusChange {
   @@unique([orderId, clientRequestId])
   @@index([orderId, createdAt])
   @@index([eventId, createdAt])
+}
+
+/// Optional day passes (#1706), behind the `day-passes` event module (off until a system administrator turns it on).
+/// How long an unpaid order holds its passes. A row exists only once staff set the time; with no row, public sales are
+/// closed. Nothing here is a default: the hold time is a staff decision, like every price.
+model DayPassSettings {
+  eventId         String   @id
+  holdMinutes     Int
+  /// The most unpaid passes one buyer email may hold at once in this event. Null until staff set it; sales stay closed until then.
+  maxUnpaidPerEmail Int?
+  updatedByUserId String?
+  updatedAt       DateTime @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
+/// A kind of pass for one day of an event: a name, the date it is valid, a price and a quantity limit. Staff with
+/// finance access define it; no price or quantity is ever seeded or defaulted. Never deleted by application code, only
+/// switched off (`isActive`), so an order line always has its type. The migration checks price and limit are above zero.
+model DayPassType {
+  id            String   @id @default(cuid())
+  eventId       String
+  name          String
+  validOn       DateTime @db.Date
+  priceCents    Int
+  quantityLimit Int
+  /// How many of this type unpaid holds may take at once, never above `quantityLimit`. Paid orders are not counted against it.
+  unpaidHoldLimit Int
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  event Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  lines DayPassOrderLine[]
+
+  @@unique([eventId, name, validOn])
+  @@index([eventId, isActive, validOn])
+}
+
+/// A buyer's order for day passes, placed without naming each person. Independent of any registration and never part of
+/// a registration balance. It is unpaid (PENDING) until staff record the payment taken outside the site; a PENDING order
+/// holds its passes only until `holdExpiresAt`, after which they count as free again without any status change (a lapsed
+/// hold is derived from the time, so no job has to run). Stock is counted from the lines of PAID orders and of PENDING
+/// orders whose hold has not lapsed, under a row lock on the pass types. A paid order is not cancelled here: that is a
+/// refund, which stays a human step.
+model DayPassOrder {
+  id                 String             @id @default(cuid())
+  eventId            String
+  confirmationCode   String
+  /// Null once finance staff clear the buyer's details from an order that was never paid.
+  buyerName          String?
+  buyerEmail         String?
+  buyerClearedAt     DateTime?
+  buyerClearedByUserId String?
+  status             DayPassOrderStatus @default(PENDING)
+  totalCents         Int
+  holdExpiresAt      DateTime
+  clientRequestId    String
+  requestFingerprint String
+  paymentMethod      PaymentMethod?
+  paymentReference   String?
+  paidAt             DateTime?
+  paidByUserId       String?
+  cancelledAt        DateTime?
+  cancelledByUserId  String?
+  cancelReason       String?
+  /// The staff submission that did the last action, so a retry of the same click returns its result.
+  actionRequestId    String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  event Event              @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  lines DayPassOrderLine[]
+
+  @@unique([eventId, clientRequestId])
+  @@unique([eventId, confirmationCode])
+  @@index([eventId, status, createdAt])
+  @@index([eventId, buyerEmail, status])
+}
+
+/// One type on an order. Name, date and price are copied at order time, so a later edit never rewrites a past order.
+model DayPassOrderLine {
+  id                     String   @id @default(cuid())
+  orderId                String
+  eventId                String
+  typeId                 String
+  nameSnapshot           String
+  validOnSnapshot        DateTime @db.Date
+  unitPriceCentsSnapshot Int
+  quantity               Int
+  lineTotalCents         Int
+  createdAt              DateTime @default(now())
+
+  order DayPassOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  event Event        @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  type  DayPassType  @relation(fields: [typeId], references: [id], onDelete: NoAction)
+
+  @@unique([orderId, typeId])
+  @@index([typeId])
+  @@index([eventId])
 }
 
 model SquareWebhookEvent {
@@ -15442,4 +15555,58 @@ model OnlineSession {
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   @@index([eventId, startsAt])
+}
+
+/// A file a club keeps in its own document store (#1708, optional feature `club-documents`): bylaws, budgets, plans. The file is in
+/// the shared asset storage under `club-documents/<organizationId>/`; the stored name is generated and `displayName` is only a
+/// sanitized label. Kept until the club deletes it. Exactly one uploader column is set: the attendee account of a director or deputy,
+/// or the staff user acting as the club's director (#442). Deleting the club deletes the rows.
+model ClubDocument {
+  id                  String   @id @default(cuid())
+  organizationId      String
+  displayName         String
+  contentType         String   @db.VarChar(64)
+  byteSize            Int
+  checksum            String
+  storageKey          String   @unique
+  uploadedByAccountId String?
+  uploadedByUserId    String?
+  createdAt           DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+}
+
+/// A multiple-choice quiz a club wrote (#1702, optional feature `club-quizzes`): a title and an optional time limit in
+/// minutes. Exactly one creator column is set: the attendee account of a director or deputy, or the staff user acting as the
+/// club's director (#442). Practice runs are scored and shown, never stored: nothing here records a taker, a score or an answer.
+model ClubQuiz {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  title              String
+  timeLimitMinutes   Int?
+  createdByAccountId String?
+  createdByUserId    String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  questions    ClubQuizQuestion[]
+
+  @@index([organizationId])
+}
+
+/// One question of a club quiz, in order: the question, its choices (a JSON list of 2 to 6 strings) and the index of the right one.
+model ClubQuizQuestion {
+  id           String @id @default(cuid())
+  quizId       String
+  position     Int
+  prompt       String
+  choices      Json
+  correctIndex Int
+
+  quiz ClubQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+
+  @@index([quizId, position])
 }

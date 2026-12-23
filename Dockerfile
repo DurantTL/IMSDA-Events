@@ -12,7 +12,7 @@ ENV NEXT_BUILD_TSCONFIG=tsconfig.build.json
 # Skip Next's build-time type check in the image: it needs more memory than the
 # 4 GB production server has. CI type-checks the whole project, so deploy only
 # commits whose CI is green. A bigger host can restore the check with
-# `--build-arg NEXT_SKIP_BUILD_TYPECHECK=0`. Local and CI builds still type-check.
+# `--build-arg NEXT_SKIP_BUILD_TYPECHECK=0`. Local builds still type-check; CI does it in its own job.
 ARG NEXT_SKIP_BUILD_TYPECHECK=1
 ENV NEXT_SKIP_BUILD_TYPECHECK=${NEXT_SKIP_BUILD_TYPECHECK}
 

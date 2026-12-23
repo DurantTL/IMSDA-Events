@@ -28,7 +28,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: docker-image-${{ github.ref }}
+  # One group per commit: a new merge starts building at once, and never cancels the image a deploy may be waiting for.
+  group: docker-image-${{ github.sha }}
   cancel-in-progress: false
 
 permissions:

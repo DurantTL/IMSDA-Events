@@ -3,6 +3,7 @@
 
 import { editDraftKey } from "@/lib/local-edit-draft";
 import type { AddressValue } from "@/modules/forms/address";
+import type { OrganizationDirectory } from "@/modules/organizations/directory-options";
 import { getAttendeeRosterConfig, type ChoiceUsage, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
 import { getPublicRegistrationStepPlan } from "@/modules/forms/public-registration-steps";
 import type { InformationBuilderConfig, InformationFormExtras } from "./information-mode";
@@ -142,6 +143,8 @@ export type BuilderWorkspaceProps = {
   templates: TemplateView[];
   focusTarget?: { formId: string; fieldId: string } | null;
   canEditNotifications?: boolean;
+  /** The live club, church and school names, so a question sourced from a directory shows them before it is saved. */
+  directory?: OrganizationDirectory;
   /** Registration forms only (#1572): shows a "Registrations" link to the event's people list. The page decides it with the check `/people` makes; `/people` checks again. */
   canViewRegistrations?: boolean;
   /** System administrators only (#1065); the server checks it again on every save. */

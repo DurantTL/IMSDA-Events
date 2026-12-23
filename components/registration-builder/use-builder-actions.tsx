@@ -5,6 +5,7 @@
 import { notSavedMessage, savedMessage } from "@/components/form-message";
 import { useEffect, useRef } from "react";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
+import { stripDirectoryOptions } from "@/modules/organizations/directory-form-options";
 import { withExplicitSensitiveFlags } from "@/modules/forms/field-flags";
 import { recordTemplateCleanupCreated } from "@/components/template-cleanup-checklist";
 import { clearEditDraft, getBrowserEditDraftStorage } from "@/lib/local-edit-draft";
@@ -18,7 +19,7 @@ import type { BuilderState } from "./use-builder-state";
 import type { BuilderDerived } from "./use-builder-derived";
 
 export function useBuilderActions({ eventId, eventSlug }: Pick<BuilderWorkspaceProps, "eventId" | "eventSlug">, state: BuilderState, derived: BuilderDerived, askConfirm: ReturnType<typeof useConfirm>["confirm"]) {
-  const { setHistory, setForms, setSelectedFormId, selectedForm, setSelectedVersionId, selectedVersion, definition, setDefinition, responses, setResponses, previewAttendees, setPreviewAttendees, dirty, setDirty, setBusy, setFocusRequest, setNotice, setError, retryRef, setTestIssues, setShowTemplates, setConfirmingPublish, setConfirmingUnpublish, setShowDraftTemplates, draftTemplateTarget, setDraftTemplateTarget, setDraftTemplateError, slugPrompt, setSlugPrompt, setSlugError, setExpandedFieldId, setPreviewStepId, closeModuleLibrary } = state;
+  const { setHistory, setForms, setSelectedFormId, selectedForm, setSelectedVersionId, selectedVersion, definition, setDefinition, responses, setResponses, previewAttendees, setPreviewAttendees, dirty, setDirty, setBusy, setFocusRequest, setNotice, setError, retryRef, setTestIssues, setShowTemplates, setConfirmingPublish, setConfirmingUnpublish, setShowDraftTemplates, draftTemplateTarget, setDraftTemplateTarget, setDraftTemplateError, slugPrompt, setSlugPrompt, setSlugError, setExpandedFieldId, setPreviewStepId, closeModuleLibrary, setUploadDrafts } = state;
   const { roster, previewSteps, editsCreateDraft, slugMayNeedSync } = derived;
   // Try again always runs the newest copy of the action, never a render's stale one.
   const latest = useRef({} as { saveDraft: () => Promise<unknown>; publish: () => Promise<unknown>; unpublish: () => Promise<unknown>; restoreVersion: (version: FormVersionView) => Promise<unknown> });
@@ -103,7 +104,7 @@ export function useBuilderActions({ eventId, eventSlug }: Pick<BuilderWorkspaceP
     setBusy("save"); setError(""); setNotice("");
     retryRef.current = () => void latest.current.saveDraft();
     try {
-      const response = await submitJson(`/api/events/${eventId}/forms/${selectedForm.id}`, { definition: withExplicitSensitiveFlags(definition), expectedUpdatedAt: selectedVersion.updatedAt }, { method: "PATCH" });
+      const response = await submitJson(`/api/events/${eventId}/forms/${selectedForm.id}`, { definition: withExplicitSensitiveFlags(stripDirectoryOptions(definition)), expectedUpdatedAt: selectedVersion.updatedAt }, { method: "PATCH" });
       // A restart: the edits stay in the editor, nothing reloads, and Try again saves them (#1263).
       if (response.unavailable) { setError(unavailableMessage(response)); return; }
       const result = response.body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -228,8 +229,50 @@ export function useBuilderActions({ eventId, eventSlug }: Pick<BuilderWorkspaceP
     }))) return;
     // The discarded changes must not come back from this browser's backup later (#1263).
     if (dirty) clearEditDraft(getBrowserEditDraftStorage(), builderBackupKey(eventId, state.selectedFormId));
+    openForm(form);
+  }
+
+  function openForm(form: FormView) {
     const nextDefinition = structuredClone(form.activeVersion.definition);
     setSelectedFormId(form.id); setSelectedVersionId(form.activeVersion.id); setDefinition(nextDefinition); setHistory(clearHistory(nextDefinition)); setDirty(false); setResponses({}); setPreviewAttendees(blankPreviewAttendees(nextDefinition)); setPreviewStepId(firstPreviewStepId(nextDefinition)); setTestIssues([]); setExpandedFieldId(null); closeModuleLibrary(); setNotice(""); setError("");
+  }
+
+  // Asks the server first, so a form that must stay says why instead of offering a button that fails.
+  async function deleteForm() {
+    if (!selectedForm) return;
+    const form = selectedForm;
+    const url = `/api/events/${eventId}/forms/${form.id}/deletion`;
+    setBusy("delete-check"); setError(""); setNotice("");
+    // The button is disabled while busy, so focus is sent back to it afterwards.
+    const refocus = () => setFocusRequest({ kind: "delete-form-button" });
+    try {
+      const check = await fetch(url, { cache: "no-store" });
+      const checked = await check.json() as { blockedReason?: string | null; message?: string };
+      if (!check.ok) throw new Error(checked.message ?? "Unable to check whether this form can be deleted.");
+      if (checked.blockedReason) { setError(checked.blockedReason); refocus(); return; }
+      setBusy(null);
+      if (!(await askConfirm({
+        title: `Delete ${form.name}`,
+        body: <p>The form, its versions and its test submissions are removed for good. No registration is affected, because none used this form.{dirty ? " Your unsaved changes to it are lost too." : ""}</p>,
+        confirmLabel: `Delete ${form.name}`,
+        cancelLabel: "Keep it",
+        destructive: true,
+      }))) { refocus(); return; }
+      setBusy("delete");
+      const response = await fetch(url, { method: "DELETE" });
+      const result = await response.json() as { message?: string };
+      if (!response.ok) throw new Error(result.message ?? "Unable to delete this form.");
+      clearEditDraft(getBrowserEditDraftStorage(), builderBackupKey(eventId, form.id));
+      // Unsaved upload settings of the deleted form have nothing left to save.
+      setUploadDrafts((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(`${form.id}:`))));
+      const remaining = state.forms.filter((item) => item.id !== form.id);
+      setForms(remaining);
+      if (remaining[0]) openForm(remaining[0]);
+      else { setSelectedFormId(""); setDirty(false); }
+      setNotice(`${form.name} was deleted.`);
+      refocus();
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to delete this form."); refocus(); }
+    finally { setBusy(null); }
   }
 
   async function chooseVersion(version: FormVersionView) {
@@ -261,7 +304,7 @@ export function useBuilderActions({ eventId, eventSlug }: Pick<BuilderWorkspaceP
     }))) return;
     setBusy("restore"); setError(""); setNotice("");
     try {
-      const response = await submitJson(`/api/events/${eventId}/forms/${selectedForm.id}`, { definition: withExplicitSensitiveFlags(version.definition), expectedUpdatedAt }, { method: "PATCH" });
+      const response = await submitJson(`/api/events/${eventId}/forms/${selectedForm.id}`, { definition: withExplicitSensitiveFlags(stripDirectoryOptions(version.definition)), expectedUpdatedAt }, { method: "PATCH" });
       if (response.unavailable) { setError(unavailableMessage(response)); retryRef.current = () => void latest.current.restoreVersion(version); return; }
       const result = response.body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
       if (!response.ok) throw new Error(result.message ?? "Unable to restore this version.");
@@ -272,5 +315,5 @@ export function useBuilderActions({ eventId, eventSlug }: Pick<BuilderWorkspaceP
     finally { setBusy(null); }
   }
   useEffect(() => { latest.current = { saveDraft, publish, unpublish, restoreVersion }; });
-  return { saveInformationSettings: info.saveInformationSettings, setInformationStatus: info.setInformationStatus, createFromTemplate, updateDraftFromTemplate, dismissTemplateNotice, refreshTemplates, saveDraft, runTest, beginPublish, keepSlug, updateSlug, publish, unpublish, chooseForm, chooseVersion, restoreVersion };
+  return { saveInformationSettings: info.saveInformationSettings, setInformationStatus: info.setInformationStatus, createFromTemplate, updateDraftFromTemplate, dismissTemplateNotice, refreshTemplates, saveDraft, runTest, beginPublish, keepSlug, updateSlug, publish, unpublish, deleteForm, chooseForm, chooseVersion, restoreVersion };
 }

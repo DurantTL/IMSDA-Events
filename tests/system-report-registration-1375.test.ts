@@ -26,7 +26,7 @@ vi.mock("@/modules/calendar/repository", () => ({ conferenceToday: () => "2026-1
 vi.mock("@/modules/operations/database-liveness", () => ({ checkDatabaseLiveness: vi.fn() }));
 
 import { createReportContext, systemReportProviders } from "@/modules/system-admin/system-report/providers";
-import { generalLinkExpiryFields } from "@/modules/system-admin/system-report/job-signals";
+import { dayPassRetentionFields, generalLinkExpiryFields } from "@/modules/system-admin/system-report/job-signals";
 import { PRICING_EXPECTED, runPricingSelfTest } from "@/modules/system-admin/system-report/pricing-self-test";
 import {
   openWithoutFormFields,
@@ -97,6 +97,16 @@ describe("pure mappers", () => {
   });
 });
 
+describe("the day pass buyer details job row", () => {
+  it("reports counts only, and says so when they were not recorded", () => {
+    const at = "2026-12-22T12:00:00.000Z";
+    const readAt = new Date(at);
+    const run = { status: "ok" as const, lastSucceededAt: at, lastFailedAt: null, ageMs: 1000, summary: { deleted: 1, events: 1 } };
+    expect(dayPassRetentionFields("k", run, readAt)).toMatchObject({ state: "ok", resultText: "Buyer details deleted from 1 day pass order across 1 event." });
+    expect(dayPassRetentionFields("k", { ...run, summary: null }, readAt).state).toBe("watch");
+  });
+});
+
 describe("the registration provider", () => {
   const provider = systemReportProviders.find((candidate) => candidate.section === "registration")!;
 
@@ -108,8 +118,8 @@ describe("the registration provider", () => {
     };
   }
 
-  it("declares its six rows and a section", () => {
-    expect(provider.signals.map((row) => row.key)).toEqual(["pricing-self-test", "capacity-holds-released", "open-without-form", "registrations-received", "general-link-expiry", "visiting-club-access-end"]);
+  it("declares its seven rows and a section", () => {
+    expect(provider.signals.map((row) => row.key)).toEqual(["pricing-self-test", "capacity-holds-released", "open-without-form", "registrations-received", "general-link-expiry", "visiting-club-access-end", "day-pass-buyer-retention"]);
   });
 
   it("shows the database rows as unavailable, never OK, when reads fail; the pricing self-test still runs", async () => {
@@ -122,7 +132,7 @@ describe("the registration provider", () => {
     const rows = await provider.load(now, createReportContext(now));
     const byKey = new Map(rows.map((row) => [row.key, row]));
     expect(byKey.get("pricing-self-test")?.state).toBe("ok");
-    for (const key of ["capacity-holds-released", "open-without-form", "registrations-received", "general-link-expiry", "visiting-club-access-end"]) {
+    for (const key of ["capacity-holds-released", "open-without-form", "registrations-received", "general-link-expiry", "visiting-club-access-end", "day-pass-buyer-retention"]) {
       expect(byKey.get(key)?.state, key).toBe("unavailable");
       expect(byKey.get(key)?.whenLabel).toBe("Tried");
     }

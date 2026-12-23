@@ -9,8 +9,10 @@ import {
   type RateLimitConfiguration,
   type RateLimitOutcome,
 } from "@/modules/rate-limit/domain";
+import { logError } from "@/lib/logger";
 import {
   enforceRateLimitRules,
+  refundRateLimitRule,
   type RateLimitRule,
 } from "@/modules/rate-limit/repository";
 
@@ -491,6 +493,73 @@ export async function checkAttendeeSignInRateLimit(
       identifierHashes: [client, account],
     },
   ], configuration);
+}
+
+/**
+ * Day pass orders (#1706), two limits. Every request is an attempt and is charged against a loose budget. The tight
+ * budget counts only orders that were actually placed (an order holds passes before anything is paid), so a person who
+ * mistypes a form is not locked out, while a source that keeps placing orders is. Staff-set order limits are enforced
+ * separately, per buyer email, inside the sale itself.
+ */
+export const dayPassBudgets = { attempts: 40, placedClient: 8, placedClientEvent: 4, windowSeconds: fifteenMinutes } as const;
+
+function dayPassIdentities(request: Request, eventSlug: string, configuration: RateLimitConfiguration) {
+  const { client } = requestIdentities(request, configuration);
+  const event = hashRateLimitIdentifier("day-pass-event", eventSlug.trim().toLowerCase(), configuration);
+  return { client, event };
+}
+
+export async function checkDayPassAttemptRateLimit(request: Request, eventSlug: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = dayPassIdentities(request, eventSlug, configuration);
+  return evaluate([{ policy: "public.day-passes.attempts", limit: dayPassBudgets.attempts, windowSeconds: dayPassBudgets.windowSeconds, identifierHashes: [client] }], configuration);
+}
+
+function placedRules(request: Request, eventSlug: string, configuration: RateLimitConfiguration) {
+  const { client, event } = dayPassIdentities(request, eventSlug, configuration);
+  return [
+    { policy: "public.day-passes.placed.client", limit: dayPassBudgets.placedClient, windowSeconds: dayPassBudgets.windowSeconds, identifierHashes: [client] },
+    { policy: "public.day-passes.placed.client-event", limit: dayPassBudgets.placedClientEvent, windowSeconds: dayPassBudgets.windowSeconds, identifierHashes: [client, event] },
+  ];
+}
+
+/**
+ * Reserves one placed order before the sale runs: the charge and the check are one atomic step per rule, so simultaneous
+ * requests cannot all read the same count. `release()` gives the slot back (the order was a replay, was refused, or
+ * failed) and never throws. The outcome says whether the slot was granted; a refused request has already been given
+ * back, so refusals do not extend the wait.
+ */
+export async function reserveDayPassPlacedOrder(request: Request, eventSlug: string, now: Date = new Date()) {
+  const configuration = getRateLimitConfiguration();
+  const rules = placedRules(request, eventSlug, configuration).map((input) => rule(input, configuration));
+  // One rule at a time, narrowest last: a request the first limit refuses never touches the second, so counts on the
+  // second are not spent by requests that could not have been granted anyway.
+  const consumed: RateLimitRule[] = [];
+  const decisions: RateLimitOutcome["decisions"] = [];
+  let allowed = true;
+  try {
+    for (const entry of rules) {
+      const result = await enforceRateLimitRules([entry], { now });
+      consumed.push(entry);
+      decisions.push(...result.decisions);
+      if (!result.allowed) { allowed = false; break; }
+    }
+  } catch (error) {
+    await giveBack(consumed, now);
+    throw error;
+  }
+  let released = false;
+  const release = async () => {
+    if (released) return;
+    released = true;
+    await giveBack(consumed, now);
+  };
+  if (!allowed) await release();
+  return { outcome: { allowed, decisions } satisfies RateLimitOutcome, release };
+}
+
+async function giveBack(rules: readonly RateLimitRule[], now: Date) {
+  await Promise.all(rules.map((entry) => refundRateLimitRule(entry, { now }).catch((error) => logError("Unable to give back a day pass order slot", error))));
 }
 
 export async function checkPublicRegistrationRateLimit(
@@ -1364,6 +1433,48 @@ export async function checkClubEquipmentRateLimit(
     { policy: "club-equipment.write.client", limit: 240, windowSeconds: oneHour, identifierHashes: [client] },
     { policy: "club-equipment.write.actor", limit: 240, windowSeconds: oneHour, identifierHashes: [actor] },
     { policy: "club-equipment.write.club", limit: 800, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/**
+ * A club leader uploading or deleting a club document (#1708): per client, per signed-in leader (an attendee account, or a
+ * staff user acting as director), and per club. Smaller than data entry elsewhere: each upload is up to 10 MB, and the limits
+ * only stop scripted hammering.
+ */
+export async function checkClubDocumentsRateLimit(
+  request: Request,
+  actorKey: string,
+  organizationId: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-documents-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-documents-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-documents.write.client", limit: 60, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-documents.write.actor", limit: 60, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-documents.write.club", limit: 200, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/**
+ * A club leader saving, deleting or practicing a quiz (#1702): per client, per signed-in leader (an attendee account, or a
+ * staff user acting as director), and per club. Generous: it is data entry and a practice run scores once at the end, and the
+ * limits only stop scripted hammering.
+ */
+export async function checkClubQuizRateLimit(
+  request: Request,
+  actorKey: string,
+  organizationId: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-quiz-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-quiz-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-quiz.write.client", limit: 240, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-quiz.write.actor", limit: 240, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-quiz.write.club", limit: 800, windowSeconds: oneDay, identifierHashes: [club] },
   ], configuration);
 }
 

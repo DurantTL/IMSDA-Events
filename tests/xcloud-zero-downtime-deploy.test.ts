@@ -278,6 +278,8 @@ describe("deploy.sh pre-deploy database copy", () => {
     expect(status).toBe(0);
     expect(stderr).toContain("host backs up the database");
     expect(calls.some(isBackup)).toBe(false);
+    // Nothing here would use the backup image, so the deploy doesn't wait for it.
+    expect(calls.some((c) => c.startsWith("pull ") && c.includes("-backup:"))).toBe(false);
   });
 
   it("skips the copy only when a person sets IMSDA_PREDEPLOY_BACKUP=skip, and says so", () => {
