@@ -205,7 +205,7 @@ describe("Monthly records pages (#1588)", () => {
 
   it("the review grid's cell links, registration box and export are 44px at every width", () => {
     const grid = read("components/club-reports-conference.tsx");
-    expect(grid.match(/styles\.cellLink/g)?.length).toBe(3);
+    expect(grid.match(/styles\.cellLink/g)?.length).toBe(4);
     expect(grid.match(/styles\.target/g)?.length).toBe(2);
     const css = read("components/club-reports-conference.module.css");
     expect(css).toMatch(/a\.cellLink \{[^}]*min-height: 44px;[^}]*min-width: 44px;/);

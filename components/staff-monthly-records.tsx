@@ -19,7 +19,7 @@ import styles from "./staff-monthly-records.module.css";
 type Props = {
   clubYear: string;
   view: StaffRecordsView;
-  links: { clubHref: (id: string) => string; reportHref: (id: string, month: string) => string };
+  links: { clubHref: (id: string) => string; reportHref: (id: string, month: string) => string; adventurerHref?: (id: string, month: string) => string };
   /** The club page this view was opened from (#1588): kept on the view's own month, filter and sort links so "Back to <club>" stays. */
   fromClub?: string | null;
 };
@@ -118,6 +118,9 @@ export function StaffMonthlyRecords({ clubYear, view, links, fromClub = null }: 
                       <span className="sr-only">{view.monthLabel} record: </span>
                       <span className={styles.chipRow}>
                         <span className={`status-chip ${staffRecordKindTone[row.kind]}`} data-kind={row.kind}><span aria-hidden="true">{display.icon}</span> {display.word}</span>
+                        {links.adventurerHref && row.kind === "ADVENTURER" && row.cells.some((cell) => cell.month === view.month && cell.submitted) && (
+                          <Link className={styles.rowLink} href={links.adventurerHref(row.id, view.month)} prefetch={false}>View report<span className="sr-only">: {row.name}, {view.monthLabel}</span></Link>
+                        )}
                         {row.late && <span className="status-chip coral">Late</span>}
                       </span>
                     </td>

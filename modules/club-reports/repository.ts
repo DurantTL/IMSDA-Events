@@ -3,7 +3,7 @@ import "server-only";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
-import { loadAdventurerCoverage, loadReplacedFrom } from "@/modules/adventurer-reports/coverage";
+import { loadAdventurerCoverage, loadReplacedFrom, loadSubmittedAdventurerMonths } from "@/modules/adventurer-reports/coverage";
 import { monthlyReportKindFor } from "@/modules/adventurer-reports/repository";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { areaReturnAllowsChange, returnedItemKeys, supersedeCurrentReviews } from "@/modules/club-reports/area-review";
@@ -375,6 +375,7 @@ export async function listClubReportsForYear(clubYear: string) {
     loadClubEventPoints(clubYear),
   ]);
   const replacedFrom = await loadReplacedFrom(clubs);
+  const adventurerSubmitted = await loadSubmittedAdventurerMonths(replacedFrom, clubYear);
   // A covered month with a Pathfinder draft keeps the Pathfinder record, so it is still owed. Only the month is read.
   const drafts = replacedFrom.size === 0 ? [] : await prisma.clubMonthlyReport.findMany({
     where: { clubYear, status: "DRAFT", organizationId: { in: [...replacedFrom.keys()] } },
@@ -392,7 +393,7 @@ export async function listClubReportsForYear(clubYear: string) {
     joinedOn: clubJoinedOn(club),
     /** First month the club reports on the Adventurer report instead, and the months it still has a draft record for. */
     ...(replacedFrom.has(club.id)
-      ? { replacedFrom: replacedFrom.get(club.id)!, draftMonths: drafts.filter((draft) => draft.organizationId === club.id).map((draft) => draft.reportMonth) }
+      ? { replacedFrom: replacedFrom.get(club.id)!, draftMonths: drafts.filter((draft) => draft.organizationId === club.id).map((draft) => draft.reportMonth), adventurerSubmitted: adventurerSubmitted.get(club.id) ?? [] }
       : {}),
     reports: Object.fromEntries(reports
       .filter((report) => report.organizationId === club.id)

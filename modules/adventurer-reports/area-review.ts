@@ -127,3 +127,7 @@ export async function listAdventurerReportsToReview(kinds: readonly string[]): P
     .filter((report) => !filed.has(`${report.organizationId}:${report.reportMonth}`))
     .map((report) => ({ organizationId: report.organizationId, clubName: report.organization.name, reportMonth: report.reportMonth }));
 }
+
+export const ADVENTURER_QUEUE_PAGE_SIZE = 25;
+export const ADVENTURER_QUEUE_SORT_COLUMNS = ["club", "month"] as const;
+export type AdventurerQueueSortColumn = typeof ADVENTURER_QUEUE_SORT_COLUMNS[number];

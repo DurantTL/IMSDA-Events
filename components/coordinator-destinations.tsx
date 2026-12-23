@@ -159,6 +159,11 @@ export function CoordinatorMonthlyRecords({
                       <RecordCellLink href={`/account/area/${encodeURIComponent(club.id)}/reports/${cell.month}`} name={`${club.name}, ${cell.label}: ${cell.status.label.toLowerCase()}`}>
                         {cell.status.label}{cell.status.detail && <small> ({cell.status.detail})</small>}
                       </RecordCellLink>
+                    ) : cell.status.viewable ? (
+                      <Link className="coordinator-record-link" href={`/account/area/${encodeURIComponent(club.id)}/reports/${cell.month}`}>
+                        {cell.status.label}
+                        <span className="sr-only">: {club.name}, {cell.label}. Opens the report.</span>
+                      </Link>
                     ) : (
                       <span>{cell.status.label}{cell.status.detail && <small> ({cell.status.detail})</small>}</span>
                     )}

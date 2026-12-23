@@ -59,6 +59,7 @@ export default async function AreaClubPage({ params }: { params: Promise<{ organ
         honorsHref={`/account/area/${organizationId}/honors`}
         organizationId={organizationId}
         reportHref={(month) => `/account/area/${organizationId}/reports/${month}`}
+        adventurerReportHref={(month) => `/account/area/${organizationId}/reports/${month}`}
         reportsEditable={false}
         // School type and church membership, view only (#1758): an active Area Coordinator (checked above) sees them for
         // every active club in their ministries (#843).

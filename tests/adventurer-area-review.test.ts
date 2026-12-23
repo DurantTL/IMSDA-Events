@@ -30,6 +30,7 @@ vi.mock("@/lib/prisma", () => ({ getPrisma: () => client }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: db.audit }));
 
 import { reviewAdventurerReport } from "@/modules/adventurer-reports/area-review";
+import { monthCell } from "@/modules/club-reports/area-summary-domain";
 import { saveAdventurerReport } from "@/modules/adventurer-reports/repository";
 
 const version = new Date("2026-12-20T12:00:00Z");
@@ -78,5 +79,14 @@ describe("Area Coordinator review of an Adventurer report", () => {
     const answers = { director_first_name: "Sam", director_last_name: "Sample", director_email: "director@example.test", total_points: "42" };
     await saveAdventurerReport("club-1", "2026-11", { status: "SUBMITTED", answers, updatedAt: version.toISOString() }, { accountId: "account-1" }, new Date("2026-12-23T18:00:00Z"));
     expect(db.updateMany.mock.calls[0]![0].data).toMatchObject({ reviewOutcome: null, reviewNote: null, reviewedAt: null, reviewedByAccountId: null });
+  });
+});
+
+describe("links to submitted Adventurer reports", () => {
+  it("marks only a submitted, covered month as openable", () => {
+    const now = new Date("2026-12-23T18:00:00Z");
+    expect(monthCell("2026-11", undefined, now, null, "2026-11", true)).toMatchObject({ status: "ADVENTURER", submitted: true });
+    expect(monthCell("2026-11", undefined, now, null, "2026-11", false)).not.toHaveProperty("submitted");
+    expect(monthCell("2026-10", undefined, now, null, "2026-11", true).status).toBe("MISSING");
   });
 });

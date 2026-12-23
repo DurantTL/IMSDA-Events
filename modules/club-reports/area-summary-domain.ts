@@ -24,7 +24,8 @@ export const monthStatusLabels: Record<MonthStatus, string> = {
 };
 
 /** `reviewed` (#1246) is true only for a submitted record a Clubs Administrator has marked Reviewed. */
-export type MonthCell = { month: string; status: MonthStatus; points: number | null; reviewed?: boolean };
+/** `submitted` is set only on an `ADVENTURER` cell whose own report is submitted, so it can be opened. */
+export type MonthCell = { month: string; status: MonthStatus; points: number | null; reviewed?: boolean; submitted?: boolean };
 
 export type AreaSummaryInput = {
   id: string;
@@ -41,6 +42,8 @@ export type AreaSummaryInput = {
   joinedOn?: string | null;
   /** First month an Adventurer club reports on its own report instead; null or absent while that is off. */
   replacedFrom?: string | null;
+  /** Months with a submitted Adventurer report (#1842-style links). */
+  adventurerSubmitted?: readonly string[];
   backgroundChecks: { missing: number; notInCompliance: number; expiringSoon: number };
   reports: ReadonlyArray<{ reportMonth: string; status: "DRAFT" | "SUBMITTED"; totalPoints: number; onTimePoints: number; reviewedAt?: Date | null }>;
   /** Attendance points applied for events in this club year (#1677), with the event as the reason. Optional so older callers keep compiling. */
@@ -89,11 +92,13 @@ export function monthCell(
   now: Date,
   joinedOn: string | null = null,
   replacedFrom: string | null = null,
+  ownSubmitted = false,
 ): MonthCell {
   if (report?.status === "SUBMITTED") {
     return { month, status: report.onTimePoints > 0 ? "SUBMITTED" : "LATE", points: report.totalPoints, reviewed: Boolean(report.reviewedAt) };
   }
   if (report?.status === "DRAFT") return { month, status: "DRAFT", points: null };
+  if (ownSubmitted && replacedFrom && month >= replacedFrom) return { month, status: "ADVENTURER", points: null, submitted: true };
   // Before the club joined, with no report: nothing is owed, so it is "not yet due" like a future month (#1410).
   if (monthNotDueForClub(month, joinedOn, false)) return { month, status: "FUTURE", points: null };
   // The club reports this month on the Adventurer report instead, so it is neither due nor missing.
@@ -104,7 +109,7 @@ export function monthCell(
 
 export function summarizeClub(input: AreaSummaryInput, clubYear: string, now: Date): AreaClubSummary {
   const byMonth = new Map(input.reports.map((report) => [report.reportMonth, report]));
-  const months = clubYearMonths(clubYear).map((month) => monthCell(month, byMonth.get(month), now, input.joinedOn ?? null, input.replacedFrom ?? null));
+  const months = clubYearMonths(clubYear).map((month) => monthCell(month, byMonth.get(month), now, input.joinedOn ?? null, input.replacedFrom ?? null, input.adventurerSubmitted?.includes(month) ?? false));
   const submittedReports = input.reports.filter((report) => report.status === "SUBMITTED");
   const submittedMonths = months.filter((cell) => cell.status === "SUBMITTED" || cell.status === "LATE");
   return {

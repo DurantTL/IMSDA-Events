@@ -43,3 +43,15 @@ export async function loadAdventurerCoverage(organizationId: string, clubYear: s
   ]);
   return { dueDay: setting.dueDay, reports };
 }
+
+/** Each covered club's months with a submitted Adventurer report, so lists can link to them. Nothing is read when no club is covered. */
+export async function loadSubmittedAdventurerMonths(replacedFrom: ReadonlyMap<string, string>, clubYear: string): Promise<Map<string, string[]>> {
+  if (replacedFrom.size === 0) return new Map();
+  const reports = await getPrisma().adventurerMonthlyReport.findMany({
+    where: { clubYear, status: "SUBMITTED", organizationId: { in: [...replacedFrom.keys()] } },
+    select: { organizationId: true, reportMonth: true },
+  });
+  const months = new Map<string, string[]>();
+  for (const report of reports) months.set(report.organizationId, [...(months.get(report.organizationId) ?? []), report.reportMonth]);
+  return months;
+}

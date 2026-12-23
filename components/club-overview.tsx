@@ -29,6 +29,7 @@ export async function ClubOverview({
   organizationId,
   birthDatesEndpoint,
   reportHref,
+  adventurerReportHref,
   reportsEditable,
   backgroundChecks,
   complianceCounts,
@@ -58,6 +59,8 @@ export async function ClubOverview({
   headingLevel?: 2 | 3;
   birthDatesEndpoint?: string;
   reportHref: (month: string) => string;
+  /** A submitted Adventurer report, for an Area Coordinator or Clubs Administration; omitted elsewhere. */
+  adventurerReportHref?: (month: string) => string;
   /** Staff can open and file a month with no report yet; others only view. */
   reportsEditable: boolean;
   /**
@@ -264,6 +267,9 @@ export async function ClubOverview({
                     </span>
                     {portalView && reportsEditable && (
                       <Link className="secondary-button club-event-action" href={reportHref(month)}>Open report</Link>
+                    )}
+                    {adventurerReportHref && ownReports.get(month)?.status === "SUBMITTED" && (
+                      <Link className="secondary-button club-event-action" href={adventurerReportHref(month)}>View report</Link>
                     )}
                   </li>
                 );
