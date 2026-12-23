@@ -12,8 +12,8 @@ async function getHandler(request: Request, context: Context) {
     const session = await chatMemberSession();
     if ("refusal" in session) return session.refusal;
     const { groupId } = await context.params;
-    const before = new URL(request.url).searchParams.get("before");
-    return chatJson(await getChatConversation(session.accountId, groupId, { before }));
+    const query = new URL(request.url).searchParams;
+    return chatJson(await getChatConversation(session.accountId, groupId, { before: query.get("before"), from: query.get("from") }));
   } catch (error) {
     return chatApiError(error);
   }

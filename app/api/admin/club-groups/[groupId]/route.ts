@@ -21,8 +21,8 @@ async function postHandler(request: Request, context: Context) {
   try {
     const user = await requireClubGroupsStaff();
     const input = staffChatActionSchema.parse(await request.json());
-    await performStaffChatAction((await context.params).groupId, input, user.id);
-    return chatJson({ ok: true });
+    const found = await performStaffChatAction((await context.params).groupId, input, user.id);
+    return chatJson({ ok: true, ...found });
   } catch (error) {
     return chatApiError(error);
   }

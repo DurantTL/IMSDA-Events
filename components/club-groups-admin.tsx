@@ -13,6 +13,7 @@ import styles from "./club-groups-admin.module.css";
 type Groups = Awaited<ReturnType<typeof listStaffChatGroups>>;
 type Group = Awaited<ReturnType<typeof getStaffChatGroup>>;
 type Reports = Awaited<ReturnType<typeof listOpenChatReports>>;
+type FoundRecords = { accountName: string; records: { personId: string; name: string; ties: string[] }[] };
 
 const api = "/api/admin/club-groups";
 const message = (body: Record<string, unknown> | null, fallback: string) => typeof body?.message === "string" ? body.message : fallback;
@@ -26,6 +27,10 @@ export function ClubGroupsAdmin({ initialGroups, initialReports }: { initialGrou
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [newName, setNewName] = useState("");
+  const [newDescription, setNewDescription] = useState("");
+  const [newAnnouncementsOnly, setNewAnnouncementsOnly] = useState(false);
+  useUnsavedChangesGuard(newName !== "" || newDescription !== "" || newAnnouncementsOnly);
 
   const reload = useCallback(async (groupId: string | null) => {
     const list = await fetch(api, { cache: "no-store" });
@@ -58,17 +63,17 @@ export function ClubGroupsAdmin({ initialGroups, initialReports }: { initialGrou
     return true;
   }
 
-  async function create(event: React.FormEvent<HTMLFormElement>) {
+  async function create(event: React.FormEvent) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
     setBusy(true);
     setError("");
     setNotice("");
-    const response = await submitJson(api, { name: String(data.get("name") ?? ""), description: String(data.get("description") ?? ""), announcementsOnly: data.get("announcementsOnly") === "on" });
+    const response = await submitJson(api, { name: newName, description: newDescription, announcementsOnly: newAnnouncementsOnly });
     setBusy(false);
     if (!response.ok || typeof response.body.id !== "string") { setError(message(response.body, "The group could not be created.")); return; }
-    form.reset();
+    setNewName("");
+    setNewDescription("");
+    setNewAnnouncementsOnly(false);
     setNotice("Group created. Add its members.");
     manage(response.body.id);
   }
@@ -119,9 +124,9 @@ export function ClubGroupsAdmin({ initialGroups, initialReports }: { initialGrou
           </ul>
         )}
         <form className={styles.fields} onSubmit={(event) => void create(event)}>
-          <label>New group name<input name="name" type="text" minLength={2} maxLength={80} /></label>
-          <label>Description (optional)<input name="description" type="text" maxLength={300} /></label>
-          <label className={styles.check}><input name="announcementsOnly" type="checkbox" />Announcements only</label>
+          <label>New group name<input type="text" value={newName} onChange={(event) => setNewName(event.target.value)} minLength={2} maxLength={80} /></label>
+          <label>Description (optional)<input type="text" value={newDescription} onChange={(event) => setNewDescription(event.target.value)} maxLength={300} /></label>
+          <label className={styles.check}><input type="checkbox" checked={newAnnouncementsOnly} onChange={(event) => setNewAnnouncementsOnly(event.target.checked)} />Announcements only</label>
           <button className="primary-button" type="submit" disabled={busy}>Create group</button>
         </form>
       </section>
@@ -137,8 +142,35 @@ function ManageGroup({ group, busy, act }: { group: Group; busy: boolean; act: (
   const [announcementsOnly, setAnnouncementsOnly] = useState(group.announcementsOnly);
   const [email, setEmail] = useState("");
   const [admin, setAdmin] = useState(false);
+  const [found, setFound] = useState<FoundRecords | null>(null);
+  const [personId, setPersonId] = useState("");
+  const [findError, setFindError] = useState("");
+  const [finding, setFinding] = useState(false);
   const { confirm, confirmDialog } = useConfirm();
   useUnsavedChangesGuard(name !== group.name || description !== group.description || announcementsOnly !== group.announcementsOnly || email !== "");
+
+  async function findRecords() {
+    setFinding(true);
+    setFindError("");
+    setFound(null);
+    setPersonId("");
+    const response = await submitJson(`${api}/${encodeURIComponent(group.id)}`, { action: "FIND_RECORDS", email });
+    setFinding(false);
+    if (!response.ok) { setFindError(message(response.body, "The records could not be looked up.")); return; }
+    setFound(response.body as unknown as FoundRecords);
+  }
+
+  async function addMember() {
+    const record = found?.records.find((row) => row.personId === personId);
+    if (!found || !record) return;
+    if (!(await confirm({ title: `Add ${found.accountName}`, body: `Age and screening will be checked against the record for ${record.name}. Add only if this is the same person.`, confirmLabel: "Approve and add" }))) return;
+    if (await act(group.id, { action: "ADD_MEMBER", email, personId, role: admin ? "ADMIN" : "MEMBER" }, "Member added.")) {
+      setEmail("");
+      setAdmin(false);
+      setFound(null);
+      setPersonId("");
+    }
+  }
 
   async function removeMember(member: Group["members"][number]) {
     if (await confirm({ title: `Remove ${member.name}`, body: "They lose access to this group at once.", confirmLabel: "Remove member", destructive: true })) {
@@ -169,6 +201,7 @@ function ManageGroup({ group, busy, act }: { group: Group; busy: boolean; act: (
               <div className={styles.who}>
                 <strong>{`${member.name}${member.admin ? " (group admin)" : ""}`}</strong>
                 <span>{member.email}</span>
+                <span>{`Person record: ${member.record}`}</span>
                 {member.noAccess && <span>{`No access right now. ${member.noAccess}`}</span>}
               </div>
               <div className={styles.actions}>
@@ -180,10 +213,26 @@ function ManageGroup({ group, busy, act }: { group: Group; busy: boolean; act: (
         </ul>
       )}
       {!group.closed && (
-        <form className={styles.fields} noValidate onSubmit={(event) => { event.preventDefault(); void act(group.id, { action: "ADD_MEMBER", email, role: admin ? "ADMIN" : "MEMBER" }, "Member added.").then((ok) => { if (ok) { setEmail(""); setAdmin(false); } }); }}>
-          <label>Add a member by account email<EmailInput label="Email" value={email} onValueChange={setEmail} autoComplete="off" /></label>
-          <label className={styles.check}><input type="checkbox" checked={admin} onChange={(event) => setAdmin(event.target.checked)} />Group admin (can pin and post announcements)</label>
-          <button className="secondary-button" type="submit" disabled={busy}>Approve and add</button>
+        <form className={styles.fields} noValidate onSubmit={(event) => { event.preventDefault(); void (found ? addMember() : findRecords()); }}>
+          <label>Add a member by account email<EmailInput label="Email" value={email} onValueChange={(value) => { setEmail(value); setFound(null); setPersonId(""); }} autoComplete="off" /></label>
+          {findError && <p className="form-error" role="alert">{findError}</p>}
+          {found && (found.records.length === 0 ? <p>{`No person record is tied to ${found.accountName}. Add them to a club roster or link their account first.`}</p> : (
+            <fieldset className={styles.records}>
+              <legend>{`Which record is ${found.accountName}?`}</legend>
+              {found.records.map((record) => (
+                <label key={record.personId} className={styles.check}>
+                  <input type="radio" name="record" checked={personId === record.personId} onChange={() => setPersonId(record.personId)} />
+                  <span><strong>{record.name}</strong>{` · ${record.ties.join(" · ")}`}</span>
+                </label>
+              ))}
+            </fieldset>
+          ))}
+          {found && found.records.length > 0 && (
+            <label className={styles.check}><input type="checkbox" checked={admin} onChange={(event) => setAdmin(event.target.checked)} />Group admin (can pin and post announcements)</label>
+          )}
+          {found && found.records.length > 0
+            ? <button className="secondary-button" type="submit" disabled={busy || !personId}>Approve and add</button>
+            : <button className="secondary-button" type="submit" disabled={busy || finding || !email}>Find their record</button>}
         </form>
       )}
       {confirmDialog}

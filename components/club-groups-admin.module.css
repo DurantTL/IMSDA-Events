@@ -10,3 +10,11 @@
 .who { display: grid; min-width: 0; }
 .quote { white-space: pre-wrap; margin: 4px 0; }
 .subheading { margin: 16px 0 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+
+.records {
+  border: 0;
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+}

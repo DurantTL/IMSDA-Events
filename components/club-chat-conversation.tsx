@@ -14,6 +14,7 @@ import {
   chatReportReasonLabels,
   chatReportReasons,
   initials,
+  mergeMessages,
   type MemberChatAction,
 } from "@/modules/club-chat/domain";
 import type { ChatConversation, ChatMessageView } from "@/modules/club-chat/repository";
@@ -27,8 +28,6 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
   const router = useRouter();
   const { confirm, confirmDialog } = useConfirm();
   const [data, setData] = useState(initial);
-  const [older, setOlder] = useState<ChatMessageView[]>([]);
-  const [olderThan, setOlderThan] = useState(initial.olderThan);
   const [draft, setDraft] = useState("");
   useUnsavedChangesGuard(Boolean(draft.trim()), "You have a message you have not sent. Leave this page and discard it?");
   const [replyTo, setReplyTo] = useState<ChatMessageView | null>(null);
@@ -36,6 +35,9 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  // The oldest message on screen: each refresh rereads from here, so changes reach older messages too.
+  const oldestLoaded = useRef<string | null>(initial.messages[0]?.id ?? null);
   const atBottom = useRef(true);
   const readUpTo = useRef<string | null>(null);
   const url = `/api/attendee/club-chat/${encodeURIComponent(groupId)}`;
@@ -44,15 +46,21 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
 
   const refresh = useCallback(async () => {
     try {
-      const response = await fetch(url, { cache: "no-store" });
+      const from = oldestLoaded.current;
+      const response = await fetch(from ? `${url}?from=${encodeURIComponent(from)}` : url, { cache: "no-store" });
       // Access can end at any time: leave the conversation as soon as the server says so.
       if (response.status === 401 || response.status === 403 || response.status === 404) {
         setData((current) => ({ ...current, messages: [], pinned: [] }));
-        setOlder([]);
+        oldestLoaded.current = null;
         router.refresh();
         return;
       }
-      if (response.ok) setData(await response.json() as ChatConversation);
+      if (!response.ok) return;
+      const next = await response.json() as ChatConversation;
+      // An answer asked for before older messages were loaded would drop them again.
+      if (oldestLoaded.current !== from) return;
+      oldestLoaded.current = next.messages[0]?.id ?? null;
+      setData(next);
     } catch {
       // Offline for a moment: the next round tries again.
     }
@@ -83,8 +91,6 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
       return false;
     }
     if (done) setNotice(done);
-    // Older pages are not polled, so an action on one updates it here.
-    if (action.action === "DELETE") setOlder((rows) => rows.map((row) => row.id === action.messageId ? { ...row, state: "deleted", body: "", replyTo: null, reactions: [], pinned: false } : row));
     await refresh();
     return true;
   }
@@ -104,20 +110,25 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
   }
 
   async function loadOlder() {
-    if (!olderThan) return;
+    if (!data.olderThan) return;
     setBusy(true);
     try {
-      const response = await fetch(`${url}?before=${encodeURIComponent(olderThan)}`, { cache: "no-store" });
+      const response = await fetch(`${url}?before=${encodeURIComponent(data.olderThan)}`, { cache: "no-store" });
       if (!response.ok) throw new Error();
       const page = await response.json() as ChatConversation;
       atBottom.current = false;
-      setOlder((rows) => [...page.messages, ...rows]);
-      setOlderThan(page.olderThan);
+      oldestLoaded.current = page.messages[0]?.id ?? oldestLoaded.current;
+      setData((current) => ({ ...current, messages: mergeMessages(page.messages, current.messages), olderThan: page.olderThan }));
     } catch {
       setError("Older messages could not be loaded.");
     } finally {
       setBusy(false);
     }
+  }
+
+  function reply(message: ChatMessageView) {
+    setReplyTo(message);
+    composer.current?.focus();
   }
 
   async function leave() {
@@ -130,8 +141,7 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
     router.refresh();
   }
 
-  const shownIds = new Set(data.messages.map((message) => message.id));
-  const messages = [...older.filter((message) => !shownIds.has(message.id)), ...data.messages];
+  const { messages, olderThan } = data;
   const { group, me } = data;
 
   return (
@@ -202,7 +212,7 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
                   ))}
                 </div>
               )}
-              <MessageMenu message={message} admin={me.admin} closed={group.closed} canSend={me.canSend} busy={busy} run={run} reply={setReplyTo} remove={remove} />
+              <MessageMenu message={message} admin={me.admin} closed={group.closed} canSend={me.canSend} busy={busy} run={run} reply={reply} remove={remove} />
             </div>
           </article>
         ))}
@@ -221,7 +231,7 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
           )}
           <label>
             Message
-            <textarea value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={MESSAGE_MAX} rows={2} />
+            <textarea ref={composer} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={MESSAGE_MAX} rows={2} />
           </label>
           <div className={styles.send}>
             <p className={styles.fine}>Adults only. Everyone in this group can read what you write.</p>

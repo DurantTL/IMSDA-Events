@@ -26,6 +26,7 @@ CREATE TABLE "ClubChatMembership" (
     "id" TEXT NOT NULL,
     "groupId" TEXT NOT NULL,
     "accountId" TEXT NOT NULL,
+    "personId" TEXT NOT NULL,
     "role" "ClubChatMemberRole" NOT NULL DEFAULT 'MEMBER',
     "addedByUserId" TEXT NOT NULL,
     "addedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

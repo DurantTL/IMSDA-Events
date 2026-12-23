@@ -2512,7 +2512,8 @@ export async function currentCheckStateForPerson(personId: string, now = new Dat
 
 /**
  * One person's screening (including child-protection training) as pass, fail or no record, and nothing
- * else: no dates, marks or notes leave here. A pass needs a current check and no lapsed screening or training item.
+ * else: no dates, marks or notes leave here. A pass needs a current check and no lapsed screening or training item. A list
+ * row joined to this person by its name alone never gives a pass; it can still give a fail.
  */
 export async function screeningStandingForPerson(personId: string, now = new Date()): Promise<"PASS" | "FAIL" | "NO_RECORD"> {
   const prisma = getPrisma();
@@ -2522,10 +2523,14 @@ export async function screeningStandingForPerson(personId: string, now = new Dat
       firstName: true,
       lastName: true,
       ...personEmailSelect,
-      backgroundCheckMatch: { select: { entry: { select: { expiresOn: true, complianceStatus: true, issuesNote: true } } } },
+      backgroundCheckMatch: { select: { matchedBy: true, entry: { select: { identityKey: true, expiresOn: true, complianceStatus: true, issuesNote: true } } } },
     },
   });
   if (!person) return "NO_RECORD";
+  const match = person.backgroundCheckMatch;
+  // A name-only match seen again on a later upload is relabelled IDENTITY; the remembered row still marks it.
+  const byNameOnly = match?.matchedBy === "NAME_ONLY"
+    || (match?.matchedBy === "IDENTITY" && (await rememberedMatchesFor(prisma, [match.entry.identityKey])).has(match.entry.identityKey));
   let check: (StoredCheck & { issuesNote?: string | null }) | null = person.backgroundCheckMatch?.entry ?? null;
   if (!check) {
     const found = await lookupUncachedChecks(prisma, [{
@@ -2541,7 +2546,8 @@ export async function screeningStandingForPerson(personId: string, now = new Dat
   const today = calendarDateInEventTimeZone(now, "America/Chicago");
   const state = backgroundCheckState(check, today);
   if (state === "MISSING") return "NO_RECORD";
-  return state === "CURRENT" && !hasLapsedScreeningItem(check?.issuesNote, today) ? "PASS" : "FAIL";
+  if (state !== "CURRENT" || hasLapsedScreeningItem(check?.issuesNote, today)) return "FAIL";
+  return byNameOnly ? "NO_RECORD" : "PASS";
 }
 
 /**

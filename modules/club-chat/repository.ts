@@ -4,12 +4,13 @@ import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import {
   MESSAGE_PAGE,
+  MESSAGE_WINDOW_MAX,
   PINNED_MAX,
   chatReactionKeys,
   type ChatReaction,
   type MemberChatAction,
 } from "@/modules/club-chat/domain";
-import { clubChatEligibility } from "@/modules/club-chat/eligibility";
+import { clubChatAccountRefusal, clubChatEligibility } from "@/modules/club-chat/eligibility";
 import { chatNotFound, ClubChatError } from "@/modules/club-chat/errors";
 import { isClubChatEnabled } from "@/modules/club-chat/switch";
 
@@ -20,18 +21,17 @@ import { isClubChatEnabled } from "@/modules/club-chat/switch";
 
 const activeMembership = { removedAt: null, leftAt: null } as const;
 
-async function requireChatAccount(accountId: string, now: Date) {
+async function requireSwitchOn() {
   if (!(await isClubChatEnabled())) throw chatNotFound();
-  if (!(await clubChatEligibility(accountId, now)).eligible) throw chatNotFound();
 }
 
 async function requireMembership(accountId: string, groupId: string, now: Date) {
-  await requireChatAccount(accountId, now);
+  await requireSwitchOn();
   const membership = await getPrisma().clubChatMembership.findFirst({
     where: { groupId, accountId, ...activeMembership },
-    select: { id: true, role: true, mutedAt: true, group: { select: { id: true, name: true, description: true, announcementsOnly: true, closedAt: true } } },
+    select: { id: true, personId: true, role: true, mutedAt: true, group: { select: { id: true, name: true, description: true, announcementsOnly: true, closedAt: true } } },
   });
-  if (!membership) throw chatNotFound();
+  if (!membership || !(await clubChatEligibility(accountId, membership.personId, now)).eligible) throw chatNotFound();
   return membership;
 }
 
@@ -46,11 +46,12 @@ export type ChatGroupSummary = {
 };
 
 export async function listChatGroups(accountId: string, now = new Date()): Promise<ChatGroupSummary[]> {
-  await requireChatAccount(accountId, now);
+  await requireSwitchOn();
   const prisma = getPrisma();
   const memberships = await prisma.clubChatMembership.findMany({
     where: { accountId, ...activeMembership },
     select: {
+      personId: true,
       mutedAt: true,
       lastReadAt: true,
       addedAt: true,
@@ -69,7 +70,15 @@ export async function listChatGroups(accountId: string, now = new Date()): Promi
       },
     },
   });
-  const rows = await Promise.all(memberships.map(async (membership) => {
+  // Each group is shown only while the account is eligible with the record chosen for that membership.
+  if (memberships.length === 0 && await clubChatAccountRefusal(accountId, now)) throw chatNotFound();
+  const eligibleRecords = new Set<string>();
+  for (const personId of new Set(memberships.map((membership) => membership.personId))) {
+    if ((await clubChatEligibility(accountId, personId, now)).eligible) eligibleRecords.add(personId);
+  }
+  if (memberships.length > 0 && eligibleRecords.size === 0) throw chatNotFound();
+  const allowed = memberships.filter((membership) => eligibleRecords.has(membership.personId));
+  const rows = await Promise.all(allowed.map(async (membership) => {
     const last = membership.group.messages[0];
     const unread = await prisma.clubChatMessage.count({
       where: {
@@ -174,15 +183,23 @@ export type ChatConversation = {
   olderThan: string | null;
 };
 
-export async function getChatConversation(accountId: string, groupId: string, options: { before?: string | null } = {}, now = new Date()): Promise<ChatConversation> {
+export async function getChatConversation(accountId: string, groupId: string, options: { before?: string | null; from?: string | null } = {}, now = new Date()): Promise<ChatConversation> {
   const membership = await requireMembership(accountId, groupId, now);
   const prisma = getPrisma();
-  const before = options.before ? await prisma.clubChatMessage.findFirst({ where: { id: options.before, groupId }, select: { id: true, createdAt: true } }) : null;
+  const anchorId = options.before || options.from;
+  const anchor = anchorId ? await prisma.clubChatMessage.findFirst({ where: { id: anchorId, groupId }, select: { id: true, createdAt: true } }) : null;
+  // `before` pages back from a message. `from` rereads everything already on screen, so later changes reach all of it.
+  const window = anchor && !options.before;
+  const range = !anchor ? {}
+    : window
+      ? { OR: [{ createdAt: { gt: anchor.createdAt } }, { createdAt: anchor.createdAt, id: { gte: anchor.id } }] }
+      : { OR: [{ createdAt: { lt: anchor.createdAt } }, { createdAt: anchor.createdAt, id: { lt: anchor.id } }] };
+  const size = window ? MESSAGE_WINDOW_MAX : MESSAGE_PAGE;
   const [rows, pinned, memberCount] = await Promise.all([
     prisma.clubChatMessage.findMany({
-      where: { groupId, ...(before ? { OR: [{ createdAt: { lt: before.createdAt } }, { createdAt: before.createdAt, id: { lt: before.id } }] } : {}) },
+      where: { groupId, ...range },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: MESSAGE_PAGE + 1,
+      take: size + 1,
       select: messageSelect(accountId),
     }),
     prisma.clubChatMessage.findMany({
@@ -193,7 +210,15 @@ export async function getChatConversation(accountId: string, groupId: string, op
     }),
     prisma.clubChatMembership.count({ where: { groupId, ...activeMembership } }),
   ]);
-  const page = rows.slice(0, MESSAGE_PAGE).reverse();
+  const page = rows.slice(0, size).reverse();
+  let more = rows.length > size;
+  if (window && !more && page[0]) {
+    const first = page[0];
+    more = Boolean(await prisma.clubChatMessage.findFirst({
+      where: { groupId, OR: [{ createdAt: { lt: first.createdAt } }, { createdAt: first.createdAt, id: { lt: first.id } }] },
+      select: { id: true },
+    }));
+  }
   const closed = Boolean(membership.group.closedAt);
   const admin = membership.role === "ADMIN";
   return {
@@ -202,7 +227,7 @@ export async function getChatConversation(accountId: string, groupId: string, op
     memberCount,
     pinned: pinned.map((row) => messageView(row, accountId)),
     messages: page.map((row) => messageView(row, accountId)),
-    olderThan: rows.length > MESSAGE_PAGE ? page[0]!.id : null,
+    olderThan: more ? page[0]!.id : null,
   };
 }
 
