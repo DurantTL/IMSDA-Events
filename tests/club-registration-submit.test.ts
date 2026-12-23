@@ -84,7 +84,7 @@ const baseInput: {
   website: "",
 };
 
-function fixture({ billingMode = "DEFERRED_ORGANIZATION_INVOICE", audience = "CLUB", form = definition(), registrationClosesOn = "2026-11-30", waitlistEnabled = false, dataSealed = false } = {}) {
+function fixture({ billingMode = "DEFERRED_ORGANIZATION_INVOICE", audience = "CLUB", form = definition(), registrationClosesOn = "2026-11-30", waitlistEnabled = false, dataSealed = false, clubKinds = ["PATHFINDER", "ADVENTURER"] } = {}) {
   // Birth dates sealed with the personal-data key (#1652) when asked; otherwise the sign-in key, as before the move.
   const seal = (value: string, purpose: string) => (dataSealed ? sealData(value, purpose) : sealSecret(value, purpose));
   const members = [
@@ -99,6 +99,8 @@ function fixture({ billingMode = "DEFERRED_ORGANIZATION_INVOICE", audience = "CL
     { id: "m6", personId: "person-m6", attendeeType: "ADULT", role: "Parent", gender: null, sealedBirthDate: null, reportedAge: 19, person: { firstName: "Adult", lastName: "Nineteen" } },
   ];
   const tx = {
+    // Read only when the event is for one kind of club (#1517).
+    event: { findFirst: vi.fn().mockResolvedValue({ clubKinds }) },
     organization: {
       findUnique: vi.fn().mockResolvedValue({ name: "Test Pathfinders", parentOrganization: { name: "Test SDA Church", isActive: true } }),
       findMany: vi.fn(async ({ where }: { where: { type?: string } }) => (
@@ -111,7 +113,7 @@ function fixture({ billingMode = "DEFERRED_ORGANIZATION_INVOICE", audience = "CL
         id: "event-1", name: "Honors Weekend", slug: "honors-weekend",
         startsAt: new Date("2026-12-05T15:00:00.000Z"), endsAt: new Date("2026-12-06T20:00:00.000Z"),
         timezone: "America/Chicago", location: "Camp", capacity: null, isPublished: true,
-        registrationOpensOn: "2026-10-01", registrationClosesOn, waitlistEnabled, billingMode, audience, attendeeTypes: [],
+        registrationOpensOn: "2026-10-01", registrationClosesOn, waitlistEnabled, billingMode, audience, clubKinds, attendeeTypes: [],
       },
       versions: [{ id: "version-1", versionNumber: 1, definition: form, publishedAt: new Date("2026-09-01T00:00:00Z") }],
     }) },
@@ -1261,5 +1263,35 @@ describe("team rules on submit (#809)", () => {
     const memberAsCoachRefused = await submit(people("member:m1"), clubTeam("Second Team")).catch((error: unknown) => error);
     expect((memberAsCoachRefused as Error).message).toContain("Alex Sample is already on another team from your club");
     expect(tx2.registration.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("an event for one kind of club (#1517)", () => {
+  // The fixture's club has no kind recorded, so it is a Pathfinder club.
+  const refused = { code: "CLUB_REGISTRATION_UNAVAILABLE", message: expect.stringContaining("isn't open to your kind of club") };
+
+  it("refuses a new registration from the other kind, writing nothing", async () => {
+    const tx = fixture({ clubKinds: ["ADVENTURER"] });
+    await expect(submit()).rejects.toMatchObject(refused);
+    expect(tx.registration.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses another team from a club that keeps a team it already registered", async () => {
+    const tx = fixture({ clubKinds: ["ADVENTURER"] });
+    tx.eventTeamSettings.findUnique.mockResolvedValue(teamRulesRow());
+    await expect(submit(baseInput, clubTeam("Second Team"))).rejects.toMatchObject(refused);
+    expect(tx.registration.create).not.toHaveBeenCalled();
+  });
+
+  it("still replays a submission made before the event was restricted", async () => {
+    const tx = fixture();
+    await submit();
+    const stored = tx.publicRegistrationSubmission.create.mock.calls[0]![0] as { data: Record<string, unknown> };
+    const after = fixture({ clubKinds: ["ADVENTURER"] });
+    after.publicRegistrationSubmission.findUnique.mockResolvedValue({
+      ...stored.data, createdAt: now, registration: { confirmationCode: "REG-EXISTING", status: "SUBMITTED", attendees: [], messages: [], operations: [], merchandiseOrder: null },
+    });
+    await expect(submit()).resolves.toMatchObject({ confirmationCode: "REG-EXISTING" });
+    expect(after.registration.create).not.toHaveBeenCalled();
   });
 });

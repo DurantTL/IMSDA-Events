@@ -95,7 +95,7 @@ export async function loadSourceConfiguration(db: Db, eventId: string): Promise<
       id: true, name: true, slug: true, startsAt: true, endsAt: true, timezone: true, isPublished: true,
       location: true, publicInfoUrl: true, supportContact: true, tagline: true, subtitle: true, helpEmail: true, hubTitle: true, hubIntro: true, refundPolicy: true, calendarCategory: true, showOnCalendar: true,
       hotelName: true, hotelBookingUrl: true, hotelPhone: true, hotelGroupName: true, hotelRate: true, hotelInstructions: true,
-      audience: true, billingMode: true,
+      audience: true, billingMode: true, clubKinds: true,
       waitlistEnabled: true, autoPromoteWaitlist: true, collectsShirtSizes: true, checksAdultBackgrounds: true,
       hostedPaymentLinkEnabled: true, operationalPacketConfig: true,
       website: { select: { isEnabled: true, menu: true } },
@@ -170,6 +170,8 @@ export async function loadSourceConfiguration(db: Db, eventId: string): Promise<
       calendarCategory: event.calendarCategory, showOnCalendar: event.showOnCalendar, hotelName: event.hotelName, hotelBookingUrl: event.hotelBookingUrl,
       hotelPhone: event.hotelPhone, hotelGroupName: event.hotelGroupName, hotelRate: event.hotelRate,
       hotelInstructions: event.hotelInstructions, audience: event.audience, billingMode: event.billingMode,
+      // Which clubs can register (#1517), carried only when it is narrower than the default of both.
+      ...(event.clubKinds?.length === 1 ? { clubKinds: event.clubKinds } : {}),
     },
     moduleToggles: {
       waitlistEnabled: event.waitlistEnabled, autoPromoteWaitlist: event.autoPromoteWaitlist,
@@ -391,6 +393,7 @@ export async function cloneEvent(actorUserId: string, rawInput: unknown) {
             hotelName: details.hotelName, hotelBookingUrl: details.hotelBookingUrl, hotelPhone: details.hotelPhone,
             hotelGroupName: details.hotelGroupName, hotelRate: details.hotelRate, hotelInstructions: details.hotelInstructions,
             audience: details.audience, billingMode: details.billingMode,
+            ...(details.clubKinds ? { clubKinds: details.clubKinds } : {}),
           } : {}),
           waitlistEnabled: toggles?.waitlistEnabled ?? false,
           autoPromoteWaitlist: toggles?.waitlistEnabled ? toggles.autoPromoteWaitlist : false,

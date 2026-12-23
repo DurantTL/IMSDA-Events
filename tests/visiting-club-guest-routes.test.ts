@@ -33,6 +33,8 @@ beforeEach(() => {
     organization: {
       findUnique: vi.fn(async ({ where }: any) => ({ guest: { guestEventId: "event-guest" }, conference: { guestEventId: null } } as Record<string, any>)[where.id] ?? null),
     },
+    // A conference club's answer also reads which kinds of club the event is for (#1517); none recorded means both.
+    event: { findFirst: vi.fn(async () => null) },
   });
 });
 

@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { ClubKindValue } from "@/modules/organizations/club-kind";
+import { clubMayStartRegistration } from "@/modules/club-registrations/event-gate";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { suppressionNote } from "@/modules/communications/delivery-hold";
 import { loadEventEmailSettings } from "@/modules/communications/effective-delivery";
@@ -701,6 +703,10 @@ export async function submitGeneralLinkRegistration(
     pickedOrganizationId: picked?.id ?? null, allowMultipleTeams: teamSettings?.allowMultipleTeams === true, now,
     definition, formSlug: form.slug, submission: input,
   });
+  // An event for one kind of club (#1517): the other kind is told now, not left waiting for a team staff could never confirm.
+  if (picked && event.clubKinds?.length === 1 && !(await clubMayStartRegistration(picked.id, event.id))) {
+    throw new GeneralLinkError("CLUB_INVALID", "That club can't register for this event. Choose another club, or contact the conference office.");
+  }
   const matches = picked ? await emailIsDirectorOrDeputyOf(prisma, picked.id, directorEmail, now) : false;
   const directorName = formatPersonName(prepared.identity);
   const attendeeNames = typed.people.map((person) => formatPersonName(person));
@@ -1108,6 +1114,8 @@ export async function similarClubsFor(eventId: string, submissionId: string, inp
  */
 async function addClubInTransaction(tx: Tx, input: {
   id: string; name: string; sponsoringChurchId: string; acknowledgeSimilar: boolean; eventId: string; submissionId: string; actorUserId: string;
+  /** The event's one kind of club (#1517), so the new club can register for it; undefined when it takes both. */
+  clubKind: ClubKindValue | undefined;
 }) {
   if (await tx.organization.findUnique({ where: { id: input.id }, select: { id: true } })) return;
   const place = await sponsorPlace(tx, input.sponsoringChurchId);
@@ -1120,6 +1128,7 @@ async function addClubInTransaction(tx: Tx, input: {
     input.actorUserId,
     {
       id: input.id,
+      ...(input.clubKind ? { clubKind: input.clubKind } : {}),
       audit: {
         eventId: input.eventId,
         summary: "Staff added a club to the directory for a team registered through the general link.",
@@ -1155,7 +1164,7 @@ export async function resolvePendingTeam(
     select: {
       id: true, status: true, organizationId: true, registrationId: true, suggestedOrganizationId: true, idempotencyKey: true, payload: true,
       teamName: true, teamKey: true, locationId: true, createdAt: true, directorEmail: true, directorName: true, confirmationCode: true,
-      organization: { select: { name: true } }, event: { select: { slug: true, name: true } },
+      organization: { select: { name: true } }, event: { select: { slug: true, name: true, clubKinds: true } },
     },
   });
   if (!row) throw new GeneralLinkError("SUBMISSION_NOT_FOUND", "That team could not be found.");
@@ -1278,6 +1287,7 @@ export async function resolvePendingTeam(
           beforeValidation: (tx: Tx) => addClubInTransaction(tx, {
             id: club.id, name: club.name, sponsoringChurchId: action.sponsoringChurchId, acknowledgeSimilar: action.acknowledgeSimilar === true,
             eventId, submissionId: row.id, actorUserId,
+            clubKind: row.event.clubKinds?.length === 1 ? row.event.clubKinds[0] : undefined,
           }),
         } : {}),
         auditMetadata: { generalLinkSubmissionId: row.id, matchBasis: "STAFF", ...(adding ? { clubAdded: true } : {}) },

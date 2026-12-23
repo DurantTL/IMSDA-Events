@@ -1,7 +1,8 @@
 import "server-only";
 
+import { eventOffersClubKind } from "@/modules/organizations/club-kind";
 import { randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
+import type { ClubKind, Prisma } from "@prisma/client";
 import { getServerEnv } from "@/lib/env";
 import { logError } from "@/lib/logger";
 import { getPrisma } from "@/lib/prisma";
@@ -93,7 +94,16 @@ const eventSelect = {
   waitlistEnabled: true,
   startsAt: true,
   endsAt: true,
+  clubKinds: true,
 } satisfies Prisma.EventSelect;
+
+/**
+ * Narrows drafts to clubs that could still submit them (#1517): an event for one kind of club reminds only that kind, and
+ * a guest club opened on it. An event for both kinds is read exactly as before.
+ */
+function draftClubKinds(event: { id: string; clubKinds?: ClubKind[] }): Prisma.OrganizationWhereInput {
+  return !event.clubKinds || event.clubKinds.length !== 1 ? {} : { OR: [{ guestEventId: event.id }, { clubKind: { in: event.clubKinds } }] };
+}
 
 const policySelect = { enabled: true, firstAfterDays: true, repeatEveryDays: true, maxReminders: true, staleAfterDays: true } as const;
 
@@ -173,7 +183,7 @@ export async function sendDueClubDraftReminders(options: { now?: Date } = {}): P
           where: {
             eventId: event.id,
             updatedAt: { lte: new Date(now.getTime() - policy.firstAfterDays * DAY_MS), gt: new Date(now.getTime() - policy.staleAfterDays * DAY_MS) },
-            organization: { isActive: true },
+            organization: { isActive: true, ...draftClubKinds(event) },
           },
           select: { id: true, organizationId: true, draftKey: true, updatedAt: true, locationId: true, organization: { select: { name: true } } },
           orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
@@ -348,12 +358,12 @@ export async function clubDraftReminderCheck(
     client.clubDraftReminderPolicy.findUnique({ where: { eventId: message.eventId }, select: policySelect }),
     client.event.findFirst({ where: { id: message.eventId, ...CLUB_EVENT_GATE }, select: eventSelect }),
     client.organization.findFirst({ where: { id: organizationId, isActive: true }, select: { id: true } }),
-    client.clubRegistrationDraft.findMany({ where: { id: { in: draftIds }, eventId: message.eventId, organizationId }, select: { updatedAt: true, locationId: true } }),
+    client.clubRegistrationDraft.findMany({ where: { id: { in: draftIds }, eventId: message.eventId, organizationId }, select: { updatedAt: true, locationId: true, organization: { select: { clubKind: true, guestEventId: true } } } }),
     loadActiveLocations(client, message.eventId),
   ]);
   if (!policy?.enabled || !event || !club) return obsolete;
   const staleAfterDays = policyFromRow(policy).staleAfterDays;
-  const qualifies = drafts.some((draft) => !draftIsStale(draft, staleAfterDays, now) && draftRegistrationWindow(event, locations, draft.locationId, now).open);
+  const qualifies = drafts.some((draft) => (draft.organization?.guestEventId === event.id || eventOffersClubKind(event.clubKinds, draft.organization?.clubKind)) && !draftIsStale(draft, staleAfterDays, now) && draftRegistrationWindow(event, locations, draft.locationId, now).open);
   if (!qualifies) return obsolete;
   const grants = await loadReminderGrants(client, [organizationId], now);
   const recipient = message.recipientEmail.trim().toLowerCase();
@@ -375,7 +385,7 @@ export async function getClubDraftReminderOverview(eventId: string, now = new Da
   const [row, settings, draftRows, grouped, locations] = await Promise.all([
     prisma.clubDraftReminderPolicy.findUnique({ where: { eventId }, select: policySelect }),
     loadEventEmailSettings(prisma, eventId),
-    prisma.clubRegistrationDraft.findMany({ where: { eventId, organization: { isActive: true } }, select: { id: true, updatedAt: true, locationId: true }, orderBy: { updatedAt: "desc" }, take: 2000 }),
+    prisma.clubRegistrationDraft.findMany({ where: { eventId, organization: { isActive: true, ...draftClubKinds(event) } }, select: { id: true, updatedAt: true, locationId: true }, orderBy: { updatedAt: "desc" }, take: 2000 }),
     prisma.messageOutbox.groupBy({ by: ["status"], where: { eventId, templateKey: CLUB_DRAFT_REMINDER_TEMPLATE_KEY }, _count: { _all: true } }),
     loadActiveLocations(prisma, eventId),
   ]);

@@ -41,3 +41,20 @@ export function parseClubKindFilter(value: string | string[] | null | undefined)
   const upper = value.trim().toUpperCase();
   return (CLUB_KINDS as readonly string[]).includes(upper) ? (upper as ClubKindValue) : null;
 }
+
+/**
+ * A portal sentence in the club's own member word (#1517): "Not a Pathfinder" reads "Not an Adventurer" for an Adventurer
+ * club. A Pathfinder club's sentence is returned exactly as written. For fixed wording only, never for names people typed.
+ */
+export function clubMemberWording(text: string, kind: string | null | undefined): string {
+  if (normalizeClubKind(kind) === "PATHFINDER") return text;
+  return text.replace(/\b([Aa]) Pathfinder\b/g, "$1n Adventurer").replace(/Pathfinder/g, "Adventurer");
+}
+
+/**
+ * Whether an event offered to these kinds of club is offered to this one (#1517). An event with no choice recorded is
+ * offered to both.
+ */
+export function eventOffersClubKind(eventKinds: readonly string[] | null | undefined, clubKind: string | null | undefined): boolean {
+  return !eventKinds?.length || eventKinds.includes(normalizeClubKind(clubKind));
+}

@@ -17,7 +17,7 @@ type State = {
   submission: { status: "PENDING" | "CONFIRMED"; organizationId: string | null; registrationId: string | null; resolution: string | null };
 };
 
-const mocks = vi.hoisted(() => ({ state: null as unknown as State, failRegistration: false }));
+const mocks = vi.hoisted(() => ({ state: null as unknown as State, failRegistration: false, clubKinds: ["PATHFINDER", "ADVENTURER"] }));
 
 function freshState(): State {
   return {
@@ -77,7 +77,7 @@ vi.mock("@/lib/prisma", () => ({
         directorEmail: "director@example.test", directorName: "Synthetic Director", confirmationCode: "PBE-TEST",
         payload: mocks.state.submission.status === "PENDING" ? { versionId: "v1", responses: { club_name: "Not listed", club_name_other: "Synthetic Trailblazers" }, attendees: [{ clientId: "p1", responses: { first_name: "Alex", last_name: "Synthetic", attendee_age: 14, attendee_type: "Pathfinder" } }] } : null,
         organization: mocks.state.submission.organizationId ? { name: mocks.state.orgs.get(mocks.state.submission.organizationId)?.name ?? "" } : null,
-        event: { slug: "pbe-2027", name: "Synthetic PBE" },
+        event: { slug: "pbe-2027", name: "Synthetic PBE", clubKinds: mocks.clubKinds },
       }),
       findUnique: async () => ({
         status: mocks.state.submission.status, organizationId: mocks.state.submission.organizationId, registrationId: mocks.state.submission.registrationId,
@@ -125,6 +125,7 @@ const clubs = () => [...mocks.state.orgs.values()].filter((org) => org.type === 
 beforeEach(() => {
   mocks.state = freshState();
   mocks.failRegistration = false;
+  mocks.clubKinds = ["PATHFINDER", "ADVENTURER"];
 });
 
 describe("add a club and confirm the team in one step", () => {
@@ -141,6 +142,15 @@ describe("add a club and confirm the team in one step", () => {
     expect(orgAudit).toMatchObject({ entityId: created[0]!.id, eventId: "event-1", metadata: { type: "CLUB", parentOrganizationId: "church-1", generalLinkSubmissionId: "sub-1" } });
     expect(teamAudit!.metadata).toMatchObject({ organizationId: created[0]!.id, organizationCreated: true, registrationId: "reg-1" });
     expect(JSON.stringify(mocks.state.audits)).not.toMatch(/Trailblazers|director@|Bible Bees/);
+  });
+
+  it("makes the new club the event's one kind, and leaves the default when the event takes both (#1517)", async () => {
+    await run();
+    expect(clubs().find((org) => org.name === "Synthetic Trailblazers")).not.toHaveProperty("clubKind");
+    mocks.state = freshState();
+    mocks.clubKinds = ["ADVENTURER"];
+    await run();
+    expect(clubs().find((org) => org.name === "Synthetic Trailblazers")).toMatchObject({ clubKind: "ADVENTURER" });
   });
 
   it("makes no club when the registration cannot be made: both or neither", async () => {

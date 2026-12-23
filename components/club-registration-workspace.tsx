@@ -1,5 +1,7 @@
 "use client";
 
+import { displayRosterRole } from "@/modules/club-rosters/domain";
+import { clubMemberWording } from "@/modules/organizations/club-kind";
 import { ClubSetupHelp } from "@/components/role-setup-help";
 import { ageInputAttributes } from "@/modules/attendee-types/age-limits";
 import Link from "next/link";
@@ -448,10 +450,10 @@ export function ClubRegistrationWorkspace({
     const notPathfinder = !teamRules && guestType === "YOUTH" && data.get("notPathfinder") === "on";
     if (!teamRules) {
       const problem = (message: string) => { setGuestTypeProblem(message); setGuestError(""); };
-      if (!guestType) return problem("Choose Pathfinder, Adult, or Child.");
-      if (guestType === "ADULT" && age < 18) return problem("An adult must be 18 or older. Choose Pathfinder for someone younger.");
+      if (!guestType) return problem(clubMemberWording("Choose Pathfinder, Adult, or Child.", workspace.clubKind));
+      if (guestType === "ADULT" && age < 18) return problem(clubMemberWording("An adult must be 18 or older. Choose Pathfinder for someone younger.", workspace.clubKind));
       if (guestType !== "ADULT" && age >= 18) return problem("Someone 18 or older is registered as an Adult.");
-      if (guestType === "UNDERAGE" && age >= 10) return problem(GUEST_CHILD_AGE_MESSAGE);
+      if (guestType === "UNDERAGE" && age >= 10) return problem(clubMemberWording(GUEST_CHILD_AGE_MESSAGE, workspace.clubKind));
     }
     if (draft.guests.length >= MAX_CLUB_GUESTS) return setGuestError(`Add up to ${MAX_CLUB_GUESTS} extra people.`);
     const id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) => (byte % 36).toString(36)).join("") + Date.now().toString(36);
@@ -700,7 +702,7 @@ export function ClubRegistrationWorkspace({
                     <strong translate="no">{person.lastName}, {person.firstName}</strong>
                     <small>
                       {clubRosterAttendeeTypeLabels[person.attendeeType]}
-                      {person.role ? ` · ${person.role}` : ""}
+                      {person.role ? ` · ${workspace.clubKind === "ADVENTURER" ? displayRosterRole(person.role, workspace.clubKind, person.attendeeType) : person.role}` : ""}
                       {driverLabel(person, nonDriverMemberIds?.includes(person.memberId)) ? ` · ${driverLabel(person, nonDriverMemberIds?.includes(person.memberId))}` : ""}
                       {person.ageOnEventDate !== null
                         ? <> · Age <span translate="no">{person.ageOnEventDate}</span></>
@@ -748,14 +750,14 @@ export function ClubRegistrationWorkspace({
                 <span className={styles.who}>
                   <strong translate="no">{guest.lastName}, {guest.firstName}</strong>
                   <small>
-                    This event only · {guestIsYouthNotPathfinder(guest) ? "Youth guest (not a Pathfinder) · " : guestIsChild(guest) ? "Child · " : ""}Age <span translate="no">{guest.age}</span>
+                    This event only · {guestIsYouthNotPathfinder(guest) ? clubMemberWording("Youth guest (not a Pathfinder) · ", workspace.clubKind) : guestIsChild(guest) ? "Child · " : ""}Age <span translate="no">{guest.age}</span>
                     {guest.email ? <> · <span translate="no">{guest.email}</span></> : ""}
                   </small>
                 </span>
                 {!teamRules && guest.age >= GUEST_NOT_PATHFINDER_MIN_AGE && guest.age <= GUEST_NOT_PATHFINDER_MAX_AGE && (
                   <label className={styles.mark}>
                     <input checked={guest.notPathfinder === true} onChange={(event) => setGuestMark(guest.id, event.currentTarget.checked)} type="checkbox" />
-                    <span>Not a Pathfinder (for example, a sibling who isn&apos;t in the club)</span>
+                    <span>{clubMemberWording("Not a Pathfinder (for example, a sibling who isn't in the club)", workspace.clubKind)}</span>
                   </label>
                 )}
                 <button aria-label={`Remove ${guest.firstName} ${guest.lastName}`} className="text-button" onClick={() => removeGuest(guest.id)} type="button">
@@ -772,7 +774,7 @@ export function ClubRegistrationWorkspace({
               <label>First name<input autoComplete="off" maxLength={80} name="firstName" required /></label>
               <label>Last name<input autoComplete="off" maxLength={80} name="lastName" required /></label>
               <label>{workspace.event.ageAsOf ? `Age on ${ageDateText}` : "Age at the event"}<input {...ageInputAttributes} name="age" onChange={(event) => setGuestAgeText(event.currentTarget.value)} required type="number" value={guestAgeText} /></label>
-              {!teamRules && <ClubGuestTypeFields age={guestAgeText} error={guestTypeProblem} offersChild={offersChild} />}
+              {!teamRules && <ClubGuestTypeFields clubKind={workspace.clubKind} age={guestAgeText} error={guestTypeProblem} offersChild={offersChild} />}
               <label>
                 Email (optional)
                 <input autoComplete="off" maxLength={254} name="email" type="email" />

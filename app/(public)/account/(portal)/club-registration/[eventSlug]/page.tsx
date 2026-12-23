@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { CLUB_KIND_NOT_OFFERED_MESSAGE, clubMayUseEvent } from "@/modules/club-registrations/event-gate";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowRight } from "lucide-react";
@@ -44,7 +45,7 @@ export default async function ClubRegistrationEntryPage({
 
   const event = await getPrisma().event.findFirst({
     where: { slug: eventSlug, isPublished: true, archivedAt: null, audience: "CLUB", billingMode: "DEFERRED_ORGANIZATION_INVOICE" },
-    select: { id: true, name: true, slug: true },
+    select: { id: true, name: true, slug: true, clubKinds: true },
   });
   if (!event) notFound();
 
@@ -61,10 +62,15 @@ export default async function ClubRegistrationEntryPage({
       select: { id: true, guestEventId: true },
     })).map((row) => [row.id, row.guestEventId]),
   );
-  const clubs = directed.filter((club) => {
+  const guestAllowed = directed.filter((club) => {
     const guestEventId = guestEvents.get(club.organizationId);
     return !guestEventId || guestEventId === event.id;
   });
+  // Nor a club of the kind this event is not for (#1517), unless it already registered.
+  const usable = await Promise.all(guestAllowed.map((club) => (
+    event.clubKinds?.length === 1 ? clubMayUseEvent(club.organizationId, event.id) : true
+  )));
+  const clubs = guestAllowed.filter((_, index) => usable[index]);
   if (clubs.length === 1) {
     redirect(`/account/clubs/${clubs[0]!.organizationId}/events/${event.id}`);
   }
@@ -77,7 +83,7 @@ export default async function ClubRegistrationEntryPage({
       <PortalSectionHeading eyebrow="Your clubs" id="club-entry-heading" title={clubs.length === 0 ? "No club to register" : "Choose your club"} />
       {clubs.length === 0 ? (
         <>
-          <p className="public-manage-empty">{CLUB_REGISTRATION_NOT_A_DIRECTOR_MESSAGE}</p>
+          <p className="public-manage-empty">{guestAllowed.length > 0 ? CLUB_KIND_NOT_OFFERED_MESSAGE : CLUB_REGISTRATION_NOT_A_DIRECTOR_MESSAGE}</p>
           <p className="field-help">
             If you direct a club and expected to see it, contact the conference office. Not part of a club?{" "}
             <Link href={`/events/${encodeURIComponent(event.slug)}`}>Back to the event page</Link>.

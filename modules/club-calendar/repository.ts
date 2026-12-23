@@ -22,6 +22,7 @@ import { clubFormProblem } from "@/modules/club-registrations/domain";
 import { clubEventSelect, clubLocationSelect, clubPhase, publishedClubForm } from "@/modules/club-registrations/repository";
 import { seriesDates, type ClubSeriesScope } from "@/modules/club-calendar/series";
 import type { ClubCalendarCreateInput, ClubCalendarItemInput, ClubCalendarReminderSettingInput } from "@/modules/club-calendar/schemas";
+import { normalizeClubKind } from "@/modules/organizations/club-kind";
 import { CLUB_EVENT_GATE } from "@/modules/club-registrations/event-gate";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
@@ -114,8 +115,9 @@ const REGISTERED_STATUSES = ["SUBMITTED", "CONFIRMED", "WAITLISTED"] as const;
  */
 async function loadClubEvents(organizationId: string, from: string, to: string): Promise<RegisteredEventRow[]> {
   const prisma = getPrisma();
-  const guest = await prisma.organization.findUnique({ where: { id: organizationId }, select: { guestEventId: true } });
+  const guest = await prisma.organization.findUnique({ where: { id: organizationId }, select: { guestEventId: true, clubKind: true } });
   const guestEventId = guest?.guestEventId ?? null;
+  const clubKind = normalizeClubKind(guest?.clubKind);
   const rows = await prisma.event.findMany({
     where: {
       isPublished: true,
@@ -124,7 +126,8 @@ async function loadClubEvents(organizationId: string, from: string, to: string):
       startsAt: { lt: new Date(`${addDays(to, 2)}T00:00:00Z`) },
       endsAt: { gte: new Date(`${addDays(from, -1)}T00:00:00Z`) },
       OR: [
-        { ...CLUB_EVENT_GATE, ...(guestEventId ? { id: guestEventId } : {}) },
+        // An event for the other kind of club is not offered (#1517); one the club registered for stays, below.
+        { ...CLUB_EVENT_GATE, ...(guestEventId ? { id: guestEventId } : { clubKinds: { has: clubKind } }) },
         { clubRegistrations: { some: { organizationId, registration: { status: { in: [...REGISTERED_STATUSES] } } } } },
       ],
     },

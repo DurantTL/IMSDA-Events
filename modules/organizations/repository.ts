@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { ClubKindValue } from "@/modules/organizations/club-kind";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import {
   Prisma,
@@ -238,7 +239,8 @@ export async function createOrganizationInTransaction(
   tx: Prisma.TransactionClient,
   input: CreateOrganizationInput,
   actorUserId: string,
-  options: { id?: string; audit?: { eventId?: string; summary?: string; metadata?: Record<string, string | number | boolean | null> } } = {},
+  // `clubKind` (#1517) is only for a new CLUB; left out, the column's default (Pathfinder) applies.
+  options: { id?: string; clubKind?: ClubKindValue; audit?: { eventId?: string; summary?: string; metadata?: Record<string, string | number | boolean | null> } } = {},
 ) {
   await validateParentOrganization(
     tx,
@@ -253,6 +255,7 @@ export async function createOrganizationInTransaction(
       normalizedName: normalizeOrganizationName(input.name),
       parentOrganizationId: input.parentOrganizationId,
       isActive: input.isActive,
+      ...(options.clubKind ? { clubKind: options.clubKind } : {}),
     },
   });
   await writeAuditLog({

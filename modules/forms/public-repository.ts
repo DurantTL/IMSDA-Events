@@ -24,6 +24,7 @@ import {
   processQueuedMessageIdsAfterCommit,
 } from "@/modules/communications/messaging-repository";
 import { enqueueWaitlistJoinedMessage } from "@/modules/communications/transactional-messages";
+import { CLUB_KIND_NOT_OFFERED_MESSAGE, clubMayStartRegistration } from "@/modules/club-registrations/event-gate";
 import {
   calculationWithLine,
   getAttendeeRosterConfig,
@@ -466,6 +467,7 @@ const publicEventSelect = {
   waitlistEnabled: true,
   billingMode: true,
   audience: true,
+  clubKinds: true,
   ageOfMajority: true,
   refundPolicy: true,
   attendeeTypes: {
@@ -1097,6 +1099,10 @@ async function createPublicRegistrationTransaction(
         "CLUB_REGISTRATION_UNAVAILABLE",
         "This event's team rules changed while you were registering. Reload the page and try again.",
       );
+    }
+    // An event for one kind of club (#1517) takes no new registration from the other, whichever door it comes through.
+    if (form.event.clubKinds?.length === 1 && !(await clubMayStartRegistration(club.organizationId, form.eventId, tx))) {
+      throw new PublicRegistrationError("CLUB_REGISTRATION_UNAVAILABLE", CLUB_KIND_NOT_OFFERED_MESSAGE);
     }
     const existingClubRegistration = await tx.clubEventRegistration.findUnique({
       where: { eventId_organizationId_teamKey: { eventId: form.eventId, organizationId: club.organizationId, teamKey: club.team?.key ?? "" } },

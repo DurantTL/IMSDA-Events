@@ -460,6 +460,7 @@ export async function applyEventTemplate(
           calendarCategory: payload.brandingDefaults.calendarCategory,
           ...(payload.registrationClosesOn ? { registrationClosesOn: payload.registrationClosesOn } : {}),
           ...(payload.generalRegistrationLink ? { generalRegistrationLinkEnabled: true } : {}),
+          ...(payload.clubKinds ? { clubKinds: payload.clubKinds } : {}),
         },
       });
       // Team rules (#809): their own row, set before any club can register.

@@ -26,6 +26,7 @@ import { calendarDayDifference } from "@/modules/event-locations/domain";
 import { replacePolicyVersionAcknowledgments } from "@/modules/forms/form-template-library-domain";
 import { carriedLookNotes } from "@/modules/registration-themes/carry";
 import { templateMealsFromDefinitions } from "@/modules/meals/clone-domain";
+import { clubKindLabel } from "@/modules/organizations/club-kind";
 import { teamSettingsInputSchema } from "@/modules/club-teams/domain";
 
 /**
@@ -357,11 +358,12 @@ export function buildTemplateFromEvent(
     for (const match of books.matches) findings.push({ domain: "eventDetails", location: "Team rules books line", link: match.redacted, reasons: match.reasons.map((reason) => privateLinkReasonLabels[reason]) });
   }
   const generalRegistrationLink = audience === "CLUB" && source.generalRegistrationLink ? true : undefined;
+  const clubKinds = audience === "CLUB" ? config.eventDetails.clubKinds : undefined;
   if (audience === "CLUB") {
     domains.push({
       key: "teamSettings", label: "Team rules and general registration link",
-      count: (teamSettings ? 1 : 0) + (generalRegistrationLink ? 1 : 0),
-      items: [...(teamSettings ? ["Team rules"] : []), ...(generalRegistrationLink ? ["General registration link"] : [])],
+      count: (teamSettings ? 1 : 0) + (generalRegistrationLink ? 1 : 0) + (clubKinds ? 1 : 0),
+      items: [...(teamSettings ? ["Team rules"] : []), ...(generalRegistrationLink ? ["General registration link"] : []), ...(clubKinds ? [`${clubKindLabel(clubKinds[0])}s only`] : [])],
       notes: teamSettings ? ["The age date and level dates are for one year and are not copied."] : [],
     });
   }
@@ -546,6 +548,7 @@ export function buildTemplateFromEvent(
     ...(original.registrationLook ? { look: { tokens: original.registrationLook.tokens, clubEmailsUseRegistrationLook: original.registrationLook.clubEmailsUseRegistrationLook } } : {}),
     ...(teamSettings ? { teamSettings } : {}),
     ...(generalRegistrationLink ? { generalRegistrationLink } : {}),
+    ...(clubKinds ? { clubKinds } : {}),
     ...(registrationForms.length > 0 ? { registrationForms } : {}),
   });
 

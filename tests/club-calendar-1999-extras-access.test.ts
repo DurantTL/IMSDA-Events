@@ -472,7 +472,8 @@ describe("the page", () => {
     await html();
     const query = mocks.prisma.event.findMany.mock.calls[0]![0];
     expect(query.where).toMatchObject({ isPublished: true, archivedAt: null });
-    expect(query.where.OR[0]).toEqual({ isPublished: true, archivedAt: null, audience: "CLUB", billingMode: "DEFERRED_ORGANIZATION_INVOICE" });
+    // Only events offered to this club's kind (#1517); a club with no kind recorded reads as Pathfinder.
+    expect(query.where.OR[0]).toEqual({ isPublished: true, archivedAt: null, audience: "CLUB", billingMode: "DEFERRED_ORGANIZATION_INVOICE", clubKinds: { has: "PATHFINDER" } });
     expect(query.where.OR[1]).toEqual({ clubRegistrations: { some: { organizationId: "club-1", registration: { status: { in: ["SUBMITTED", "CONFIRMED", "WAITLISTED"] } } } } });
     expect(JSON.stringify(query.select)).not.toMatch(/teamName|attendees|accountHolder|contact|email|registrationId/);
   });

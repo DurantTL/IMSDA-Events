@@ -6,6 +6,7 @@ import { calendarDateSchema, eventNameSchema, eventSlugSchema, timeOfDaySchema }
 import { eventTimeProblems } from "@/modules/events/event-times";
 import { operationalReportKinds } from "@/modules/reporting/operational-reports";
 import { attendeeClassificationInputSchema, attendeeTypeInputSchema } from "@/modules/attendee-types/domain";
+import { CLUB_KINDS } from "@/modules/organizations/club-kind";
 import { teamSettingsInputSchema } from "@/modules/club-teams/domain";
 import { templateFeatureOverridesSchema } from "@/modules/event-features/creation";
 import { carriedLookSchema } from "@/modules/registration-themes/carry";
@@ -174,6 +175,8 @@ export const eventTemplatePayloadSchema = z.object({
   teamSettings: teamSettingsInputSchema.optional(),
   /** Turns on the event's general registration link (#931): directors with no account register a team through one public link. Club events only. */
   generalRegistrationLink: z.boolean().optional(),
+  /** The one kind of club that can register (#1517). Left out means both, so no stored payload changes shape. Club events only. */
+  clubKinds: z.array(z.enum(CLUB_KINDS)).length(1).optional(),
   /** Registration forms created on the new event as drafts, from an event's published forms (#154). Optional, so no stored payload changes shape. */
   registrationForms: z.array(templateRegistrationFormSchema).max(20).optional(),
 }).superRefine((payload, ctx) => {
@@ -186,6 +189,9 @@ export const eventTemplatePayloadSchema = z.object({
   });
   if (payload.teamSettings && payload.audience !== "CLUB") {
     ctx.addIssue({ code: "custom", path: ["teamSettings"], message: "Team rules are for club events." });
+  }
+  if (payload.clubKinds && payload.audience !== "CLUB") {
+    ctx.addIssue({ code: "custom", path: ["clubKinds"], message: "Which clubs can register is for club events." });
   }
   if (payload.generalRegistrationLink && payload.audience !== "CLUB") {
     ctx.addIssue({ code: "custom", path: ["generalRegistrationLink"], message: "The general registration link is for club events." });
