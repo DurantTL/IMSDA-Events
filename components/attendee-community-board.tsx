@@ -238,6 +238,8 @@ export function AttendeeCommunityBoard({
     set(amen);
     try {
       await send({ action: "SET_AMEN", postId: post.id, amen });
+      // A topic reload may have replaced the list while this was saving.
+      set(amen);
     } catch (caught) {
       set(!amen);
       setError(caught instanceof Error ? caught.message : "The community action failed.");
@@ -433,7 +435,7 @@ export function AttendeeCommunityBoard({
               <button
                 aria-pressed={post.hasAmen}
                 className={`secondary-button ${styles.pill} ${post.hasAmen ? styles.pillOn : ""}`}
-                disabled={amenPending.has(post.id)}
+                aria-disabled={amenPending.has(post.id)}
                 onClick={() => void toggleAmen(post)}
                 type="button"
               >

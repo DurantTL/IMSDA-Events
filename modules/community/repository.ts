@@ -889,7 +889,9 @@ export async function updateCommunitySettings(
   };
   const existing = await getPrisma().eventCommunitySettings.findUnique({ where: { eventId } });
   // Posts cannot stay open past the day they are deleted.
-  if (input.closeAfterDays !== undefined && input.closeAfterDays > input.retentionDays) {
+  // Turning the community off is never held up by the two numbers.
+  const closeAfterDays = input.closeAfterDays ?? existing?.closeAfterDays ?? defaultCommunityCloseAfterDays;
+  if (input.isEnabled && closeAfterDays > input.retentionDays) {
     throw new CommunityError("COMMUNITY_CLOSES_AFTER_RETENTION", closeAfterRetentionMessage(input.retentionDays));
   }
   const conductChanged = Boolean(

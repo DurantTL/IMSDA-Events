@@ -101,11 +101,14 @@ export default async function AttendeeCommunityPage({
         initialTopic={topic}
         key={staffPreview ? topic ?? "all" : "attendee"}
         previewPath={staffPreview ? `${eventPath}/community?preview=staff` : undefined}
-        lead={pressing.length > 0
-          ? <section aria-label="Pinned and urgent announcements"><EventAnnouncements announcements={pressing} /></section>
-          : published.length > 0
-            ? <a className="secondary-button" href="#community-announcements">{`Announcements (${published.length})`}</a>
-            : undefined}
+        lead={published.length > 0
+          ? (
+            <>
+              {pressing.length > 0 && <section aria-label="Pinned and urgent announcements"><EventAnnouncements announcements={pressing} /></section>}
+              {published.length > pressing.length && <a className="secondary-button" href="#community-announcements">{`All announcements (${published.length})`}</a>}
+            </>
+          )
+          : undefined}
         side={(
           <>
             <section className={styles.sideCard} id="community-announcements">

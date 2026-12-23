@@ -156,7 +156,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
     }
   }
 
-  const closesAfterDeletion = Number(settings.closeAfterDays) > Number(settings.retentionDays);
+  const closesAfterDeletion = settings.isEnabled && Number(settings.closeAfterDays) > Number(settings.retentionDays);
 
   function saveSettings(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
