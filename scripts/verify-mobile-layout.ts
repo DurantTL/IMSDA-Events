@@ -531,6 +531,9 @@ const pages: PageSpec[] = [
   staff("ledger-check", "/more/ledger-health"),
   staff("attendee-configuration", "/more/attendee-configuration"),
   staff("club-assignments", "/more/club-assignments"),
+  // The optional Attendee groups (#89): the types, groups and unassigned list, and one group's list (switched on in seedAttendeeGroups).
+  { ...staff("attendee-groups", `/more/attendee-groups?event=${clubEventId}`, "system-admin"), expectText: /Not in a group/ },
+  { ...staff("attendee-group-list", `/more/attendee-groups/mobile_attendee_group?event=${clubEventId}`, "system-admin"), expectText: /History/ },
   staff("program-assignments", "/more/program-assignments"),
   staff("club-forms-staff", "/more/club-forms"),
   staff("reports-packets", "/more/reports/packets"),
@@ -1660,6 +1663,32 @@ async function seedBaptismFollowUp(prisma: PrismaClient): Promise<void> {
 }
 
 /** Camp store (#94) switched on for the club weekend with one synthetic low-stock item, so the table and its actions show. */
+async function seedAttendeeGroups(prisma: PrismaClient): Promise<void> {
+  await prisma.eventModule.createMany({ data: [{ eventId: clubEventId, moduleKey: "attendee-groups" }], skipDuplicates: true });
+  await prisma.attendeeGroupType.createMany({ data: [{ id: "mobile_attendee_group_type", eventId: clubEventId, name: "Team", nameKey: "team", defaultCapacity: 8 }], skipDuplicates: true });
+  await prisma.attendeeGroup.createMany({
+    data: [{ id: "mobile_attendee_group", eventId: clubEventId, groupTypeId: "mobile_attendee_group_type", name: "Synthetic team with a longer name", nameKey: "synthetic team with a longer name", capacity: 8, locationText: "North field by the pavilion", leaderName: "Synthetic Leader" }],
+    skipDuplicates: true,
+  });
+  // One person in no group, so the "Not in a group" list and its group picker are always on the page.
+  await prisma.person.createMany({ data: [{ id: "mobile_attendee_group_person", firstName: "Synthetic", lastName: "Unassigned" }], skipDuplicates: true });
+  await prisma.registration.createMany({
+    data: [{ id: "mobile_attendee_group_registration", eventId: clubEventId, accountHolderPersonId: "mobile_attendee_group_person", confirmationCode: "MOBILE-UNGROUPED", status: "CONFIRMED", totalAmount: 0 }],
+    skipDuplicates: true,
+  });
+  await prisma.registrationAttendee.createMany({
+    data: [{ id: "mobile_attendee_group_attendee", eventId: clubEventId, registrationId: "mobile_attendee_group_registration", personId: "mobile_attendee_group_person", attendeeType: "ADULT", profileSnapshot: {} }],
+    skipDuplicates: true,
+  });
+  const member = await prisma.registrationAttendee.findFirst({ where: { eventId: clubEventId, id: { not: "mobile_attendee_group_attendee" }, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } }, orderBy: { id: "asc" }, select: { id: true, personId: true } });
+  if (member) {
+    await prisma.attendeeGroupMembership.createMany({
+      data: [{ id: "mobile_attendee_group_membership", eventId: clubEventId, groupTypeId: "mobile_attendee_group_type", groupId: "mobile_attendee_group", personId: member.personId, attendeeId: member.id, startedByUserId: "mobile_synthetic_staff" }],
+      skipDuplicates: true,
+    });
+  }
+}
+
 async function seedCampStore(prisma: PrismaClient): Promise<void> {
   await prisma.eventModule.createMany({ data: [{ eventId: clubEventId, moduleKey: "camp-store" }], skipDuplicates: true });
   await prisma.campStoreItem.createMany({
@@ -5687,6 +5716,7 @@ async function main() {
     await seedBaptismFollowUp(prisma);
     await seedRecognitions(prisma);
     await seedCampStore(prisma);
+    await seedAttendeeGroups(prisma);
     await seedEventStaffing(prisma);
     await seedInspections(prisma);
     pages.push(...await seedEventTemplatePages(prisma));

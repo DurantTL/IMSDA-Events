@@ -143,6 +143,8 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/more` | Event sidebar | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/page.tsx` |
 | `/more/attendance-points` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/attendance-points/page.tsx` |
 | `/more/attendee-configuration` | Event sidebar | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/attendee-configuration/page.tsx` |
+| `/more/attendee-groups` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/attendee-groups/page.tsx` |
+| `/more/attendee-groups/[groupId]` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/attendee-groups/[groupId]/page.tsx` |
 | `/more/baptism-follow-up` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/baptism-follow-up/page.tsx` |
 | `/more/budget` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/budget/page.tsx` |
 | `/more/camp-store` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/camp-store/page.tsx` |

@@ -1,0 +1,29 @@
+/* Attendee groups (#89). Controls are at least the touch target. */
+.stack { display: grid; gap: 16px; }
+.toolbar, .actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.toolbar > :is(button, a), .actions > :is(button, a) { min-height: var(--touch-target); min-width: var(--touch-target); }
+.pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pick select { min-height: var(--touch-target); min-width: 0; max-width: 100%; font: inherit; }
+.pick button { min-height: var(--touch-target); }
+.muted { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.dialog { max-width: 560px; }
+.form { display: grid; gap: 12px; min-width: 0; }
+.field { display: grid; gap: 8px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; }
+.field :is(input, select) { min-height: var(--touch-target); max-width: 100%; font: inherit; font-weight: 400; }
+.history { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.history li { display: grid; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--line); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
+.printOnly { display: none; }
+.printOnly ol { margin: 8px 0 0; }
+@media (min-width: 1181px) {
+  .rowActions { flex-wrap: nowrap; }
+}
+@media (max-width: 520px) {
+  .toolbar > :is(button, a, label), .actions > :is(button, a) { flex: 1 1 100%; }
+  /* One column, so a long group name in the list never makes the card wider than the screen. */
+  .pick { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; min-width: 0; }
+  .pick select { width: 100%; }
+}
+@media print {
+  .noPrint { display: none !important; }
+  .printOnly { display: block; }
+}

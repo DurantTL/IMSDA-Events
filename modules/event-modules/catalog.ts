@@ -33,6 +33,7 @@ export const eventModuleKeys = [
   "exhibitor-leads",
   "networking",
   "online-sessions",
+  "attendee-groups",
 ] as const;
 
 export type EventModuleKey = (typeof eventModuleKeys)[number];
@@ -359,6 +360,18 @@ export const eventModuleCatalog: readonly EventModuleDefinition[] = [
     offByDefault: true,
     routes: ["/more/online-sessions"],
     features: ["online-join"],
+  },
+  {
+    key: "attendee-groups",
+    cardKey: "attendee-groups",
+    title: "Attendee groups",
+    description: "Make your own kinds of groups, such as teams, buses or crews, put registered attendees into them by hand, and print or download each group's list. Staff only. Off until a system administrator turns it on.",
+    appliesTo: "any",
+    launcherGroup: "people-access",
+    alwaysOn: false,
+    offByDefault: true,
+    routes: ["/more/attendee-groups"],
+    features: ["attendee-group-assignment"],
   },
 ];
 

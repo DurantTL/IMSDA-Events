@@ -198,6 +198,7 @@ export const staffPageTitles = {
   operationalHealth: "Operational health",
   merchandise: "Merchandise",
   campStore: "Camp store",
+  attendeeGroups: "Attendee groups",
   assignmentRoster: "Assignment roster",
   programAssignments: "Seminar assignments",
   lodging: "Lodging",
@@ -321,6 +322,7 @@ const subpageRules: readonly SubpageRule[] = [
   ["/more/kitchen-report", "prefix", staffPageTitles.kitchenReport],
   ["/more/merchandise", "prefix", staffPageTitles.merchandise],
   ["/more/camp-store", "prefix", staffPageTitles.campStore],
+  ["/more/attendee-groups", "prefix", staffPageTitles.attendeeGroups],
   ["/more/meals", "prefix", staffPageTitles.meals],
   ["/more/lodging/assignments", "prefix", staffPageTitles.lodgingAssignments],
   ["/more/lodging/map", "prefix", staffPageTitles.lodgingMap],
@@ -837,6 +839,7 @@ export function buildMoreDirectoryCards({
     { key: "promo-codes", group: "content-sales", allowed: has("MANAGE_FINANCE"), href: `/more/promo-codes${eventQuery}`, icon: TicketPercent, title: "Promo codes", description: "Create bounded registration discounts, schedule dates, and review use limits.", cta: "Manage discounts" },
     { key: "community", group: "content-sales", allowed: has("MANAGE_COMMUNICATIONS"), href: `/community${eventQuery}`, icon: MessagesSquare, title: "Attendee community", description: "Open or pause discussion, review attendee reports, and moderate posts and replies.", cta: "Moderate community" },
     { key: "event-photos", group: "content-sales", allowed: has("MANAGE_COMMUNICATIONS"), href: `/community${eventQuery}`, icon: Images, title: "Event photos", description: "Approve photos attendees share and decide takedown requests.", cta: "Review photos" },
+    { key: "attendee-groups", group: "people-access", allowed: has("MANAGE_REGISTRATION"), href: `/more/attendee-groups${eventQuery}`, icon: UsersRound, title: "Attendee groups", description: "Put attendees into teams, buses, crews and other groups, and print each group's list.", cta: "Open attendee groups" },
     { key: "staff", group: "people-access", allowed: has("MANAGE_STAFF"), href: `/staff${eventQuery}`, icon: UserCog, title: "Staff", description: "Add staff and choose what each person can do for this event.", cta: "Manage team" },
     // On a CLUB-audience event (#481), system admins reach the
     // churches-and-clubs directory (the sidebar's "Clubs and churches" link

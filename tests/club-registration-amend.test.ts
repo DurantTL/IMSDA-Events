@@ -222,6 +222,8 @@ function fixture({
     eventMealSelection: { findMany: vi.fn(async () => []) },
     // The instructor class change log (#1098) reads a removed attendee's picks; there are none.
     honorEnrollment: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
+    // A removed attendee's group memberships (#89) end with them; there are none.
+    attendeeGroupMembership: { updateMany: vi.fn(async () => ({ count: 0 })) },
     registrationAttendee: {
       findMany: vi.fn(async () => registration.attendees.map((a) => ({ id: a.id, personId: a.personId, profileSnapshot: a.profileSnapshot, formResponses: a.formResponses }))),
       count: vi.fn(async () => 0),
