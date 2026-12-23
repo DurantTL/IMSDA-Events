@@ -33,6 +33,8 @@ function accountNames(account: MatchAccount, history: NameChange[]) {
 }
 
 const memberSelect = {
+  clubYear: true,
+  personId: true,
   attendeeType: true,
   sealedBirthDate: true,
   person: { select: { firstName: true, lastName: true, attendeeAccountLinks: { select: { accountId: true } } } },
@@ -43,6 +45,8 @@ const memberSelect = {
 } as const;
 
 type Member = {
+  clubYear: string;
+  personId: string | null;
   attendeeType: string;
   sealedBirthDate: string | null;
   person: { firstName: string; lastName: string; attendeeAccountLinks: { accountId: string }[] } | null;
@@ -82,6 +86,12 @@ function rosterWhere(now: Date) {
   const lastYear = new Date(now);
   lastYear.setUTCFullYear(lastYear.getUTCFullYear() - 1);
   return { clubYear: { in: [clubYearFor(now), clubYearFor(lastYear)] }, status: "ACTIVE" as const };
+}
+
+/** Last year's row stands in only until the person has one for this year, so this year's correction wins. */
+function latestRows(members: Member[], now: Date) {
+  const current = new Set(members.filter((member) => member.clubYear === clubYearFor(now)).map((member) => member.personId));
+  return members.filter((member) => member.clubYear === clubYearFor(now) || !current.has(member.personId));
 }
 
 /** Accounts a current role, a youth record or a staff decision already settles; the rest can be matched. */
@@ -127,7 +137,7 @@ async function matches(client: Client, account: MatchAccount, now: Date) {
     },
     select: memberSelect,
   });
-  return members.some((member) => rosterMemberMatches(member, account, now, history));
+  return latestRows(members, now).some((member) => rosterMemberMatches(member, account, now, history));
 }
 
 export async function isRosterMatchedMinor(account: MatchAccount, now = new Date()) {
@@ -151,13 +161,14 @@ export type MatchedAccountRow = { accountId: string; name: string; email: string
 export async function listRosterMatchedAccounts(now = new Date()): Promise<MatchedAccountRow[]> {
   if (!(await youthAccountsEnabled())) return [];
   const prisma = getPrisma();
-  const members = await prisma.clubRosterMember.findMany({
+  const rows = await prisma.clubRosterMember.findMany({
     where: {
       ...rosterWhere(now),
       OR: [{ contact: { is: { email: { not: "" } } } }, { person: { is: { attendeeAccountLinks: { some: {} } } } }],
     },
     select: memberSelect,
   });
+  const members = latestRows(rows, now);
   if (members.length === 0) return [];
   // Indexed by address and linked account, so each account is compared only with the members that could be it.
   const byKey = new Map<string, Member[]>();
@@ -166,18 +177,11 @@ export async function listRosterMatchedAccounts(now = new Date()): Promise<Match
     if (member.contact?.email) index(canonicalEmail(member.contact.email), member);
     for (const link of member.person?.attendeeAccountLinks ?? []) index(link.accountId, member);
   }
-  const lastNames = [...new Set(members.flatMap((member) => (member.person ? [member.person.lastName] : [])))];
-  const emails = members.flatMap((member) => (member.contact?.email ? [member.contact.email.trim().toLowerCase()] : []));
-  const linked = members.flatMap((member) => member.person?.attendeeAccountLinks.map((link) => link.accountId) ?? []);
-  const accounts = await prisma.attendeeAccount.findMany({
-    where: {
-      AND: [
-        matchableWhere(now),
-        { OR: [{ email: { in: emails } }, { id: { in: linked } }, { lastName: { in: lastNames, mode: "insensitive" } }] },
-      ],
-    },
-    select: accountSelect,
-  });
+  // Compared here, not in the query: a "+tag" or Gmail dots differ from the roster address as written.
+  const addresses = await prisma.attendeeAccount.findMany({ where: matchableWhere(now), select: { id: true, email: true } });
+  const ids = addresses.filter((account) => byKey.has(canonicalEmail(account.email)) || byKey.has(account.id)).map((account) => account.id);
+  if (ids.length === 0) return [];
+  const accounts = await prisma.attendeeAccount.findMany({ where: { id: { in: ids } }, select: accountSelect });
   if (accounts.length === 0) return [];
   const history = await nameHistory(prisma, accounts.map((account) => account.id));
   return accounts.flatMap((account) => {

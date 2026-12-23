@@ -1,24 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getPrisma } from "@/lib/prisma";
 
-const db = vi.hoisted(() => ({ settings: vi.fn(), members: vi.fn(), account: vi.fn(), history: vi.fn(), youth: vi.fn() }));
+const db = vi.hoisted(() => ({ settings: vi.fn(), members: vi.fn(), account: vi.fn(), accounts: vi.fn(), history: vi.fn(), youth: vi.fn() }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({
   getPrisma: () => ({
     platformSettings: { findUnique: db.settings },
     clubRosterMember: { findMany: db.members },
-    attendeeAccount: { findFirst: db.account },
+    attendeeAccount: { findFirst: db.account, findMany: db.accounts },
     attendeeProfileChange: { findMany: db.history },
     youthAccount: { findUnique: db.youth },
   }),
 }));
 vi.mock("@/modules/club-rosters/birth-dates", () => ({ openBirthDateOrNull: (value: string | null) => value }));
 
-import { isRosterMatchedMinor, isYouthLimitedAccountId, rosterMemberMatches } from "@/modules/youth-accounts/roster-match";
+import { isRosterMatchedMinor, isYouthLimitedAccountId, listRosterMatchedAccounts, rosterMemberMatches } from "@/modules/youth-accounts/roster-match";
 
 const NOW = new Date("2027-03-01T18:00:00Z");
 const member = (overrides: Record<string, unknown> = {}) => ({
+  clubYear: "2026-27",
+  personId: "person-1",
   attendeeType: "YOUTH",
   sealedBirthDate: "2012-05-17",
   person: { firstName: "Sample", lastName: "Teen", attendeeAccountLinks: [] as { accountId: string }[] },
@@ -94,6 +96,19 @@ describe("applying the match", () => {
     await expect(isYouthLimitedAccountId(getPrisma(), "acct-1", NOW)).resolves.toBe(true);
     db.settings.mockResolvedValue({ youthAccountsEnabled: false });
     await expect(isYouthLimitedAccountId(getPrisma(), "acct-1", NOW)).resolves.toBe(false);
+  });
+
+  it("lets this year's row overrule last year's", async () => {
+    db.members.mockResolvedValue([member({ sealedBirthDate: "1990-01-01" }), member({ clubYear: "2025-26", sealedBirthDate: null })]);
+    await expect(isRosterMatchedMinor(teen, NOW)).resolves.toBe(false);
+    db.members.mockResolvedValue([member({ clubYear: "2025-26" })]);
+    await expect(isRosterMatchedMinor(teen, NOW)).resolves.toBe(true);
+  });
+
+  it("lists a tagged address on a profile never saved", async () => {
+    const tagged = { ...teen, email: "sample.teen+x@example.test", firstName: null, lastName: null };
+    db.accounts.mockImplementation(async ({ select }: { select: Record<string, boolean> }) => (select.displayName ? [tagged] : [{ id: tagged.id, email: tagged.email }]));
+    await expect(listRosterMatchedAccounts(NOW)).resolves.toEqual([{ accountId: "acct-1", name: "Sample Teen", email: tagged.email, clubName: "Sample Club" }]);
   });
 
   it("leaves out an account with a role or a cleared match", async () => {
