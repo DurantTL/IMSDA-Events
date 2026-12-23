@@ -62,7 +62,7 @@ import {
   generalLinkFormProblem,
   CHURCH_NEEDED_MESSAGE,
   generalLinkChurchAnswer,
-  generalLinkChurchFieldKey,
+  generalLinkChurchNeededKey,
   generalLinkReceivedMessage,
   generalLinkUsesTeams,
   isAdventurerOnly,
@@ -751,7 +751,7 @@ export async function submitGeneralLinkRegistration(
   const answer = generalLinkClubAnswer(definition, prepared.registrationResponses);
   const directorEmail = normalizeDirectorEmail(prepared.identity.email);
   // Adventurer clubs have no accounts yet (#1517), so staff match an unlisted one by its church. Decided before the email is read.
-  const churchKey = adventurerOnly && answer.notListed ? generalLinkChurchFieldKey(definition) : null;
+  const churchKey = adventurerOnly && answer.notListed ? generalLinkChurchNeededKey(definition, prepared.registrationResponses) : null;
   if (churchKey && !generalLinkChurchAnswer(definition, prepared.registrationResponses)) {
     throw new PublicRegistrationError("INVALID_SUBMISSION", "Review the highlighted fields and submit again.", [
       { kind: "validation", code: "INVALID_RESPONSE", fieldId: null, key: churchKey, path: churchKey, attendeeIndex: null, message: CHURCH_NEEDED_MESSAGE },

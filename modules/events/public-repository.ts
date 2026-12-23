@@ -14,13 +14,14 @@ import { activeRegistrationStatuses } from "@/modules/events/lifecycle";
 import { listEventContentSections, listPublishedEventContentSections } from "@/modules/events/content-repository";
 import { registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { groupFormDefinition, groupFormProblem } from "@/modules/group-registrations/domain";
+import { eventAsksNoMoney } from "@/modules/club-registrations/repository";
 import { pickClubPortalForm } from "@/modules/club-registrations/portal-form";
 import { logWarn } from "@/lib/logger";
 import { parseEventWebsiteMenu } from "@/modules/events/website";
 import { getPublishedThemeRow } from "@/modules/registration-themes/repository";
 import { publicFormDifferentiators } from "@/modules/forms/duplicate-public-forms";
 import { clubRegistrationEntryPath } from "@/modules/club-registrations/entry-path";
-import { generalLinkFormProblem, generalLinkPath, GENERAL_LINK_LABEL } from "@/modules/general-link-registrations/domain";
+import { generalLinkFormProblem, generalLinkPath, generalLinkUsesTeams, GENERAL_LINK_LABEL } from "@/modules/general-link-registrations/domain";
 import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
@@ -64,7 +65,7 @@ async function loadLanding(
       registrationClosesOn: true,
       waitlistEnabled: true,
       billingMode: true,
-      teamSettings: { select: { eventId: true } },
+      teamSettings: { select: { eventId: true, allowMultipleTeams: true, minTeamMembers: true, maxTeamMembers: true, maxMemberAge: true } },
       generalRegistrationLinkEnabled: true,
       website: { select: { isEnabled: true, menu: true } },
       websitePages: { orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true, title: true, slug: true, isPublished: true } },
@@ -185,8 +186,18 @@ async function loadLanding(
 
   // The general registration link (#931): club directors with no account register a team. Offered only when staff turned it on
   // and the club's own form can carry it (a club question that picks from the directory).
-  const generalLink = event.generalRegistrationLinkEnabled && clubPortalEvent && primaryDefinition.success && generalLinkFormProblem(primaryDefinition.data) === null
-    ? { href: generalLinkPath(event.slug), title: GENERAL_LINK_LABEL }
+  const generalLinkDefinition = event.generalRegistrationLinkEnabled && clubPortalEvent && primaryDefinition.success && generalLinkFormProblem(primaryDefinition.data) === null
+    ? primaryDefinition.data
+    : null;
+  // Whether the card says "team" or "club", and whether it may say there is no fee (#1517): the link page's own rules.
+  const generalLinkTeams = generalLinkDefinition !== null && generalLinkUsesTeams(event.teamSettings);
+  const generalLink = generalLinkDefinition
+    ? {
+      href: generalLinkPath(event.slug),
+      title: GENERAL_LINK_LABEL,
+      teams: generalLinkTeams,
+      noCost: generalLinkTeams || await eventAsksNoMoney(event.id, generalLinkDefinition),
+    }
     : null;
 
   // The event website look (#2288). The public page uses it only when it is on; a preview shows it once staff have saved

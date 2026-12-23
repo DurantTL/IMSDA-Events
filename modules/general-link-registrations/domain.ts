@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { StatusWord } from "@/modules/registrations/status-words";
 import { REGISTRATION_MANAGE_API_SENTINEL, REGISTRATION_MANAGE_LINK_SENTINEL } from "@/modules/communications/manage-link";
 import { clubFormProblem, lockedClubDirectoryFieldKeys } from "@/modules/club-registrations/domain";
-import { DIRECTORY_NOT_LISTED_VALUE, notListedCompanionKey, type RegistrationFormDefinition } from "@/modules/forms/definition";
+import { DIRECTORY_NOT_LISTED_VALUE, isFieldVisible, notListedCompanionKey, type RegistrationFormDefinition } from "@/modules/forms/definition";
 import { CHURCH_BILLED_NOTICE } from "@/modules/club-registrations/per-person-price";
 import type { TeamSettings } from "@/modules/club-teams/domain";
 import { clubMemberWording } from "@/modules/organizations/club-kind";
@@ -58,10 +58,9 @@ export type GeneralLinkExtras = z.infer<typeof generalLinkExtrasSchema>;
  * Whether the link's sign-ups are teams (#1517): the event has a team rule. Without one a sign-up is the club itself, and the
  * page, emails and staff list say "club" instead of "team". A saved settings row with everything left off is no team rule.
  */
-export function generalLinkUsesTeams(settings: TeamSettings | null) {
-  return settings !== null && (
-    settings.allowMultipleTeams || settings.minTeamMembers !== null || settings.maxTeamMembers !== null || settings.maxMemberAge !== null
-  );
+export function generalLinkUsesTeams(settings: Pick<TeamSettings, "allowMultipleTeams" | "minTeamMembers" | "maxTeamMembers" | "maxMemberAge"> | null | undefined) {
+  if (!settings) return false;
+  return settings.allowMultipleTeams || settings.minTeamMembers !== null || settings.maxTeamMembers !== null || settings.maxMemberAge !== null;
 }
 
 /** Whether the event is for Adventurer clubs only (#1517). */
@@ -82,6 +81,18 @@ export function generalLinkChurchAnswer(definition: RegistrationFormDefinition, 
   if (picked !== DIRECTORY_NOT_LISTED_VALUE) return picked.slice(0, 200);
   const otherKey = key ? notListedCompanionKey(definition.sections.flatMap((section) => section.fields), key) : null;
   return (otherKey && typeof responses[otherKey] === "string" ? (responses[otherKey] as string).trim() : "").slice(0, 200);
+}
+
+/**
+ * The church question a "Not listed" club must answer on an Adventurer-only event, or null: none, hidden by the form's
+ * show-when rule for these answers, or with no box to type a church that isn't in the list.
+ */
+export function generalLinkChurchNeededKey(definition: RegistrationFormDefinition, responses: Record<string, unknown>): string | null {
+  const key = generalLinkChurchFieldKey(definition);
+  const fields = definition.sections.flatMap((section) => section.fields);
+  const field = fields.find((entry) => entry.key === key);
+  if (!key || !field || notListedCompanionKey(fields, key) === null) return null;
+  return isFieldVisible(field, responses) ? key : null;
 }
 
 /** What an Adventurer-only event tells a director who picked "Not listed" and left the church empty. */
@@ -123,7 +134,9 @@ export function generalLinkDisplayDefinition<T extends RegistrationFormDefinitio
  */
 function adventurerWording<T extends RegistrationFormDefinition>(definition: T): T {
   const clubKey = generalLinkClubFieldKey(definition);
-  const churchKey = generalLinkChurchFieldKey(definition);
+  const found = generalLinkChurchFieldKey(definition);
+  // The "needed" line only where the server can ask for it: a church question with a box to type an unlisted one.
+  const churchKey = found && notListedCompanionKey(definition.sections.flatMap((section) => section.fields), found) !== null ? found : null;
   const word = (text: string) => clubMemberWording(text, "ADVENTURER");
   return {
     ...definition,

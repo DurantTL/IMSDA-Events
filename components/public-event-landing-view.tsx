@@ -1,4 +1,5 @@
 import { AddToCalendarLink } from "@/components/add-to-calendar-link";
+import { CHURCH_BILLED_NOTICE } from "@/modules/club-registrations/per-person-price";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -190,7 +191,11 @@ export function PublicEventLandingView({
                   <div className="public-event-form-copy">
                     <p className="public-registration-eyebrow">Club directors</p>
                     <h3>{landing.generalLink.title}</h3>
-                    <p>No club account yet? Register a team here without signing in. There is no fee.</p>
+                    {landing.generalLink.teams ? (
+                      <p>No club account yet? Register a team here without signing in. There is no fee.</p>
+                    ) : (
+                      <p>No club account yet? Register your club here without signing in. {landing.generalLink.noCost ? "There is no fee." : CHURCH_BILLED_NOTICE}</p>
+                    )}
                   </div>
                   {cardCta(landing.generalLink.href)}
                 </article>
