@@ -81,6 +81,7 @@ export function MoneyAcrossEventsView({ allSelected, backHref, eventId, choices,
               <div><dt>Owed on church invoices today</dt><dd><Money cents={combined.balances.churchStillOwedCents} /></dd></div>
               <div><dt>Pending payments, not counted</dt><dd><Money cents={combined.notCounted.pendingCents} /></dd></div>
               <div><dt>Open card disputes</dt><dd><Money cents={combined.notCounted.openDisputeCents} /></dd></div>
+              <div><dt>Lost card disputes, still counted as received</dt><dd><Money cents={combined.notCounted.lostDisputeCents} /></dd></div>
             </dl>
           </section>
 
@@ -97,6 +98,7 @@ export function MoneyAcrossEventsView({ allSelected, backHref, eventId, choices,
                       <th scope="row" data-label="Event">
                         <a className={styles.link} href={withCurrentEvent("/finance/money-report", line.eventId)}>{line.eventName}</a>
                         {line.problems.map((problem) => <span className={styles.problem} key={problem}>{problem}</span>)}
+                        {line.notCounted.lostDisputeCents > 0 ? <span className={styles.problem}>Lost card disputes: <Money cents={line.notCounted.lostDisputeCents} /></span> : null}
                       </th>
                       <td data-label="Received"><Money cents={line.totals.receivedCents} /></td>
                       <td data-label="Refunded or voided"><Money cents={line.totals.returnedCents} /></td>

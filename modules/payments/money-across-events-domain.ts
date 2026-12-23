@@ -81,8 +81,10 @@ export function totalEntries(entries: readonly MoneyEntry[]): MoneyTotals {
 export function safeReference(value: string | null | undefined, method: "CARD_REFERENCE" | "CASH" | "CHECK" | "MANUAL" | null) {
   const text = value?.trim();
   if (!text) return "";
-  if (method === "CHECK" && /^#?\d{1,10}$/.test(text)) return text;
-  if (method === "CARD_REFERENCE" && /^(?=(?:.*[A-Za-z]){2})[A-Za-z0-9_:-]{8,80}$/.test(text)) return text;
+  // At most eight digits, so a phone number is not taken for a check number.
+  if (method === "CHECK" && /^#?\d{1,8}$/.test(text)) return text;
+  // Square identifiers are long, unbroken and hold no phone-length run of digits; a typed name is none of those.
+  if (method === "CARD_REFERENCE" && /^(?!.*\d{7})(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9_]{22,80}$/.test(text)) return text;
   return "Note on file";
 }
 
@@ -107,8 +109,13 @@ export type MoneyAcrossEvents = {
   combined: { totals: MoneyTotals; balances: EventBalances; notCounted: NotCounted };
 };
 
-/** Recorded on the site and left out of every total: payments not confirmed, and card disputes still open. */
-export type NotCounted = { pendingCents: number; openDisputeCents: number };
+/** Shown apart from the totals: payments not confirmed (not counted), and card disputes (not subtracted). */
+export type NotCounted = {
+  pendingCents: number;
+  openDisputeCents: number;
+  /** Disputes lost or accepted: the card company took the money back, and the payment is still counted as received. */
+  lostDisputeCents: number;
+};
 
 /** What the single-event report says for the same records, all dates. */
 export type EventControlFigures = {
@@ -156,6 +163,7 @@ export function buildMoneyAcrossEvents(events: readonly EventControlFigures[], e
       notCounted: {
         pendingCents: sum((line) => line.notCounted.pendingCents),
         openDisputeCents: sum((line) => line.notCounted.openDisputeCents),
+        lostDisputeCents: sum((line) => line.notCounted.lostDisputeCents),
       },
     },
   };
@@ -166,7 +174,8 @@ export const moneyNotes = [
   "Club dues and club card payments belong to each club and are not included.",
   "A voided registration payment is left out. A refund is dated the day it was recorded.",
   "Balances are as of today, whatever dates are chosen.",
-  "Pending payments (including possible duplicate charges) and open card disputes are shown apart and are not in any total.",
+  "Pending payments (including possible duplicate charges) are shown apart and are not in any total.",
+  "Card disputes, open or lost, are shown apart and are not subtracted from any total. A lost dispute is money the card company has taken back.",
   "Square payments not yet matched to a registration are not included: see Unmatched Square payments for each event.",
   "Meals charged at the counter are not included, because no receipt is recorded for them.",
   "The check compares registration and church invoice payments with each event's own records. Day passes, merchandise, scholarship gifts and cash deposits have no second record to compare.",
@@ -180,7 +189,7 @@ export function summaryCsvRows(data: MoneyAcrossEvents): Array<Array<string | nu
     ...moneySources.map((source) => dollars(totals.bySource[source])),
     dollars(totals.receivedCents), dollars(totals.returnedCents), dollars(totals.netCents),
     dollars(balances.netDueCents), dollars(balances.outstandingCents), dollars(balances.churchStillOwedCents),
-    dollars(notCounted.pendingCents), dollars(notCounted.openDisputeCents),
+    dollars(notCounted.pendingCents), dollars(notCounted.openDisputeCents), dollars(notCounted.lostDisputeCents),
     check,
   ];
   const passed = "Registration and church payments match";
@@ -191,7 +200,7 @@ export function summaryCsvRows(data: MoneyAcrossEvents): Array<Array<string | nu
     [],
     ["Event", ...moneySources.map((source) => `${moneySourceLabels[source]} (net)`), "Money received", "Refunded or voided", "Net money",
       "Registration charges (today)", "Owed by registrants (today)", "Owed on church invoices (today)",
-      "Pending payments, not counted (today)", "Open card disputes (today)", "Payments check"],
+      "Pending payments, not counted (today)", "Open card disputes (today)", "Lost card disputes, still counted as received (today)", "Payments check"],
     ...data.events.map((line) => row(line.eventName, line.totals, line.balances, line.notCounted, line.problems.length ? line.problems.join(" ") : passed)),
     row("All chosen events", data.combined.totals, data.combined.balances, data.combined.notCounted, problems.length ? "DOES NOT ADD UP: see the events above" : passed),
   ];

@@ -96,12 +96,12 @@ async function loadMoneyEntries(eventIds: string[]): Promise<MoneyEntry[]> {
     ...dayPasses.map((order): MoneyEntry => ({
       eventId: order.eventId, date: centralDate(order.paidAt ?? order.createdAt), source: "DAY_PASS", type: "Payment",
       method: order.paymentMethod ? moneyMethodLabels[order.paymentMethod] : "Not recorded", cents: order.totalCents,
-      reference: order.confirmationCode, externalReference: safeReference(order.paymentReference, order.paymentMethod),
+      reference: order.confirmationCode, externalReference: safeReference(order.paymentReference, order.paymentMethod === "CARD_REFERENCE" ? null : order.paymentMethod),
     })),
     ...merchandise.map((order): MoneyEntry => ({
       eventId: order.eventId, date: centralDate(order.paidAt ?? order.createdAt), source: "MERCHANDISE", type: "Payment",
       method: order.paymentMethod ? moneyMethodLabels[order.paymentMethod] : "Not recorded", cents: order.totalCents,
-      reference: order.receiptNumber ?? "", externalReference: safeReference(order.paymentReference, order.paymentMethod),
+      reference: order.receiptNumber ?? "", externalReference: safeReference(order.paymentReference, order.paymentMethod === "CARD_REFERENCE" ? null : order.paymentMethod),
     })),
     ...contributions.map((gift): MoneyEntry => ({
       eventId: gift.eventId, date: dateOnly(gift.receivedOn), source: "SCHOLARSHIP",
@@ -129,12 +129,17 @@ export async function loadMoneyAcrossEvents(user: Actor, eventIds: string[] | nu
   return { choices, data };
 }
 
+const lostStates = new Set(["LOST", "ACCEPTED"]);
+
 async function readOnce(chosen: MoneyEventChoice[], ids: string[], range: DateRange) {
   const controls: EventControlFigures[] = [];
   const disputes = await getPrisma().paymentDispute.findMany({
-    where: { eventId: { in: ids }, state: { notIn: ["WON", "LOST", "ACCEPTED", "INQUIRY_CLOSED"] } },
-    select: { eventId: true, amountCents: true },
+    where: { eventId: { in: ids }, state: { notIn: ["WON", "INQUIRY_CLOSED"] } },
+    select: { eventId: true, amountCents: true, state: true },
   });
+  const disputeTotal = (eventId: string, lost: boolean) => disputes
+    .filter((dispute) => dispute.eventId === eventId && lostStates.has(dispute.state) === lost)
+    .reduce((total, dispute) => total + dispute.amountCents, 0);
   // One event at a time: each report reads several tables, and many at once would use up the database connections.
   for (const event of chosen) {
     const { report } = await loadEventMoneyReport(event.id);
@@ -148,7 +153,8 @@ async function readOnce(chosen: MoneyEventChoice[], ids: string[], range: DateRa
       },
       notCounted: {
         pendingCents: report.uncountedPayments.PENDING.cents,
-        openDisputeCents: disputes.filter((dispute) => dispute.eventId === event.id).reduce((total, dispute) => total + dispute.amountCents, 0),
+        openDisputeCents: disputeTotal(event.id, false),
+        lostDisputeCents: disputeTotal(event.id, true),
       },
       reportAddsUp: report.check.ok,
       registrationNetPaidCents: report.paid.totalCents - report.refundsCents,

@@ -111,15 +111,22 @@ describe("money across events", () => {
       { eventId: "event_a", kind: "DEPOSIT_RECEIVED", amountCents: 1_000, createdAt: at("2027-03-08T18:00:00Z"), registration: null },
       { eventId: "event_a", kind: "DEPOSIT_RETURNED", amountCents: 500, createdAt: at("2027-03-09T18:00:00Z"), registration: null },
     ]);
-    mocks.prisma.paymentDispute.findMany.mockResolvedValue([{ eventId: "event_a", amountCents: 900 }]);
+    mocks.prisma.paymentDispute.findMany.mockResolvedValue([
+      { eventId: "event_a", amountCents: 900, state: "EVIDENCE_REQUIRED" },
+      { eventId: "event_a", amountCents: 3_000, state: "LOST" },
+      { eventId: "event_a", amountCents: 100, state: "ACCEPTED" },
+    ]);
     const { data } = await loadMoneyAcrossEvents(user, ["event_a"], parseDateRange(undefined, undefined));
     expect(data.combined.totals.bySource).toMatchObject({ MERCHANDISE: 1_200, SCHOLARSHIP: 0, CASH_DEPOSIT: 500 });
-    expect(data.combined.notCounted).toEqual({ pendingCents: 300, openDisputeCents: 900 });
+    expect(data.combined.notCounted).toEqual({ pendingCents: 300, openDisputeCents: 900, lostDisputeCents: 3_100 });
   });
 
   it("never puts a staff note in a file", () => {
     expect(safeReference("1042", "CHECK")).toBe("1042");
-    expect(safeReference("sq_payment_AbC123", "CARD_REFERENCE")).toBe("sq_payment_AbC123");
+    expect(safeReference("R2sTNvq8kLmP4xYz7aBcD9eF3gHiJ", "CARD_REFERENCE")).toBe("R2sTNvq8kLmP4xYz7aBcD9eF3gHiJ");
+    expect(safeReference("Sample-Person", "CARD_REFERENCE")).toBe("Note on file");
+    expect(safeReference("JohnSmith-5155550100", "CARD_REFERENCE")).toBe("Note on file");
+    expect(safeReference("5155550100", "CHECK")).toBe("Note on file");
     expect(safeReference("Cash from Sample Person, call 515-555-0100", "CASH")).toBe("Note on file");
     expect(safeReference("515-555-0100", "CARD_REFERENCE")).toBe("Note on file");
     expect(safeReference("Sample Person", "CHECK")).toBe("Note on file");
