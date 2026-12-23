@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { clubYearFor } from "@/modules/club-rosters/domain";
+import { clubFormOnlyClubKind } from "@/modules/club-forms/definitions";
 import { definitionForLink, deriveSubjectName, effectiveClubFormFillMode, parseClubFormTemplate } from "@/modules/club-forms/domain";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import {
@@ -63,7 +64,8 @@ async function loadOpenApplication(key: string, now: Date) {
   const row = await prisma.clubFormTemplate.findUnique({ where: { key }, select: templateSelect });
   const clubYear = clubYearFor(now);
   // Unknown, and a form that is not an open application, are the same answer.
-  if (!row || effectiveClubFormFillMode(row.fillMode, row.key) !== "OPEN_APPLICATION") {
+  // A form limited to one kind of club is never on a public page, whatever its stored setting says.
+  if (!row || clubFormOnlyClubKind(row.key) || effectiveClubFormFillMode(row.fillMode, row.key) !== "OPEN_APPLICATION") {
     throw new ClubFormError("TEMPLATE_NOT_FOUND", "That form isn't available.");
   }
   const state = openApplicationState({

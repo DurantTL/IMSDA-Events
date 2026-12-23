@@ -1,5 +1,6 @@
 import "server-only";
 
+import { EVENT_ARCHIVED_READ_ONLY_MESSAGE, isArchivedReadOnly } from "@/modules/events/archived-read-only";
 import { isNotificationEnabled } from "@/modules/notifications/settings";
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
@@ -41,7 +42,7 @@ import { findActiveMembership } from "@/modules/events/repository";
 export class ModuleRequestError extends Error {
   constructor(
     message: string,
-    public readonly code: "INVALID_REASON" | "ALREADY_ENABLED" | "ALREADY_PENDING" | "REQUEST_NOT_FOUND" | "ALREADY_DECIDED" | "SYSTEM_ADMIN_ENABLES_DIRECTLY",
+    public readonly code: "INVALID_REASON" | "ALREADY_ENABLED" | "ALREADY_PENDING" | "REQUEST_NOT_FOUND" | "ALREADY_DECIDED" | "SYSTEM_ADMIN_ENABLES_DIRECTLY" | "EVENT_ARCHIVED",
   ) {
     super(message);
     this.name = "ModuleRequestError";
@@ -172,11 +173,15 @@ export async function decideModuleRequest(
         id: true,
         eventId: true,
         moduleKey: true,
-        event: { select: { name: true } },
+        event: { select: { name: true, archivedAt: true, isBillingContainer: true } },
         requestedBy: { select: { id: true, email: true, displayName: true } },
       },
     });
     if (!request) throw new ModuleRequestError("That request does not exist.", "REQUEST_NOT_FOUND");
+    // Turning a module on changes the event, so an archived one can only be declined (#159). The claim rolls back.
+    if (input.decision === "approve" && isArchivedReadOnly(request.event)) {
+      throw new ModuleRequestError(EVENT_ARCHIVED_READ_ONLY_MESSAGE, "EVENT_ARCHIVED");
+    }
     if (claimed.count === 0) throw new ModuleRequestError("That request was already decided.", "ALREADY_DECIDED");
     const definition = isEventModuleKey(request.moduleKey) ? eventModuleDefinition(request.moduleKey) : null;
     const title = definition?.title ?? request.moduleKey;

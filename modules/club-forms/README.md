@@ -6,7 +6,7 @@ themselves. Every form is off until a system administrator turns it on.
 
 ## What lives here
 
-- `definitions.ts`: the ten seeded templates (Pathfinder Club Membership
+- `definitions.ts`: the eleven seeded templates (Pathfinder Club Membership
   Application, Staff/Volunteer Service Information Form, Off-Premises Permission
   Slip, Transportation Passenger List, then, from #1221: TLT Application, Pathfinder
   of the Year and TLT of the Year nominations (reused from the event templates of
@@ -30,6 +30,14 @@ themselves. Every form is off until a system administrator turns it on.
   conference staff).
 - `csv.ts`: the staff CSV. Sensitive columns are absent; plain answers, including the emergency and physician/clinic ones, are in it.
 - `plain-emergency.ts`, `unseal-emergency.ts`: the 2026-11-07 decision (fixed key list) and the human-run script that moves existing answers out of the sealed value.
+
+## Forms for one kind of club
+
+A seed's `onlyClubKind` (today only `adventurer_membership_application`, `ADVENTURER`) limits a form to clubs of that
+`Organization.clubKind`, on or off. It is read from the code by template key, never stored: clubs of the other kind
+don't see it in their lists (director or Area Coordinator), can't fill, save, send or use a link for it, and don't owe
+it when it is required. It can't be an open application (so it is on no public page) and the builder can't copy it.
+Past submissions of a club whose kind is later changed stay readable.
 
 ## Who sees what
 

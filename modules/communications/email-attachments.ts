@@ -25,7 +25,10 @@ import {
  */
 
 export type DeliveryFileLink = {
-  disposition: "ATTACHMENT" | "INLINE";
+  /** LINK rows are not parts of the email: delivery writes their private links into the text instead. */
+  disposition: "ATTACHMENT" | "INLINE" | "LINK";
+  linkId?: string | null;
+  linkExpiresAt?: Date | null;
   file: {
     id: string;
     filename: string;

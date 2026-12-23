@@ -51,6 +51,9 @@ import { getRegistrantWaitlistView } from "@/modules/lodging/waitlist-service";
 import { CancellationRequestPanel } from "@/components/cancellation-request-panel";
 import { getRegistrantRequestView } from "@/modules/cancellation-requests/repository";
 import { formatInTimeZone } from "@/modules/calendar/conference-format";
+import { formatPersonName } from "@/lib/person-name";
+import { EVENT_ARCHIVED_SELF_SERVICE_MESSAGE } from "@/modules/events/archived-read-only";
+import styles from "./archived-notice.module.css";
 
 export const dynamic = "force-dynamic";
 
@@ -186,6 +189,10 @@ export default async function PublicManagePage({
 
       <div className="public-manage-layout">
         <div className="public-manage-main">
+          {view.readOnly && (
+            <p className={styles.archivedNotice}>{EVENT_ARCHIVED_SELF_SERVICE_MESSAGE}</p>
+          )}
+
           <section className={`public-manage-status-card public-manage-tone-${view.registration.statusTone}`}>
             <span><ShieldCheck size={22} aria-hidden="true" /></span>
             <div>
@@ -260,7 +267,7 @@ export default async function PublicManagePage({
               </p>
             )}
             <div className="public-manage-readonly-note">
-              {view.event.shirtSizesAvailable && (
+              {!view.readOnly && view.event.shirtSizesAvailable && (
                 <>Shirt sizes can be reconfirmed below. </>
               )}
               {view.answerEditing.enabled
@@ -299,7 +306,7 @@ export default async function PublicManagePage({
               {group.experience && (
                 <GroupRegistrationEditor token={token} workspace={{ ...group, experience: group.experience }} />
               )}
-              {!group.experience && <p className="field-help">This registration can&apos;t be edited here right now. Contact the event team.</p>}
+              {!group.experience && !view.readOnly && <p className="field-help">This registration can&apos;t be edited here right now. Contact the event team.</p>}
             </section>
           )}
 
@@ -311,7 +318,7 @@ export default async function PublicManagePage({
             />
           )}
 
-          {view.event.shirtSizesAvailable && view.attendees.length > 0 && (
+          {!view.readOnly && view.event.shirtSizesAvailable && view.attendees.length > 0 && (
             view.registration.status === "SUBMITTED"
             || view.registration.status === "CONFIRMED"
             || view.registration.status === "WAITLISTED"
@@ -324,9 +331,9 @@ export default async function PublicManagePage({
 
           {lodging?.enabled && <PublicLodgingPreferences token={token} initialView={lodging} />}
 
-          {lodgingAssignments && lodgingWaitlist && <PublicLodgingAssignment token={token} initialAssignments={lodgingAssignments} initialWaitlist={lodgingWaitlist} lodging={lodging} />}
+          {lodgingAssignments && lodgingWaitlist && <PublicLodgingAssignment token={token} initialAssignments={lodgingAssignments} initialWaitlist={lodgingWaitlist} lodging={lodging} readOnly={view.readOnly} />}
 
-          {responsibleAdults && <PublicResponsibleAdult token={token} view={responsibleAdults} readOnly={responsibleAdultAccess?.attendeeEditPolicy === "VERIFY_EVERY_EDIT"} />}
+          {responsibleAdults && <PublicResponsibleAdult token={token} view={responsibleAdults} readOnly={responsibleAdultAccess?.attendeeEditPolicy === "VERIFY_EVERY_EDIT"} archived={view.readOnly} />}
 
           <PhotoPermissionPanel endpoint={`/api/public/manage/${encodeURIComponent(token)}/photo-permission`} />
 
@@ -343,7 +350,7 @@ export default async function PublicManagePage({
             </section>
           )}
 
-          {uploadFields.length > 0 && <PublicRegistrationFiles token={token} initialFields={uploadFields} />}
+          {uploadFields.length > 0 && <PublicRegistrationFiles token={token} initialFields={uploadFields} readOnly={view.readOnly} />}
 
           {attendeePassesAvailable && (
             <PublicAttendeePasses
@@ -442,19 +449,35 @@ export default async function PublicManagePage({
         </div>
 
         <aside className="public-manage-side">
-          <PublicRegistrationContactForm
-            initialContact={view.contact}
-            token={token}
-          />
+          {view.readOnly ? (
+            <section className="public-manage-card" aria-labelledby="manage-contact-title">
+              <p className="public-registration-eyebrow">Contact details</p>
+              <h2 id="manage-contact-title">Who we have on file</h2>
+              <p translate="no">
+                {formatPersonName(view.contact)}
+                <br />
+                {view.contact.email}
+                <br />
+                {view.contact.phone}
+              </p>
+            </section>
+          ) : (
+            <PublicRegistrationContactForm
+              initialContact={view.contact}
+              token={token}
+            />
+          )}
 
           <section className="public-manage-help-card">
             <span><CircleHelp size={23} aria-hidden="true" /></span>
-            <p className="public-registration-eyebrow">Need a different change?</p>
+            <p className="public-registration-eyebrow">{view.readOnly ? "Questions?" : "Need a different change?"}</p>
             <h2>Contact the event team</h2>
-            <p>
-              The event team can help with cancellations, attendee changes,
-              selections, payment questions, and refunds.
-            </p>
+            {!view.readOnly && (
+              <p>
+                The event team can help with cancellations, attendee changes,
+                selections, payment questions, and refunds.
+              </p>
+            )}
             {view.event.supportContact && (
               <strong>{view.event.supportContact}</strong>
             )}
@@ -478,8 +501,8 @@ export default async function PublicManagePage({
             <div>
               <strong>Keep this link private</strong>
               <p>
-                Anyone with this link can view this registration and update its
-                contact details{group ? ", people, locations, and classes" : ""}. It expires {expiryLabel(view.access.expiresAt)}.
+                Anyone with this link can view this registration{view.readOnly ? "" : <> and update its
+                contact details{group ? ", people, locations, and classes" : ""}</>}. It expires {expiryLabel(view.access.expiresAt)}.
               </p>
             </div>
           </section>

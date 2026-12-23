@@ -1209,6 +1209,17 @@ export async function checkClubCalendarRateLimit(
   ], configuration);
 }
 
+/** Downloading an emailed private document link (#178): generous for a family on one network, a stop for scripted pulls. */
+export async function checkDocumentLinkDownloadRateLimit(request: Request, token: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const tokenHash = hashRateLimitIdentifier("document-link-token", token, configuration);
+  return evaluate([
+    { policy: "public.document.download.client", limit: 600, windowSeconds: fifteenMinutes, identifierHashes: [client] },
+    { policy: "public.document.download.token", limit: 120, windowSeconds: fifteenMinutes, identifierHashes: [tokenHash] },
+  ], configuration);
+}
+
 /**
  * Fetches of a club's private calendar feed address (#1999). Calendar apps poll on their own and many share a provider's
  * address, so the per-client budget is generous; the per-address budget stops one leaked address being hammered.

@@ -4,6 +4,7 @@ import { CheckInStationScreen } from "@/components/check-in-station";
 import { STATION_INACTIVE_MESSAGE } from "@/modules/checkin-stations/domain";
 import { isGateModeEnabled } from "@/modules/checkin-stations/gate-service";
 import { resolveStation } from "@/modules/checkin-stations/repository";
+import { EVENT_ARCHIVED_STATION_MESSAGE } from "@/modules/events/archived-read-only";
 import styles from "@/components/check-in-station.module.css";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +42,7 @@ export default async function CheckInStationPage() {
       stationLabel={station.station.label}
       canRecordPayments={station.capabilities.canRecordPayments}
       gateModeEnabled={gateModeEnabled}
+      readOnlyNotice={station.eventReadOnly ? EVENT_ARCHIVED_STATION_MESSAGE : undefined}
     />
   );
 }

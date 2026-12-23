@@ -66,6 +66,7 @@ function stationFor(eventId: string): ResolvedStation {
   return {
     station: { id: stationId, eventId, label: "Gate check", expiresAt: new Date(Date.now() + 3_600_000) },
     eventName: "Gate check",
+    eventReadOnly: false,
     starter: { id: userId, displayName: "Gate Tester" },
     permissions: ["MANAGE_CHECK_IN"],
     capabilities: { canCheckIn: true, canRecordPayments: false },

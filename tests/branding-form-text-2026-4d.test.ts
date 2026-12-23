@@ -42,6 +42,8 @@ const BEFORE: Record<string, string> = {
   "club:tlt_program_recommendation": "f1f2cdd5cc3906334c480bfecd1bd5c78eb4663375f731e511c2a7b7fee9cdfd",
   "club:can_collecting_report": "ab6d03cb0b1f14d45d2caef93958aa99e04c07561544ca1c2c6ba848381a8446",
   "club:pathfinder_photo_video_release": "5441c8f24b1161785382cced7f78a6fc6ac8682d92902838374745d28946c70f",
+  // Added later with the placeholders already in place: its text with the seeded settings, frozen the same way.
+  "club:adventurer_membership_application": "ad9dc056ebb6c0efb55cedad85a210f63fb7fa675977d7b516c655b158f492f5",
   "form:simple_rsvp": "09f6e4a7d60c7ffead2e1b4a174ffa064f6574329ce10c4bd23d6294a0b3ac44",
   "form:retreat_registration": "63f4976569c41cc3b176b954f2cde2aa27b80db9261dcf7d6d1f4d636530dfad",
   "form:household_interest": "9825657a88397b3174d3daf166ee750985ba9ec02db0112b59d17ecb5e654990",

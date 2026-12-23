@@ -13,6 +13,7 @@ export default function robots(): MetadataRoute.Robots {
         "/club-made-forms/",
         "/communications",
         "/constituency/",
+        "/documents/",
         "/embed/",
         "/event-setup",
         "/finance",

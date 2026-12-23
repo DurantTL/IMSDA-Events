@@ -228,6 +228,15 @@ async function main() {
   assert(await seated() === 2, "the approved child stays on the registration");
   console.log("ok  changes: contact applies at once, name waits, no override while waiting");
 
+  // An archived event (#159): the parent's private link still shows the sign-up, and nothing changes.
+  await prisma.event.update({ where: { id: eventId }, data: { archivedAt: now } });
+  const archivedStatus = await parents.resolveParentStatus(statusToken, now);
+  const archivedEdit = await parents.editParentSignup(statusToken, { ...archivedStatus.values }, now).then(() => "saved", (error: Error) => error.message);
+  await prisma.event.update({ where: { id: eventId }, data: { archivedAt: null } });
+  assert(archivedStatus.archived && !archivedStatus.editable, "an archived event shows the sign-up read-only");
+  assert(archivedEdit.startsWith("This event is archived"), "a change on an archived event is refused");
+  console.log("ok  archived: the status link stays view-only");
+
   // 5. Staff override needs a reason; declining an approved child takes them off the event.
   await review.decideSubmission({ eventId, organizationId: registeredClub }, waiting.id, { decision: "APPROVE", revision: waiting.revision, reason: "" }, director, now);
   assert((await rosterNames()).includes("Renamedkid"), "the approved change is applied");

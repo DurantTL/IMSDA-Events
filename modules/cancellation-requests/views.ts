@@ -40,6 +40,8 @@ export type RegistrantRequestView = {
    * My registrations tells the attendee to contact the event team. The same rule as the event's readiness item.
    */
   noPolicy?: boolean;
+  /** The event is archived (#159): earlier requests are listed, and none can be sent or withdrawn. */
+  archived?: boolean;
 };
 
 export const noRequestsView: RegistrantRequestView = {

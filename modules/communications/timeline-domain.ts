@@ -1,4 +1,6 @@
 import type { EventPermission } from "@/modules/access/permissions";
+import { isCalendarDate, addDays } from "@/modules/calendar/domain";
+import { zonedLocalToDate } from "@/modules/events/content-countdown";
 
 /**
  * Communication timeline policy (#179): which parts of a recorded message a viewer may be shown. Pure, so the same
@@ -105,3 +107,73 @@ export function messageDeliverySummary(record: DeliverySource): { label: string;
   if (record.status === "CAPTURED") return { label: "Captured locally", tone: "purple", date: record.capturedAt };
   return { label: record.status === "PROCESSING" ? "Processing" : "Queued", tone: "gold", date: record.createdAt };
 }
+
+/** The delivery filter's choices. Each matches what `messageDeliverySummary` shows. */
+export const TIMELINE_DELIVERY_FILTERS = [
+  { value: "delivered", label: "Delivered" },
+  { value: "sent", label: "Sent" },
+  { value: "waiting", label: "Waiting to send" },
+  { value: "problem", label: "Not delivered" },
+  { value: "captured", label: "Captured locally" },
+] as const;
+
+export type TimelineDeliveryFilter = (typeof TIMELINE_DELIVERY_FILTERS)[number]["value"];
+
+/** What a timeline is narrowed to. Empty strings mean "any". There is no text search, so a withheld subject can't be probed. */
+export type TimelineFilters = { type: string; delivery: TimelineDeliveryFilter | ""; since: string; until: string };
+
+export const NO_TIMELINE_FILTERS: TimelineFilters = { type: "", delivery: "", since: "", until: "" };
+
+/** Query values as filters; anything that is not a known choice or a real date is ignored. */
+export function parseTimelineFilters(get: (name: keyof TimelineFilters) => string | null | undefined): TimelineFilters {
+  const type = get("type") ?? "";
+  const delivery = get("delivery") ?? "";
+  const date = (value: string | null | undefined) => (value && isCalendarDate(value) ? value : "");
+  return {
+    type: /^[A-Z0-9_]{1,80}$/.test(type) ? type : "",
+    delivery: TIMELINE_DELIVERY_FILTERS.find((choice) => choice.value === delivery)?.value ?? "",
+    since: date(get("since")),
+    until: date(get("until")),
+  };
+}
+
+/** The registration page's own address names for the history filters (rule B2), prefixed so they can't meet the list's. */
+export const REGISTRATION_FILTER_PARAMS = { type: "emailType", delivery: "emailDelivery", since: "emailSince", until: "emailUntil" } as const satisfies Record<keyof TimelineFilters, string>;
+
+/** Address updates that set (or, for empty values, remove) the registration history filters. */
+export function registrationFilterAddress(filters: TimelineFilters) {
+  return Object.fromEntries(Object.entries(REGISTRATION_FILTER_PARAMS).map(([name, param]) => [param, filters[name as keyof TimelineFilters]]));
+}
+
+/** The filters as a query string without the leading "?", empty ones left out. */
+export function timelineFilterQuery(filters: TimelineFilters) {
+  return new URLSearchParams(Object.entries(filters).filter(([, value]) => value !== "")).toString();
+}
+
+const PROBLEM_PROVIDER = ["BOUNCED", "FAILED", "COMPLAINED", "SUPPRESSED"] as const;
+const PROBLEM_STATUS = ["FAILED", "SUPPRESSED", "CANCELLED"] as const;
+
+/** The filters as conditions to add beside a query's own scope. Dates are whole days in `timeZone`. */
+export function timelineFilterWhere(filters: TimelineFilters, timeZone: string) {
+  const conditions: Record<string, unknown>[] = [];
+  if (filters.type) conditions.push({ templateKey: filters.type });
+  const from = filters.since ? zonedLocalToDate(`${filters.since}T00:00`, timeZone) : null;
+  const before = filters.until ? zonedLocalToDate(`${addDays(filters.until, 1)}T00:00`, timeZone) : null;
+  if (from) conditions.push({ createdAt: { gte: from } });
+  if (before) conditions.push({ createdAt: { lt: before } });
+  if (filters.delivery) {
+    // A provider answer of delivered or a problem outranks the queue status, as the label does.
+    const noProviderVerdict = { OR: [{ providerDeliveryStatus: null }, { providerDeliveryStatus: { in: ["ACCEPTED", "SENT"] } }] };
+    if (filters.delivery === "delivered") conditions.push({ providerDeliveryStatus: "DELIVERED" });
+    else if (filters.delivery === "problem") {
+      conditions.push({ OR: [{ providerDeliveryStatus: { in: [...PROBLEM_PROVIDER] } }, { AND: [noProviderVerdict, { status: { in: [...PROBLEM_STATUS] } }] }] });
+    } else {
+      const status = filters.delivery === "sent" ? ["SENT"] : filters.delivery === "captured" ? ["CAPTURED"] : ["PENDING", "PROCESSING"];
+      conditions.push(noProviderVerdict, { status: { in: status } });
+    }
+  }
+  return conditions;
+}
+
+/** The most rows one export holds. A longer history says so in the file. */
+export const TIMELINE_EXPORT_LIMIT = 2000;

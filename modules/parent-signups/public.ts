@@ -8,10 +8,12 @@ import { formatCents } from "@/modules/payments/format-cents";
 import { hashOpaqueToken } from "@/modules/access/tokens";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { sanitizeClubFormAnswers, validateClubFormAnswers } from "@/modules/club-forms/domain";
-import { clubLocationSelect, clubPhase, ClubRegistrationError, publishedClubForm, recordFromJson, requireClubEventForClub } from "@/modules/club-registrations/repository";
+import { clubLocationSelect, clubPhase, ClubRegistrationError, findClubEventForView, publishedClubForm, recordFromJson, requireClubEventForClub } from "@/modules/club-registrations/repository";
+import { clubMayUseEvent } from "@/modules/club-registrations/event-gate";
 import { openBirthDate, sealBirthDate } from "@/modules/club-rosters/birth-dates";
 import { birthDateProblem, calendarDateOf, anyClubClassLevelLabels, clubYearFor } from "@/modules/club-rosters/domain";
 import { getTeamSettings } from "@/modules/club-teams/settings-repository";
+import { EVENT_ARCHIVED_SELF_SERVICE_MESSAGE, isArchivedReadOnly } from "@/modules/events/archived-read-only";
 import { calendarDateInEventTimeZone, hasEventEnded } from "@/modules/events/lifecycle";
 import { hasAttendeeTypePrices, resolveFieldPrices, type RegistrationFormField } from "@/modules/forms/definition";
 import { getRegistrationHonorsCatalog } from "@/modules/honors/enrollment-repository";
@@ -45,13 +47,15 @@ const unavailable = () => new ParentSignupError("UNAVAILABLE", "This sign-up lin
 export type ParentClassOption = { id: string; label: string; sessionKey: string; full: boolean; rule: string };
 
 /** The event's side of a sign-up: its name, the questions a parent may answer and the classes on offer. */
-async function eventContext(organizationId: string, eventId: string, now: Date) {
+async function eventContext(organizationId: string, eventId: string, now: Date, options: { forView?: boolean } = {}) {
   let event;
   try {
     event = await requireClubEventForClub(organizationId, eventId);
   } catch (error) {
-    if (error instanceof ClubRegistrationError) throw unavailable();
-    throw error;
+    if (!(error instanceof ClubRegistrationError)) throw error;
+    // A parent's own private link stays readable after the event is archived (#159).
+    event = options.forView && (await clubMayUseEvent(organizationId, eventId)) ? await findClubEventForView(eventId) : null;
+    if (!event || !isArchivedReadOnly(event)) throw unavailable();
   }
   const organization = await getPrisma().organization.findUnique({ where: { id: organizationId }, select: { name: true, isActive: true, type: true } });
   if (!organization?.isActive || organization.type !== "CLUB") throw unavailable();
@@ -82,6 +86,7 @@ async function eventContext(organizationId: string, eventId: string, now: Date) 
     definition: form.definition,
     formVersionId: form.versionId,
     classes,
+    archived: isArchivedReadOnly(event),
     ended: hasEventEnded(event, now),
     closed: hasEventEnded(event, now) || clubPhase(event, locations, null, now) === "CLOSED",
   };
@@ -357,7 +362,7 @@ async function findSubmission(statusToken: string) {
 
 export async function resolveParentStatus(statusToken: string, now = new Date()) {
   const submission = await findSubmission(statusToken);
-  const context = await eventContext(submission.organizationId, submission.eventId, now);
+  const context = await eventContext(submission.organizationId, submission.eventId, now, { forView: true });
   const attendance: ChildAttendance = submission.rosterMemberId && await findPlacement(submission.organizationId, submission.eventId, submission.rosterMemberId)
     ? "GOING"
     : "NOT_ADDED";
@@ -365,7 +370,8 @@ export async function resolveParentStatus(statusToken: string, now = new Date())
     attendance,
     clubName: context.clubName,
     eventName: context.event.name,
-    editable: !context.ended,
+    editable: !context.ended && !context.archived,
+    archived: context.archived,
     status: submission.status,
     approvedBefore: submission.firstApprovedAt !== null,
     declineReason: submission.staffOverrideReason ? "" : submission.declineReason,
@@ -405,7 +411,8 @@ export async function editParentSignup(statusToken: string, raw: unknown, now = 
   const input = invited
     ? { ...invitationEditSchema.parse(raw), childFirstName: submission.childFirstName, childLastName: submission.childLastName, gender: submission.gender }
     : { ...parentEditSchema.parse(raw), relationship: submission.relationship };
-  const context = await eventContext(submission.organizationId, submission.eventId, now);
+  const context = await eventContext(submission.organizationId, submission.eventId, now, { forView: true });
+  if (context.archived) throw new ParentSignupError("NOT_POSSIBLE", EVENT_ARCHIVED_SELF_SERVICE_MESSAGE);
   if (context.ended) throw new ParentSignupError("NOT_POSSIBLE", "This event has ended, so the sign-up can no longer be changed.");
   if (input.revision !== submission.revision) throw new ParentSignupError("STALE", "This sign-up changed since you opened it. Reload the page.");
   // An invited parent changes a birth date only if they were the one asked for it.

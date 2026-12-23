@@ -90,6 +90,7 @@ describe("club form templates are off until a system administrator turns them on
     await syncClubFormTemplates(client as never);
     const created = mocks.templateUpsert.mock.calls.map(([call]) => call);
     expect(created.map((call) => call.create.key).sort()).toEqual([
+      "adventurer_membership_application",
       "can_collecting_report",
       "club_pathfinder_of_the_year",
       "club_tlt_application",
@@ -277,7 +278,7 @@ describe("club form templates are off until a system administrator turns them on
 
   it("offers a club only enabled templates, by name and description", async () => {
     mocks.templateFindMany.mockResolvedValue([]);
-    await listEnabledClubFormTemplates();
+    await listEnabledClubFormTemplates("PATHFINDER");
     expect(mocks.templateFindMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { enabled: true },
       select: { key: true, name: true, description: true, fillMode: true },
@@ -286,7 +287,7 @@ describe("club form templates are off until a system administrator turns them on
 
   it("treats a disabled template as not found", async () => {
     mocks.templateFindFirst.mockResolvedValue(null);
-    await expect(getEnabledClubFormTemplate("off_premises_permission_slip")).rejects.toMatchObject({ code: "TEMPLATE_NOT_FOUND" });
+    await expect(getEnabledClubFormTemplate("off_premises_permission_slip", "PATHFINDER")).rejects.toMatchObject({ code: "TEMPLATE_NOT_FOUND" });
     expect(mocks.templateFindFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { key: "off_premises_permission_slip", enabled: true } }));
   });
 

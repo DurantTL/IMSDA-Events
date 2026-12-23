@@ -13,8 +13,9 @@ import { sortOrderText } from "@/lib/list-sort";
 import { BackgroundCheckBadge } from "@/components/background-check-flags";
 import { suppressionExplanation, suppressionLabel } from "@/modules/communications/suppression-labels";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { SearchResultStatus, useClientSearch } from "@/components/search-as-you-type";
+import { SearchResultStatus, useClientSearch, writeAddressParams } from "@/components/search-as-you-type";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { NO_TIMELINE_FILTERS, REGISTRATION_FILTER_PARAMS, registrationFilterAddress } from "@/modules/communications/timeline-domain";
 import { closeRegistrationUrlAction, followRegistrationParam, withoutRegistrationParam, type ParamOpened } from "@/lib/registration-param";
 import {
   ArrowLeft,
@@ -463,7 +464,9 @@ export function PeopleWorkspace({
     // Cleared first, so the parameter disappearing below is not mistaken for a back press.
     openedFromParamRef.current = null;
     resetModalState();
-    if (urlAction === "back") {
+    // History filters add their own entries (and the registration) to the address, so "back" would not close it.
+    const filtered = Object.values(REGISTRATION_FILTER_PARAMS).some((name) => new URLSearchParams(window.location.search).has(name));
+    if (urlAction === "back" && !filtered) {
       router.back();
       // If a click on the same result raced the back navigation, the URL can still carry the
       // parameter with the detail closed, and a further click would change nothing. Settle it.
@@ -472,10 +475,13 @@ export function PeopleWorkspace({
         const remaining = withoutRegistrationParam(window.location.search);
         router.replace(remaining ? `${pathname}?${remaining}` : pathname, { scroll: false });
       }, 600);
-    } else if (urlAction === "replace") {
+    } else if (urlAction !== "none") {
       // Keep every other parameter, the active answer filter included.
       const remaining = withoutRegistrationParam(searchParams.toString());
       router.replace(remaining ? `${pathname}?${remaining}` : pathname, { scroll: false });
+    } else {
+      // Opened by a click: only the history filters can have put the registration in the address.
+      writeAddressParams({ registration: null, ...registrationFilterAddress(NO_TIMELINE_FILTERS) }, "replace");
     }
   }
 

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { EVENT_ARCHIVED_SELF_SERVICE_MESSAGE, isArchivedReadOnly } from "@/modules/events/archived-read-only";
 import { offeringHonorsSelect, summarizeOfferingHonors } from "@/modules/honors/offering-honors";
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
@@ -14,6 +15,7 @@ import {
   locationSeatCounts,
   publishedClubForm,
   recordFromJson,
+  findClubEventForView,
   requireClubEvent,
   type ClubEvent,
 } from "@/modules/club-registrations/repository";
@@ -332,8 +334,10 @@ export async function getGroupRegistrationWorkspace(token: string, now = new Dat
   const loaded = await loadGroupByToken(token, now);
   if (!loaded) return null;
   const { registration } = loaded;
-  const event = await requireClubEvent(registration.eventId).catch(() => null);
+  const event = await findClubEventForView(registration.eventId).catch(() => null);
   if (!event) return null;
+  // An archived event (#159): the group is shown and nothing can be edited.
+  const archived = isArchivedReadOnly(event);
   const form = await publishedClubForm(event.id);
   const locations = await getPrisma().eventLocation.findMany({
     where: { eventId: event.id, isActive: true },
@@ -353,7 +357,7 @@ export async function getGroupRegistrationWorkspace(token: string, now = new Dat
     throw error;
   });
   const definition = form ? groupFormDefinition(form.definition) : null;
-  const experience = form && definition && groupFormProblem(definition) === null
+  const experience = !archived && form && definition && groupFormProblem(definition) === null
     ? await getPublicRegistrationExperience(event.slug, form.slug)
     : null;
   return {
@@ -364,7 +368,7 @@ export async function getGroupRegistrationWorkspace(token: string, now = new Dat
       eventDate: calendarDateInEventTimeZone(event.startsAt, event.timezone),
       ended: hasLocationEnded(event, registeredLocation, now),
       registrationClosesOn: quotedClosingDate(event, registeredLocation),
-      edit: clubEditWindow(event, registeredLocation, now),
+      edit: archived ? { open: false as const, message: EVENT_ARCHIVED_SELF_SERVICE_MESSAGE } : clubEditWindow(event, registeredLocation, now),
     },
     registration: {
       confirmationCode: registration.confirmationCode,
@@ -396,7 +400,7 @@ export async function getGroupRegistrationWorkspace(token: string, now = new Dat
     // Names are the contact's to correct; nothing on a group person is locked (#650).
     lockedAttendeeFieldKeys: [] as string[],
     attendeeAgeKey: definition ? attendeeAgeKey(definition) : null,
-    classes,
+    classes: classes && archived ? { ...classes, open: false } : classes,
   };
 }
 

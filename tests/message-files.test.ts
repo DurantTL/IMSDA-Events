@@ -84,6 +84,7 @@ function fakeClient(options: { eventExists?: boolean; existingFiles?: number; us
       deleteMany: vi.fn(async () => ({ count: 1 })),
     },
     auditLog: { create: vi.fn<(args: unknown) => Promise<object>>(async () => ({})) },
+    formUpload: { findFirst: vi.fn<() => Promise<{ id: string } | null>>(async () => null) },
   };
   return { client, rows, reservations };
 }
@@ -125,7 +126,7 @@ describe("createMessageFile (#824)", () => {
     expect(String(rows[0].storageKey)).not.toContain("Agenda");
     const audit = client.auditLog.create.mock.calls[0][0] as unknown as { data: { action: string; metadata: unknown; summary: string } };
     expect(audit.data.action).toBe("MESSAGE_FILE_UPLOADED");
-    expect(audit.data.metadata).toEqual({ files: [{ filename: "Friday Agenda.pdf", sizeBytes: PDF.byteLength }] });
+    expect(audit.data.metadata).toEqual({ files: [{ filename: "Friday Agenda.pdf", sizeBytes: PDF.byteLength, versionNumber: 1, linkExpiryDays: null }] });
     expect(JSON.stringify(audit.data)).not.toContain(createHash("sha256").update(PDF).digest("hex"));
     expect(JSON.stringify(audit.data)).not.toContain(String(rows[0].storageKey));
   });

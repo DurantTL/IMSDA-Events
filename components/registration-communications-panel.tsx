@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { writeAddressParams } from "@/components/search-as-you-type";
 import { Mail, Send } from "lucide-react";
-import { messageDeliverySummary } from "@/modules/communications/timeline-domain";
+import { messageDeliverySummary, NO_TIMELINE_FILTERS, parseTimelineFilters, REGISTRATION_FILTER_PARAMS, registrationFilterAddress, timelineFilterQuery, type TimelineFilters } from "@/modules/communications/timeline-domain";
+import { CommunicationFilterFields } from "@/components/communication-filter-fields";
+import { ExportLink } from "@/components/export-link";
 import type { RegistrationTimeline, RegistrationTimelineRow } from "@/modules/communications/timeline-repository";
 import { dateTimeInZone as dateTime } from "@/lib/format-date-time";
 import styles from "@/components/registration-communications-panel.module.css";
@@ -45,18 +49,31 @@ export function RegistrationCommunicationsPanel({
   resendingMessageId: string | null;
   onResend: (message: RegistrationTimelineRow) => void;
 }) {
-  const [state, setState] = useState<{ status: "loading" } | { status: "error" } | { status: "ready"; data: RegistrationTimeline }>({ status: "loading" });
+  const [state, setState] = useState<{ status: "loading" } | { status: "error" } | { status: "ready"; data: RegistrationTimeline & { canExport?: boolean } }>({ status: "loading" });
+  // The filters live in the web address (rule B2), so Back and a shared link keep them.
+  const searchParams = useSearchParams();
+  const filters = parseTimelineFilters((name) => searchParams.get(REGISTRATION_FILTER_PARAMS[name]));
+  const setFilters = (next: TimelineFilters) => writeAddressParams({ event: eventId, registration: registrationId, ...registrationFilterAddress(next) }, "push");
+  const toolsRef = useRef<HTMLDivElement>(null);
+  // The type list comes from the whole history, so it is kept while a filtered answer is on its way.
+  const [types, setTypes] = useState<RegistrationTimeline["types"]>([]);
+  const query = timelineFilterQuery(filters);
+  const base = `/api/events/${encodeURIComponent(eventId)}/registrations/${encodeURIComponent(registrationId)}/communications`;
   useEffect(() => {
     let live = true;
-    fetch(`/api/events/${encodeURIComponent(eventId)}/registrations/${encodeURIComponent(registrationId)}/communications`, { cache: "no-store" })
+    fetch(`${base}${query ? `?${query}` : ""}`, { cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error("not ok");
-        return await response.json() as RegistrationTimeline;
+        return await response.json() as RegistrationTimeline & { canExport?: boolean };
       })
-      .then((data) => { if (live) setState({ status: "ready", data }); })
+      .then((data) => {
+        if (!live) return;
+        setTypes(data.types ?? []);
+        setState({ status: "ready", data });
+      })
       .catch(() => { if (live) setState({ status: "error" }); });
     return () => { live = false; };
-  }, [eventId, registrationId, refreshKey]);
+  }, [base, query, refreshKey]);
 
   const rows = state.status === "ready" ? state.data.rows : [];
   return (
@@ -66,6 +83,20 @@ export function RegistrationCommunicationsPanel({
         <div><p className="eyebrow">Communication</p><h3 id="registration-email-history">Email history</h3></div>
         <strong>{state.status === "ready" ? rows.length : ""}</strong>
       </header>
+      {(types.length > 0 || query !== "") && (
+        <div className={styles.tools} ref={toolsRef}>
+          <CommunicationFilterFields types={types} values={filters} onChange={setFilters} />
+          <div className={styles.actions}>
+            {query !== "" && <button className="text-button" type="button" onClick={() => {
+              // This button goes away, so focus moves to the first filter.
+              toolsRef.current?.querySelector("select")?.focus();
+              setFilters(NO_TIMELINE_FILTERS);
+            }}>Clear filters</button>}
+            {state.status === "ready" && state.data.canExport && <ExportLink className={styles.link} href={`${base}/export${query ? `?${query}` : ""}`} />}
+          </div>
+          <p className="sr-only" role="status">{state.status === "ready" ? `${rows.length} ${rows.length === 1 ? "message" : "messages"} shown` : ""}</p>
+        </div>
+      )}
       <div className="registration-related-list">
         {state.status === "loading" && <p className="quiet-copy" role="status">Loading email history…</p>}
         {state.status === "error" && <p className="quiet-copy" role="status">The email history could not be loaded.</p>}
@@ -91,6 +122,16 @@ export function RegistrationCommunicationsPanel({
                   <div><dt>Sent as</dt><dd>{message.senderName}</dd></div>
                   <div><dt>Replies go to</dt><dd>{message.replyTo ?? "Not set"}</dd></div>
                   {message.batch && <div><dt>Scheduled email</dt><dd>{message.batch.name}</dd></div>}
+                  {message.documents?.length > 0 && (
+                    <div>
+                      <dt>Documents</dt>
+                      <dd>{message.documents.map((item) => (
+                        <span className={styles.document} key={`${item.filename}-${item.versionNumber}`}>
+                          {item.filename}, version {item.versionNumber}, {item.sentAs}{item.linkExpiresAt ? ` until ${dateTime(item.linkExpiresAt, timeZone)}` : ""}
+                        </span>
+                      ))}</dd>
+                    </div>
+                  )}
                   <div><dt>Delivery</dt><dd>{delivery.label}, {message.attemptCount} {message.attemptCount === 1 ? "attempt" : "attempts"}</dd></div>
                   <div><dt>Created</dt><dd>{dateTime(message.createdAt, timeZone)}</dd></div>
                   {message.sentAt && <div><dt>Sent</dt><dd>{dateTime(message.sentAt, timeZone)}</dd></div>}
@@ -122,7 +163,7 @@ export function RegistrationCommunicationsPanel({
             </details>
           );
         })}
-        {state.status === "ready" && rows.length === 0 && <p className="quiet-copy">No emails are linked to this registration yet.</p>}
+        {state.status === "ready" && rows.length === 0 && <p className="quiet-copy">{query === "" ? "No emails are linked to this registration yet." : "No emails match these filters."}</p>}
         {state.status === "ready" && state.data.hasMore && <p className="quiet-copy">Only the newest {state.data.limit} messages are listed here. Older ones are not shown.</p>}
       </div>
     </section>

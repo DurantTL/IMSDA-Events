@@ -7,7 +7,8 @@ export type EventPhotoRequestErrorCode =
   | "CHILDREN_NOT_CONFIRMED"
   | "PERMISSIONS_CHANGED"
   | "NOT_ALLOWED_NOW"
-  | "WORDING_CHANGED";
+  | "WORDING_CHANGED"
+  | "EVENT_ARCHIVED";
 
 const statuses: Record<EventPhotoRequestErrorCode, number> = {
   NOT_FOUND: 404,
@@ -19,6 +20,7 @@ const statuses: Record<EventPhotoRequestErrorCode, number> = {
   PERMISSIONS_CHANGED: 409,
   NOT_ALLOWED_NOW: 403,
   WORDING_CHANGED: 409,
+  EVENT_ARCHIVED: 409,
 };
 
 export class EventPhotoRequestError extends Error {

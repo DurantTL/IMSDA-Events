@@ -9,7 +9,7 @@ import { REPORT_DUE_DAY, formatDueDate, monthNotDueForClub, reportDueDate, repor
  * tests pin are the very same functions.
  *
  * Caleb decided on November 11, 2026 that this one reminder is sent automatically (no staff Send), on the 11th of each
- * month, to the director and deputy of each active club whose previous month's record is not submitted. The owner later
+ * month, to the director and deputy of each active Pathfinder club (not Adventurer clubs) whose previous month's record is not submitted. The owner later
  * added a friendly reminder to the same people on the 7th, before the due date. Each email names
  * the club and the month and links to the club's Monthly Record page. It never carries a child's or a Pathfinder's name.
  */
@@ -154,9 +154,9 @@ export function reminderEmail(input: { kind: ReminderKind; directorName: string;
 export type ReminderSummaryCounts = {
   /** Clubs a reminder went out for, for this month. */
   reminded: number;
-  /** Active clubs whose record for the month is submitted. */
+  /** Active Pathfinder clubs whose record for the month is submitted. */
   submitted: number;
-  /** Every active club. */
+  /** Every active Pathfinder club. */
   total: number;
 };
 
@@ -171,6 +171,8 @@ export function summaryEmail(input: { reportMonth: string; counts: ReminderSumma
       `Clubs reminded: ${reminded}`,
       `Clubs submitted: ${submitted}`,
       `Total clubs: ${total}`,
+      "",
+      "Pathfinder clubs only. Adventurer clubs are not reminded or counted.",
     ].join("\n"),
   };
 }
@@ -217,10 +219,10 @@ export function turnOnNote(today: string) {
   const window = reminderWindow(today);
   if (window) {
     const due = formatDueDate(reportDueDate(window.reportMonth));
-    return `If you turn reminders on now, clubs that have not submitted the ${reportMonthLabel(window.reportMonth)} record (due ${due}) and haven't been reminded yet are emailed ${window.kind === "EARLY" ? "a friendly reminder " : ""}on the next scheduled run.`;
+    return `If you turn reminders on now, Pathfinder clubs that have not submitted the ${reportMonthLabel(window.reportMonth)} record (due ${due}) and haven't been reminded yet are emailed ${window.kind === "EARLY" ? "a friendly reminder " : ""}on the next scheduled run.`;
   }
   const month = /^\d{4}-\d{2}-\d{2}$/.test(today) ? previousMonth(today.slice(0, 7)) : null;
   return month
-    ? `Nothing is sent until the ${MONTHLY_RECORD_EARLY_REMINDER_DAY_TEXT}. Then clubs that have not submitted the ${reportMonthLabel(month)} record (due ${formatDueDate(reportDueDate(month))}) are emailed a friendly reminder on the next scheduled run.`
+    ? `Nothing is sent until the ${MONTHLY_RECORD_EARLY_REMINDER_DAY_TEXT}. Then Pathfinder clubs that have not submitted the ${reportMonthLabel(month)} record (due ${formatDueDate(reportDueDate(month))}) are emailed a friendly reminder on the next scheduled run.`
     : "";
 }

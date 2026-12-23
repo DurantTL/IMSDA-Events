@@ -3,7 +3,7 @@ import { AccessDeniedError, requirePermission } from "@/modules/access/authoriza
 import { getCurrentSession } from "@/modules/access/current-session";
 import { readFormDataWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
-import { MAX_MESSAGE_FILE_BYTES } from "@/modules/communications/message-file-rules";
+import { DOCUMENT_LINK_EXPIRY_DAYS, MAX_MESSAGE_FILE_BYTES } from "@/modules/communications/message-file-rules";
 import { createMessageFile, listInlineImages, MessageFileError } from "@/modules/communications/message-files";
 import { findActiveMembership } from "@/modules/events/repository";
 import { logError } from "@/lib/logger";
@@ -15,6 +15,8 @@ type RouteContext = { params: Promise<{ eventId: string }> };
 const MAX_MESSAGE_UPLOAD_REQUEST_BYTES = MAX_MESSAGE_FILE_BYTES + 512 * 1024;
 
 const purposeSchema =z.enum(["attachment", "inline-image"]);
+/** Blank: attach the file. Otherwise the days a private link to it lasts (#178). */
+const linkExpirySchema = z.enum(["", ...DOCUMENT_LINK_EXPIRY_DAYS.map(String)]);
 
 function apiError(error: unknown, operation: string) {
   if (error instanceof MessageFileError) {
@@ -89,7 +91,16 @@ async function postHandler(request: Request, context: RouteContext) {
         { status: 400 },
       );
     }
-    const record = await createMessageFile(eventId, file, access.user.id, purpose.data);
+    const linkExpiry = linkExpirySchema.safeParse(formData.get("linkExpiryDays") ?? "");
+    if (!linkExpiry.success) {
+      return Response.json(
+        { error: "INVALID_LINK_EXPIRY", message: "Choose how long the private link lasts." },
+        { status: 400 },
+      );
+    }
+    const record = await createMessageFile(eventId, file, access.user.id, purpose.data, undefined, {
+      linkExpiryDays: linkExpiry.data ? Number(linkExpiry.data) : null,
+    });
     return Response.json({ file: record }, { status: 201 });
   } catch (error) {
     return apiError(error, "Uploading the message file");

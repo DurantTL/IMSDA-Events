@@ -8,6 +8,7 @@ import { ClubFormAlertRecipients } from "@/components/club-form-alert-recipients
 import { ClubFormDraftDiscard } from "@/components/club-form-draft-discard";
 import { hasClubsAdministration } from "@/modules/access/admin-roles";
 import { getCurrentSession } from "@/modules/access/current-session";
+import { ADVENTURER_ONLY_NOTE, clubFormOnlyClubKind } from "@/modules/club-forms/definitions";
 import { getClubFormBuilderView } from "@/modules/club-forms/builder";
 import { STALE_DRAFT_MESSAGE } from "@/modules/club-forms/builder-messages";
 import { ClubFormError } from "@/modules/club-forms/errors";
@@ -68,6 +69,7 @@ export default async function ClubFormBuilderPage({ params, searchParams }: { pa
         </ul>
         <p className="quiet-copy">Who fills it in and whether it is required are set on the <Link href="/admin/club-forms">Club forms list</Link>.</p>
       </section>
+      {clubFormOnlyClubKind(view.key) === "ADVENTURER" && <p className="field-help">{ADVENTURER_ONLY_NOTE}</p>}
       {view.customized && <p className="field-help">Edited in the app; code updates no longer apply to this form.</p>}
       {view.draftStale && (
         <ClubFormDraftDiscard

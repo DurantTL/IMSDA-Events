@@ -4,6 +4,7 @@ import { z } from "zod";
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
+import { EVENT_ARCHIVED_CODE, EVENT_ARCHIVED_STATION_MESSAGE } from "@/modules/events/archived-read-only";
 import { EventClosedError } from "@/modules/events/money-lock";
 import { PaymentOperationError } from "@/modules/payments/repository";
 import { SquareMatchOperationError } from "@/modules/payments/square-match-repository";
@@ -147,6 +148,8 @@ type StationPostOptions<T> = {
   rateLimit?: (station: ResolvedStation) => Promise<RateLimitOutcome>;
   /** False for a background poll: it must not bump the station's last-seen time. */
   touch?: boolean;
+  /** True only for a POST that saves nothing about the event (a lookup, a poll, stopping the device). Every other one is refused once the event is archived (#159). */
+  allowedWhenArchived?: boolean;
 };
 
 /**
@@ -175,6 +178,9 @@ export function stationPostHandler<T = undefined>(
           error: "PERMISSION_DENIED",
           message: "This station cannot check people in or undo a check-in. Use the check-in desk.",
         }, { status: 403 });
+      }
+      if (station.eventReadOnly && !options.allowedWhenArchived) {
+        return stationJson({ error: EVENT_ARCHIVED_CODE, message: EVENT_ARCHIVED_STATION_MESSAGE }, { status: 409 });
       }
       let rateOutcome: RateLimitOutcome | null = null;
       if (options.rateLimit) {
