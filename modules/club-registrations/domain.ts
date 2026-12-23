@@ -262,6 +262,8 @@ export function withClubMemberLabels<T extends RegistrationFormDefinition>(defin
       ...section,
       fields: section.fields.map((field) => {
         if (field.key !== "attendee_type") return field;
+        // A form that already asks "Adventurer" keeps its own wording: relabelling would show two identical choices.
+        if (field.options.some((option) => option.trim().toLowerCase() === "adventurer")) return field;
         const relabelled = Object.fromEntries(
           field.options
             .filter((option) => option.trim().toLowerCase() === "pathfinder")

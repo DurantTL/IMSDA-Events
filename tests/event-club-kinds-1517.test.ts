@@ -137,6 +137,8 @@ describe("member wording", () => {
     const relabelled = withClubMemberLabels(definition, "ADVENTURER") as any;
     expect(relabelled.sections[0].fields[0]).toEqual({ key: "attendee_type", options: ["Pathfinder", "Adult"], optionLabels: { Pathfinder: "Adventurer" } });
     expect(relabelled.sections[0].fields[1]).toEqual({ key: "other", options: ["Pathfinder"] });
+    const both = { sections: [{ fields: [{ key: "attendee_type", options: ["Pathfinder", " adventurer "] }] }] } as never;
+    expect(withClubMemberLabels(both, "ADVENTURER")).toEqual(both);
   });
 });
 

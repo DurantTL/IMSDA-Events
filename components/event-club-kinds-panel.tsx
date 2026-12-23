@@ -53,7 +53,7 @@ export function EventClubKindsPanel({ eventId, initialClubKinds }: { eventId: st
         <div>
           <p className="eyebrow">Club registration</p>
           <h3 id="club-kinds-heading"><UsersRound aria-hidden="true" size={18} /> Which clubs can register</h3>
-          <p>Clubs of the other kind are not offered this event. A club that already registered can still view and change its registration.</p>
+          <p>Clubs of the other kind are not offered this event. A club that already registered can still view and change its registration. The public group form is not limited by this setting.</p>
         </div>
       </div>
       {error && <div className="inline-notice error" role="alert">{error}</div>}
