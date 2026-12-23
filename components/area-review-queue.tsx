@@ -8,16 +8,18 @@ import { cardCell } from "@/components/table-card-labels";
 import styles from "@/components/area-review-queue.module.css";
 import { sortOrderText, type ServerSort } from "@/lib/list-sort";
 import type { PageSlice } from "@/lib/pagination";
+import type { AdventurerQueueSortColumn, AdventurerReviewQueueRow } from "@/modules/adventurer-reports/area-review";
 import { reportMonthLabel } from "@/modules/club-reports/domain";
 import { reviewQueueCountText, type ReviewQueueRow, type ReviewQueueSortColumn } from "@/modules/club-reports/area-review-queue-domain";
 
 /** A link with the count, for Overview and Monthly Records. Drawn only while there is something to review. */
-export function ReviewQueueCountLink({ count }: { count: number }) {
-  if (count <= 0) return null;
+export function ReviewQueueCountLink({ count, adventurerCount = 0 }: { count: number; adventurerCount?: number }) {
+  if (count <= 0 && adventurerCount <= 0) return null;
   return (
     <p className={styles.toReview}>
       <ClipboardCheck aria-hidden="true" size={14} />
-      <span>{reviewQueueCountText(count)}.</span>
+      {count > 0 && <span>{reviewQueueCountText(count)}.</span>}
+      {adventurerCount > 0 && <span>{adventurerCount} Adventurer {adventurerCount === 1 ? "report" : "reports"} waiting for review.</span>}
       <Link className="text-button" href="/account/area-clubs/reports/to-review">Open the to-review list</Link>
     </p>
   );
@@ -62,6 +64,49 @@ export function ReviewQueueTable({ slice, sorting, pageHref, readOnly = false }:
       </table>
       <ListPager hrefFor={pageHref} label="Records shown" noun="records" nounOne="record" slice={slice} />
     </div>
+  );
+}
+
+/** Submitted Adventurer reports with no decision yet. Each row opens the record page, where the decision is made. */
+export function AdventurerReviewQueue({ slice, sorting, pageHref, readOnly = false }: { slice: PageSlice<AdventurerReviewQueueRow>; sorting: ServerSort<AdventurerQueueSortColumn>; pageHref: (page: number) => string; readOnly?: boolean }) {
+  return (
+    <section aria-labelledby="adventurer-review-heading" className="page-stack">
+      <h2 id="adventurer-review-heading">Adventurer reports</h2>
+      {slice.total === 0 ? (
+        <EmptyState icon={<ClipboardCheck aria-hidden="true" size={20} />} title="No Adventurer reports are waiting">
+          Every submitted Adventurer report of your clubs has a decision, or none has been submitted yet.{" "}
+          <Link className="text-button" href="/account/area-clubs/reports">Open Monthly Records</Link>
+        </EmptyState>
+      ) : (
+        <div className="report-table-wrap">
+          {sorting.order.key && <SortOrderNote>{sortOrderText(SORT_LABELS[sorting.order.key].label, sorting.order.dir, SORT_LABELS[sorting.order.key].kind)}</SortOrderNote>}
+          <table className="report-table table-cards" role="table">
+            <caption className="sr-only">Submitted Adventurer reports waiting for a decision</caption>
+            <thead role="rowgroup">
+              <tr role="row">
+                <ColumnHeader column="club" label="Club" sorting={sorting} />
+                <ColumnHeader column="month" label="Month" sorting={sorting} />
+                <th role="columnheader" scope="col"><span className="sr-only">Open</span></th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              {slice.items.map((row) => (
+                <tr key={`${row.organizationId}-${row.reportMonth}`} role="row">
+                  <th role="rowheader" scope="row"><span translate="no">{row.clubName}</span></th>
+                  <td {...cardCell("Month")}>{reportMonthLabel(row.reportMonth)}</td>
+                  <td {...cardCell(null)}>
+                    <Link className="text-button" href={`/account/area/${encodeURIComponent(row.organizationId)}/reports/${row.reportMonth}`}>
+                      {readOnly ? "View report" : "Review report"}<span className="sr-only">: {row.clubName}, {reportMonthLabel(row.reportMonth)}</span>
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <ListPager hrefFor={pageHref} label="Adventurer reports shown" noun="reports" nounOne="report" slice={slice} />
+        </div>
+      )}
+    </section>
   );
 }
 

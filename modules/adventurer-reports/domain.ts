@@ -7,9 +7,9 @@ import { clubYearMonths, formatDueDate, monthNotDueForClub } from "@/modules/clu
  * submitted) keeps the Pathfinder one. The due day only labels a report Due or Late; it never locks anything.
  */
 
-export type AdventurerReportSetting = { enabled: boolean; startMonth: string | null; dueDay: number | null };
+export type AdventurerReportSetting = { enabled: boolean; startMonth: string | null; dueDay: number | null; areaReview: boolean };
 
-export const ADVENTURER_REPORTS_OFF: AdventurerReportSetting = { enabled: false, startMonth: null, dueDay: null };
+export const ADVENTURER_REPORTS_OFF: AdventurerReportSetting = { enabled: false, startMonth: null, dueDay: null, areaReview: false };
 
 export type MonthlyReportKind = "ADVENTURER" | "PATHFINDER";
 
@@ -89,4 +89,22 @@ export function adventurerMonths(input: {
   const filed = new Set(input.coverage.reports.map((report) => report.reportMonth));
   return clubYearMonths(input.clubYear).filter((month) =>
     month >= replacedFrom && month <= current && !input.recordMonths.has(month) && !monthNotDueForClub(month, input.joinedOn, filed.has(month)));
+}
+
+/** Area Coordinators review reports only while the report itself is on and the review switch is on too. */
+export function adventurerReviewOn(setting: AdventurerReportSetting) {
+  return setting.enabled && setting.areaReview;
+}
+
+export type AdventurerReviewOutcome = "OK" | "RETURNED";
+
+export const ADVENTURER_REVIEW_NOTE_MAX_LENGTH = 500;
+
+/** The checked decision on a whole report. A note goes only with a return, where it is required; OK has none. */
+export function checkReportDecision(input: { outcome: string; note?: string | null }): { ok: true; outcome: AdventurerReviewOutcome; note: string } | { ok: false; message: string } {
+  if (input.outcome !== "OK" && input.outcome !== "RETURNED") return { ok: false, message: "Choose OK or Return." };
+  const note = input.outcome === "RETURNED" ? (input.note ?? "").trim() : "";
+  if (note.length > ADVENTURER_REVIEW_NOTE_MAX_LENGTH) return { ok: false, message: `Keep the note to ${ADVENTURER_REVIEW_NOTE_MAX_LENGTH} characters or fewer.` };
+  if (input.outcome === "RETURNED" && note.length === 0) return { ok: false, message: "Add a note telling the club what to change." };
+  return { ok: true, outcome: input.outcome, note };
 }

@@ -2,7 +2,7 @@ import "server-only";
 
 import { eventOffersClubKind } from "@/modules/organizations/club-kind";
 import { getPrisma } from "@/lib/prisma";
-import { loadReplacedFrom } from "@/modules/adventurer-reports/coverage";
+import { loadReplacedFrom, loadSubmittedAdventurerMonths } from "@/modules/adventurer-reports/coverage";
 import { clubsComplianceReminderCounts } from "@/modules/background-checks/repository";
 import {
   registrationStatusFor,
@@ -73,6 +73,7 @@ export async function getAreaClubsSummary(
   const roster = new Map(rosterGroups.map((group) => [group.organizationId, group._count._all]));
   const adults = new Map(adultGroups.map((group) => [group.organizationId, group._count._all]));
   const replacedFrom = await loadReplacedFrom(clubs);
+  const adventurerSubmitted = await loadSubmittedAdventurerMonths(replacedFrom, clubYear);
   return clubs.map((club) =>
     summarizeClub({
       id: club.id,
@@ -88,6 +89,7 @@ export async function getAreaClubsSummary(
       registrationOnTime: onTime.get(club.id) ?? false,
       joinedOn: clubJoinedOn(club),
       replacedFrom: replacedFrom.get(club.id) ?? null,
+      adventurerSubmitted: adventurerSubmitted.get(club.id),
       backgroundChecks: checks.get(club.id) ?? { missing: 0, notInCompliance: 0, expiringSoon: 0 },
       reports: reports.filter((report) => report.organizationId === club.id),
       attendancePoints: eventPoints.get(club.id),

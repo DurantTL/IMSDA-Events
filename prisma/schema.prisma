@@ -1375,6 +1375,7 @@ model AttendeeAccount {
   profileChanges AttendeeProfileChange[] @relation("AttendeeProfileChangeAccount")
   profileChangesMade AttendeeProfileChange[] @relation("AttendeeProfileChangeActorAccount")
   monthlyRecordItemReviews ClubMonthlyReportItemReview[]
+  adventurerReportReviews AdventurerMonthlyReport[]
   leaderDirectoryPreference LeaderDirectoryPreference?
   teamPermissionDecisions ClubTeamMemberPermission[] @relation("ClubTeamPermissionDecidedByAccount")
   baptismFollowUpsMarked BaptismFollowUp[] @relation("BaptismFollowUpFollowedUpByAccount")
@@ -4264,6 +4265,8 @@ model AdventurerMonthlyReportSetting {
   startMonth      String?
   /// Day (1-28) of the following month a report is due; null means no due date. Only labels Due or Late.
   dueDay          Int?
+  /// Area Coordinators review submitted reports; off by default.
+  areaReview      Boolean  @default(false)
   updatedByUserId String?
   updatedAt       DateTime @updatedAt
 }
@@ -4286,8 +4289,15 @@ model AdventurerMonthlyReport {
   updatedByUserId      String?
   createdAt            DateTime         @default(now())
   updatedAt            DateTime         @updatedAt
+  /// An Area Coordinator's one decision on the whole report; cleared by any later save of the submitted report.
+  reviewOutcome        MonthlyRecordItemOutcome?
+  /// Required (1 to 500 characters) for RETURNED, optional for OK.
+  reviewNote           String?
+  reviewedAt           DateTime?
+  reviewedByAccountId  String?
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reviewedByAccount AttendeeAccount? @relation(fields: [reviewedByAccountId], references: [id], onDelete: SetNull)
 
   @@unique([organizationId, reportMonth])
   @@index([status, reportMonth])

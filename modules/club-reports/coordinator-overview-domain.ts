@@ -41,7 +41,8 @@ export function overviewMonth(clubYear: string, now: Date): string {
   return previous < months[0]! ? months[0]! : months[months.length - 1]!;
 }
 
-export type ClubRecordStatus = { state: RecordState; label: string; detail: string | null };
+/** `viewable`: an Adventurer month whose own report is submitted. */
+export type ClubRecordStatus = { state: RecordState; label: string; detail: string | null; viewable?: boolean };
 
 /**
  * A club's record for one month, in plain words. Submitted (including late) is a
@@ -53,7 +54,7 @@ export function clubRecordStatus(club: AreaClubSummary, month: string, now: Date
   const cell = club.months.find((entry) => entry.month === month);
   if (cell?.status === "SUBMITTED") return { state: "SUBMITTED", label: "Submitted", detail: null };
   if (cell?.status === "LATE") return { state: "SUBMITTED", label: "Submitted", detail: "late" };
-  if (cell?.status === "ADVENTURER") return { state: "ADVENTURER", label: "Adventurer report", detail: null };
+  if (cell?.status === "ADVENTURER") return { state: "ADVENTURER", label: "Adventurer report", detail: null, ...(cell.submitted ? { viewable: true } : {}) };
   // A month still under way (or not begun) is not a follow-up item, whatever the club has started.
   if (!monthHasEnded(month, now) || cell?.status === "FUTURE") return { state: "NOT_DUE", label: "Not due yet", detail: null };
   if (cell?.status === "DRAFT") return { state: "NOT_SUBMITTED", label: "Not submitted", detail: "draft saved" };

@@ -143,7 +143,9 @@ export function CoordinatorMonthTable({ clubs, clubYear, month, query, now, show
                 <td {...cardCell(`${shortMonth(month)} record`)} className={styles.status}>
                   <span className={styles.state} data-state={row.status.state}>
                     <span aria-hidden="true" className={styles.icon}>{words.icon}</span>
-                    {words.word}
+                    {row.status.viewable
+                      ? <Link className={styles.open} href={areaRecordHref(row.id, month)}>{words.word}<span className="sr-only">: {row.name}, {monthLabel}. Opens the report.</span></Link>
+                      : words.word}
                     {row.status.detail && <small> ({row.status.detail})</small>}
                   </span>
                 </td>

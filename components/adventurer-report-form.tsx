@@ -8,6 +8,7 @@ import { FormErrorSummary, summaryMessage, useFormErrorSummary, type ErrorSummar
 import { ClubFormSectionTitle } from "@/components/club-form-section-title";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import styles from "@/components/adventurer-report.module.css";
 import { fieldDisplayLabel, fieldRuns, isFieldRequired, isFieldVisible, typedAnswerProblem, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
 
 /** The Adventurer director's monthly report: a draft or a submission; the server checks everything again. */
@@ -15,11 +16,11 @@ export function AdventurerReportForm({ definition, endpoint, monthLabel, initial
   definition: RegistrationFormDefinition;
   endpoint: string;
   monthLabel: string;
-  initial: { status: "DRAFT" | "SUBMITTED"; answers: Record<string, unknown>; updatedAt: string } | null;
+  initial: { status: "DRAFT" | "SUBMITTED"; answers: Record<string, unknown>; updatedAt: string; reviewedAt: string | null } | null;
 }) {
   const router = useRouter();
   const [answers, setAnswers] = useState<Record<string, unknown>>(initial?.answers ?? {});
-  const [saved, setSaved] = useState<{ status: "DRAFT" | "SUBMITTED"; updatedAt: string } | null>(initial);
+  const [saved, setSaved] = useState<{ status: "DRAFT" | "SUBMITTED"; updatedAt: string; reviewedAt: string | null } | null>(initial);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -67,9 +68,9 @@ export function AdventurerReportForm({ definition, endpoint, monthLabel, initial
       const response = await fetch(endpoint, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status, answers, updatedAt: saved?.updatedAt ?? null }),
+        body: JSON.stringify({ status, answers, updatedAt: saved?.updatedAt ?? null, reviewedAt: saved?.reviewedAt ?? null }),
       });
-      const result = await response.json().catch(() => ({})) as { message?: string; issues?: Array<{ key?: string; message: string }>; report?: { status: "DRAFT" | "SUBMITTED"; updatedAt: string } };
+      const result = await response.json().catch(() => ({})) as { message?: string; issues?: Array<{ key?: string; message: string }>; report?: { status: "DRAFT" | "SUBMITTED"; updatedAt: string; reviewedAt: string | null } };
       if (!response.ok || !result.report) {
         const problems = result.issues ?? [];
         setIssues(problems);
@@ -95,7 +96,7 @@ export function AdventurerReportForm({ definition, endpoint, monthLabel, initial
   }
 
   return (
-    <form className="club-form-fill" noValidate aria-label={`${monthLabel} Adventurer report`} onSubmit={(event) => { event.preventDefault(); void send("SUBMITTED"); }}>
+    <form className={`club-form-fill ${styles.rows}`} noValidate aria-label={`${monthLabel} Adventurer report`} onSubmit={(event) => { event.preventDefault(); void send("SUBMITTED"); }}>
       {summaryItems.length > 0 && <FormErrorSummary action={summaryForSubmit ? "submitting" : "saving"} items={summaryItems} ref={summaryRef} />}
       {definition.sections.map((section) => {
         const fields = section.fields.filter((field) => isFieldVisible(field, answers));

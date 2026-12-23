@@ -165,6 +165,7 @@ export default async function StaffOpenClubPage({
         organizationId={organizationId}
         staffHonorsHref={`/admin/organizations/${encodeURIComponent(organizationId)}/club/honors`}
         reportHref={(month) => `/admin/clubs/reports/${organizationId}/${month}${fromHere}`}
+        adventurerReportHref={(month) => `/admin/clubs/adventurer-reports/${organizationId}/${month}`}
         reportsEditable
         rosterYear={view.clubYear}
         // School type and church membership, view only (#1668, #1758): every viewer here holds Clubs Administration (checked

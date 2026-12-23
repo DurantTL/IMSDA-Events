@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { AdminPageHeader } from "@/components/admin-page-header";
+import { AdventurerReportAnswers, AdventurerReviewResult } from "@/components/adventurer-report-view";
 import { hasClubsAdministration } from "@/modules/access/admin-roles";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
+import { getAdventurerReview, isAdventurerAreaReviewOn } from "@/modules/adventurer-reports/area-review";
 import { viewSubmittedAdventurerReport } from "@/modules/adventurer-reports/repository";
 import { isReportMonth, reportMonthLabel } from "@/modules/club-reports/domain";
-import { labelAnswers } from "@/modules/information-forms/responses";
 
 export const metadata: Metadata = { title: "Adventurer report", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
@@ -20,6 +21,8 @@ export default async function AdventurerReportViewPage({ params }: { params: Pro
   if (!isReportMonth(month)) notFound();
   const report = await viewSubmittedAdventurerReport(organizationId, month, user.id);
   if (!report) notFound();
+  const reviewOn = await isAdventurerAreaReviewOn();
+  const review = reviewOn ? await getAdventurerReview(organizationId, month, { includeReviewer: true }) : null;
   return (
     <section className="page-stack">
       <AdminPageHeader
@@ -27,14 +30,10 @@ export default async function AdventurerReportViewPage({ params }: { params: Pro
         back={{ href: "/admin/clubs/adventurer-reports", label: "Back to Adventurer monthly report" }}
       />
       <div className="page-intro"><div><p className="eyebrow">{`Adventurer report · ${reportMonthLabel(month)}`}</p><h2 translate="no">{report.clubName}</h2></div></div>
-      <dl className="public-manage-card">
-        {labelAnswers(report.definition, report.answers).map((answer) => (
-          <div key={answer.key}>
-            <dt><strong>{answer.label}</strong></dt>
-            <dd translate="no">{Array.isArray(answer.value) ? answer.value.join(", ") : String(answer.value)}</dd>
-          </div>
-        ))}
-      </dl>
+      {review
+        ? <AdventurerReviewResult review={review} />
+        : reviewOn && <p className="public-manage-empty" role="status">Waiting for Area Coordinator review.</p>}
+      <AdventurerReportAnswers answers={report.answers} definition={report.definition} />
     </section>
   );
 }

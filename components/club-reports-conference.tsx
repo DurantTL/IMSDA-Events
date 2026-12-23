@@ -6,7 +6,7 @@ import { Fragment, useMemo, useState } from "react";
 import { SortOrderNote, SortableHeader } from "@/components/list-sort";
 import { useTableSort, type SortSpec } from "@/components/use-table-sort";
 import { Download } from "lucide-react";
-import { clubYearMonths, isLockedForClub, monthNotDueForClub, yearToDate } from "@/modules/club-reports/domain";
+import { reportMonthLabel, clubYearMonths, isLockedForClub, monthNotDueForClub, yearToDate } from "@/modules/club-reports/domain";
 import type { ClubYearSummary } from "@/modules/club-reports/repository";
 import { useRecordFrom } from "@/components/use-record-from";
 import { withRecordFrom } from "@/modules/club-reports/record-return-domain";
@@ -122,7 +122,9 @@ export function ClubReportsConference({
                     if (report) {
                       return <td key={month} {...cardCell(shortMonth(month))}><Link className={styles.cellLink} href={href}>{report.totalPoints}</Link>{!report.onTime && <small> late</small>}{report.reviewed && <small> reviewed</small>}</td>;
                     }
-                    if (club.replacedFrom && month >= club.replacedFrom && !monthNotDueForClub(month, club.joinedOn, false)) return <td key={month} {...cardCell(shortMonth(month))} className="club-reports-future">Adventurer report</td>;
+                    if (club.replacedFrom && month >= club.replacedFrom && !monthNotDueForClub(month, club.joinedOn, false)) return <td key={month} {...cardCell(shortMonth(month))} className="club-reports-future">{!viewOnly && club.adventurerSubmitted?.includes(month)
+                      ? <Link className={styles.cellLink} href={`/admin/clubs/adventurer-reports/${encodeURIComponent(club.id)}/${month}`}>Adventurer report<span className="sr-only">: {club.name}, {reportMonthLabel(month)}</span></Link>
+                      : "Adventurer report"}</td>;
                     if (future) return <td key={month} {...cardCell(shortMonth(month))} className="club-reports-future">—</td>;
                     if (viewOnly) {
                       return <td key={month} {...cardCell(shortMonth(month))} className={isLockedForClub(month, today) ? "club-reports-missing" : "club-reports-due"}>{isLockedForClub(month, today) ? "Missing" : "Due"}</td>;

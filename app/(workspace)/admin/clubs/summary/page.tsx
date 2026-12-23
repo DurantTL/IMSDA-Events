@@ -97,6 +97,7 @@ export default async function ClubSummaryAdminPage({ searchParams }: { searchPar
   const fromClubName = clubFrom ? clubs.find((club) => club.id === clubFrom.organizationId)?.name : undefined;
   const fromClub = clubFrom && fromClubName ? clubFrom : null;
   const links = {
+    adventurerHref: (id: string, month: string) => `/admin/clubs/adventurer-reports/${encodeURIComponent(id)}/${encodeURIComponent(month)}`,
     clubHref: (id: string) => clubDirectoryClubHref(id, clubYear),
     monthHref: (month: string) => staffRecordsHref({ clubYear, month }),
     reportHref: (id: string, month: string) => withRecordFrom(`/admin/clubs/reports/${encodeURIComponent(id)}/${encodeURIComponent(month)}?year=${encodeURIComponent(clubYear)}`, recordsFrom),
