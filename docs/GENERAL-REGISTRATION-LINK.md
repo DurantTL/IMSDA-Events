@@ -47,6 +47,32 @@ registration, never "attached". A waiting team's submitter gets one email saying
 the reason. The event's registration staff addresses are sent a **digest**,
 at most one email per event per 15 minutes, with the count and the review link (the count is as of the first team in that window).
 
+## Clubs without teams, and Adventurer-only events (#1517)
+
+An event with no team rule (under **Teams**, nothing saved) uses the same link for one sign-up per club. The page, the
+emails and the staff list then say "club" or "sign-up" instead of "team", the reference starts `CLUB-` instead of `PBE-`,
+and the page says "There is no fee" only when nothing on the form or lodging costs money. With a price, the director sees
+the per-person price and "Your church is billed after the event." A team event reads exactly as described above.
+
+For an event set to **Adventurer clubs only**:
+
+- the club menu offers only Adventurer clubs and "Not listed" (a Pathfinder club sent anyway is still refused);
+- the club question's "Pathfinder" reads "Adventurer" on the public page (the saved form is not changed);
+- a director who picks "Not listed" must answer the form's church question, when it has one; staff see the church on the
+  waiting list. It is kept only in the waiting row's `payload`, so it is removed with the other answers;
+- staff can attach a sign-up only to an Adventurer club (or the event's own visiting club).
+
+When the event takes both kinds and has no team rule, **Add this club to the directory** asks which kind of club it is.
+
+To set up an Adventurer public sign-up:
+
+1. Create a club event (for example from the **Blank club event** starter) with church billing.
+2. Under **Event settings > Which clubs can register**, choose **Adventurer clubs only**. Leave **Teams** off.
+3. In the form builder, change the roster role choices to the words Adventurer clubs use, keep a church question, add any
+   other questions, then publish the form and the event.
+4. Under **Event settings > General registration link**, turn the link on and copy the address.
+5. Watch **Teams waiting for a club**: confirm the club, attach another, or (system administrators) add the club.
+
 ## How a pending team is stored
 
 A pending team is **not a `Registration`**. It lives only in `GeneralLinkSubmission` (status `PENDING`), so it is in no club

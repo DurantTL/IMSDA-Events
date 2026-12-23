@@ -244,6 +244,7 @@ export function PeopleWorkspace({
   openOnlyRegistration = null,
   resultOrderText,
   pendingTeamCount = 0,
+  pendingUsesTeams = true,
   serverFiltered = false,
   serverQuery = "",
 }: {
@@ -285,6 +286,8 @@ export function PeopleWorkspace({
   resultOrderText?: string | null;
   /** Teams from the general registration link waiting for staff to confirm a club (#931): not registrations, so not in any count here. */
   pendingTeamCount?: number;
+  /** False for an event with no teams (#1517): what waits is a sign-up, not a team. */
+  pendingUsesTeams?: boolean;
   /** The server already narrowed `initialRegistrations` (search, location or a choice answer), so an empty list may be "nothing matches", and Clear filters must reload the page. */
   serverFiltered?: boolean;
   /** The text of the server-side search, for the "nothing matches" heading. */
@@ -819,7 +822,7 @@ export function PeopleWorkspace({
 
   return (
     <section className="page-stack">
-      <PendingTeamsNotice canManage={canEdit} count={pendingTeamCount} eventId={eventId} />
+      <PendingTeamsNotice canManage={canEdit} count={pendingTeamCount} eventId={eventId} usesTeams={pendingUsesTeams} />
       {/* The titled header (Start registration, Actions) is drawn by the page above this list (#1574). */}
       <div className="toolbar panel">
         <label className="search-field"><Search aria-hidden="true" size={18} /><span className="sr-only">Search people</span><input {...search.inputProps} placeholder={pageScoped ? "Search this page by name, email, team, or code" : "Search name, email, team, or code"} /></label>
@@ -829,7 +832,7 @@ export function PeopleWorkspace({
       {/* Advanced search, the location and the answer filters: filters that come after the simple search (#1747). */}
       {filtersAfterSearch}
       <div className={listStyles.countLine}>
-        <span className="count-badge"><UsersRound aria-hidden="true" size={17} /> {expectedPeople} expected{pageScoped ? " on this page" : ""}{canEdit && pendingTeamCount > 0 && !locationId && !pageScoped ? ` · ${pendingTeamsLabel(pendingTeamCount)}` : ""}</span>
+        <span className="count-badge"><UsersRound aria-hidden="true" size={17} /> {expectedPeople} expected{pageScoped ? " on this page" : ""}{canEdit && pendingTeamCount > 0 && !locationId && !pageScoped ? ` · ${pendingTeamsLabel(pendingTeamCount, pendingUsesTeams)}` : ""}</span>
       <ListPager
         label="Registrations shown"
         noun={`${matchingPersonFilter ? "registrations with a matching person" : "registrations"}${pageScoped ? " on this page of the search results" : ""}`}
@@ -914,8 +917,10 @@ export function PeopleWorkspace({
             icon={<UsersRound aria-hidden="true" size={24} />}
             title="No registrations yet"
           >
-            {canEdit && pendingTeamCount > 0 && !locationId && !pageScoped
+            {canEdit && pendingUsesTeams && pendingTeamCount > 0 && !locationId && !pageScoped
               ? `No team is registered yet, but ${pendingTeamsLabel(pendingTeamCount)}. Use the Review them link above to confirm the club; a team becomes a registration then.`
+              : canEdit && pendingTeamCount > 0 && !locationId && !pageScoped
+                ? `No club is registered yet, but ${pendingTeamsLabel(pendingTeamCount, false)}. Use the Review them link above to confirm the club; it becomes a registration then.`
               : "Nobody has registered for this event. Registrations show up here as people submit the public form; staff can also register someone from the public page."}
           </EmptyState>
         : <NoMatchesState

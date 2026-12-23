@@ -153,6 +153,15 @@ describe("add a club and confirm the team in one step", () => {
     expect(clubs().find((org) => org.name === "Synthetic Trailblazers")).toMatchObject({ clubKind: "ADVENTURER" });
   });
 
+  it("makes the kind staff chose when the event takes both, and keeps the event's one kind over a choice (#1517)", async () => {
+    await run({ ...add, clubKind: "ADVENTURER" });
+    expect(clubs().find((org) => org.name === "Synthetic Trailblazers")).toMatchObject({ clubKind: "ADVENTURER" });
+    mocks.state = freshState();
+    mocks.clubKinds = ["PATHFINDER"];
+    await run({ ...add, clubKind: "ADVENTURER" });
+    expect(clubs().find((org) => org.name === "Synthetic Trailblazers")).toMatchObject({ clubKind: "PATHFINDER" });
+  });
+
   it("makes no club when the registration cannot be made: both or neither", async () => {
     mocks.failRegistration = true;
     await expect(run()).rejects.toThrow("registration refused");

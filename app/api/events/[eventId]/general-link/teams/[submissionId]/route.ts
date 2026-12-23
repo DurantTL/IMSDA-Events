@@ -3,6 +3,7 @@ import { AccessDeniedError, requirePermission } from "@/modules/access/authoriza
 import { getCurrentSession } from "@/modules/access/current-session";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { findActiveMembership } from "@/modules/events/repository";
+import { CLUB_KINDS } from "@/modules/organizations/club-kind";
 import { generalLinkApiError } from "@/modules/general-link-registrations/api-errors";
 import { REJECT_REASON_MAX } from "@/modules/general-link-registrations/domain";
 import { resolvePendingTeam } from "@/modules/general-link-registrations/repository";
@@ -20,6 +21,7 @@ const resolveSchema = z.discriminatedUnion("action", [
     clubName: z.string().max(200),
     sponsoringChurchId: z.string().trim().min(1).max(100),
     acknowledgeSimilar: z.boolean().optional(),
+    clubKind: z.enum(CLUB_KINDS).optional(),
   }).strict(),
   z.object({ action: z.literal("REJECT"), reason: z.string().max(REJECT_REASON_MAX) }).strict(),
 ]);

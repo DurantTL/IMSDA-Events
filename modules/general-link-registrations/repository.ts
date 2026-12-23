@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { ClubKindValue } from "@/modules/organizations/club-kind";
+import { eventOffersClubKind, type ClubKindValue } from "@/modules/organizations/club-kind";
 import { clubMayStartRegistration } from "@/modules/club-registrations/event-gate";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { suppressionNote } from "@/modules/communications/delivery-hold";
@@ -18,6 +18,7 @@ import {
   clubLocationView,
   clubPhase,
   ClubRegistrationError,
+  eventAsksNoMoney,
   locationSeatCounts,
   publishedClubForm,
   requireClubEvent,
@@ -40,6 +41,7 @@ import { checkLocationSeats, locationOpenProblem } from "@/modules/event-locatio
 import { locationTransactionTimeoutMs } from "@/modules/event-locations/errors";
 import { evaluateLocationPhase, locationLifecycleSource } from "@/modules/event-locations/domain";
 import type { RegistrationFormDefinition } from "@/modules/forms/definition";
+import { DIRECTORY_NOT_LISTED_VALUE } from "@/modules/forms/definition";
 import { acknowledgmentFields } from "@/modules/acknowledgments/domain";
 import { signatureFields } from "@/modules/signatures/fields";
 import { createOrganizationInTransaction, listSimilarClubCandidates, sponsorPlace } from "@/modules/organizations/repository";
@@ -58,7 +60,12 @@ import {
 import {
   generalLinkClubAnswer,
   generalLinkFormProblem,
-  GENERAL_LINK_RECEIVED_MESSAGE,
+  CHURCH_NEEDED_MESSAGE,
+  generalLinkChurchAnswer,
+  generalLinkChurchNeededKey,
+  generalLinkReceivedMessage,
+  generalLinkUsesTeams,
+  isAdventurerOnly,
   GENERAL_LINK_TOO_MANY_MESSAGE,
   matchedConfirmationNote,
   normalizeDirectorEmail,
@@ -157,8 +164,8 @@ export function typedInAttendeePreparer(options: {
     const problem = generalLinkFormProblem(definition);
     if (problem) throw new PublicRegistrationError("CLUB_REGISTRATION_UNAVAILABLE", problem);
     const attendees = input.attendees ?? [];
-    if (attendees.length === 0) throw new PublicRegistrationError("CLUB_ATTENDEES_INVALID", "Add at least one team member.");
     const teamSettings = await getTeamSettings(event.id, tx);
+    if (attendees.length === 0) throw new PublicRegistrationError("CLUB_ATTENDEES_INVALID", generalLinkUsesTeams(teamSettings) ? "Add at least one team member." : "Add at least one person.");
     const eventDate = calendarDateInEventTimeZone(event.startsAt, event.timezone);
     const team = readTypedInTeam(definition, attendees, teamSettings, eventDate);
     if (team.problems.length > 0) throw new ClubTeamError("TEAM_RULES", team.problems.join(" "), team.problems);
@@ -197,8 +204,16 @@ export function typedInAttendeePreparer(options: {
 // ---------------------------------------------------------------------------------------------
 
 /** The directory club a name picks: the one `listClubDirectoryNames` shows for it (active, first by name then id). */
-async function directoryClub(client: Pick<Tx, "organization">, name: string) {
-  return client.organization.findFirst({
+async function directoryClub(client: Pick<Tx, "organization">, name: string, adventurerOnly = false) {
+  // An Adventurer-only event (#1517) takes the Adventurer club of that name first, when a Pathfinder club shares it.
+  const adventurer = adventurerOnly
+    ? await client.organization.findFirst({
+      where: { ...conferenceClubWhere(), clubKind: "ADVENTURER", normalizedName: normalizeOrganizationName(name) },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      select: { id: true, name: true },
+    })
+    : null;
+  return adventurer ?? client.organization.findFirst({
     where: { ...conferenceClubWhere(), normalizedName: normalizeOrganizationName(name) },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: { id: true, name: true },
@@ -299,7 +314,13 @@ export async function getGeneralLinkExperience(eventSlug: string, now = new Date
   });
   const seats = locations.length > 0 ? await locationSeatCounts(getPrisma(), event.id) : new Map<string, number>();
   const teamSettings = await getTeamSettings(event.id);
+  const teams = generalLinkUsesTeams(teamSettings);
+  const adventurerOnly = isAdventurerOnly(event.clubKinds);
+  // A team event is free (#809). Any other says so only when nothing on the form costs money.
+  const noCost = teams || !experience || await eventAsksNoMoney(event.id, experience.form.definition);
   return {
+    adventurerOnly,
+    noCost,
     event: {
       name: event.name,
       slug: event.slug,
@@ -307,9 +328,37 @@ export async function getGeneralLinkExperience(eventSlug: string, now = new Date
       phase: clubPhase(event, locations, null, now),
     },
     problem,
-    experience,
+    experience: experience && adventurerOnly ? await withAdventurerClubsOnly(experience) : experience,
     locations: locations.map((location) => publicLocation(clubLocationView(event, location, seats.get(location.id) ?? 0, now))),
-    team: { named: teamSettings?.allowMultipleTeams === true, minTeamMembers: teamSettings?.minTeamMembers ?? null, maxTeamMembers: teamSettings?.maxTeamMembers ?? null },
+    team: { used: teams, named: teamSettings?.allowMultipleTeams === true, minTeamMembers: teamSettings?.minTeamMembers ?? null, maxTeamMembers: teamSettings?.maxTeamMembers ?? null },
+  };
+}
+
+/**
+ * An Adventurer-only event offers only Adventurer clubs (and "Not listed") in the club menu (#1517). The menu only: a submitted
+ * Pathfinder club is still refused by the server, against the full directory.
+ */
+async function withAdventurerClubsOnly<T extends NonNullable<Awaited<ReturnType<typeof getPublicRegistrationExperience>>>>(experience: T): Promise<T> {
+  const clubs = await getPrisma().organization.findMany({
+    where: { ...conferenceClubWhere(), clubKind: "ADVENTURER" },
+    select: { name: true },
+  });
+  const names = new Set(clubs.map((club) => normalizeOrganizationName(club.name)));
+  const definition = experience.form.definition;
+  return {
+    ...experience,
+    form: {
+      ...experience.form,
+      definition: {
+        ...definition,
+        sections: definition.sections.map((section) => ({
+          ...section,
+          fields: section.fields.map((field) => (field.optionSource === "CLUBS_DIRECTORY"
+            ? { ...field, options: field.options.filter((option) => option === DIRECTORY_NOT_LISTED_VALUE || names.has(normalizeOrganizationName(option))) }
+            : field)),
+        })),
+      },
+    },
   };
 }
 
@@ -445,12 +494,13 @@ function receivedConfirmation(input: {
   pricingDate: string;
   /** A retry that finds the submission rejected or expired: the same generic words for any path. */
   closed?: boolean;
+  received: string;
 }): GeneralLinkConfirmation {
   return {
     outcome: "RECEIVED",
     clubName: null,
     confirmationCode: input.reference,
-    message: input.closed ? "This registration is no longer open. Contact the event team if you need help." : GENERAL_LINK_RECEIVED_MESSAGE,
+    message: input.closed ? "This registration is no longer open. Contact the event team if you need help." : input.received,
     email: input.email,
     promoCode: null,
     lineItems: [],
@@ -472,8 +522,9 @@ function receivedConfirmation(input: {
   };
 }
 
-function replayConfirmation(row: SubmissionRow, pricingDate: string, attendeeNames: string[]) {
+function replayConfirmation(row: SubmissionRow, pricingDate: string, attendeeNames: string[], received: string) {
   return receivedConfirmation({
+    received,
     reference: row.confirmationCode,
     email: row.status === "REJECTED" || row.status === "EXPIRED" ? "" : row.directorEmail,
     attendeeCount: row.attendeeCount,
@@ -650,6 +701,9 @@ export async function submitGeneralLinkRegistration(
   const definition = experience.form.definition;
 
   const teamSettings = await getTeamSettings(event.id);
+  const teams = generalLinkUsesTeams(teamSettings);
+  const adventurerOnly = isAdventurerOnly(event.clubKinds);
+  const received = generalLinkReceivedMessage({ teams, noCost: teams || await eventAsksNoMoney(event.id, definition) });
   const team = resolveTeamName(teamSettings, options.teamName);
   if (!team.ok) throw new ClubRegistrationError("TEAM_INVALID", team.message);
   const teamIdentity = team.teamName !== null ? { name: team.teamName, key: team.teamKey } : null;
@@ -665,7 +719,7 @@ export async function submitGeneralLinkRegistration(
     if (existing.requestHash !== hash) {
       throw new PublicRegistrationError("IDEMPOTENCY_CONFLICT", "This submission key was already used for different answers. Refresh the form before trying again.");
     }
-    return replayConfirmation(existing, experience.pricingDate, typedNames(definition, input, teamSettings, event));
+    return replayConfirmation(existing, experience.pricingDate, typedNames(definition, input, teamSettings, event), received);
   }
   // Two POSTs with one key at the same moment: the one that lost the race answers with what the winner stored.
   const answerFromWinner = async (error: unknown) => {
@@ -673,7 +727,7 @@ export async function submitGeneralLinkRegistration(
       where: { eventId_idempotencyKey: { eventId: event.id, idempotencyKey: input.idempotencyKey } },
       select: submissionRowSelect,
     });
-    if (winner && winner.requestHash === hash) return replayConfirmation(winner, experience.pricingDate, typedNames(definition, input, teamSettings, event));
+    if (winner && winner.requestHash === hash) return replayConfirmation(winner, experience.pricingDate, typedNames(definition, input, teamSettings, event), received);
     throw error;
   };
 
@@ -696,7 +750,14 @@ export async function submitGeneralLinkRegistration(
 
   const answer = generalLinkClubAnswer(definition, prepared.registrationResponses);
   const directorEmail = normalizeDirectorEmail(prepared.identity.email);
-  const picked = answer.directoryName ? await directoryClub(prisma, answer.directoryName) : null;
+  // Adventurer clubs have no accounts yet (#1517), so staff match an unlisted one by its church. Decided before the email is read.
+  const churchKey = adventurerOnly && answer.notListed ? generalLinkChurchNeededKey(definition, prepared.registrationResponses) : null;
+  if (churchKey && !generalLinkChurchAnswer(definition, prepared.registrationResponses)) {
+    throw new PublicRegistrationError("INVALID_SUBMISSION", "Review the highlighted fields and submit again.", [
+      { kind: "validation", code: "INVALID_RESPONSE", fieldId: null, key: churchKey, path: churchKey, attendeeIndex: null, message: CHURCH_NEEDED_MESSAGE },
+    ]);
+  }
+  const picked = answer.directoryName ? await directoryClub(prisma, answer.directoryName, adventurerOnly) : null;
   // Every refusal that does not depend on the email, before the email is looked at.
   await validateGeneralLinkRequest(prisma, {
     event, locationId, team: teamIdentity, attendeeCount: input.attendees?.length ?? 0, people: typed.people,
@@ -713,7 +774,7 @@ export async function submitGeneralLinkRegistration(
   if (picked && matches) {
     return submitMatched({
       event, form, input, organizationId: picked.id, clubName: picked.name, team: teamIdentity, locationId, hash, now,
-      pricingDate: experience.pricingDate, attendeeNames, requestContext: options.requestContext,
+      pricingDate: experience.pricingDate, attendeeNames, requestContext: options.requestContext, teams, received,
       director: { email: directorEmail, name: directorName },
     }).catch(answerFromWinner);
   }
@@ -726,6 +787,8 @@ export async function submitGeneralLinkRegistration(
     attendeeNames,
     typedPeople: typed.people,
     allowMultipleTeams: teamSettings?.allowMultipleTeams === true,
+    teams,
+    received,
   }).catch(answerFromWinner);
 }
 
@@ -748,18 +811,20 @@ async function submitMatched(input: {
   now: Date;
   pricingDate: string;
   attendeeNames: string[];
+  teams: boolean;
+  received: string;
   /** Only a team attached straight away (the director's email matched) is submitted now, so only it can carry the request's IP. */
   requestContext?: SubmissionRequestContext;
 }): Promise<GeneralLinkConfirmation> {
   const submissionId = randomUUID();
   // The reference the screen shows and the email repeats: the same format as a waiting team's, so the screen never differs.
-  const reference = pendingConfirmationCode(randomUUID().replaceAll("-", ""));
+  const reference = pendingConfirmationCode(randomUUID().replaceAll("-", ""), input.teams);
   await submitPublicRegistration(input.event.slug, input.form.slug, input.input, input.now, {
     ...clubContext({ organizationId: input.organizationId, team: input.team, locationId: input.locationId, seed: input.input.idempotencyKey }),
     auditMetadata: { generalLinkSubmissionId: submissionId, matchBasis: "DIRECTOR_EMAIL" },
     // One email to the director: the ordinary confirmation, with the club the team was attached to as its first line. A team
     // that lands on the event's waitlist gets the ordinary waitlist notice instead, which never says "attached".
-    confirmationNote: ({ waitlisted }) => matchedConfirmationNote({ teamName: input.team?.name ?? "your team", clubName: input.clubName, confirmationCode: reference, waitlisted }),
+    confirmationNote: ({ waitlisted }) => matchedConfirmationNote({ teamName: input.team?.name ?? "your team", clubName: input.clubName, confirmationCode: reference, waitlisted, teams: input.teams }),
     inTransaction: async (tx, created) => {
       await tx.generalLinkSubmission.create({
         data: {
@@ -805,6 +870,7 @@ async function submitMatched(input: {
     },
   }, input.requestContext);
   return receivedConfirmation({
+    received: input.received,
     reference,
     email: input.director.email,
     attendeeCount: input.input.attendees?.length ?? 0,
@@ -832,12 +898,14 @@ async function createPending(input: {
   attendeeNames: string[];
   typedPeople: Array<{ firstName: string; lastName: string; role: "MEMBER" | "COACH" }>;
   allowMultipleTeams: boolean;
+  teams: boolean;
+  received: string;
 }): Promise<GeneralLinkConfirmation> {
   // Read before the transaction opens (#1016): a read inside one would need a second pool connection.
   const notifyStaff = await isNotificationEnabled("GROUP_REGISTRATION_APPROVAL_DIGEST");
   const prisma = getPrisma();
   const submissionId = randomUUID();
-  const confirmationCode = pendingConfirmationCode(randomUUID().replaceAll("-", ""));
+  const confirmationCode = pendingConfirmationCode(randomUUID().replaceAll("-", ""), input.teams);
   let noticeIds: string[] = [];
   for (let attempt = 0; attempt < submitAttempts; attempt += 1) {
     try {
@@ -917,7 +985,7 @@ async function createPending(input: {
               recipientKind: "REGISTRANT",
               email: input.directorEmail,
               name: input.directorName || null,
-              ...pendingDirectorEmail({ eventName: input.event.name, teamName: input.team?.name ?? "your team", confirmationCode }),
+              ...pendingDirectorEmail({ eventName: input.event.name, teamName: input.team?.name ?? "your team", confirmationCode, teams: input.teams }),
             },
             ...staff.map((email) => ({
               kind: "STAFF_PENDING_DIGEST",
@@ -926,7 +994,7 @@ async function createPending(input: {
               name: eventTeamName(branding),
               dedupeKey: `general-link:STAFF_PENDING_DIGEST:${input.event.id}:${window}:${email}`,
               skipIfQueued: true,
-              ...staffPendingDigestNotice({ eventName: input.event.name, waitingCount, reviewUrl }),
+              ...staffPendingDigestNotice({ eventName: input.event.name, waitingCount, reviewUrl, teams: input.teams }),
             })),
           ],
         });
@@ -937,7 +1005,7 @@ async function createPending(input: {
           await recordAlertFeedItem(tx, {
             notificationKey: "GROUP_REGISTRATION_APPROVAL_DIGEST",
             occurrenceKey: `general-link-digest:${input.event.id}:${window}`,
-            summary: `${waitingCount} ${waitingCount === 1 ? "team is" : "teams are"} waiting for approval.`,
+            summary: `${waitingCount} ${input.teams ? (waitingCount === 1 ? "team is" : "teams are") : (waitingCount === 1 ? "registration is" : "registrations are")} waiting for approval.`,
             href: `/people/pending-teams?event=${encodeURIComponent(input.event.id)}`,
           });
         }
@@ -945,6 +1013,7 @@ async function createPending(input: {
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: locationTransactionTimeoutMs });
       if (row.created) await sendAfterCommit(noticeIds);
       return receivedConfirmation({
+        received: input.received,
         reference: row.row.confirmationCode,
         email: row.row.directorEmail,
         attendeeCount: row.row.attendeeCount,
@@ -993,6 +1062,8 @@ export type PendingTeamView = {
   members: PendingTeamMemberView[];
   /** The team's coaches. */
   coaches: PendingTeamMemberView[];
+  /** Adventurer-only events (#1517): the church answered, so staff can match or add the club. */
+  church?: string;
 };
 
 /**
@@ -1010,15 +1081,17 @@ export async function listPendingTeams(eventId: string, now = new Date()): Promi
     },
   });
   const event = rows.length > 0
-    ? await getPrisma().event.findUnique({ where: { id: eventId }, select: { slug: true, startsAt: true, timezone: true } })
+    ? await getPrisma().event.findUnique({ where: { id: eventId }, select: { slug: true, startsAt: true, timezone: true, clubKinds: true } })
     : null;
   const form = event ? await publishedClubForm(eventId) : null;
   const definition = event && form ? (await getPublicRegistrationExperience(event.slug, form.slug))?.form.definition ?? null : null;
   const settings = event ? await getTeamSettings(eventId) : null;
   return Promise.all(rows.map(async (row) => {
-    const stored = row.payload && typeof row.payload === "object" && !Array.isArray(row.payload)
-      ? (row.payload as { attendees?: Array<{ clientId: string; responses: Record<string, unknown> }> }).attendees ?? []
-      : [];
+    const payload = row.payload && typeof row.payload === "object" && !Array.isArray(row.payload)
+      ? row.payload as { responses?: Record<string, unknown>; attendees?: Array<{ clientId: string; responses: Record<string, unknown> }> }
+      : null;
+    const stored = payload?.attendees ?? [];
+    const church = definition && isAdventurerOnly(event?.clubKinds) ? generalLinkChurchAnswer(definition, payload?.responses ?? {}) : "";
     const people = event && definition
       ? // The preview reads the answers as attaching will (#1044): an older form's role answer is not counted.
       readTypedInTeam(definition, stored.map((attendee) => ({ ...attendee, responses: withoutRetiredAnswers(definition, attendee.responses) })), settings, calendarDateInEventTimeZone(event.startsAt, event.timezone)).people
@@ -1043,6 +1116,7 @@ export async function listPendingTeams(eventId: string, now = new Date()): Promi
       locationName: row.location?.name ?? null,
       members: people.filter((person) => !settings || person.role === "MEMBER").map(view),
       coaches: settings ? people.filter((person) => person.role === "COACH").map(view) : [],
+      ...(church ? { church } : {}),
     };
   }));
 }
@@ -1056,13 +1130,33 @@ function attachableClubWhere(eventId: string) {
   return { OR: [conferenceClubWhere(), { type: "CLUB" as const, isActive: true, guestEventId: eventId }] };
 }
 
-/** The active clubs staff can attach a team to. Names only. */
-export async function listAttachableClubs(eventId?: string) {
+/** The active clubs staff can attach a team to. Names only. For an Adventurer-only event, only the clubs it takes (#1517). */
+export async function listAttachableClubs(eventId?: string, clubKinds?: readonly string[]) {
+  if (isAdventurerOnly(clubKinds)) {
+    const clubs = await getPrisma().organization.findMany({
+      where: eventId ? attachableClubWhere(eventId) : conferenceClubWhere(),
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      select: { id: true, name: true, clubKind: true, guestEventId: true },
+    });
+    // The event's own visiting club may use it whatever its kind.
+    return clubs
+      .filter((club) => club.guestEventId !== null || eventOffersClubKind(clubKinds, club.clubKind))
+      .map(({ id, name }) => ({ id, name }));
+  }
   return getPrisma().organization.findMany({
     where: eventId ? attachableClubWhere(eventId) : conferenceClubWhere(),
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: { id: true, name: true },
   });
+}
+
+/** What the staff waiting list needs to word itself and to add a club (#1517). */
+export async function getPendingListContext(eventId: string) {
+  const [event, settings] = await Promise.all([
+    getPrisma().event.findUnique({ where: { id: eventId }, select: { clubKinds: true } }),
+    getTeamSettings(eventId),
+  ]);
+  return { clubKinds: event?.clubKinds ?? [], teams: generalLinkUsesTeams(settings) };
 }
 
 /** One event's attached and rejected counts, for the staff page's summary line. */
@@ -1076,7 +1170,7 @@ export async function resolvedTeamCounts(eventId: string) {
 
 export type ResolveTeamInput =
   | { action: "CONFIRM" | "REASSIGN"; organizationId: string }
-  | { action: "ADD_CLUB"; clubName: string; sponsoringChurchId: string; acknowledgeSimilar?: boolean }
+  | { action: "ADD_CLUB"; clubName: string; sponsoringChurchId: string; acknowledgeSimilar?: boolean; clubKind?: ClubKindValue }
   | { action: "REJECT"; reason: string };
 
 /** The id of the club staff add for a waiting team: derived from the submission, so a retry or a double click finds the same club. */
@@ -1114,7 +1208,7 @@ export async function similarClubsFor(eventId: string, submissionId: string, inp
  */
 async function addClubInTransaction(tx: Tx, input: {
   id: string; name: string; sponsoringChurchId: string; acknowledgeSimilar: boolean; eventId: string; submissionId: string; actorUserId: string;
-  /** The event's one kind of club (#1517), so the new club can register for it; undefined when it takes both. */
+  /** The new club's kind (#1517): the event's one kind, or the one staff chose when it takes both. */
   clubKind: ClubKindValue | undefined;
 }) {
   if (await tx.organization.findUnique({ where: { id: input.id }, select: { id: true } })) return;
@@ -1175,6 +1269,7 @@ export async function resolvePendingTeam(
     if (reason.length > REJECT_REASON_MAX) throw new GeneralLinkError("REASON_REQUIRED", `Keep the reason to ${REJECT_REASON_MAX} characters or fewer.`);
     if (row.status === "REJECTED") return { status: "REJECTED", alreadyDone: true, registrationId: null, clubName: null };
     if (row.status !== "PENDING") throw new GeneralLinkError("ALREADY_RESOLVED", "That team was already handled by someone else.");
+    const teams = generalLinkUsesTeams(await getTeamSettings(eventId));
     let noticeIds: string[] = [];
     for (let attempt = 0; attempt < submitAttempts; attempt += 1) {
       try {
@@ -1206,7 +1301,7 @@ export async function resolvePendingTeam(
               recipientKind: "REGISTRANT",
               email: row.directorEmail,
               name: row.directorName || null,
-              ...rejectedDirectorEmail({ eventName: row.event.name, teamName: row.teamName || "your team", confirmationCode: row.confirmationCode, reason }),
+              ...rejectedDirectorEmail({ eventName: row.event.name, teamName: row.teamName || "your team", confirmationCode: row.confirmationCode, reason, teams }),
             }],
           });
         }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -1262,7 +1357,8 @@ export async function resolvePendingTeam(
   );
   // Answers to questions the current form no longer has (an older form's role or release) are not carried over (#1044).
   const currentAnswers = (answers: Record<string, unknown>) => withoutRetiredAnswers(experience.form.definition, withoutAcknowledgments(answers));
-  const tooManyPeople = rosterOverMaximumMessage(experience.form.definition, (stored.attendees ?? []).length, formChanged);
+  const teams = generalLinkUsesTeams(await getTeamSettings(eventId));
+  const tooManyPeople = rosterOverMaximumMessage(experience.form.definition, (stored.attendees ?? []).length, formChanged, teams);
   if (tooManyPeople) throw new GeneralLinkError("FORM_CHANGED", tooManyPeople);
   let attachedHere = false;
   try {
@@ -1287,7 +1383,7 @@ export async function resolvePendingTeam(
           beforeValidation: (tx: Tx) => addClubInTransaction(tx, {
             id: club.id, name: club.name, sponsoringChurchId: action.sponsoringChurchId, acknowledgeSimilar: action.acknowledgeSimilar === true,
             eventId, submissionId: row.id, actorUserId,
-            clubKind: row.event.clubKinds?.length === 1 ? row.event.clubKinds[0] : undefined,
+            clubKind: row.event.clubKinds?.length === 1 ? row.event.clubKinds[0] : action.clubKind,
           }),
         } : {}),
         auditMetadata: { generalLinkSubmissionId: row.id, matchBasis: "STAFF", ...(adding ? { clubAdded: true } : {}) },
@@ -1295,7 +1391,7 @@ export async function resolvePendingTeam(
         // This submission's own waiting name is released by this very confirmation; every other waiting name stays reserved.
         confirmsPendingSubmissionId: row.id,
         // One email to the director: the ordinary confirmation (or the waitlist notice) with the club as its first line.
-        confirmationNote: ({ waitlisted }) => matchedConfirmationNote({ teamName: row.teamName || club.name, clubName: club.name, confirmationCode: row.confirmationCode, waitlisted }),
+        confirmationNote: ({ waitlisted }) => matchedConfirmationNote({ teamName: row.teamName || club.name, clubName: club.name, confirmationCode: row.confirmationCode, waitlisted, teams }),
         inTransaction: async (tx, created) => {
           attachedHere = true;
           const updated = await tx.generalLinkSubmission.updateMany({
