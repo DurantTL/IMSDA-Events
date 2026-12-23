@@ -147,6 +147,7 @@ function ManageGroup({ group, busy, act }: { group: Group; busy: boolean; act: (
   const [findError, setFindError] = useState("");
   const [finding, setFinding] = useState(false);
   const results = useRef<HTMLDivElement>(null);
+  const latestEmail = useRef("");
   // Move to what was found, so it is not missed below the button.
   useEffect(() => { results.current?.focus(); }, [found]);
   const { confirm, confirmDialog } = useConfirm();
@@ -157,8 +158,11 @@ function ManageGroup({ group, busy, act }: { group: Group; busy: boolean; act: (
     setFindError("");
     setFound(null);
     setPersonId("");
-    const response = await submitJson(`${api}/${encodeURIComponent(group.id)}`, { action: "FIND_RECORDS", email });
+    const asked = email;
+    const response = await submitJson(`${api}/${encodeURIComponent(group.id)}`, { action: "FIND_RECORDS", email: asked });
     setFinding(false);
+    // The box changed while this was looking: these results belong to another address.
+    if (latestEmail.current !== asked) return;
     if (!response.ok) { setFindError(message(response.body, "The records could not be looked up.")); return; }
     setFound(response.body as unknown as FoundRecords);
   }
@@ -166,7 +170,7 @@ function ManageGroup({ group, busy, act }: { group: Group; busy: boolean; act: (
   async function addMember() {
     const record = found?.records.find((row) => row.personId === personId);
     if (!found || !record) return;
-    if (!(await confirm({ title: `Add ${found.accountName}`, body: `${record.nameDiffers ? `Warning: the names differ. The account is ${found.accountName} and the record is ${record.name}. ` : ""}Age and screening will be checked against the record for ${record.name}. Add only if this is the same person.`, confirmLabel: "Approve and add" }))) return;
+    if (!(await confirm({ title: `Add ${found.accountName}`, body: `Age and screening will be checked against the record for ${record.name}. Add only if this is the same person.`, confirmLabel: "Approve and add" }))) return;
     if (await act(group.id, { action: "ADD_MEMBER", email, personId, role: admin ? "ADMIN" : "MEMBER" }, "Member added.")) {
       setEmail("");
       setAdmin(false);
@@ -217,7 +221,7 @@ function ManageGroup({ group, busy, act }: { group: Group; busy: boolean; act: (
       )}
       {!group.closed && (
         <form className={styles.fields} noValidate onSubmit={(event) => { event.preventDefault(); void (found ? addMember() : findRecords()); }}>
-          <label>Add a member by account email<EmailInput label="Email" value={email} onValueChange={(value) => { setEmail(value); setFound(null); setPersonId(""); }} autoComplete="off" /></label>
+          <label>Add a member by account email<EmailInput label="Email" value={email} onValueChange={(value) => { latestEmail.current = value; setEmail(value); setFound(null); setPersonId(""); }} autoComplete="off" /></label>
           {findError && <p className="form-error" role="alert">{findError}</p>}
           <p className="sr-only" role="status">
             {finding ? "Looking for their record." : !found ? "" : found.records.length === 0 ? `No person record found for ${found.accountName}.` : `${found.records.length} person ${found.records.length === 1 ? "record" : "records"} found for ${found.accountName}. Choose one.`}
@@ -229,8 +233,8 @@ function ManageGroup({ group, busy, act }: { group: Group; busy: boolean; act: (
                   <legend>{`Which record is ${found.accountName}?`}</legend>
                   {found.records.map((record) => (
                     <label key={record.personId} className={styles.check}>
-                      <input type="radio" name="record" checked={personId === record.personId} onChange={() => setPersonId(record.personId)} />
-                      <span><strong>{record.name}</strong>{` · ${record.ties.join(" · ")}${record.nameDiffers ? " · Name differs from the account" : ""}`}</span>
+                      <input type="radio" name="record" disabled={record.nameDiffers} checked={personId === record.personId} onChange={() => setPersonId(record.personId)} />
+                      <span><strong>{record.name}</strong>{` · ${record.ties.join(" · ")}${record.nameDiffers ? " · Cannot be added until this name matches the account" : ""}`}</span>
                     </label>
                   ))}
                 </fieldset>

@@ -27,12 +27,14 @@ email at that moment is stored with the membership. All of this is judged again 
 - **The record is tied to the account.** With a person link, the record must be that person or one merged with them.
   Without a link, it must have the current email address (on the person or as the member's own roster contact) or be on
   a current roster of a club the account holds a role in. A matching name is never enough.
+- **The name matches.** The account's first and last name must be the record's name, so a nickname has to be corrected
+  on one of them before staff can add the member.
 - **No other account** is linked to the record or to anyone merged with it.
 - **Screening passes on that record.** A screening list row joined to a person by name alone does not count as a pass.
 
 Reasons to refuse are read more widely than reasons to allow: the chosen record, the linked record, people and roster
 rows at the current address (compared ignoring "+tag" and Gmail dots) under any name the account has had, even where the
-address is also a parent's, roster rows giving it as the member's own, and everyone merged with any of these. Earlier
+address is also a parent's, roster rows giving it as the member's own, roster rows listing it as a parent's under a name the account has had, and everyone merged with any of these. Earlier
 email addresses are not recorded, so records held only under one are not read.
 
 ## Who does what

@@ -18,8 +18,8 @@ import { accountNames, isYouthLimitedAccountId } from "@/modules/youth-accounts/
  * established counts against the account.
  *
  * Conference staff choose the person record a membership stands for. A pass comes only from that record, and only while
- * something on file still ties it to the account. A matching name is never enough to pass; names only widen the records
- * searched for a birth date under 18 or a failed screening.
+ * something on file still ties it to the account and its name is the account's name. A matching name is never enough to
+ * pass; otherwise names only widen the records searched for a birth date under 18 or a failed screening.
  */
 
 export type ChatEligibility = { eligible: true } | { eligible: false; reason: ChatIneligibility };
@@ -83,6 +83,13 @@ export async function clubChatAccountRefusal(accountId: string, now = new Date()
 
 type Account = NonNullable<Awaited<ReturnType<typeof readAccount>>["account"]>;
 
+const nameForm = (value: string) => nameWords(value).join(" ");
+
+/** The account's own name as it stands: first and last name when both are set, else the display name. */
+const accountNameForm = (account: Account) => nameForm(account.firstName && account.lastName
+  ? formatPersonName({ firstName: account.firstName, lastName: account.lastName })
+  : account.displayName);
+
 /** Matches exactly the spellings of one mailbox: any "+tag" and, for Gmail, dots and either Gmail name. */
 function mailboxPattern(address: string) {
   const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -133,10 +140,15 @@ async function gatherRecords(account: Account, chosenPersonId: string | null, no
         select: { ...memberSelect, person: { select: { firstName: true, lastName: true } } },
       }),
   ]);
-  const [atAddress, contactRows] = await Promise.all([
+  const atParentAddress = { some: { email: { equals: account.email.trim(), mode: "insensitive" as const } } };
+  const [atAddress, contactRows, parentRows] = await Promise.all([
     prisma.person.findMany({ where: { id: { in: personHits.map((hit) => hit.id) } }, select: { id: true, firstName: true, lastName: true, normalizedEmail: true } }),
     prisma.clubRosterMember.findMany({
       where: { id: { in: contactHits.map((hit) => hit.id) } },
+      select: { ...memberSelect, person: { select: { firstName: true, lastName: true } } },
+    }),
+    prisma.clubRosterMember.findMany({
+      where: { OR: [{ parents: atParentAddress }, { guardians: atParentAddress }] },
       select: { ...memberSelect, person: { select: { firstName: true, lastName: true } } },
     }),
   ]);
@@ -144,7 +156,7 @@ async function gatherRecords(account: Account, chosenPersonId: string | null, no
   const ownRows = contactRows.filter((row) => same(row.contact?.email) === address
     && ![...row.parents, ...row.guardians].some((contact) => same(contact.email) === address));
   // For refusing, a shared family address still counts when the name is one the account has had.
-  const refusingRows = [...new Set([...ownRows, ...contactRows.filter((row) => row.person && agrees(row.person))])];
+  const refusingRows = [...new Set([...ownRows, ...[...contactRows, ...parentRows].filter((row) => row.person && agrees(row.person))])];
 
   const recentYears = [clubYearFor(now), clubYearFor(new Date(Date.UTC(now.getUTCFullYear() - 1, now.getUTCMonth(), 15)))];
   const linkedId = account.personLink?.personId ?? null;
@@ -187,7 +199,6 @@ async function ownPeople(accountId: string, ids: string[]) {
   return people.filter((person) => ids.includes(person.id) && ![...trees.get(person.id)!].some((id) => elsewhere.has(id)));
 }
 
-const nameForm = (value: string) => nameWords(value).join(" ");
 
 /** The records staff may choose from when adding this account. Names and how each is tied, nothing else. */
 export async function listChatMemberRecords(accountId: string, now = new Date()) {
@@ -195,11 +206,11 @@ export async function listChatMemberRecords(accountId: string, now = new Date())
   if (!account) return [];
   const records = await gatherRecords(account, null, now);
   const people = await ownPeople(accountId, [...records.ties.keys()]);
-  const accountForms = new Set([account.displayName, formatPersonName({ firstName: account.firstName ?? "", lastName: account.lastName ?? "" })].map(nameForm));
+  const accountForm = accountNameForm(account);
   return people
     .map((person) => {
       const name = formatPersonName(person);
-      return { personId: person.id, name, ties: [...records.ties.get(person.id)!], nameDiffers: !accountForms.has(nameForm(name)) };
+      return { personId: person.id, name, ties: [...records.ties.get(person.id)!], nameDiffers: nameForm(name) !== accountForm };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -229,7 +240,8 @@ export async function clubChatEligibility(accountId: string, approval: ChatAppro
   if (checkEntries.some((match) => showsMinor(match.entry.sealedBirthDate, now))) return no("UNDER_18");
   if (await registrationShowsMinor(evidence, now)) return no("UNDER_18");
 
-  if (!ties.has(personId) || (await ownPeople(accountId, [personId])).length === 0) return no("RECORD");
+  const chosen = ties.has(personId) ? (await ownPeople(accountId, [personId]))[0] : undefined;
+  if (!chosen) return no("RECORD");
 
   const staffOnRoster = personRows.some((row) => row.personId === personId && row.clubYear === clubYearFor(now) && row.status === "ACTIVE"
     && row.attendeeType === "STAFF" && row.organization.type === "CLUB" && row.organization.isActive && !row.organization.guestEventId);
@@ -238,5 +250,6 @@ export async function clubChatEligibility(accountId: string, approval: ChatAppro
   // The chosen record must pass, and no record found for this account may fail.
   const standings = await Promise.all(evidence.map(async (id) => ({ id, standing: await screeningStandingForPerson(id, now) })));
   if (standings.some((row) => row.standing === "FAIL") || standings.find((row) => row.id === personId)?.standing !== "PASS") return no("SCREENING");
+  if (nameForm(formatPersonName(chosen)) !== accountNameForm(account)) return no("NAME");
   return { eligible: true };
 }

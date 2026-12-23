@@ -53,7 +53,7 @@ export const staffChatActionSchema = z.discriminatedUnion("action", [
 export type StaffChatAction = z.infer<typeof staffChatActionSchema>;
 
 /** Why an account may not use club groups. Screening is a pass or a fail and nothing more. */
-export type ChatIneligibility = "UNVERIFIED" | "YOUTH_ACCOUNT" | "UNDER_18" | "NO_CLUB_ROLE" | "SCREENING" | "RECORD" | "EMAIL";
+export type ChatIneligibility = "UNVERIFIED" | "YOUTH_ACCOUNT" | "UNDER_18" | "NO_CLUB_ROLE" | "SCREENING" | "RECORD" | "NAME" | "EMAIL";
 
 export const ineligibilityText: Record<ChatIneligibility, string> = {
   UNVERIFIED: "The account is not active with a verified email address.",
@@ -62,6 +62,7 @@ export const ineligibilityText: Record<ChatIneligibility, string> = {
   NO_CLUB_ROLE: "Not an active club leader or staff member.",
   SCREENING: "Screening (including child-protection training) has not passed.",
   RECORD: "The chosen person record is not tied to this account. Find the records again.",
+  NAME: "The name on the account does not match the person record. Correct one so they match.",
   EMAIL: "The account's email has changed since approval. Find their record and add them again.",
 };
 

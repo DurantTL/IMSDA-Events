@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 type Row = { id?: string; personId: string; status: string; attendeeType: string; organization: { id: string }; contact: { email: string } | null };
-type RosterWhere = { id?: { in: string[] }; personId?: { in: string[] }; organizationId?: { in: string[] }; attendeeType?: { in: string[] } };
+type RosterWhere = { OR?: Array<{ parents?: { some: { email: { equals: string } } } }>; id?: { in: string[] }; personId?: { in: string[] }; organizationId?: { in: string[] }; attendeeType?: { in: string[] } };
 type MergeWhere = { primaryPersonId?: { in: string[] }; secondaryPersonId?: { in: string[] }; state: string };
 
 const rosterRows = () => (mocks.rows as Row[]).map((row, index) => ({
@@ -46,6 +46,13 @@ vi.mock("@/lib/prisma", () => ({
     clubRosterMember: {
       findMany: async ({ where }: { where: RosterWhere }) => {
         const named = rosterRows();
+        if (where.OR) {
+          const at = (where.OR[0]!.parents!.some.email.equals).toLowerCase();
+          return named.filter((row) => {
+            const family = row as unknown as { parents: Array<{ email: string }>; guardians: Array<{ email: string }> };
+            return [...family.parents, ...family.guardians].some((contact) => contact.email.toLowerCase() === at);
+          });
+        }
         if (where.id) return named.filter((row) => where.id!.in.includes(row.id));
         if (where.personId) return named.filter((row) => where.personId!.in.includes(row.personId));
         return named.filter((row) => where.organizationId!.in.includes(row.organization.id) && row.status === "ACTIVE" && where.attendeeType!.in.includes(row.attendeeType));
@@ -217,6 +224,7 @@ describe("club groups eligibility", () => {
     });
 
     it("is refused once the account's email is no longer the one approved, even for a club director", async () => {
+      Object.assign(mocks.people.find((entry) => entry.id === "p2")!, { firstName: "Dana", lastName: "Reyes" });
       mocks.rows.push(row({ personId: "p2" }));
       expect(await reason("p2")).toBe("ELIGIBLE");
       mocks.account.mockResolvedValue(account({ email: "new@example.test" }));
@@ -237,6 +245,7 @@ describe("club groups eligibility", () => {
     });
 
     it("must be the linked person, or merged with them, when the account has a person link", async () => {
+      Object.assign(mocks.people.find((entry) => entry.id === "p2")!, { firstName: "Dana", lastName: "Reyes" });
       mocks.account.mockResolvedValue(account({ personLink: { personId: "p1" } }));
       mocks.rows.push(row({ personId: "p2" }));
       screening({ p1: "PASS", p2: "PASS" });
@@ -305,5 +314,20 @@ describe("club groups eligibility", () => {
       { personId: "p4", name: "Robin Okafor", ties: ["On the roster of Cedar Club"], nameDiffers: true },
     ]);
     expect(mocks.standing).not.toHaveBeenCalled();
+  });
+
+  describe("the account name", () => {
+    it("must be the chosen record's name", async () => {
+      mocks.account.mockResolvedValue(account({ displayName: "Sam Reyes", firstName: "Sam" }));
+      expect(await reason("p1")).toBe("NAME");
+      mocks.account.mockResolvedValue(account({ displayName: "Dana Sam Reyes", firstName: "Dana Sam" }));
+      expect(await reason("p1")).toBe("NAME");
+    });
+
+    it("counts a child listed under a parent's address when the name agrees", async () => {
+      mocks.people.push(person("p9", "Dana", "Reyes"));
+      mocks.rows.push(row({ personId: "p9", attendeeType: "YOUTH", sealedBirthDate: "2013-05-01", parents: [{ email: "dana@example.test" }] }));
+      expect(await reason("p1")).toBe("UNDER_18");
+    });
   });
 });
