@@ -121,7 +121,7 @@ describe("validation of an add", () => {
   it("rejects an unlisted certification, a missing kind and a missing workshop title", () => {
     expect(message({ ...cert, certificationKey: "MASTER_GUIDE" })).toMatch(/certification/i);
     expect(message({ ...cert, certificationKey: undefined })).toMatch(/certification/i);
-    expect(message({ personId: "person-1", completedOn: "2026-10-01" })).toMatch(/Certification or Workshop/);
+    expect(message({ personId: "person-1", completedOn: "2026-10-01" })).toMatch(/Choose a type of record/);
     expect(message({ ...workshop, workshopTitle: "" })).toMatch(/title/);
   });
 

@@ -49,7 +49,7 @@ const outside = z.object({
 }).strict();
 
 /** An add: the kind decides which fields are required. The date is checked against the clock by `parseAddInput`. */
-export const staffTrainingAddSchema = z.discriminatedUnion("kind", [certification, workshop, outside], { error: "Choose Certification or Workshop." });
+export const staffTrainingAddSchema = z.discriminatedUnion("kind", [certification, workshop, outside], { error: "Choose a type of record." });
 
 export type StaffTrainingAddInput = z.infer<typeof staffTrainingAddSchema>;
 

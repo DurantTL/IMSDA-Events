@@ -210,3 +210,21 @@ describe("outside training (#493)", () => {
     expect(() => parseStaffTrainingAdd({ ...body, expiresOn: "2028-02-30" }, now)).toThrow();
   });
 });
+
+describe("removing an outside training (#493)", () => {
+  const outsideRow = { id: "record-1", personId: "person-1", kind: "OUTSIDE", certificationKey: null, workshopCode: null };
+
+  it("is refused for a club's own account, with nothing removed or audited", async () => {
+    mocks.prisma.clubStaffTrainingRecord.findFirst.mockResolvedValue(outsideRow);
+    await expect(removeStaffTrainingRecord("club-1", "record-1", { accountId: "account-1" })).rejects.toMatchObject({ code: "STAFF_ONLY" });
+    expect(mocks.prisma.clubStaffTrainingRecord.deleteMany).not.toHaveBeenCalled();
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("is allowed for staff acting as the director", async () => {
+    mocks.prisma.clubStaffTrainingRecord.findFirst.mockResolvedValue(outsideRow);
+    await removeStaffTrainingRecord("club-1", "record-1", { userId: "user-1", actAsId: "act-1" });
+    expect(mocks.prisma.clubStaffTrainingRecord.deleteMany).toHaveBeenCalledTimes(1);
+    expect(mocks.writeAuditLog).toHaveBeenCalledTimes(1);
+  });
+});

@@ -19,7 +19,7 @@ import {
 import type { StaffTrainingAddInput } from "@/modules/staff-training/schemas";
 
 /**
- * Staff training records (#1697): the certifications and workshops recorded for the adults on a club's roster. The
+ * Staff training records (#1697): the certifications, workshops and outside trainings recorded for the adults on a club's roster. The
  * callers (the page, the route handlers) have already checked the club role; every function here also needs the feature
  * switched on, and a person on this club's active roster for this club year. Every add and remove is audited.
  */
@@ -194,6 +194,10 @@ export async function removeStaffTrainingRecord(organizationId: string, recordId
       select: { id: true, personId: true, kind: true, certificationKey: true, workshopCode: true },
     });
     if (!record) throw new StaffTrainingError("RECORD_NOT_FOUND", "That record could not be found.");
+    // Outside training (#493) is conference staff's record; a club account couldn't add it back.
+    if (record.kind === "OUTSIDE" && !("userId" in actor)) {
+      throw new StaffTrainingError("STAFF_ONLY", "Only conference staff can remove an outside training.");
+    }
     const removed = await tx.clubStaffTrainingRecord.deleteMany({ where: { id: record.id, organizationId } });
     if (removed.count === 0) throw new StaffTrainingError("RECORD_NOT_FOUND", "That record could not be found.");
     const who = auditActor(actor);

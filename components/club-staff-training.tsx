@@ -27,7 +27,7 @@ import styles from "./club-staff-training.module.css";
 
 /**
  * The staff training page's list (#1697): one card per adult on this year's roster with what they hold, newest first, a
- * form to add a certification or a workshop, and a button to remove a record. The routes check the role and the feature
+ * form to add a certification or a workshop (conference staff also an outside training), and a button to remove a record. The routes check the role and the feature
  * again and record every change.
  */
 
@@ -45,7 +45,9 @@ async function request(url: string, init: RequestInit) {
   if (!response.ok) throw new RequestError(result.message ?? "That could not be saved.", result.issues);
 }
 
-function RecordRow({ organizationId, person, record }: { organizationId: string; person: string; record: StaffTrainingRecordView }) {
+function RecordRow({ organizationId, person, record, canRecordOutside }: { organizationId: string; person: string; record: StaffTrainingRecordView; canRecordOutside: boolean }) {
+  // Outside training is conference staff's record (#493): the club sees it but can't remove what it can't add back.
+  const removable = record.kind !== "OUTSIDE" || canRecordOutside;
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -72,10 +74,11 @@ function RecordRow({ organizationId, person, record }: { organizationId: string;
         <span className={styles.recordMeta}>
           {`Completed ${dateText(record.completedOn)}`}{record.expiresOn ? ` · Expiry date ${dateText(record.expiresOn)}` : ""}{record.signedOffBy ? ` · Signed off by ${record.signedOffBy}` : ""}
         </span>
+        {!removable && <span className={styles.recordMeta}>Added by conference staff. Ask the conference office if it needs to be removed.</span>}
       </span>
-      <button aria-label={`Remove ${record.label} for ${person}`} className={`secondary-button ${styles.removeButton}`} onClick={() => { setError(""); setConfirming(true); }} type="button">
+      {removable && <button aria-label={`Remove ${record.label} for ${person}`} className={`secondary-button ${styles.removeButton}`} onClick={() => { setError(""); setConfirming(true); }} type="button">
         <Trash2 aria-hidden="true" size={16} /> Remove
-      </button>
+      </button>}
       <ConfirmDialog
         busy={busy}
         busyLabel="Removing…"
@@ -139,6 +142,9 @@ function AddRecordForm({ organizationId, person, canRecordOutside }: { organizat
       if (!values.workshopTitle.trim()) found.workshopTitle = "Enter a workshop title.";
     }
     if (!values.completedOn) found.completedOn = "Enter the date completed.";
+    // A half-typed date reaches React as blank, which would save with no expiry, so look at what the browser holds.
+    const expiry = kind === "OUTSIDE" ? document.getElementById(fieldId("expiresOn")) as HTMLInputElement | null : null;
+    if (expiry?.validity.badInput) found.expiresOn = "Enter the full date or leave it blank.";
     return found;
   }
 
@@ -257,9 +263,9 @@ function AddRecordForm({ organizationId, person, canRecordOutside }: { organizat
         {kind === "OUTSIDE" ? (
           <div className={styles.field}>
             <label htmlFor={fieldId("expiresOn")}>Expiry date (optional)</label>
-            <input {...props("expiresOn")} onChange={(event) => set("expiresOn", event.target.value)} type="date" value={values.expiresOn} />
+            <input {...fieldErrorProps(`${fieldId("expiresOn")}-error`, errors.expiresOn, `${fieldId("expiresOn")}-note`)} id={fieldId("expiresOn")} onChange={(event) => set("expiresOn", event.target.value)} type="date" value={values.expiresOn} />
             {error("expiresOn")}
-            <small>This is a record only. It does not change the Sterling Volunteers status or send a reminder.</small>
+            <small id={`${fieldId("expiresOn")}-note`}>This is a record only. It does not change the Sterling Volunteers status or send a reminder.</small>
           </div>
         ) : null}
         <div className={styles.field}>
@@ -292,7 +298,7 @@ export function ClubStaffTraining({ organizationId, people, canRecordOutside = f
               ? <p className={styles.none}>No training recorded.</p>
               : (
                 <ul aria-label={`Training records for ${name}`} className={styles.records}>
-                  {person.records.map((record) => <RecordRow key={record.id} organizationId={organizationId} person={name} record={record} />)}
+                  {person.records.map((record) => <RecordRow canRecordOutside={canRecordOutside} key={record.id} organizationId={organizationId} person={name} record={record} />)}
                 </ul>
               )}
             <AddRecordForm canRecordOutside={canRecordOutside} organizationId={organizationId} person={person} />
