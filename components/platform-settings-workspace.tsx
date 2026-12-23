@@ -28,6 +28,7 @@ import type { WalletSettingsView } from "@/modules/wallet/settings";
 import type { AiImageSettingsView } from "@/modules/image-generation/key-settings";
 import type { DiscordAlertSettingsView } from "@/modules/operations/discord-alert-settings";
 import { YouthAccountsSwitch, type YouthAccountsSwitchState } from "@/components/youth-accounts-switch";
+import { SpanishPagesSwitch, type SpanishPagesSwitchState } from "@/components/spanish-pages-switch";
 import { LeaderDirectorySwitch, type LeaderDirectorySwitchState } from "@/components/leader-directory-switch";
 import { ClubMemberPhotosSwitch, type ClubMemberPhotosSwitchState } from "@/components/club-member-photos-switch";
 import { consentTextIsPlaceholder } from "@/modules/profile-photos/member-photo-domain";
@@ -133,6 +134,7 @@ export function PlatformSettingsWorkspace({
   initialSettings,
   initialLeaderDirectory,
   initialYouthAccounts,
+  initialSpanishPages,
   initialClubMemberPhotos,
   initialDiscordAlerts,
   initialAiImages,
@@ -144,6 +146,7 @@ export function PlatformSettingsWorkspace({
   initialSettings: PlatformSettingsRecord;
   initialLeaderDirectory: LeaderDirectorySwitchState;
   initialYouthAccounts: YouthAccountsSwitchState;
+  initialSpanishPages?: SpanishPagesSwitchState;
   initialClubMemberPhotos: ClubMemberPhotosSwitchState;
   initialDiscordAlerts: DiscordAlertSettingsView;
   initialAiImages?: AiImageSettingsView;
@@ -408,7 +411,7 @@ export function PlatformSettingsWorkspace({
         }))}
       />
 
-      <div><LeaderDirectorySwitch initial={initialLeaderDirectory} /><YouthAccountsSwitch initial={initialYouthAccounts} /></div>
+      <div><LeaderDirectorySwitch initial={initialLeaderDirectory} /><YouthAccountsSwitch initial={initialYouthAccounts} />{initialSpanishPages && <SpanishPagesSwitch initial={initialSpanishPages} />}</div>
 
       <div><ClubMemberPhotosSwitch initial={initialClubMemberPhotos} consentIsPlaceholder={consentTextIsPlaceholder()} /></div>
 

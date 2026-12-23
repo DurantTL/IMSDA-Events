@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import "@fontsource/noto-sans/400.css";
 import "@fontsource/noto-sans/500.css";
 import "@fontsource/noto-sans/600.css";
@@ -11,6 +12,8 @@ import { PublicWebVitals } from "@/components/public-metrics-beacon";
 import { UnsavedChangesDialogHost } from "@/components/unsaved-changes-dialog-host";
 import { getRequestNonce } from "@/modules/security/request-nonce";
 import { isEventSiteRequest } from "@/modules/events/event-site-request";
+import { getPageLanguage } from "@/modules/i18n/server";
+import { TRANSLATED_PAGE_HEADER } from "@/modules/i18n/paths";
 import { zodJitlessInitScript } from "@/modules/security/zod-jitless";
 
 // The names, description and icons come from Platform settings (#2026). The layout already renders per request (it reads the nonce).
@@ -46,8 +49,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const branding = await loadBranding();
   // An event website's own address takes no posts, page timings included (#2330).
   const onEventSite = await isEventSiteRequest();
+  // Only a translated page can be anything but English (#2057); `proxy.ts` marks those requests.
+  const language = (await headers()).get(TRANSLATED_PAGE_HEADER) ? (await getPageLanguage()).language : "en";
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={language} suppressHydrationWarning>
       <head><script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: zodJitlessInitScript }} /></head>
       <body><BrandingProvider branding={branding}>{children}{!onEventSite && <PublicWebVitals />}<UnsavedChangesDialogHost /></BrandingProvider></body>
     </html>

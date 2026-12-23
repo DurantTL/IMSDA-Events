@@ -17,14 +17,19 @@ import { attendeeReturnDestination } from "@/modules/attendee-accounts/return-de
 import { securityCheckConfigForPage } from "@/modules/security/security-check-config";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { PublicSiteBar } from "@/components/public-site-bar";
+import { LanguageSwitch } from "@/components/i18n/language-switch";
+import { EnglishContent, PageLanguage } from "@/components/i18n/page-language";
+import { getPageLanguage } from "@/modules/i18n/server";
+import { translator } from "@/modules/i18n/translate";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   const branding = await loadBranding();
+  const t = translator((await getPageLanguage()).language);
   return {
-    title: "Sign in",
-    description: `Sign in to ${branding.productName}.`,
+    title: t("signIn.title"),
+    description: t("signIn.description", { productName: branding.productName }),
     robots: { index: false, follow: false },
   };
 }
@@ -60,34 +65,37 @@ export default async function SignInPage({
   // nothing about any address; an anonymous visitor never sees it.
   const staffTimedOut = wantsStaff ? await isStaffSessionTimedOutForLinkedAttendee() : false;
 
-  const errorMessage = attendeeSignInErrorMessage(typeof error === "string" ? error : undefined);
+  const { language, offered } = await getPageLanguage();
+  const t = translator(language);
+  const errorMessage = attendeeSignInErrorMessage(typeof error === "string" ? error : undefined, t);
   const googleAvailable = isGoogleSignInConfigured();
   // One button for both kinds of passkey (#1085); it shows when either side can sign in.
   const [staffPasskeys, attendeePasskeys] = await Promise.all([staffPasskeysConfigured(), attendeePasskeysConfigured()]);
   const passkeysAvailable = staffPasskeys || attendeePasskeys;
 
   return (
-    <>
-      <PublicSiteBar hideAccount />
+    <PageLanguage language={language}>
+      <EnglishContent language={language}><PublicSiteBar hideAccount /></EnglishContent>
       <main className="auth-page">
         <section className="auth-card">
           <BackToEventsLink />
+          <LanguageSwitch offered={offered} />
           <div className="auth-heading">
-            <h1>Sign in</h1>
-            <p>Use your email and password. Some accounts will be asked for a second step after the password.</p>
+            <h1>{t("signIn.title")}</h1>
+            <p>{t("signIn.intro")}</p>
           </div>
-          {staffTimedOut && <p className="form-notice" role="status">{STAFF_TIMED_OUT_NOTICE}</p>}
+          {staffTimedOut && <p className="form-notice" role="status">{language === "en" ? STAFF_TIMED_OUT_NOTICE : t("signIn.staffTimedOut")}</p>}
           {errorMessage && <p className="form-error" role="alert">{errorMessage}</p>}
           {(googleAvailable || passkeysAvailable) && (
             <>
-              {passkeysAvailable && <CombinedPasskeySignInButton next={next} label="Sign in with a passkey" />}
-              {googleAvailable && <AttendeeGoogleButton label="Sign in with Google" next={next} />}
-              <p className="auth-divider"><span>or</span></p>
+              {passkeysAvailable && <CombinedPasskeySignInButton next={next} label={t("common.passkey.signIn")} />}
+              {googleAvailable && <AttendeeGoogleButton label={t("common.google.signIn")} next={next} />}
+              <p className="auth-divider"><span>{t("common.or")}</span></p>
             </>
           )}
           <LoginForm next={next} securityCheck={await securityCheckConfigForPage()} />
         </section>
       </main>
-    </>
+    </PageLanguage>
   );
 }

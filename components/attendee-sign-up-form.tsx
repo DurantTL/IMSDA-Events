@@ -4,6 +4,9 @@ import { EmailInput, emailBlockingMessage } from "@/components/email-input";
 import { ExactValue } from "@/components/exact-value";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { EnglishContent, useTranslation } from "@/components/i18n/page-language";
+import { passwordLabelsFor } from "@/components/i18n/password-labels";
+import { SITE_MAYBE_UPDATING_MESSAGE, SITE_UPDATING_MESSAGE } from "@/lib/submit-json";
 import { useEffect, useRef, useState } from "react";
 import { SecurityCheck, type SecurityCheckConfig, type SecurityCheckHandle } from "@/components/security-check/security-check";
 import { SubmitRetryNotice } from "@/components/submit-retry-notice";
@@ -48,6 +51,8 @@ export function AttendeeSignUpForm({
 }) {
   const check = useRef<SecurityCheckHandle>(null);
   const router = useRouter();
+  const { language, t, serverText } = useTranslation();
+  const passwordLabels = passwordLabelsFor(language);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -80,7 +85,7 @@ export function AttendeeSignUpForm({
   async function send(kind: "details" | "code", body: Record<string, unknown>) {
     if (busy) return;
     // Only the details step carries the check; the emailed code step is already tied to this browser.
-    if (kind === "details" && !check.current?.require("Create account")) return;
+    if (kind === "details" && !check.current?.require(t("signUp.create"))) return;
     pendingRef.current = { kind, body };
     setSiteUpdating(false);
     setBusy(true);
@@ -94,7 +99,8 @@ export function AttendeeSignUpForm({
       );
       if (response.unavailable) {
         if (kind === "details") check.current?.settle();
-        setSiteUpdating(unavailableMessage(response));
+        const unavailable = unavailableMessage(response);
+        setSiteUpdating(unavailable === SITE_UPDATING_MESSAGE ? t("common.siteUpdating") : unavailable === SITE_MAYBE_UPDATING_MESSAGE ? t("common.siteMaybeUpdating") : unavailable);
         setBusy(false);
         return;
       }
@@ -108,18 +114,18 @@ export function AttendeeSignUpForm({
         }
       }
       if (kind === "code") {
-        if (!response.ok) throw new Error(result.message ?? "That code could not be checked.");
+        if (!response.ok) throw new Error(result.message ?? t("signIn.codeFailed"));
         router.replace(takeAttendeeAuthReturnPath() ?? "/account");
         router.refresh();
         return;
       }
-      if (!response.ok) throw new Error(result.message ?? "Unable to create an account.");
+      if (!response.ok) throw new Error(result.message ?? t("signUp.failed"));
       setDevelopmentCode(result.developmentCode ?? null);
       setSentTo(email);
       setBusy(false);
     } catch (caught) {
       if (kind === "details") check.current?.settle();
-      setError(caught instanceof Error ? caught.message : kind === "code" ? "That code could not be checked." : "Unable to create an account.");
+      setError(caught instanceof Error ? caught.message : kind === "code" ? t("signIn.codeFailed") : t("signUp.failed"));
       setBusy(false);
     }
   }
@@ -130,10 +136,10 @@ export function AttendeeSignUpForm({
     // The form is noValidate so the browser's own bubble never competes with the shared email message.
     const form = new FormData(event.currentTarget);
     if (!String(form.get("displayName") ?? "").trim() || !email.trim() || !password) {
-      setError("Enter your name, email address and a password.");
+      setError(t("signUp.missingFields"));
       return;
     }
-    if (emailBlockingMessage("Email address", email)) return;
+    if (emailBlockingMessage(t("common.email"), email)) return;
     if (youth && emailBlockingMessage("Parent or guardian email", parentAddress)) return;
     const extra = youth ? { code: String(form.get("code") ?? "").trim(), parentEmail: String(form.get("parentEmail") ?? "").trim() } : {};
     if (youth && (!extra.code || !extra.parentEmail)) {
@@ -150,38 +156,35 @@ export function AttendeeSignUpForm({
   }
 
   const retryNotice = siteUpdating
-    ? <SubmitRetryNotice message={siteUpdating} busy={busy} onRetry={() => { const pending = pendingRef.current; if (pending) void send(pending.kind, pending.body); }} />
+    ? <SubmitRetryNotice retryLabel={t("common.tryAgain")} retryingLabel={t("common.tryingAgain")} message={siteUpdating} busy={busy} onRetry={() => { const pending = pendingRef.current; if (pending) void send(pending.kind, pending.body); }} />
     : null;
 
   if (sentTo) {
     return (
       <form className="auth-form" onSubmit={submitCode}>
         <div className="auth-success">
-          <strong>Check <ExactValue>{sentTo}</ExactValue></strong>
-          <p>
-            If an account can be created for that address, a six-digit code is on its way. Enter it
-            here — it only works in this browser, and it expires in twenty minutes.
-          </p>
+          <strong>{t("common.check")} <ExactValue>{sentTo}</ExactValue></strong>
+          <p>{t("signUp.codeSent")}</p>
         </div>
         {developmentCode && (
           <div className="local-credentials">
-            <strong>Development code</strong>
+            <strong>{t("common.developmentCode")}</strong>
             <span>{developmentCode}</span>
-            <small>Shown only because this server cannot send email</small>
+            <small>{t("common.developmentCodeNote")}</small>
           </div>
         )}
-        <OneTimeCodeInput label="Six-digit code" autoFocus disabled={busy} />
+        <OneTimeCodeInput label={t("common.sixDigitCode")} autoFocus disabled={busy} />
         {retryNotice}
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && <p className="form-error" role="alert">{serverText(error)}</p>}
         <button className="primary-button full-button" type="submit" disabled={busy}>
-          <MailCheck aria-hidden="true" size={17} /> {busy ? "Checking…" : "Verify and continue"}
+          <MailCheck aria-hidden="true" size={17} /> {busy ? t("common.checking") : t("signUp.verifyContinue")}
         </button>
         <button
           className="auth-back-link"
           type="button"
           onClick={() => { setSentTo(null); setDevelopmentCode(null); setError(""); }}
         >
-          Use a different address
+          {t("common.useDifferentAddress")}
         </button>
       </form>
     );
@@ -196,7 +199,7 @@ export function AttendeeSignUpForm({
         </label>
       )}
       <label>
-        Your name
+        {t("signUp.name")}
         <input
           name="displayName"
           type="text"
@@ -207,10 +210,11 @@ export function AttendeeSignUpForm({
         />
       </label>
       <label>
-        Email address
+        {t("common.email")}
         <EmailInput
+          invalidMessage={t("common.invalidEmail")}
           autoComplete="username"
-          label="Email address"
+          label={t("common.email")}
           maxLength={254}
           name="email"
           onValueChange={setEmail}
@@ -223,11 +227,11 @@ export function AttendeeSignUpForm({
         {youth
           ? "Use your own email address. You will sign in with it."
           : invited
-          ? "Use the address your invite was sent to. That is what connects the invite to your account."
-          : "Use the address your registrations were made with. That is what connects them to your account — nothing else does."}
+          ? t("signUp.helpInvited")
+          : t("signUp.help")}
       </p>
       <label>
-        Password
+        {t("common.password")}
         <span className="password-field">
           <input
             name="password"
@@ -240,14 +244,14 @@ export function AttendeeSignUpForm({
           />
           <button
             type="button"
-            aria-label={showPassword ? "Hide password" : "Show password"}
+            aria-label={showPassword ? t("common.hidePassword") : t("common.showPassword")}
             onClick={() => setShowPassword((value) => !value)}
           >
             {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
           </button>
         </span>
       </label>
-      <PasswordRequirementsChecklist password={password} owner={{ email, displayName }} />
+      <PasswordRequirementsChecklist password={password} owner={{ email, displayName }} ariaLabel={t("common.password.requirements")} labels={passwordLabels} />
       {youth && (
         <>
           <label>
@@ -258,19 +262,19 @@ export function AttendeeSignUpForm({
         </>
       )}
       {retryNotice}
-      <SecurityCheck config={securityCheck} action="attendee-sign-up" handleRef={check} emailCode={{ getEmail: () => email }} />
-      {error && <p className="form-error" role="alert">{error}</p>}
+      <EnglishContent language={language}><SecurityCheck config={securityCheck} action="attendee-sign-up" handleRef={check} emailCode={{ getEmail: () => email }} /></EnglishContent>
+      {error && <p className="form-error" role="alert">{serverText(error)}</p>}
       <button
         className="primary-button full-button"
         type="submit"
         disabled={busy || !allPasswordRequirementsMet(password, { email, displayName })}
       >
-        <UserPlus aria-hidden="true" size={17} /> {busy ? "Creating…" : "Create account"}
+        <UserPlus aria-hidden="true" size={17} /> {busy ? t("signUp.creating") : t("signUp.create")}
       </button>
       <div className="auth-alternate">
-        <strong>Already have an account?</strong>
+        <strong>{t("signUp.haveAccount")}</strong>
         <Link className="secondary-button full-button" href="/account/sign-in">
-          <LogIn aria-hidden="true" size={17} /> Sign in instead
+          <LogIn aria-hidden="true" size={17} /> {t("signUp.signInInstead")}
         </Link>
       </div>
     </form>

@@ -120,6 +120,8 @@ describe("the guard is installed before React hydrates (#1445)", () => {
   it("is not tied to one layout: no route group or layout installs its own copy or skips it", () => {
     const layout = readFileSync(path.join(root, "app/layout.tsx"), "utf8");
     expect(layout).not.toContain("translation-safety");
-    expect(layout).toContain('<html lang="en"');
+    // English unless a translated page is shown in another language (#2057, rule T6).
+    expect(layout).toContain('<html lang={language}');
+    expect(layout).toContain(': "en";');
   });
 });

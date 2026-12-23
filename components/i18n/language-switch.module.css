@@ -1,0 +1,15 @@
+.switch {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.choice {
+  min-height: 44px;
+}
+
+.choice[aria-pressed="true"] {
+  font-weight: 700;
+  box-shadow: inset 0 0 0 2px currentColor;
+}

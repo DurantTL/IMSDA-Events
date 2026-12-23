@@ -87,7 +87,9 @@ describe("translate=\"no\" only on exact values (#1445, rule T1)", () => {
 
   it("keeps the page language English and the root layout translatable", () => {
     const layout = readFileSync(path.join(root, "app/layout.tsx"), "utf8");
-    expect(layout).toContain('<html lang="en"');
+    // English unless a translated page is shown in another language (#2057, rule T6).
+    expect(layout).toContain('<html lang={language}');
+    expect(layout).toContain(': "en";');
     expect(layout).not.toMatch(/<(html|body)[^>]*translate=/);
     const metas = sourceFiles(path.join(root, "app"), ["layout.tsx", "page.tsx", "template.tsx"])
       .filter((file) => /<(main|html|body)\b[^>]*translate=["{]/.test(readFileSync(file, "utf8")));

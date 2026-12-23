@@ -1,3 +1,5 @@
+import { translator, type Translate } from "@/modules/i18n/translate";
+
 /**
  * The Google sign-in button.
  *
@@ -47,26 +49,26 @@ export function AttendeeGoogleButton({ label, next }: { label: string; next?: st
  * registrations by address — so an unverified one has to be refused, and the
  * person has to be told why rather than left staring at a failed sign-in.
  */
-export function attendeeSignInErrorMessage(code: string | undefined): string | null {
+export function attendeeSignInErrorMessage(code: string | undefined, t: Translate = translator("en")): string | null {
   switch (code) {
     case undefined:
     case "":
       return null;
     case "google-cancelled":
-      return "Google sign-in was cancelled. You can try again, or use a password.";
+      return t("google.cancelled");
     case "google-expired":
-      return "That sign-in took too long, or was started in another browser. Please try again.";
+      return t("google.expired");
     case "google-unverified-email":
-      return "Google has not verified the email address on that account, so it cannot be used to reach your registrations. Verify the address with Google, or create an account with a password instead.";
+      return t("google.unverifiedEmail");
     case "google-account-disabled":
-      return "That account is not available. Contact the event team if you think this is wrong.";
+      return t("google.accountDisabled");
     case "google-identity-conflict":
-      return "This address is already linked to a different Google account. Sign in with your password, or contact the event team.";
+      return t("google.identityConflict");
     case "google-unavailable":
-      return "Google sign-in is not available on this site. Use a password instead.";
+      return t("google.unavailable");
     case "rate-limited":
-      return "Too many attempts. Wait a few minutes and try again.";
+      return t("google.rateLimited");
     default:
-      return "That sign-in could not be completed. Please try again, or use a password.";
+      return t("google.other");
   }
 }

@@ -14,14 +14,21 @@ import { signUpInviteKind } from "@/modules/club-imports/invites";
 import { PublicSiteBar } from "@/components/public-site-bar";
 import Link from "next/link";
 import { youthAccountsEnabled } from "@/modules/youth-accounts/gate";
+import { LanguageSwitch } from "@/components/i18n/language-switch";
+import { EnglishContent, PageLanguage } from "@/components/i18n/page-language";
+import { getPageLanguage } from "@/modules/i18n/server";
+import { translator } from "@/modules/i18n/translate";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Create your account",
-  description: "Create an account to see every registration made with your email address.",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = translator((await getPageLanguage()).language);
+  return {
+    title: t("signUp.title"),
+    description: t("signUp.description"),
+    robots: { index: false, follow: false },
+  };
+}
 
 export default async function AttendeeSignUpPage({
   searchParams,
@@ -39,57 +46,51 @@ export default async function AttendeeSignUpPage({
   const error = typeof parameters.error === "string"
     ? parameters.error
     : undefined;
-  const errorMessage = attendeeSignInErrorMessage(error);
+  const { language, offered } = await getPageLanguage();
+  const t = translator(language);
+  const errorMessage = attendeeSignInErrorMessage(error, t);
   const googleAvailable = isGoogleSignInConfigured();
   // From a club or Area Coordinator invite email: the person is here to run a club, not to find a registration.
   const invite = signUpInviteKind(parameters.invite);
   const youthOn = !invite && await youthAccountsEnabled();
 
   return (
-    <>
-      <PublicSiteBar hideAccount />
+    <PageLanguage language={language}>
+      <EnglishContent language={language}><PublicSiteBar hideAccount /></EnglishContent>
       <main className="auth-page">
         <section className="auth-card">
           <BackToEventsLink />
+          <LanguageSwitch offered={offered} />
           {invite ? (
             <div className="auth-heading">
-              <p className="eyebrow">{invite === "area" ? "Area Coordinator invite" : "Club invite"}</p>
-              <h1>Create your account</h1>
-              <p>
-                {invite === "area"
-                  ? "You've been invited to be an Area Coordinator."
-                  : "You've been invited to help run a club."}{" "}
-                Use the email address your invite was sent to. Next, we&apos;ll email you a six-digit code,
-                then {invite === "area" ? "you\u2019ll accept the invite on your account page." : "you\u2019ll be added to the club automatically."}
-              </p>
+              <p className="eyebrow">{invite === "area" ? t("signUp.areaInvite") : t("signUp.clubInvite")}</p>
+              <h1>{t("signUp.title")}</h1>
+              <p>{invite === "area" ? t("signUp.areaInviteIntro") : t("signUp.clubInviteIntro")}</p>
             </div>
           ) : (
             <div className="auth-heading">
-              <p className="eyebrow">Your registrations</p>
-              <h1>Create your account</h1>
-              <p>
-                One place for every registration you have made, across every event, instead of hunting
-                through your inbox for the right link.
-              </p>
+              <p className="eyebrow">{t("signUp.eyebrow")}</p>
+              <h1>{t("signUp.title")}</h1>
+              <p>{t("signUp.intro")}</p>
             </div>
           )}
           {!invite && <AccountComingSoonNotice />}
-          {youthOn && <p className="inline-notice" style={{ marginBottom: 12 }}>This sign-up is for adults 18 and over. TLTs aged 13 to 17 use the club code button below.</p>}
+          {youthOn && <p className="inline-notice" style={{ marginBottom: 12 }}>{t("signUp.adultsOnly")}</p>}
           {errorMessage && <p className="form-error" role="alert">{errorMessage}</p>}
           {googleAvailable && (
             <>
               {/* Above the form on purpose: it is the shorter path, and it needs
                 * no password and no emailed code at all. */}
-              <AttendeeGoogleButton label="Continue with Google" />
-              <p className="auth-divider"><span>or sign up with a password</span></p>
+              <AttendeeGoogleButton label={t("common.google.continue")} />
+              <p className="auth-divider"><span>{t("signUp.orPassword")}</span></p>
             </>
           )}
           <AttendeeSignUpForm invited={Boolean(invite)} securityCheck={await securityCheckConfigForPage()} />
           {youthOn && (
-            <p><Link className="secondary-button full-button" href="/account/youth-join">I&apos;m a TLT with a club code</Link></p>
+            <p><Link className="secondary-button full-button" href="/account/youth-join">{t("signUp.youthJoin")}</Link></p>
           )}
         </section>
       </main>
-    </>
+    </PageLanguage>
   );
 }

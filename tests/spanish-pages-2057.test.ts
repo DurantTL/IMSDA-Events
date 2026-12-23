@@ -1,0 +1,163 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+import { isTranslatedPath, translatedPaths } from "@/modules/i18n/paths";
+import { en, type MessageKey } from "@/modules/i18n/messages/en";
+import { es } from "@/modules/i18n/messages/es";
+import { formatDate, formatMessage, messageTemplate, translateServerText, translator } from "@/modules/i18n/translate";
+import { HELP_NOTES, ACCOUNT_CARD_INTRO, SECURITY_NOTES } from "@/app/(public)/account/(portal)/overview-help";
+
+const root = process.cwd();
+const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+
+/** Every file whose screen text must come from the message files. */
+const translatedFiles = [
+  "app/sign-in/page.tsx",
+  "app/(public)/account/sign-up/page.tsx",
+  "app/(public)/account/forgot-password/page.tsx",
+  "app/(public)/account/verify-email/page.tsx",
+  "app/(public)/account/sign-in/code/page.tsx",
+  "app/(public)/account/(portal)/page.tsx",
+  "components/login-form.tsx",
+  "components/attendee-sign-up-form.tsx",
+  "components/attendee-password-reset-form.tsx",
+  "components/attendee-verify-by-address-form.tsx",
+  "components/sign-in-code-form.tsx",
+  "components/combined-passkey-sign-in-button.tsx",
+];
+
+/**
+ * English allowed to stay in a translated file: the youth (TLT) wording, shown only on the untranslated youth join
+ * page (it describes parent approval, so it waits for approved wording), and the sample text of a developer-only box.
+ */
+const allowed: Record<string, string[]> = {
+  // The amount due is payment wording: left in English (marked lang="en") until it is approved for translation.
+  "app/(public)/account/(portal)/page.tsx": ["still due", "(a past registration)", ", including past registrations", "See my registrations"],
+  "components/attendee-sign-up-form.tsx": [
+    "Club code",
+    "Parent or guardian email",
+    "We email them a link. Your account works only after they approve it.",
+    "Use your own email address. You will sign in with it.",
+    "Enter your club code and your parent's email address.",
+  ],
+};
+
+const textAttributes = new Set(["alt", "aria-label", "aria-description", "placeholder", "title", "label", "copyLabel", "eyebrow", "heading"]);
+const textCalls = /^(setError|setStatus|setNotice|summaryMessage|require|emailBlockingMessage|passkeyPromptMessage)$/;
+const words = (text: string) => /[A-Za-z]{2,}/.test(text);
+
+/** Screen text written straight into the code: JSX text, text attributes, and strings handed to a message. */
+function hardCodedText(file: string) {
+  const source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found: string[] = [];
+  const add = (text: string) => {
+    const clean = text.replace(/\s+/g, " ").trim();
+    if (words(clean) && !(allowed[file] ?? []).includes(clean)) found.push(clean);
+  };
+  /** Strings that become the value of `node`: not the arguments of calls such as t("key"). */
+  const literals = (node: ts.Node) => {
+    if (ts.isStringLiteralLike(node)) add(node.text);
+    else if (ts.isTemplateExpression(node)) add([node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join(" "));
+    else if (ts.isConditionalExpression(node)) { literals(node.whenTrue); literals(node.whenFalse); }
+    else if (ts.isBinaryExpression(node)) {
+      if (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) literals(node.right);
+      else if (node.operatorToken.kind === ts.SyntaxKind.BarBarToken || node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) literals(node.right);
+    } else if (ts.isParenthesizedExpression(node)) literals(node.expression);
+  };
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxText(node)) add(node.text.replace(/&[a-z]+;/g, ""));
+    if (ts.isJsxAttribute(node) && node.initializer && textAttributes.has(node.name.getText())) {
+      if (ts.isStringLiteral(node.initializer)) add(node.initializer.text);
+      else if (ts.isJsxExpression(node.initializer) && node.initializer.expression) literals(node.initializer.expression);
+    }
+    if (ts.isJsxExpression(node) && node.expression && !ts.isJsxAttribute(node.parent)) literals(node.expression);
+    if (ts.isCallExpression(node) && textCalls.test(node.expression.getText().split(".").pop() ?? "")) node.arguments.forEach(literals);
+    if (ts.isNewExpression(node) && node.expression.getText() === "Error") node.arguments?.forEach(literals);
+    if (ts.isPropertyAssignment(node) && ["title", "description", "email", "password"].includes(node.name.getText())) literals(node.initializer);
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && node.left.getText().startsWith("found.")) literals(node.right);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+const placeholders = (text: string) => [...text.matchAll(/\{(\w+)(?=[},])/g)].map((match) => match[1]).filter((name) => name !== "one" && name !== "other").sort();
+
+describe("message files", () => {
+  const keys = Object.keys(en) as MessageKey[];
+
+  it("has a Spanish value for every English key, and no extra ones", () => {
+    expect(Object.keys(es).sort()).toEqual([...keys].sort());
+    for (const key of keys) expect(es[key].trim(), key).not.toBe("");
+  });
+
+  it("uses the same placeholders in both languages", () => {
+    for (const key of keys) expect(new Set(placeholders(es[key])), key).toEqual(new Set(placeholders(en[key])));
+  });
+
+  it("keeps the account home's English in step with its measured help notes", () => {
+    expect(en["home.cardIntro"]).toBe(ACCOUNT_CARD_INTRO);
+    expect(en["home.help.withEvent"]).toBe(HELP_NOTES.withEvent.text);
+    expect(en["home.help.noEvent"]).toBe(HELP_NOTES.noEvent.text);
+    for (const state of ["on", "club", "off"] as const) expect(en[`home.security.${state}`]).toBe(SECURITY_NOTES[state].text);
+  });
+
+  it("matches each server line to words a server file really says", () => {
+    const sources = [
+      "app/api/sign-in/route.ts", "app/api/sign-in/passkey/route.ts", "app/api/sign-in/passkey/options/route.ts",
+      "app/api/auth/mfa/challenge/route.ts", "app/api/attendee/sign-up/route.ts", "app/api/attendee/verify-email/route.ts",
+      "app/api/attendee/verify-email/by-address/route.ts", "app/api/attendee/password-reset/request/route.ts",
+      "app/api/attendee/password-reset/complete/route.ts", "app/api/attendee/sign-in-code/send/route.ts",
+      "app/api/attendee/sign-in-code/verify/route.ts", "modules/attendee-accounts/sign-in-code-api-errors.ts",
+      "modules/attendee-accounts/sign-in-code-service.ts", "components/passkey-unlock-button.tsx",
+    ].filter((file) => { try { read(file); return true; } catch { return false; } }).map(read).join("\n");
+    for (const key of keys.filter((candidate) => candidate.startsWith("server."))) expect(sources, en[key]).toContain(en[key].replace("We sent a new six-digit code. It works for 10 minutes.", "We sent a new six-digit code."));
+  });
+});
+
+describe("translated files", () => {
+  it.each(translatedFiles)("%s has no hard-coded screen text", (file) => {
+    expect(hardCodedText(file)).toEqual([]);
+  });
+
+  it("finds hard-coded text when there is some", () => {
+    expect(hardCodedText("components/account-coming-soon-notice.tsx").length + hardCodedText("components/sign-out-button.tsx").length).toBeGreaterThan(0);
+  });
+
+  it("covers every translated page", () => {
+    const pages = translatedFiles.filter((file) => file.startsWith("app/")).map((file) => file.replace(/^app|\/page\.tsx$/g, "").replace(/\/\([^)]+\)/g, ""));
+    expect(pages.sort()).toEqual([...translatedPaths].sort());
+    expect(isTranslatedPath("/account/")).toBe(true);
+    expect(isTranslatedPath("/account/registrations")).toBe(false);
+    expect(isTranslatedPath("/register/x")).toBe(false);
+  });
+});
+
+describe("the message helper", () => {
+  it("chooses plural forms and fills placeholders", () => {
+    expect(translator("en")("signIn.errorSummary", { count: 1 })).toBe("1 thing to fix before signing in");
+    expect(translator("en")("signIn.errorSummary", { count: 2 })).toBe("2 things to fix before signing in");
+    expect(translator("es")("signIn.errorSummary", { count: 1 })).toBe("1 cosa por corregir antes de iniciar sesión");
+    expect(formatMessage("en", "{n, plural, =0 {none} other {# left}}", { n: 0 })).toBe("none");
+  });
+
+  it("falls back to English for a missing line", () => {
+    const saved = es["common.signIn"];
+    delete (es as Partial<typeof es>)["common.signIn"];
+    expect(messageTemplate("es", "common.signIn")).toBe("Sign in");
+    es["common.signIn"] = saved;
+  });
+
+  it("formats dates with Intl", () => {
+    const date = new Date("2027-03-05T12:00:00Z");
+    expect(formatDate("es", date, { month: "long", day: "numeric", timeZone: "UTC" })).toBe("5 de marzo");
+    expect(formatDate("en", date, { month: "long", day: "numeric", timeZone: "UTC" })).toBe("March 5");
+  });
+
+  it("translates known server words and flags the rest as English", () => {
+    expect(translateServerText("es", "Too many attempts. Try again later.")).toEqual({ text: "Demasiados intentos. Intente más tarde.", translated: true });
+    expect(translateServerText("es", "Something new.")).toEqual({ text: "Something new.", translated: false });
+    expect(translateServerText("en", "Something new.")).toEqual({ text: "Something new.", translated: true });
+  });
+});

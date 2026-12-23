@@ -19,6 +19,8 @@ type EmailInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "val
   errorId?: string;
   /** Show the message now, not only after the person leaves the field (a failed save attempt). */
   showNow?: boolean;
+  /** The blocking message in the page's language; the shared English one when left out. */
+  invalidMessage?: string;
 };
 
 /**
@@ -27,7 +29,7 @@ type EmailInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "val
  * An old saved address left as it is only warns. The server decides again. The message never repeats the address.
  * Forms that use it set `noValidate`, so the browser's own bubble never competes with this message.
  */
-export function EmailInput({ label, stored, value, defaultValue = "", onValueChange, showNow = false, error = "", errorId, ...rest }: EmailInputProps) {
+export function EmailInput({ label, stored, value, defaultValue = "", onValueChange, showNow = false, error = "", errorId, invalidMessage, ...rest }: EmailInputProps) {
   const [own, setOwn] = useState(defaultValue);
   const [left, setLeft] = useState(false);
   const generatedId = useId();
@@ -38,7 +40,7 @@ export function EmailInput({ label, stored, value, defaultValue = "", onValueCha
   const blocking = problem.blocking && Boolean(problem.message);
   // The input's own message wins; otherwise one handed in from the form or the server.
   const outside = !blocking && Boolean(error);
-  const shown = blocking ? problem.message : error;
+  const shown = blocking ? invalidMessage ?? problem.message : error;
   return (
     <>
       <input

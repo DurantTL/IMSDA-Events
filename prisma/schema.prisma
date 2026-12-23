@@ -2215,6 +2215,10 @@ model PlatformSettings {
   youthAccountsEnabled       Boolean            @default(false)
   youthAccountsSetAt         DateTime?
   youthAccountsSetByUserId   String?
+  /// Spanish wording on the sign-in pages and the account home (#2057). OFF by default. Each change is audited.
+  spanishPagesEnabled        Boolean            @default(false)
+  spanishPagesSetAt          DateTime?
+  spanishPagesSetByUserId    String?
   /// Alerts to a Discord channel (#2048). The channel webhook address is a secret: it is sealed with `lib/secret-box.ts`
   /// (purpose `discord-alert-webhook`), never read back to a browser, and never written to a log or an audit row.
   /// `discordWebhookLast4` is the last 4 characters of the address, the only part ever shown.

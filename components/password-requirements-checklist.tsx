@@ -19,19 +19,24 @@ import {
 export function PasswordRequirementsChecklist({
   password,
   owner,
+  ariaLabel = "Password requirements",
+  labels,
 }: {
   password: string;
   owner?: PasswordOwner;
+  ariaLabel?: string;
+  /** Another language's words, by requirement id; a missing one shows the policy's own. */
+  labels?: Readonly<Record<string, string>>;
 }) {
   const requirements = checkPasswordRequirements(password, owner);
   return (
-    <ul className="password-requirements" aria-label="Password requirements">
+    <ul className="password-requirements" aria-label={ariaLabel}>
       {requirements.map((requirement) => (
         <li key={requirement.id} data-met={requirement.met}>
           {requirement.met
             ? <Check aria-hidden="true" size={13} />
             : <X aria-hidden="true" size={13} />}
-          <span>{requirement.label}</span>
+          <span>{labels?.[requirement.id] ?? requirement.label}</span>
         </li>
       ))}
     </ul>
