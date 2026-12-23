@@ -29,7 +29,7 @@ export type MembershipView = { id: string; groupTypeId: string; groupId: string;
 export type GroupsState = { types: GroupTypeView[]; groups: GroupView[]; attendees: AttendeeView[]; memberships: MembershipView[] };
 
 export type RosterMember = { membershipId: string; attendee: AttendeeView; since: string };
-export type HistoryEntry = { id: string; name: string; startedAt: string; startedBy: string; endedAt: string | null; endedBy: string | null };
+export type HistoryEntry = { id: string; name: string; startedAt: string; startedBy: string; endedAt: string | null; endedBy: string | null; counted: boolean };
 export type RosterView = {
   group: GroupView;
   type: GroupTypeView;

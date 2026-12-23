@@ -19,7 +19,9 @@
 }
 @media (max-width: 520px) {
   .toolbar > :is(button, a, label), .actions > :is(button, a) { flex: 1 1 100%; }
-  .pick select { flex: 1 1 100%; }
+  /* One column, so a long group name in the list never makes the card wider than the screen. */
+  .pick { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; min-width: 0; }
+  .pick select { width: 100%; }
 }
 @media print {
   .noPrint { display: none !important; }

@@ -41,12 +41,13 @@ type Tx = Prisma.TransactionClient;
 const liveAttendee = { countsForEvent: true, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } } satisfies Prisma.RegistrationAttendeeWhereInput;
 const attendeeSelect = {
   id: true, personId: true, attendeeType: true, profileSnapshot: true,
-  person: { select: { firstName: true, lastName: true } },
+  person: { select: { firstName: true, lastName: true, anonymizedAt: true } },
   registration: { select: { confirmationCode: true } },
 } satisfies Prisma.RegistrationAttendeeSelect;
 
 function attendeeView(row: Prisma.RegistrationAttendeeGetPayload<{ select: typeof attendeeSelect }>): AttendeeView {
-  const profile = (row.profileSnapshot && typeof row.profileSnapshot === "object" && !Array.isArray(row.profileSnapshot) ? row.profileSnapshot : {}) as Record<string, unknown>;
+  // Once a person is anonymized the registration's own copy of their name is not shown.
+  const profile = (!row.person.anonymizedAt && row.profileSnapshot && typeof row.profileSnapshot === "object" && !Array.isArray(row.profileSnapshot) ? row.profileSnapshot : {}) as Record<string, unknown>;
   const firstName = typeof profile.firstName === "string" ? profile.firstName : row.person.firstName;
   const lastName = typeof profile.lastName === "string" ? profile.lastName : row.person.lastName;
   return {
@@ -59,6 +60,28 @@ function attendeeView(row: Prisma.RegistrationAttendeeGetPayload<{ select: typeo
 
 const currentLive = (where: Prisma.AttendeeGroupMembershipWhereInput) => ({ ...where, endedAt: null, attendee: { is: liveAttendee } }) satisfies Prisma.AttendeeGroupMembershipWhereInput;
 
+/**
+ * Whether an open membership still belongs to the person on its attendee row. A substitution or a replaced person record
+ * gives the row to someone else; the old membership then counts for nothing until staff assign again.
+ */
+const samePerson = (row: { personId: string; attendee: { personId: string } | null }) => row.attendee?.personId === row.personId;
+
+/** The current memberships: open, on a live attendee row that still belongs to the same person. */
+async function currentMemberships(client: Tx, where: Prisma.AttendeeGroupMembershipWhereInput) {
+  const rows = await client.attendeeGroupMembership.findMany({
+    where: currentLive(where),
+    orderBy: [{ startedAt: "asc" }, { id: "asc" }],
+    select: { id: true, groupTypeId: true, groupId: true, attendeeId: true, personId: true, startedAt: true, attendee: { select: attendeeSelect } },
+  });
+  return rows.filter(samePerson);
+}
+
+function countByGroup(rows: Array<{ groupId: string }>) {
+  const counts = new Map<string, number>();
+  for (const row of rows) counts.set(row.groupId, (counts.get(row.groupId) ?? 0) + 1);
+  return counts;
+}
+
 type GroupRow = { id: string; groupTypeId: string; name: string; capacity: number; locationText: string; leaderName: string };
 const groupView = (row: GroupRow, memberCount: number): GroupView => ({
   id: row.id, groupTypeId: row.groupTypeId, name: row.name, capacity: row.capacity,
@@ -70,16 +93,19 @@ export async function loadGroupsState(eventId: string): Promise<GroupsState> {
   const [types, groups, memberships, attendees] = await Promise.all([
     prisma.attendeeGroupType.findMany({ where: { eventId, removedAt: null }, orderBy: [{ nameKey: "asc" }, { id: "asc" }] }),
     prisma.attendeeGroup.findMany({ where: { eventId, removedAt: null }, orderBy: [{ nameKey: "asc" }, { id: "asc" }] }),
-    prisma.attendeeGroupMembership.findMany({ where: currentLive({ eventId }), select: { id: true, groupTypeId: true, groupId: true, attendeeId: true, personId: true } }),
-    prisma.registrationAttendee.findMany({ where: { eventId, ...liveAttendee }, select: attendeeSelect }),
+    currentMemberships(prisma, { eventId }),
+    prisma.registrationAttendee.findMany({
+      where: { eventId, ...liveAttendee },
+      orderBy: [{ registration: { confirmationCode: "asc" } }, { position: "asc" }, { id: "asc" }],
+      select: attendeeSelect,
+    }),
   ]);
-  const counts = new Map<string, number>();
-  for (const row of memberships) counts.set(row.groupId, (counts.get(row.groupId) ?? 0) + 1);
+  const counts = countByGroup(memberships);
   return {
     types: types.map((type) => ({ id: type.id, name: type.name, defaultCapacity: type.defaultCapacity })),
     groups: groups.map((group) => groupView(group, counts.get(group.id) ?? 0)),
     attendees: attendees.map(attendeeView),
-    memberships: memberships.map((row) => ({ ...row, attendeeId: row.attendeeId as string })),
+    memberships: memberships.map((row) => ({ id: row.id, groupTypeId: row.groupTypeId, groupId: row.groupId, attendeeId: row.attendeeId as string, personId: row.personId })),
   };
 }
 
@@ -87,22 +113,24 @@ export async function loadRoster(eventId: string, groupId: string): Promise<Rost
   const prisma = getPrisma();
   const group = await prisma.attendeeGroup.findFirst({ where: { id: groupId, eventId, removedAt: null }, include: { groupType: true } });
   if (!group) throw new AttendeeGroupError("NOT_FOUND", "That group no longer exists.");
-  const [current, history, siblings, counts] = await Promise.all([
-    prisma.attendeeGroupMembership.findMany({ where: currentLive({ eventId, groupId }), select: { id: true, startedAt: true, attendee: { select: attendeeSelect } } }),
+  const [inType, history, siblings] = await Promise.all([
+    currentMemberships(prisma, { eventId, groupTypeId: group.groupTypeId }),
     prisma.attendeeGroupMembership.findMany({
       where: { eventId, groupId },
       orderBy: [{ startedAt: "desc" }, { id: "desc" }],
       include: { attendee: { select: attendeeSelect } },
     }),
     prisma.attendeeGroup.findMany({ where: { eventId, groupTypeId: group.groupTypeId, removedAt: null, id: { not: groupId } }, orderBy: [{ nameKey: "asc" }, { id: "asc" }] }),
-    prisma.attendeeGroupMembership.groupBy({ by: ["groupId"], where: currentLive({ eventId, groupTypeId: group.groupTypeId }), _count: { _all: true } }),
   ]);
-  const countOf = new Map(counts.map((row) => [row.groupId, row._count._all]));
+  const current = inType.filter((row) => row.groupId === groupId);
+  const currentIds = new Set(current.map((row) => row.id));
+  const countOf = countByGroup(inType);
   const userIds = [...new Set(history.flatMap((row) => [row.startedByUserId, row.endedByUserId]).filter((id): id is string => Boolean(id)))];
-  const removedPersonIds = history.filter((row) => !row.attendee).map((row) => row.personId);
+  // History names the person the row was made for, not whoever holds that attendee row now.
+  const otherPersonIds = history.filter((row) => !samePerson(row)).map((row) => row.personId);
   const [users, people] = await Promise.all([
     prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, displayName: true } }),
-    prisma.person.findMany({ where: { id: { in: removedPersonIds } }, select: { id: true, firstName: true, lastName: true } }),
+    prisma.person.findMany({ where: { id: { in: otherPersonIds } }, select: { id: true, firstName: true, lastName: true } }),
   ]);
   const userName = new Map(users.map((user) => [user.id, user.displayName]));
   const personName = new Map(people.map((person) => [person.id, formatPersonName(person) || "Attendee"]));
@@ -114,7 +142,8 @@ export async function loadRoster(eventId: string, groupId: string): Promise<Rost
       .map((row) => ({ membershipId: row.id, attendee: attendeeView(row.attendee!), since: row.startedAt.toISOString() })),
     history: history.map((row) => ({
       id: row.id,
-      name: row.attendee ? attendeeView(row.attendee).name : personName.get(row.personId) ?? "Attendee",
+      name: row.attendee && samePerson(row) ? attendeeView(row.attendee).name : personName.get(row.personId) ?? "Attendee",
+      counted: currentIds.has(row.id),
       startedAt: row.startedAt.toISOString(),
       startedBy: userName.get(row.startedByUserId) ?? "Staff",
       endedAt: row.endedAt?.toISOString() ?? null,
@@ -202,7 +231,7 @@ export async function updateGroup(eventId: string, groupId: string, input: Group
   try {
     await getPrisma().$transaction(async (tx) => {
       await lockGroup(tx, eventId, groupId);
-      const members = await tx.attendeeGroupMembership.count({ where: currentLive({ eventId, groupId }) });
+      const members = (await currentMemberships(tx, { eventId, groupId })).length;
       if (input.capacity < members) {
         throw new AttendeeGroupError("CAPACITY_TOO_LOW", `This group has ${members} members. Move or remove some first, or choose a capacity of ${members} or more.`);
       }
@@ -230,18 +259,23 @@ export async function assignAttendee(eventId: string, groupId: string, attendeeI
     const group = await lockGroup(tx, eventId, groupId);
     const attendee = await tx.registrationAttendee.findFirst({ where: { id: attendeeId, eventId, ...liveAttendee }, select: { personId: true } });
     if (!attendee) throw new AttendeeGroupError("NOT_ELIGIBLE", "Only attendees on a submitted or confirmed registration for this event can be put in a group.");
-    const current = await tx.attendeeGroupMembership.findFirst({ where: { eventId, groupTypeId: group.groupTypeId, personId: attendee.personId, endedAt: null } });
-    if (current && current.groupId === groupId && current.attendeeId === attendeeId) return { changed: false };
-    const others = await tx.attendeeGroupMembership.count({ where: currentLive({ eventId, groupId, personId: { not: attendee.personId } }) });
+    // Every open row of this type for this person or this attendee row, including ones that no longer count.
+    const open = await tx.attendeeGroupMembership.findMany({
+      where: { eventId, groupTypeId: group.groupTypeId, endedAt: null, OR: [{ personId: attendee.personId }, { attendeeId }] },
+    });
+    if (open.length === 1 && open[0]!.groupId === groupId && open[0]!.attendeeId === attendeeId && open[0]!.personId === attendee.personId) return { changed: false };
+    const closing = new Set(open.map((row) => row.id));
+    const others = (await currentMemberships(tx, { eventId, groupId })).filter((row) => !closing.has(row.id)).length;
     if (others >= group.capacity) throw new AttendeeGroupError("GROUP_FULL", `That group is full (${others} of ${group.capacity}).`);
     const now = new Date();
-    if (current) await tx.attendeeGroupMembership.update({ where: { id: current.id }, data: { endedAt: now, endedByUserId: actorUserId } });
+    if (open.length > 0) await tx.attendeeGroupMembership.updateMany({ where: { id: { in: [...closing] } }, data: { endedAt: now, endedByUserId: actorUserId } });
     const row = await tx.attendeeGroupMembership.create({
       data: { eventId, groupTypeId: group.groupTypeId, groupId, personId: attendee.personId, attendeeId, startedAt: now, startedByUserId: actorUserId },
     });
-    await audit(tx, eventId, actorUserId, current ? "ATTENDEE_GROUP_MEMBER_MOVED" : "ATTENDEE_GROUP_MEMBER_ADDED", "AttendeeGroupMembership", row.id,
-      current ? "Moved an attendee to another group." : "Added an attendee to a group.",
-      { groupId, attendeeId, ...(current ? { fromGroupId: current.groupId } : {}) });
+    const from = open.find((previous) => previous.personId === attendee.personId);
+    await audit(tx, eventId, actorUserId, from ? "ATTENDEE_GROUP_MEMBER_MOVED" : "ATTENDEE_GROUP_MEMBER_ADDED", "AttendeeGroupMembership", row.id,
+      from ? "Moved an attendee to another group." : "Added an attendee to a group.",
+      { groupId, attendeeId, ...(from ? { fromGroupId: from.groupId } : {}) });
     return { changed: true };
   });
 }

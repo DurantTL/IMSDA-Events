@@ -1,5 +1,6 @@
 import "server-only";
 
+import { endMembershipsForRemovedAttendees } from "@/modules/attendee-groups/attendee-removal";
 import { appendAmendmentDelta } from "@/modules/ledger/entries";
 import { ledgerActor, moneyOnlyPricingSnapshot, type LedgerActor } from "@/modules/ledger/domain";
 import { isNotificationEnabled } from "@/modules/notifications/settings";
@@ -1871,6 +1872,13 @@ async function amendRegistrationInner(
           // Removing an attendee deletes their class picks with them (the key cascades): the instructor's change log
           // records each leave first, in this transaction (#1098). Only rows are written.
           await recordAttendeeClassChanges(tx, prepared.removedAttendees.map((attendee) => attendee.id), "LEFT", now);
+          // Their group memberships (#89) end here too; the rows stay as history.
+          await endMembershipsForRemovedAttendees(
+            tx,
+            prepared.removedAttendees.map((attendee) => attendee.id),
+            actor.kind === "STAFF" || actor.kind === "STAFF_ACTING_DIRECTOR" ? actor.id : null,
+            now,
+          );
           try {
             await tx.registrationAttendee.deleteMany({
               where: {

@@ -1669,7 +1669,17 @@ async function seedAttendeeGroups(prisma: PrismaClient): Promise<void> {
     data: [{ id: "mobile_attendee_group", eventId: clubEventId, groupTypeId: "mobile_attendee_group_type", name: "Synthetic team with a longer name", nameKey: "synthetic team with a longer name", capacity: 8, locationText: "North field by the pavilion", leaderName: "Synthetic Leader" }],
     skipDuplicates: true,
   });
-  const member = await prisma.registrationAttendee.findFirst({ where: { eventId: clubEventId, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } }, orderBy: { id: "asc" }, select: { id: true, personId: true } });
+  // One person in no group, so the "Not in a group" list and its group picker are always on the page.
+  await prisma.person.createMany({ data: [{ id: "mobile_attendee_group_person", firstName: "Synthetic", lastName: "Unassigned" }], skipDuplicates: true });
+  await prisma.registration.createMany({
+    data: [{ id: "mobile_attendee_group_registration", eventId: clubEventId, accountHolderPersonId: "mobile_attendee_group_person", confirmationCode: "MOBILE-UNGROUPED", status: "CONFIRMED", totalAmount: 0 }],
+    skipDuplicates: true,
+  });
+  await prisma.registrationAttendee.createMany({
+    data: [{ id: "mobile_attendee_group_attendee", eventId: clubEventId, registrationId: "mobile_attendee_group_registration", personId: "mobile_attendee_group_person", attendeeType: "ADULT", profileSnapshot: {} }],
+    skipDuplicates: true,
+  });
+  const member = await prisma.registrationAttendee.findFirst({ where: { eventId: clubEventId, id: { not: "mobile_attendee_group_attendee" }, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } }, orderBy: { id: "asc" }, select: { id: true, personId: true } });
   if (member) {
     await prisma.attendeeGroupMembership.createMany({
       data: [{ id: "mobile_attendee_group_membership", eventId: clubEventId, groupTypeId: "mobile_attendee_group_type", groupId: "mobile_attendee_group", personId: member.personId, attendeeId: member.id, startedByUserId: "mobile_synthetic_staff" }],

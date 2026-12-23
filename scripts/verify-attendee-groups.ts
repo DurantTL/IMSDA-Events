@@ -26,6 +26,7 @@ import {
   removeMember,
   updateGroup,
 } from "@/modules/attendee-groups/repository";
+import { endMembershipsForRemovedAttendees } from "@/modules/attendee-groups/attendee-removal";
 
 loadEnvConfig(process.cwd());
 assertLocalDatabase();
@@ -35,6 +36,8 @@ const run = randomUUID().slice(0, 8);
 const eventId = `ag_event_${run}`;
 const otherEventId = `ag_other_${run}`;
 const actor = `ag_staff_${run}`;
+/** Only this run's rows are removed at the end. */
+const personIds: string[] = [];
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Assertion failed: ${message}`);
@@ -42,6 +45,7 @@ function assert(condition: unknown, message: string): asserts condition {
 
 async function makeAttendee(event: string, index: number) {
   const person = await prisma.person.create({ data: { id: `ag_person_${event}_${index}`, firstName: "Synthetic", lastName: `Member ${index}` } });
+  personIds.push(person.id);
   const registration = await prisma.registration.create({
     data: { eventId: event, accountHolderPersonId: person.id, confirmationCode: `AG-${run}-${index}`, status: "CONFIRMED", totalAmount: 0 },
   });
@@ -119,6 +123,37 @@ async function main() {
   const crossEvent = await assignAttendee(otherEventId, green.id, stranger.attendeeId, actor).then(() => "OK", (error: { code?: string }) => error.code);
   assert(crossEvent === "NOT_FOUND", "another event cannot use this group");
 
+  // A substitution gives the attendee row to another person: the old membership stops counting, and history keeps the name.
+  const swapType = await createGroupType(eventId, { name: "Crew", defaultCapacity: 1 }, actor);
+  const crew = await createGroup(eventId, swapType.id, input("Crew one", 1), actor);
+  const [leaving, waiting] = [people[10]!, people[11]!];
+  await prisma.registration.updateMany({ where: { id: { in: [leaving.registrationId, waiting.registrationId] } }, data: { status: "CONFIRMED" } });
+  await assignAttendee(eventId, crew.id, leaving.attendeeId, actor);
+  const replacement = await prisma.person.create({ data: { id: `ag_person_${eventId}_replacement`, firstName: "Synthetic", lastName: "Replacement" } });
+  personIds.push(replacement.id);
+  await prisma.registrationAttendee.update({ where: { id: leaving.attendeeId }, data: { personId: replacement.id, profileSnapshot: { firstName: "Synthetic", lastName: "Replacement" } } });
+  assert((await members(crew.id)) === 0, "a substituted attendee row no longer counts");
+  const swapped = await loadRoster(eventId, crew.id);
+  assert(swapped.members.length === 0 && swapped.history[0]!.name === "Synthetic Member 10" && !swapped.history[0]!.counted, "history still names who was added");
+  await assignAttendee(eventId, crew.id, leaving.attendeeId, actor);
+  const openRows = () => prisma.attendeeGroupMembership.findMany({ where: { groupId: crew.id, endedAt: null } });
+  assert((await openRows()).map((row) => row.personId).join() === replacement.id, "assigning the replacement closes the old row");
+  const full = await assignAttendee(eventId, crew.id, waiting.attendeeId, actor).then(() => "OK", (error: { code?: string }) => error.code);
+  assert(full === "GROUP_FULL", `the replacement holds the one place, got ${full}`);
+
+  // An anonymized person's name does not come back from the registration's own copy.
+  await prisma.person.update({ where: { id: replacement.id }, data: { firstName: "Removed", lastName: "Person", anonymizedAt: new Date() } });
+  const hidden = await loadRoster(eventId, crew.id);
+  assert(!JSON.stringify([hidden.members, hidden.history.filter((entry) => entry.counted)]).includes("Replacement"), "anonymized names stay hidden");
+
+  // Removing an attendee from a registration ends the membership before the row goes.
+  await prisma.$transaction(async (tx) => {
+    await endMembershipsForRemovedAttendees(tx, [leaving.attendeeId], null, new Date());
+    await tx.registrationAttendee.delete({ where: { id: leaving.attendeeId } });
+  });
+  assert((await openRows()).length === 0, "no open membership is left behind");
+  assert((await loadRoster(eventId, crew.id)).history.every((entry) => entry.endedAt !== null), "history says when each left");
+
   await prisma.event.delete({ where: { id: eventId } });
   for (const count of [
     await prisma.attendeeGroupType.count({ where: { eventId } }),
@@ -131,7 +166,7 @@ async function main() {
 
 async function cleanup() {
   await prisma.event.deleteMany({ where: { id: { in: [eventId, otherEventId] } } });
-  await prisma.person.deleteMany({ where: { id: { startsWith: "ag_person_" } } });
+  await prisma.person.deleteMany({ where: { id: { in: personIds } } });
   await prisma.user.deleteMany({ where: { id: actor } }).catch(() => undefined);
 }
 

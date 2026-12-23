@@ -154,7 +154,10 @@ export function AttendeeGroupRoster({ eventId, eventName, initial }: { eventId: 
               <li key={entry.id}>
                 <strong translate="no">{entry.name}</strong>
                 <span>Added {dateTimeInZone(entry.startedAt, CONFERENCE_TIME_ZONE)} by <span translate="no">{entry.startedBy}</span></span>
-                {entry.endedAt && <span>Left {dateTimeInZone(entry.endedAt, CONFERENCE_TIME_ZONE)}, changed by <span translate="no">{entry.endedBy}</span></span>}
+                {entry.endedAt && (entry.endedBy
+                  ? <span>Left {dateTimeInZone(entry.endedAt, CONFERENCE_TIME_ZONE)}, changed by <span translate="no">{entry.endedBy}</span></span>
+                  : <span>Left {dateTimeInZone(entry.endedAt, CONFERENCE_TIME_ZONE)}, removed from the registration</span>)}
+                {!entry.endedAt && !entry.counted && <span>Not counted now: the attendee changed or the registration is not active.</span>}
               </li>
             ))}
           </ul>

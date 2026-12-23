@@ -258,6 +258,8 @@ function repositoryFixture() {
     clubEventRegistration: { findUnique: vi.fn().mockResolvedValue(null) },
     // The instructor class change log (#1098) reads a removed attendee's picks; there are none.
     honorEnrollment: { findMany: vi.fn().mockResolvedValue([]) },
+    // A removed attendee's group memberships (#89) end with them.
+    attendeeGroupMembership: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     eventAttendeeType: {
       findMany: vi.fn(async () => []),
     },
