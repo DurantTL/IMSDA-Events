@@ -17,7 +17,7 @@ import {
   type ClubFormDraftSpec,
 } from "@/modules/club-forms/builder-domain";
 import { parseClubFormTemplate, type ClubFormTemplateRecord } from "@/modules/club-forms/domain";
-import { clubFormTemplateSeeds } from "@/modules/club-forms/definitions";
+import { clubFormOnlyClubKind, clubFormTemplateSeeds } from "@/modules/club-forms/definitions";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { STALE_DRAFT_MESSAGE } from "@/modules/club-forms/builder-messages";
 import { resealClubFormSubmissions } from "@/modules/club-forms/reseal";
@@ -346,6 +346,11 @@ export async function createClubFormTemplate(input: { name: string; copyFromKey?
     return await getPrisma().$transaction(async (tx) => {
       let spec: ClubFormDraftSpec;
       if (input.copyFromKey) {
+        // The club-kind limit follows the seeded key, so a copy would be open to every club.
+        if (clubFormOnlyClubKind(input.copyFromKey)) {
+          const message = "A form for one kind of club can't be copied. Start a blank form instead.";
+          throw new ClubFormError("VALIDATION_FAILED", message, [{ key: "copyFromKey", message }]);
+        }
         const source = await tx.clubFormTemplate.findUnique({ where: { key: input.copyFromKey }, select: rowSelect });
         if (!source) throw notFound();
         assertSyncedForEditing(source);

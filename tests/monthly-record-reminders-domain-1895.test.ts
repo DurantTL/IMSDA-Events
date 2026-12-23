@@ -147,14 +147,14 @@ describe("what the emails say", () => {
 
 describe("turnOnNote", () => {
   it("from the 11th, says last month's clubs are emailed on the next scheduled run, with the real dates", () => {
-    expect(turnOnNote("2026-11-12")).toBe("If you turn reminders on now, clubs that have not submitted the October 2026 record (due November 10) and haven't been reminded yet are emailed on the next scheduled run.");
+    expect(turnOnNote("2026-11-12")).toBe("If you turn reminders on now, Pathfinder clubs that have not submitted the October 2026 record (due November 10) and haven't been reminded yet are emailed on the next scheduled run.");
   });
   it("from the 7th through the 10th, says the friendly reminder goes on the next run", () => {
     for (const day of ["2026-11-07", "2026-11-10"]) {
-      expect(turnOnNote(day)).toBe("If you turn reminders on now, clubs that have not submitted the October 2026 record (due November 10) and haven't been reminded yet are emailed a friendly reminder on the next scheduled run.");
+      expect(turnOnNote(day)).toBe("If you turn reminders on now, Pathfinder clubs that have not submitted the October 2026 record (due November 10) and haven't been reminded yet are emailed a friendly reminder on the next scheduled run.");
     }
   });
   it("before the 7th, says nothing goes out until then", () => {
-    expect(turnOnNote("2026-11-05")).toBe("Nothing is sent until the 7th. Then clubs that have not submitted the October 2026 record (due November 10) are emailed a friendly reminder on the next scheduled run.");
+    expect(turnOnNote("2026-11-05")).toBe("Nothing is sent until the 7th. Then Pathfinder clubs that have not submitted the October 2026 record (due November 10) are emailed a friendly reminder on the next scheduled run.");
   });
 });

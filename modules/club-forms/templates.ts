@@ -3,7 +3,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { clubFormTemplateSeeds, filledClubFormTemplateSeeds, type ClubFormFillMode } from "@/modules/club-forms/definitions";
+import { clubFormAllowsClubKind, clubFormOnlyClubKind, clubFormTemplateSeeds, filledClubFormTemplateSeeds, type ClubFormFillMode } from "@/modules/club-forms/definitions";
 import { loadBranding } from "@/modules/system-admin/branding";
 import type { Branding } from "@/modules/system-admin/branding-domain";
 import {
@@ -488,6 +488,11 @@ export async function setClubFormTemplateEnabled(key: string, enabled: boolean, 
  * choice (`fillModeChangedAt`), so `club-forms:sync` never writes the seed's value over it. Audited.
  */
 export async function setClubFormTemplateFillMode(key: string, fillMode: ClubFormFillMode, actorUserId: string, now = new Date()) {
+  // An open application is a public page for any club, so a form limited to one kind of club can't be one.
+  if (fillMode === "OPEN_APPLICATION" && clubFormOnlyClubKind(key)) {
+    const message = "A form for one kind of club can't be an open application.";
+    throw new ClubFormError("VALIDATION_FAILED", message, [{ key: "fillMode", message }]);
+  }
   return getPrisma().$transaction(async (tx) => {
     const template = await tx.clubFormTemplate.findUnique({ where: { key }, select: { id: true, fillMode: true } });
     if (!template) throw new ClubFormError("TEMPLATE_NOT_FOUND", "That form could not be found.");
@@ -553,17 +558,23 @@ export async function listClubFormTemplateNames() {
   });
 }
 
-/** Clubs see only enabled forms, and only their names, descriptions and who fills each in (#1229). */
-export async function listEnabledClubFormTemplates() {
+/**
+ * Clubs see only enabled forms for their kind of club, and only their names, descriptions and who fills each in (#1229).
+ */
+export async function listEnabledClubFormTemplates(clubKind: string | null | undefined) {
   return getPrisma().clubFormTemplate.findMany({
     where: { enabled: true },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     select: { key: true, name: true, description: true, fillMode: true },
-  }).then((rows) => rows.map((row) => ({ key: row.key, name: row.name, description: row.description, fillMode: effectiveClubFormFillMode(row.fillMode, row.key) })));
+  }).then((rows) => rows.filter((row) => clubFormAllowsClubKind(row.key, clubKind)).map((row) => ({ key: row.key, name: row.name, description: row.description, fillMode: effectiveClubFormFillMode(row.fillMode, row.key) })));
 }
 
-/** One enabled template, or "not found" for a disabled or unknown one (the same answer either way). */
-export async function getEnabledClubFormTemplate(key: string, client: Client = getPrisma()): Promise<ClubFormTemplateRecord> {
+/**
+ * One enabled template for a club of this kind, or "not found" for a disabled, unknown or other-kind one (the same
+ * answer either way).
+ */
+export async function getEnabledClubFormTemplate(key: string, clubKind: string | null | undefined, client: Client = getPrisma()): Promise<ClubFormTemplateRecord> {
+  if (!clubFormAllowsClubKind(key, clubKind)) throw new ClubFormError("TEMPLATE_NOT_FOUND", "That form isn't available.");
   const row = await client.clubFormTemplate.findFirst({ where: { key, enabled: true }, select: templateSelect });
   if (!row) throw new ClubFormError("TEMPLATE_NOT_FOUND", "That form isn't available.");
   return parseClubFormTemplate(row);

@@ -36,7 +36,7 @@ vi.mock("@/lib/prisma", () => {
         throw error;
       }
     },
-    organization: { findMany: async ({ where }: { where: { type?: string; isActive?: boolean; id?: { in: string[] } } }) => state.clubs.filter((club) => (where.isActive === undefined || club.isActive === where.isActive) && (!where.id || where.id.in.includes(club.id as string))) },
+    organization: { findMany: async ({ where }: { where: { type?: string; isActive?: boolean; clubKind?: string; id?: { in: string[] } } }) => state.clubs.filter((club) => (where.clubKind === undefined || (club.clubKind ?? "PATHFINDER") === where.clubKind) && (where.isActive === undefined || club.isActive === where.isActive) && (!where.id || where.id.in.includes(club.id as string))) },
     clubMonthlyReport: {
       findMany: async ({ where }: { where: { reportMonth: string } }) => state.reports.filter((row) => row.reportMonth === where.reportMonth),
       findUnique: async ({ where }: { where: { organizationId_reportMonth: { organizationId: string; reportMonth: string } } }) =>
@@ -65,7 +65,7 @@ vi.mock("@/lib/prisma", () => {
         }
         return rows.slice(skip ?? 0, (skip ?? 0) + (take ?? rows.length)).map((row) => ({ ...row, organization: { name: nameOf(row.organizationId) } }));
       },
-      count: async (args?: { where?: { reportMonth?: string; kind?: string } }) => state.logs.filter((row) => (!args?.where?.reportMonth || row.reportMonth === args.where.reportMonth) && (!args?.where?.kind || row.kind === args.where.kind)).length,
+      count: async (args?: { where?: { reportMonth?: string; kind?: string; organization?: { clubKind: string } } }) => state.logs.filter((row) => (!args?.where?.organization || (state.clubs.find((club) => club.id === row.organizationId)?.clubKind ?? "PATHFINDER") === args.where.organization.clubKind) && (!args?.where?.reportMonth || row.reportMonth === args.where.reportMonth) && (!args?.where?.kind || row.kind === args.where.kind)).length,
       createMany: async ({ data, skipDuplicates }: { data: Row[]; skipDuplicates: boolean }) => {
         let count = 0;
         for (const row of data) {
@@ -196,6 +196,19 @@ describe("when it runs", () => {
     expect((await sendDueMonthlyRecordReminders()).reminded).toBe(0);
     expect(state.outbox).toHaveLength(sent);
     expect(state.logs).toHaveLength(2);
+  });
+
+  it("neither reminds nor counts an Adventurer club", async () => {
+    at("2026-11-12T12:00:00Z");
+    state.clubs.push({ ...club("club-adv", "Dogwood Adventurers"), clubKind: "ADVENTURER" });
+    state.grants.push(director("club-adv", "dogwood.director@example.test"));
+    // An overdue log row from before this rule must not be counted either.
+    state.logs.push({ id: "log-old", organizationId: "club-adv", reportMonth: "2026-10", kind: "OVERDUE", sentAt: new Date(), recipients: 1 });
+    expect((await sendDueMonthlyRecordReminders()).reminded).toBe(2);
+    expect(JSON.stringify(state.outbox)).not.toContain("dogwood.director@example.test");
+    const summary = outboxFor("MONTHLY_RECORD_REMINDER_SUMMARY")[0]!;
+    expect(String(summary.bodyTextSnapshot)).toContain("Clubs reminded: 2");
+    expect(String(summary.bodyTextSnapshot)).toContain("Total clubs: 3");
   });
 
   it("two concurrent runs queue each club once", async () => {

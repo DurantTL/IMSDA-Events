@@ -38,6 +38,7 @@ const defaults: Record<string, string> = {
   club_pathfinder_of_the_year: "CLUB",
   club_tlt_of_the_year: "CLUB",
   club_tlt_application: "OPEN_APPLICATION",
+  adventurer_membership_application: "FAMILY",
 };
 
 const rowFor = (seed: (typeof clubFormTemplateSeeds)[number], extra: Record<string, unknown> = {}) => ({
@@ -139,7 +140,7 @@ describe("what a club is offered (#1229)", () => {
       { key: "can_collecting_report", name: "Can", description: "d", fillMode: "FAMILY" },
       { key: "made_in_the_app", name: "Mine", description: "d", fillMode: null },
     ]);
-    expect((await listEnabledClubFormTemplates()).map((row) => [row.key, row.fillMode])).toEqual([
+    expect((await listEnabledClubFormTemplates("PATHFINDER")).map((row) => [row.key, row.fillMode])).toEqual([
       ["club_tlt_application", "OPEN_APPLICATION"], ["can_collecting_report", "FAMILY"], ["made_in_the_app", "FAMILY"],
     ]);
   });
