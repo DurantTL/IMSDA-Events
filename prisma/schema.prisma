@@ -1834,8 +1834,10 @@ model EventWebsite {
 /// The short name of an event website's own address (#2330): `<address>.<EVENT_SITE_BASE_DOMAIN>`. Set by a system
 /// administrator.
 model EventWebsiteAddress {
-  eventId   String   @id
-  address   String   @unique
+  eventId     String   @id
+  address     String   @unique
+  /// Staff have seen the address work, so shared and canonical links name it. Off for a new or changed name.
+  useForLinks Boolean  @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

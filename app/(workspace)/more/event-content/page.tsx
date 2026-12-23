@@ -48,7 +48,7 @@ export default async function EventContentPage({
   const themeRow = await getPublishedThemeRow(event.id);
   // The event website's own address (#2330), only while the server has a base domain set.
   const baseDomain = extraPage ? null : eventSiteBaseDomain();
-  const siteAddress = baseDomain ? await getEventSiteAddress(event.id) : null;
+  const siteAddress = baseDomain ? await getEventSiteAddress(event.id) : { address: "", useForLinks: false };
   const workspace = (
     <EventContentWorkspace
       key={extraPage ? `${event.id}:${extraPage.id}` : event.id}
@@ -72,7 +72,7 @@ export default async function EventContentPage({
       websiteAddressPanel={baseDomain ? (
         <EventWebsiteAddressPanel
           eventId={event.id}
-          initialAddress={siteAddress ?? ""}
+          initial={siteAddress}
           baseDomain={baseDomain}
           mainOrigin={mainSiteOrigin()}
           canEdit={user.globalRole === "SYSTEM_ADMIN"}

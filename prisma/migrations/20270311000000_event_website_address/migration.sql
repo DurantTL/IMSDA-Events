@@ -2,6 +2,7 @@
 CREATE TABLE "EventWebsiteAddress" (
     "eventId" TEXT NOT NULL,
     "address" TEXT NOT NULL,
+    "useForLinks" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 

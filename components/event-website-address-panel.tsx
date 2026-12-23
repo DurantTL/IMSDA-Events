@@ -2,15 +2,21 @@
 
 import { useState } from "react";
 import { Save } from "lucide-react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
+import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
+import { FormMessage, savedMessage } from "@/components/form-message";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { eventSiteAddressInputSchema, eventSiteAddressSchema, EVENT_SITE_ADDRESS_MAX } from "@/modules/events/event-site-address";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
 import styles from "@/components/event-website-panel.module.css";
 
+type Settings = { address: string; useForLinks: boolean };
+
 /** The event website's own address (#2330). Shown only while the server has a base domain set. */
-export function EventWebsiteAddressPanel({ eventId, initialAddress, baseDomain, mainOrigin, canEdit, websiteOn }: {
+export function EventWebsiteAddressPanel({ eventId, initial, baseDomain, mainOrigin, canEdit, websiteOn }: {
   eventId: string;
-  initialAddress: string;
+  initial: Settings;
   baseDomain: string;
   /** The main site's address; an event address has the same scheme and port. */
   mainOrigin: string;
@@ -18,43 +24,74 @@ export function EventWebsiteAddressPanel({ eventId, initialAddress, baseDomain, 
   canEdit: boolean;
   websiteOn: boolean;
 }) {
-  const [saved, setSaved] = useState(initialAddress);
-  const [value, setValue] = useState(initialAddress);
+  const [saved, setSaved] = useState(initial);
+  const [value, setValue] = useState(initial);
   const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState("");
+  const [fieldProblem, setFieldProblem] = useState("");
   const [notice, setNotice] = useState("");
-  const host = saved ? `${saved}.${baseDomain}` : "";
+  /** The question being asked before a save: changing a saved name, or taking one from an archived event. */
+  const [asking, setAsking] = useState<null | { kind: "change" } | { kind: "takeOver"; message: string }>(null);
+  const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary } = useFormErrorSummary();
+  const name = value.address.trim().toLowerCase();
+  const nameChanged = name !== saved.address;
+  const dirty = nameChanged || value.useForLinks !== saved.useForLinks;
+  useUnsavedChangesGuard(canEdit && dirty, "The website address is not saved. Leave and discard it?");
+  const host = saved.address ? `${saved.address}.${baseDomain}` : "";
   const { protocol, port } = new URL(mainOrigin);
   const url = `${protocol}//${host}${port ? `:${port}` : ""}`;
 
-  async function save(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (saving) return;
-    setProblem("");
+  function change(next: Settings) {
+    setValue(next);
+    setFieldProblem("");
     setNotice("");
-    const parsed = eventSiteAddressInputSchema.safeParse({ address: value });
-    if (!parsed.success) {
-      setProblem(eventSiteAddressSchema.safeParse(value).error?.issues[0]?.message ?? "Review the address name.");
-      return;
-    }
+    clearSummary();
+  }
+
+  function refuse(message: string, field: boolean) {
+    setFieldProblem(field ? message : "");
+    showSummary([{ targetId: field ? "website-address" : null, message: field ? summaryMessage("Address name", message) : message }]);
+  }
+
+  async function save(takeOver = false) {
+    setAsking(null);
     setSaving(true);
     try {
-      const response = await submitJson(`/api/events/${eventId}/content/website/address`, parsed.data, { method: "PUT" });
+      const body = { address: name, useForLinks: !nameChanged && value.useForLinks, ...(takeOver ? { takeOver: true } : {}) };
+      const response = await submitJson(`/api/events/${eventId}/content/website/address`, body, { method: "PUT" });
       if (response.unavailable) {
-        setProblem(unavailableMessage(response));
+        refuse(unavailableMessage(response), false);
         return;
       }
-      const result = response.body as { address?: string; message?: string };
+      const result = response.body as Partial<Settings> & { error?: string; message?: string };
+      if (result.error === "ADDRESS_HELD_BY_ARCHIVED" && result.message) {
+        setAsking({ kind: "takeOver", message: result.message });
+        return;
+      }
       if (!response.ok || result.address === undefined) {
-        setProblem(result.message ?? "The address could not be saved.");
+        refuse(result.message ?? "The address could not be saved.", result.error === "ADDRESS_TAKEN" || result.error === "ADDRESS_RESERVED" || result.error === "INVALID_ADDRESS");
         return;
       }
-      setSaved(result.address);
-      setValue(result.address);
-      setNotice("Saved");
+      const next = { address: result.address, useForLinks: result.useForLinks === true };
+      setSaved(next);
+      setValue(next);
+      setNotice(savedMessage());
     } finally {
       setSaving(false);
     }
+  }
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    setFieldProblem("");
+    setNotice("");
+    clearSummary();
+    if (!eventSiteAddressInputSchema.safeParse({ address: name, useForLinks: value.useForLinks }).success) {
+      refuse(eventSiteAddressSchema.safeParse(name).error?.issues[0]?.message ?? "Review the address name.", true);
+      return;
+    }
+    if (saved.address && nameChanged) setAsking({ kind: "change" });
+    else void save();
   }
 
   return (
@@ -76,37 +113,63 @@ export function EventWebsiteAddressPanel({ eventId, initialAddress, baseDomain, 
             <li>A DNS record for {host} that points to this server, proxied through Cloudflare.</li>
             <li>{host} added to this site&apos;s domains on the server, with its certificate.</li>
           </ol>
+          <p className={styles.help}>{saved.useForLinks ? "Shared links use this address." : "Shared links still use the main site."}</p>
         </>
       ) : (
         <p className={styles.help}>No address is set.{!canEdit && " A system administrator can set one."}</p>
       )}
       {canEdit && (
-        <>
-          {notice && <p className="inline-notice" role="status">{notice}</p>}
-          <form className="form-stack" onSubmit={save} noValidate>
-            <label className={styles.addressField}>
-              Address name, before .{baseDomain}
-              <input
-                {...fieldErrorProps("website-address-error", problem, "website-address-hint")}
-                autoCapitalize="none"
-                autoComplete="off"
-                id="website-address"
-                maxLength={EVENT_SITE_ADDRESS_MAX}
-                onChange={(event) => { setValue(event.target.value); setProblem(""); setNotice(""); }}
-                spellCheck={false}
-                value={value}
-              />
-              <small id="website-address-hint">Lowercase letters, numbers and hyphens. Leave it empty to remove the address.</small>
-              <FieldError id="website-address-error">{problem}</FieldError>
-            </label>
-            <div className={styles.footer}>
-              <button className="secondary-button" type="submit" disabled={saving || value === saved}>
-                <Save size={16} aria-hidden="true" /> {saving ? "Saving…" : "Save website address"}
-              </button>
-            </div>
-          </form>
-        </>
+        <form className="form-stack" onSubmit={submit} noValidate>
+          {summaryItems.length > 0 && <FormErrorSummary ref={summaryRef} items={summaryItems} />}
+          <label className={styles.addressField}>
+            Address name, before .{baseDomain}
+            <input
+              {...fieldErrorProps("website-address-error", fieldProblem, "website-address-hint")}
+              autoCapitalize="none"
+              autoComplete="off"
+              id="website-address"
+              maxLength={EVENT_SITE_ADDRESS_MAX}
+              onChange={(event) => change({ ...value, address: event.target.value })}
+              spellCheck={false}
+              value={value.address}
+            />
+            <small id="website-address-hint">Lowercase letters, numbers and hyphens. Leave it empty to remove the address.</small>
+            <FieldError id="website-address-error">{fieldProblem}</FieldError>
+          </label>
+          <label className="message-enabled-toggle">
+            <input
+              type="checkbox"
+              checked={!nameChanged && value.useForLinks}
+              disabled={!saved.address || nameChanged}
+              onChange={(event) => change({ ...value, useForLinks: event.target.checked })}
+            />
+            <span>
+              <strong>Address is working: use it for shared links</strong>
+              <small>Turn on after the address opens in a browser. A new or changed name starts with this off.</small>
+            </span>
+          </label>
+          <div className={styles.footer}>
+            <button className="secondary-button" type="submit" disabled={saving || !dirty}>
+              <Save size={16} aria-hidden="true" /> {saving ? "Saving…" : "Save website address"}
+            </button>
+          </div>
+          <FormMessage tone="success" message={notice} />
+        </form>
       )}
+      <ConfirmDialog
+        confirmLabel={asking?.kind === "takeOver" ? "Take over the name" : name ? "Change the address" : "Remove the address"}
+        destructive
+        onCancel={() => setAsking(null)}
+        onConfirm={() => void save(asking?.kind === "takeOver")}
+        open={asking !== null}
+        title={asking?.kind === "takeOver" ? "Take over this name?" : name ? "Change the website address?" : "Remove the website address?"}
+      >
+        <p>
+          {asking?.kind === "takeOver"
+            ? asking.message
+            : `Links people already have to ${host} stop opening this event.`}
+        </p>
+      </ConfirmDialog>
     </section>
   );
 }

@@ -12,7 +12,7 @@ type Env = Record<string, string | undefined>;
 
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
 const labelPattern = new RegExp(`^${LABEL}$`);
-const domainPattern = new RegExp(`^${LABEL}(?:\\.${LABEL})*$`);
+const domainPattern = new RegExp(`^${LABEL}(?:\\.${LABEL})+$`);
 
 /** The configured base domain, lowercased, or null when the feature is off (unset or not a domain name). */
 export function eventSiteBaseDomain(env: Env = process.env): string | null {

@@ -24,7 +24,7 @@ export function EventWebsiteHeader({ eventName, logo, menu, register = null, hom
 }) {
   const { help, account } = mainOrigin
     ? {
-        help: <PublicBarHelp />,
+        help: <PublicBarHelp mainSiteHref={mainSiteHref("/", mainOrigin)} />,
         account: (
           <Link className="text-button" href={mainSiteHref(PUBLIC_SIGN_IN_HREF, mainOrigin)}>
             <LogIn size={16} aria-hidden="true" /> <span>Sign in</span>

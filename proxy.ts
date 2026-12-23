@@ -24,7 +24,11 @@ import {
  * components can send a signed-out visitor to `/login?next=...` (#108); a
  * client-supplied value is overwritten, and the reader validates it with
  * `safeReturnTo` anyway. Every other header still comes from `next.config.ts`.
- * There are no redirects or rewrites on the main site.
+ * There are no redirects or rewrites on the main site. While the setting is
+ * unset nothing is redirected or rewritten anywhere; the one difference is that
+ * a public page prefetch on a dotted host also gets the policy header, because
+ * the second matcher entry cannot read the setting and Next.js hides the
+ * prefetch headers from this function.
  *
  * An event website's own address (#2330, `modules/events/event-site-host.ts`)
  * is an allow-list: `/` and `/pages/<page>` are drawn by the internal

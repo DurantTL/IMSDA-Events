@@ -18,7 +18,12 @@ export const eventSiteAddressSchema = z.string().trim().toLowerCase()
   .min(2, "Use at least two characters.")
   .refine((value) => !RESERVED_EVENT_SITE_ADDRESSES.includes(value), "That name is reserved. Choose another.");
 
-/** An empty address removes it. */
+/**
+ * An empty address removes it. `useForLinks` says the address works, so shared and canonical links may name it.
+ * `takeOver` moves a name an archived event still holds.
+ */
 export const eventSiteAddressInputSchema = z.object({
   address: z.union([z.literal(""), eventSiteAddressSchema]),
+  useForLinks: z.boolean().optional(),
+  takeOver: z.boolean().optional(),
 }).strict();

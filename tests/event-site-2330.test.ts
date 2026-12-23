@@ -1,28 +1,33 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { NextRequest } from "next/server";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const session = vi.hoisted(() => ({ user: null as null | { id: string; globalRole: string | null } }));
-const db = vi.hoisted(() => ({ tx: null as unknown, findFirst: vi.fn() }));
+const db = vi.hoisted(() => ({ tx: null as unknown, findFirst: vi.fn(), findUnique: vi.fn(), asset: vi.fn() }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: async () => ({ user: session.user }) }));
 vi.mock("@/modules/events/repository", () => ({
   findActiveMembership: async () => ({ status: "ACTIVE", role: "EVENT_ADMIN", permissions: [] }),
 }));
+vi.mock("@/modules/events/asset-repository", () => ({ findPublishedEventAsset: db.asset }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
 vi.mock("@/modules/events/archived-read-only-guard", () => ({ refuseArchivedWriteFor: async () => null }));
 vi.mock("@/lib/prisma", () => ({
   getPrisma: () => ({
     $transaction: async (run: (tx: unknown) => unknown) => run(db.tx),
-    eventWebsiteAddress: { findFirst: db.findFirst },
+    eventWebsiteAddress: { findFirst: db.findFirst, findUnique: db.findUnique },
   }),
 }));
 
 import { config, proxy } from "@/proxy";
 import { PUT } from "@/app/api/events/[eventId]/content/website/address/route";
+import { GET as getAsset } from "@/app/api/public/events/[eventSlug]/assets/[assetId]/route";
+import { FormsHelpSections } from "@/components/forms-help";
 import { withRequestContext } from "@/lib/request-context";
 import { eventSiteAddressSchema, RESERVED_EVENT_SITE_ADDRESSES } from "@/modules/events/event-site-address";
 import {
@@ -60,7 +65,7 @@ describe("event address host parsing (#2330)", () => {
   });
 
   it("is off while the setting is unset or not a domain", () => {
-    for (const value of [undefined, "", "  ", "https://example.org", "exa mple.org"]) {
+    for (const value of [undefined, "", "  ", "org", "localhost", "https://example.org", "exa mple.org"]) {
       expect(eventSiteBaseDomain({ EVENT_SITE_BASE_DOMAIN: value }), String(value)).toBeNull();
       expect(eventSiteLabelFromHost("camp.example.org", { ...env, EVENT_SITE_BASE_DOMAIN: value })).toBeNull();
     }
@@ -195,10 +200,11 @@ describe("links on an event address (#2330)", () => {
       .toEqual({ notices: [{ linkHref: `${main}/calendar` }], footer: { links: [{ href: `${main}/clubs` }] } });
   });
 
-  it("uses one canonical address", async () => {
+  it("uses one canonical address, and the event's own only once staff say it works", async () => {
     db.findFirst.mockResolvedValue({ address: "camp" });
     expect(await eventCanonicalUrl("camp-2027")).toBe("https://camp.example.org/");
     expect(await eventCanonicalUrl("camp-2027", "packing")).toBe("https://camp.example.org/pages/packing");
+    expect(db.findFirst.mock.calls[0]![0].where.useForLinks).toBe(true);
     db.findFirst.mockResolvedValue(null);
     expect(await eventCanonicalUrl("camp-2027")).toBe("https://events.example.org/events/camp-2027");
     vi.stubEnv("EVENT_SITE_BASE_DOMAIN", "");
@@ -208,19 +214,61 @@ describe("links on an event address (#2330)", () => {
   });
 });
 
+describe("an event address's files (#2330)", () => {
+  const get = (host: string) => getAsset(
+    new Request("https://events.example.org/api/public/events/camp-2027/assets/a1", { headers: { host } }),
+    { params: Promise.resolve({ eventSlug: "camp-2027", assetId: "a1" }) },
+  );
+
+  it("are its own event's only", async () => {
+    db.asset.mockResolvedValue(null);
+    db.findUnique.mockResolvedValue({ event: { slug: "other-2027" } });
+    expect((await get("camp.example.org")).status).toBe(404);
+    expect(db.asset).not.toHaveBeenCalled();
+    db.findUnique.mockResolvedValue({ event: { slug: "camp-2027" } });
+    await get("camp.example.org");
+    expect(db.asset).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Help on an event address (#2330)", () => {
+  const contact = { email: "help@example.org", phone: "" };
+
+  it("sends problem reports to the main site instead of posting", () => {
+    const html = renderToStaticMarkup(createElement(FormsHelpSections, { contact, mainSiteHref: "https://events.example.org/" }));
+    expect(html).toContain('href="https://events.example.org/"');
+    expect(html).not.toContain("<textarea");
+  });
+});
+
 describe("setting an event website's address (#2330)", () => {
   const audit = vi.fn();
   const upsert = vi.fn();
+  const remove = vi.fn();
+  let rows: Record<string, { eventId: string; address: string; useForLinks: boolean; archivedAt: Date | null }>;
   beforeEach(() => {
     audit.mockReset();
     upsert.mockReset();
-    db.tx = { eventWebsiteAddress: { findUnique: async () => null, upsert, delete: vi.fn() }, auditLog: { create: audit } };
+    remove.mockReset();
+    rows = {};
+    db.tx = {
+      event: { findUnique: async ({ where }: { where: { id: string } }) => (where.id === "missing" ? null : { id: where.id }) },
+      eventWebsiteAddress: {
+        findUnique: async ({ where }: { where: { eventId?: string; address?: string } }) => {
+          const row = Object.values(rows).find((entry) => (where.eventId ? entry.eventId === where.eventId : entry.address === where.address));
+          return row ? { ...row, event: { name: "Synthetic Camp", archivedAt: row.archivedAt } } : null;
+        },
+        upsert,
+        delete: remove,
+      },
+      auditLog: { create: audit },
+    };
   });
-  const put = (address: string) => PUT(
-    new Request("https://events.example.org/api/events/e1/content/website/address", {
-      method: "PUT", headers: { host: "events.example.org" }, body: JSON.stringify({ address }),
+  const put = (body: Record<string, unknown>, eventId = "e1") => PUT(
+    new Request(`https://events.example.org/api/events/${eventId}/content/website/address`, {
+      method: "PUT", headers: { host: "events.example.org" }, body: JSON.stringify(body),
     }),
-    { params: Promise.resolve({ eventId: "e1" }) },
+    { params: Promise.resolve({ eventId }) },
   );
 
   it("refuses reserved and malformed names", () => {
@@ -232,27 +280,50 @@ describe("setting an event website's address (#2330)", () => {
 
   it("is for system administrators only, not an event administrator", async () => {
     session.user = { id: "user-2", globalRole: null };
-    expect((await put("camp")).status).toBe(403);
+    expect((await put({ address: "camp" })).status).toBe(403);
     session.user = null;
-    expect((await put("camp")).status).toBe(401);
+    expect((await put({ address: "camp" })).status).toBe(401);
     expect(upsert).not.toHaveBeenCalled();
   });
 
-  it("saves and writes an audit entry", async () => {
-    const response = await put("camp");
+  it("saves with shared links off and writes an audit entry", async () => {
+    const response = await put({ address: "camp", useForLinks: true });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ address: "camp" });
-    expect(upsert).toHaveBeenCalledOnce();
+    expect(await response.json()).toEqual({ address: "camp", useForLinks: false });
     expect(audit.mock.calls[0]![0].data).toMatchObject({
-      eventId: "e1", actorUserId: "user-1", action: "EVENT_WEBSITE_ADDRESS_CHANGED", metadata: { before: "", after: "camp" },
+      eventId: "e1", actorUserId: "user-1", action: "EVENT_WEBSITE_ADDRESS_CHANGED", metadata: { before: "", after: "camp", useForLinks: false },
     });
+  });
+
+  it("switches shared links on for a saved name", async () => {
+    rows.e1 = { eventId: "e1", address: "camp", useForLinks: false, archivedAt: null };
+    expect(await (await put({ address: "camp", useForLinks: true })).json()).toEqual({ address: "camp", useForLinks: true });
+    expect(audit).toHaveBeenCalledOnce();
+  });
+
+  it("names the event holding a taken name, and takes over only an archived one, when asked", async () => {
+    rows.e2 = { eventId: "e2", address: "camp", useForLinks: true, archivedAt: null };
+    const taken = await put({ address: "camp", takeOver: true });
+    expect(taken.status).toBe(409);
+    expect((await taken.json()).message).toContain("Synthetic Camp");
+    rows.e2.archivedAt = new Date("2026-01-01T00:00:00Z");
+    expect((await (await put({ address: "camp" })).json()).error).toBe("ADDRESS_HELD_BY_ARCHIVED");
+    expect(remove).not.toHaveBeenCalled();
+    expect((await put({ address: "camp", takeOver: true })).status).toBe(200);
+    expect(remove).toHaveBeenCalledWith({ where: { eventId: "e2" } });
+    expect(audit.mock.calls.map((call) => call[0].data.eventId)).toEqual(["e2", "e1"]);
+  });
+
+  it("answers not found for an unknown event", async () => {
+    expect((await put({ address: "camp" }, "missing")).status).toBe(404);
+    expect(upsert).not.toHaveBeenCalled();
   });
 
   it("refuses the main site's own host and works only while addresses are on", async () => {
     vi.stubEnv("APP_BASE_URL", "https://portal.example.org");
-    await expect(setEventSiteAddress("e1", "portal", "user-1")).rejects.toMatchObject({ code: "ADDRESS_RESERVED" });
+    await expect(setEventSiteAddress("e1", { address: "portal" }, "user-1")).rejects.toMatchObject({ code: "ADDRESS_RESERVED" });
     vi.stubEnv("EVENT_SITE_BASE_DOMAIN", "");
-    await expect(setEventSiteAddress("e1", "camp", "user-1")).rejects.toMatchObject({ code: "ADDRESSES_OFF" });
+    await expect(setEventSiteAddress("e1", { address: "camp" }, "user-1")).rejects.toMatchObject({ code: "ADDRESSES_OFF" });
     expect(upsert).not.toHaveBeenCalled();
   });
 });

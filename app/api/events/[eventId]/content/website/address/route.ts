@@ -21,7 +21,7 @@ async function putHandler(request: Request, context: RouteContext) {
       throw new AccessDeniedError("Only a system administrator can set an event website's address.", 403, "PERMISSION_DENIED");
     }
     const input = eventSiteAddressInputSchema.parse(await request.json());
-    return Response.json({ address: await setEventSiteAddress(eventId, input.address, access.user.id) });
+    return Response.json(await setEventSiteAddress(eventId, input, access.user.id));
   } catch (error) {
     if (error instanceof z.ZodError) {
       return Response.json({ error: "INVALID_ADDRESS", message: error.issues[0]?.message ?? "Review the address name." }, { status: 400 });
@@ -33,7 +33,8 @@ async function putHandler(request: Request, context: RouteContext) {
       return Response.json({ error: error.code, message: error.message }, { status: error.status });
     }
     if (error instanceof EventSiteAddressError) {
-      return Response.json({ error: error.code, message: error.message }, { status: error.code === "ADDRESS_TAKEN" ? 409 : 400 });
+      const status = error.code === "EVENT_NOT_FOUND" ? 404 : error.code === "ADDRESS_TAKEN" || error.code === "ADDRESS_HELD_BY_ARCHIVED" ? 409 : 400;
+      return Response.json({ error: error.code, message: error.message }, { status });
     }
     logError("Saving the event website address failed", error);
     return Response.json({ error: "EVENT_ADDRESS_FAILED", message: "The address could not be saved." }, { status: 500 });

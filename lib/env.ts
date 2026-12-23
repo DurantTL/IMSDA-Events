@@ -144,7 +144,7 @@ export const serverEnvSchema = z
     // Event websites on their own addresses (#2330): off while unset.
     EVENT_SITE_BASE_DOMAIN: optionalTrimmed.refine(
       (value) => !value || eventSiteBaseDomain({ EVENT_SITE_BASE_DOMAIN: value }) !== null,
-      "must be a domain name such as example.org",
+      "must be a domain name with a dot, such as example.org",
     ),
 
     // Where uploaded event files are written. A deployment points this at a
