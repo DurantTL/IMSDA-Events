@@ -1440,3 +1440,7 @@ the roster birth date, in `YouthAccount.sealedBirthDate`.
 - **Retention.** Kept as long as the account. It is deleted with the account, when a
   director removes a never-approved sign-up, and when the person is anonymized (the
   parent address is cleared then too, and the account stays held).
+
+An ordinary account may also take the youth limits when its name and own contact address (or a staff-made person link)
+match an under-18 member on a current club roster. Matching reads roster names and contact addresses, applies only while
+youth accounts are on, never applies to an account with a role, and a system administrator can clear a wrong match.

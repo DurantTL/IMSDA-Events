@@ -2,16 +2,18 @@ import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { listRosterMatchedAccounts, type MatchedAccountRow } from "@/modules/youth-accounts/roster-match";
 
 const SETTINGS_ID = "platform";
 
-/** The switch as the admin page shows it. */
-export async function getYouthAccountsSwitch(): Promise<{ enabled: boolean; setAt: string | null }> {
+/** The switch, and the accounts limited by a roster match, as the admin page shows them. */
+export async function getYouthAccountsSwitch(): Promise<{ enabled: boolean; setAt: string | null; matched: MatchedAccountRow[] }> {
   const row = await getPrisma().platformSettings.findUnique({
     where: { id: SETTINGS_ID },
     select: { youthAccountsEnabled: true, youthAccountsSetAt: true },
   });
-  return { enabled: row?.youthAccountsEnabled === true, setAt: row?.youthAccountsSetAt?.toISOString() ?? null };
+  const enabled = row?.youthAccountsEnabled === true;
+  return { enabled, setAt: row?.youthAccountsSetAt?.toISOString() ?? null, matched: enabled ? await listRosterMatchedAccounts() : [] };
 }
 
 /** The change and its audit row commit together, with old and new values. */

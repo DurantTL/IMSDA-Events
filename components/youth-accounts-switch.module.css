@@ -1,3 +1,7 @@
 .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; }
 .check input { width: 20px; height: 20px; flex: none; }
 .help { margin: 4px 0 0; }
+.matchedHeading { margin: 16px 0 8px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.matched { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.matched li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
+.matched button { min-height: 44px; }

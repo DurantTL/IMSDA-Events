@@ -11,6 +11,7 @@ import {
   touchAttendeeSession,
 } from "@/modules/attendee-accounts/session-store";
 import { attendeeSessionCookie } from "@/modules/security/session-cookies";
+import { isRosterMatchedMinor } from "@/modules/youth-accounts/roster-match";
 import { isMinorYouth, isYouthAccountHeld, youthGateSelect } from "@/modules/youth-accounts/gate";
 
 /**
@@ -34,6 +35,8 @@ export type AttendeeSession = {
     displayName: string;
     /** Set for an approved youth account under 18, which takes no club, coordinator or instructor invite. */
     minorYouth?: true;
+    /** The youth limits apply because the account matches an under-18 on a club roster. */
+    youthMatched?: true;
   } | null;
   via: "attendee" | "staff" | null;
   sessionId: string | null;
@@ -152,6 +155,8 @@ export const getCurrentAttendee = cache(async (): Promise<AttendeeSession> => {
           id: true,
           email: true,
           displayName: true,
+          firstName: true,
+          lastName: true,
           status: true,
           emailVerifiedAt: true,
           disabledAt: true,
@@ -190,12 +195,15 @@ export const getCurrentAttendee = cache(async (): Promise<AttendeeSession> => {
     await touchAttendeeSession(tokenHash, session.lastSeenAt, now);
   }
 
+  const matched = !session.account.youthAccount && await isRosterMatchedMinor(session.account, now);
+
   return {
     account: {
       id: session.account.id,
       verifiedEmail: session.account.email,
       displayName: session.account.displayName,
-      ...(isMinorYouth(session.account.youthAccount, now) ? { minorYouth: true as const } : {}),
+      ...(matched || isMinorYouth(session.account.youthAccount, now) ? { minorYouth: true as const } : {}),
+      ...(matched ? { youthMatched: true as const } : {}),
     },
     via: "attendee",
     sessionId: session.id,
