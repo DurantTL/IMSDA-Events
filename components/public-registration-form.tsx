@@ -468,6 +468,10 @@ export type PublicRegistrationFormProps = {
     teamLimits?: { min: number | null; max: number | null };
     /** The general registration link's team flow: the roster step always reads "Team" (#1005). */
     teamFlow?: boolean;
+    /** A general-link sign-up for a club with no teams (#1517): the roster step says "Club", not "Team". */
+    noTeams?: boolean;
+    /** A general-link sign-up with a price (#1517): church billed, so per-person prices only, as in the club portal (#621). */
+    churchBilled?: boolean;
     submitLabel?: string;
     /** The location the group registers at, shown beside the price, with a way back to change it. */
     locationName?: string | null;
@@ -620,7 +624,7 @@ export function PublicRegistrationForm({
   const joiningWaitlist = lifecycle.capacityDecision === "WAITLIST";
   // A church-billed club registrant sees the per-person price only (#621); a group is billed to its
   // contact and is shown its price and an estimated total (#650).
-  const deferredOrganizationBilling = event.billingMode === "DEFERRED_ORGANIZATION_INVOICE" && !group;
+  const deferredOrganizationBilling = event.billingMode === "DEFERRED_ORGANIZATION_INVOICE" && (!group || group.churchBilled === true);
   const roster = useMemo(() => getAttendeeRosterConfig(definition), [definition]);
   const rosterEnabled = roster.enabled;
   const allFields = useMemo(
@@ -2741,7 +2745,7 @@ export function PublicRegistrationForm({
     // add/move/remove are hidden.
     const canCollapse = roster.maxAttendees > 1;
     // A team registration (#1005): the step says team, and its size is the team rule, not the roster's own cap.
-    const teamRoster = Boolean(club?.teamName || group?.teamName || group?.teamFlow);
+    const teamRoster = Boolean(club?.teamName || group?.teamName || (group?.teamFlow && !group.noTeams));
     const teamLimits = group?.teamLimits;
     const rosterPeople = pluralAttendeeLabel(roster.attendeeLabel, roster.maxAttendees);
     const teamSizeText = teamLimits
@@ -2772,7 +2776,7 @@ export function PublicRegistrationForm({
           <span>{sectionNumber}</span>
           <div>
             <p className="public-registration-eyebrow">
-              {manageRoster ? (teamRoster ? "Team" : "Household or group") : "Per-attendee choices"}
+              {manageRoster ? (teamRoster ? "Team" : group?.noTeams ? "Club" : "Household or group") : "Per-attendee choices"}
             </p>
             <h2 id={titleId}>
               {manageRoster
@@ -3834,14 +3838,14 @@ export function PublicRegistrationForm({
                 <div><dt>{waitlisted ? "Estimated total if promoted" : "Total recorded"}</dt><dd translate="no">{formatCents(confirmation.totalCents)}</dd></div>
               )}
             </dl>
-            {deferredOrganizationBilling && !teamConfirmation && (
+            {!group && deferredOrganizationBilling && !teamConfirmation && (
               <>
                 <PerPersonPriceNotice price={freeTeamEvent ? noCostPrice(confirmation.perPerson ?? perPersonPrice({ lineItems: confirmation.lineItems, roster: rosterEnabled })) : priceForBilledOrganization(confirmation.perPerson ?? perPersonPrice({ lineItems: confirmation.lineItems, roster: rosterEnabled }), billed)} className="public-registration-review-waitlist" />
                 {/* The school sentence already says no payment is due online. */}
                 {!waitlisted && billed.kind === "CHURCH" && <p className="public-registration-review-waitlist">No payment is due online.</p>}
               </>
             )}
-            {group && !waitlisted && !teamConfirmation && <p className="public-registration-review-waitlist"><strong>{group.billingNotice}</strong>{group.noCost ? "" : " No payment is due online. The total below is an estimate."}</p>}
+            {group && !waitlisted && !teamConfirmation && <p className="public-registration-review-waitlist"><strong>{group.billingNotice}</strong>{group.noCost ? "" : group.churchBilled ? " No payment is due online." : " No payment is due online. The total below is an estimate."}</p>}
             {group && groupHonorsNote && <p className="public-registration-review-waitlist" role="status">{groupHonorsNote}</p>}
             {rosterEnabled && confirmation.attendeeNames.length > 0 && (
               <section className="public-registration-confirmation-attendees" aria-label="Registered attendees">

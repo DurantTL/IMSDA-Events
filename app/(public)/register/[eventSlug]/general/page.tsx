@@ -28,7 +28,7 @@ export async function generateMetadata({ params }: GeneralLinkPageProps): Promis
   const { eventSlug } = await params;
   const loaded = await load(eventSlug);
   return {
-    title: loaded ? `Team registration · ${loaded.event.name}` : "Page not found",
+    title: loaded ? `${loaded.team.used ? "Team" : "Club"} registration · ${loaded.event.name}` : "Page not found",
     robots: { index: false, follow: false },
   };
 }
@@ -46,8 +46,8 @@ export default async function GeneralLinkPage({ params }: GeneralLinkPageProps) 
       <main className="public-registration-page">
         <PublicSiteBar />
         <section className="public-manage-card public-group-state">
-          <p className="public-registration-eyebrow">Team registration</p>
-          <h1>Team registration isn&apos;t available yet</h1>
+          <p className="public-registration-eyebrow">{loaded.team.used ? "Team" : "Club"} registration</p>
+          <h1>{loaded.team.used ? "Team" : "Club"} registration isn&apos;t available yet</h1>
           <p>The event team hasn&apos;t finished setting up this registration. Please check back soon, or contact the event team.</p>
           <p><Link className="public-event-not-found-link" href={`/events/${encodeURIComponent(eventSlug)}`}>Back to the event</Link></p>
         </section>

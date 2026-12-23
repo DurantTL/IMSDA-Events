@@ -10,6 +10,7 @@ import { ClubLocationPicker, locationUnavailableLabel } from "@/components/club-
 import { PublicRegistrationForm, type FormResponses } from "@/components/public-registration-form";
 import { TEAM_NAME_MAX } from "@/modules/club-teams/domain";
 import type { GeneralLinkExperience } from "@/modules/general-link-registrations/repository";
+import { CHURCH_BILLED_NOTICE } from "@/modules/club-registrations/per-person-price";
 import { generalLinkDisplayDefinition } from "@/modules/general-link-registrations/domain";
 import { DisabledHint, disabledHintId } from "@/components/disabled-hint";
 
@@ -21,7 +22,7 @@ type Ready = GeneralLinkExperience & { experience: NonNullable<GeneralLinkExperi
  * club, enforces the team rules and answers with the same words whether the team is attached at once or waits for staff; this only guides.
  */
 export function GeneralLinkRegistrationFlow({ eventSlug, ready, topContent, securityCheck = null, topBarSlots }: { eventSlug: string; ready: Ready; topContent?: ReactNode; securityCheck?: SecurityCheckConfig; topBarSlots?: { help?: ReactNode; account?: ReactNode } }) {
-  const { experience, locations, team } = ready;
+  const { experience, locations, team, noCost, adventurerOnly } = ready;
   const pickableLocations = locations.filter((location) => locationUnavailableLabel({ ...location, phase: location.phase }, null, location.id, true) === null);
   const [locationId, setLocationId] = useState<string | null>(() => (pickableLocations.length === 1 ? pickableLocations[0]!.id : null));
   const [teamName, setTeamName] = useState("");
@@ -46,13 +47,21 @@ export function GeneralLinkRegistrationFlow({ eventSlug, ready, topContent, secu
           links={publicExploreLinks()}
         />
         <section className="public-manage-card public-group-flow-card">
-          <p className="public-registration-eyebrow">{`Team registration · ${ready.event.name}`}</p>
-          <h1><UsersRound aria-hidden="true" size={22} /> Register a team without an account</h1>
-          <p>
-            Club directors can register a team here without signing in. Choose your club from the list on the form and use the email
-            address your club has on file for its director or deputy, so the team can be attached to your club. If it cannot be matched,
-            the event team confirms the club for you. Either way you get an email with the details. There is no fee.
-          </p>
+          <p className="public-registration-eyebrow">{`${team.used ? "Team" : "Club"} registration · ${ready.event.name}`}</p>
+          <h1><UsersRound aria-hidden="true" size={22} /> {team.used ? "Register a team without an account" : "Register your club without an account"}</h1>
+          {team.used ? (
+            <p>
+              Club directors can register a team here without signing in. Choose your club from the list on the form and use the email
+              address your club has on file for its director or deputy, so the team can be attached to your club. If it cannot be matched,
+              the event team confirms the club for you. Either way you get an email with the details. There is no fee.
+            </p>
+          ) : (
+            <p>
+              Club directors can register their club here without signing in. Choose your club from the list on the form, or choose
+              &ldquo;Not listed&rdquo; and type its name. The event team confirms the club when that is needed, and you get an email with the
+              details. {noCost ? "There is no fee." : CHURCH_BILLED_NOTICE}
+            </p>
+          )}
           <ClubLocationPicker allowWaitlist locations={locations} noun="club" onChange={setLocationId} value={locationId} />
           {team.named && (
             <label className="public-registration-field" htmlFor="general-link-team-name">
@@ -85,21 +94,23 @@ export function GeneralLinkRegistrationFlow({ eventSlug, ready, topContent, secu
       choiceUsage={experience.choiceUsage}
       event={experience.event}
       // Drafts are kept apart from the ordinary form of the same event.
-      form={{ ...experience.form, definition: generalLinkDisplayDefinition(experience.form.definition), slug: `${experience.form.slug}:general` }}
+      form={{ ...experience.form, definition: generalLinkDisplayDefinition(experience.form.definition, { adventurerOnly }), slug: `${experience.form.slug}:general` }}
       group={{
         submitUrl: `/api/public/events/${encodeURIComponent(eventSlug)}/general-registrations`,
         locationId,
         honorSelections: {},
-        billingNotice: "There is no fee for this event.",
-        noCost: true,
+        billingNotice: noCost ? "There is no fee for this event." : CHURCH_BILLED_NOTICE,
+        noCost,
+        churchBilled: !noCost,
         teamFlow: true,
+        noTeams: !team.used,
         ...(team.minTeamMembers !== null || team.maxTeamMembers !== null ? { teamLimits: { min: team.minTeamMembers, max: team.maxTeamMembers } } : {}),
         teamName: team.named ? teamName.trim() : null,
-        submitLabel: "Submit team registration",
+        submitLabel: team.used ? "Submit team registration" : "Submit club registration",
         blockedReason,
         locationName: chosenLocation?.name ?? null,
         onChangeLocation: () => setStarted(false),
-        waitlistNote: chosenLocation?.full ? "This location is full, so your team will join its waitlist if the event has one." : null,
+        waitlistNote: chosenLocation?.full ? `This location is full, so your ${team.used ? "team" : "club"} will join its waitlist if the event has one.` : null,
       }}
       initialResponses={{} as FormResponses}
       lifecycle={experience.lifecycle}

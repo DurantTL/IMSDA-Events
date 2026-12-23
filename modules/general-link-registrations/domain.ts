@@ -3,6 +3,9 @@ import type { StatusWord } from "@/modules/registrations/status-words";
 import { REGISTRATION_MANAGE_API_SENTINEL, REGISTRATION_MANAGE_LINK_SENTINEL } from "@/modules/communications/manage-link";
 import { clubFormProblem, lockedClubDirectoryFieldKeys } from "@/modules/club-registrations/domain";
 import { DIRECTORY_NOT_LISTED_VALUE, notListedCompanionKey, type RegistrationFormDefinition } from "@/modules/forms/definition";
+import { CHURCH_BILLED_NOTICE } from "@/modules/club-registrations/per-person-price";
+import type { TeamSettings } from "@/modules/club-teams/domain";
+import { clubMemberWording } from "@/modules/organizations/club-kind";
 
 /**
  * The general registration link (#931): one public link per club event where a club director with no account registers a
@@ -51,6 +54,39 @@ export const generalLinkExtrasSchema = z.object({
 
 export type GeneralLinkExtras = z.infer<typeof generalLinkExtrasSchema>;
 
+/**
+ * Whether the link's sign-ups are teams (#1517): the event has a team rule. Without one a sign-up is the club itself, and the
+ * page, emails and staff list say "club" instead of "team". A saved settings row with everything left off is no team rule.
+ */
+export function generalLinkUsesTeams(settings: TeamSettings | null) {
+  return settings !== null && (
+    settings.allowMultipleTeams || settings.minTeamMembers !== null || settings.maxTeamMembers !== null || settings.maxMemberAge !== null
+  );
+}
+
+/** Whether the event is for Adventurer clubs only (#1517). */
+export function isAdventurerOnly(clubKinds: readonly string[] | null | undefined) {
+  return clubKinds?.length === 1 && clubKinds[0] === "ADVENTURER";
+}
+
+/** The form's church question (the first one that picks from the church directory), or null. */
+export function generalLinkChurchFieldKey(definition: RegistrationFormDefinition): string | null {
+  return definition.sections.flatMap((section) => section.fields)
+    .find((field) => field.scope === "REGISTRATION" && field.optionSource === "CHURCHES_DIRECTORY")?.key ?? null;
+}
+
+/** The church answer on a submission: the directory church picked, or what was typed under "Not listed". "" when none. */
+export function generalLinkChurchAnswer(definition: RegistrationFormDefinition, responses: Readonly<Record<string, unknown>>) {
+  const key = generalLinkChurchFieldKey(definition);
+  const picked = key && typeof responses[key] === "string" ? (responses[key] as string).trim() : "";
+  if (picked !== DIRECTORY_NOT_LISTED_VALUE) return picked.slice(0, 200);
+  const otherKey = key ? notListedCompanionKey(definition.sections.flatMap((section) => section.fields), key) : null;
+  return (otherKey && typeof responses[otherKey] === "string" ? (responses[otherKey] as string).trim() : "").slice(0, 200);
+}
+
+/** What an Adventurer-only event tells a director who picked "Not listed" and left the church empty. */
+export const CHURCH_NEEDED_MESSAGE = "Choose your church, or choose \"Not listed\" and type it. We need it to add your club.";
+
 /** The registration-scope club directory field, whatever its key. The first one is the club the director picks. */
 export function generalLinkClubFieldKey(definition: RegistrationFormDefinition): string | null {
   return lockedClubDirectoryFieldKeys(definition)[0] ?? null;
@@ -68,7 +104,8 @@ export const GENERAL_LINK_NOT_LISTED_HELP = "Club not listed? Choose 'Not listed
  * The form as the general link shows it: the club question carries the "Not listed" line, unless the form words its own or has no
  * "Not listed" name field to type into (then the line would promise something the form cannot take).
  */
-export function generalLinkDisplayDefinition<T extends RegistrationFormDefinition>(definition: T): T {
+export function generalLinkDisplayDefinition<T extends RegistrationFormDefinition>(input: T, options: { adventurerOnly?: boolean } = {}): T {
+  const definition = options.adventurerOnly ? adventurerWording(input) : input;
   const clubKey = generalLinkClubFieldKey(definition);
   if (!clubKey || generalLinkClubOtherKey(definition, clubKey) === null) return definition;
   return {
@@ -77,6 +114,31 @@ export function generalLinkDisplayDefinition<T extends RegistrationFormDefinitio
       ...section,
       fields: section.fields.map((field) => (field.key === clubKey && !field.helpText ? { ...field, helpText: GENERAL_LINK_NOT_LISTED_HELP } : field)),
     })),
+  };
+}
+
+/**
+ * For an Adventurer-only event (#1517): the club question and its section read "Adventurer" where the form's starting words say
+ * "Pathfinder", and the church question says when it is needed. Display only; keys, choices and saved answers are unchanged.
+ */
+function adventurerWording<T extends RegistrationFormDefinition>(definition: T): T {
+  const clubKey = generalLinkClubFieldKey(definition);
+  const churchKey = generalLinkChurchFieldKey(definition);
+  const word = (text: string) => clubMemberWording(text, "ADVENTURER");
+  return {
+    ...definition,
+    sections: definition.sections.map((section) => {
+      const holdsClub = section.fields.some((field) => field.key === clubKey);
+      return {
+        ...section,
+        ...(holdsClub && section.description ? { description: word(section.description) } : {}),
+        fields: section.fields.map((field) => {
+          if (field.key === clubKey) return { ...field, label: word(field.label) };
+          if (field.key === churchKey && !field.required && !field.helpText) return { ...field, helpText: "Needed if your club is not listed." };
+          return field;
+        }),
+      };
+    }),
   };
 }
 
@@ -107,8 +169,8 @@ export function generalLinkClubAnswer(definition: RegistrationFormDefinition, re
 }
 
 /** A confirmation code for a team that waits for staff. Distinct from a registration's `REG-` code. */
-export function pendingConfirmationCode(randomHex: string) {
-  return `PBE-${randomHex.slice(0, 10).toUpperCase()}`;
+export function pendingConfirmationCode(randomHex: string, teams = true) {
+  return `${teams ? "PBE" : "CLUB"}-${randomHex.slice(0, 10).toUpperCase()}`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -122,6 +184,12 @@ export function pendingConfirmationCode(randomHex: string) {
  */
 export const GENERAL_LINK_RECEIVED_MESSAGE =
   "We have your team's registration, and it is saved. Check the email address you entered for the details; the event team confirms which club it belongs to when that is needed. There is no fee.";
+
+/** The same answer for a sign-up of a club with no teams (#1517): "club" for "team", and the church bill when there is a price. */
+export function generalLinkReceivedMessage(input: { teams: boolean; noCost: boolean }) {
+  if (input.teams) return GENERAL_LINK_RECEIVED_MESSAGE;
+  return `We have your club's registration, and it is saved. Check the email address you entered for the details; the event team confirms which club it belongs to when that is needed. ${input.noCost ? "There is no fee." : CHURCH_BILLED_NOTICE}`;
+}
 
 export const GENERAL_LINK_TOO_MANY_MESSAGE = "Too many registrations right now; please try again later.";
 
@@ -155,7 +223,19 @@ export function pendingRetentionCutoff(now: Date) {
   return new Date(now.getTime() - PENDING_RETENTION_DAYS * 24 * 60 * 60 * 1000);
 }
 
-export function pendingDirectorEmail(input: { eventName: string; teamName: string; confirmationCode: string }) {
+export function pendingDirectorEmail(input: { eventName: string; teamName: string; confirmationCode: string; teams?: boolean }) {
+  if (input.teams === false) {
+    return {
+      subject: `We have your club registration for ${input.eventName}`,
+      bodyText: [
+        `Thank you. We received your club's registration for ${input.eventName}.`,
+        "",
+        "The event team will confirm which club it belongs to. Nothing more is needed from you. You will get another email when it is attached to your club.",
+        "",
+        `Reference: ${input.confirmationCode}`,
+      ].join("\n"),
+    };
+  }
   return {
     subject: `We have your team registration for ${input.eventName}`,
     bodyText: [
@@ -169,18 +249,24 @@ export function pendingDirectorEmail(input: { eventName: string; teamName: strin
 }
 
 /** The line at the top of the director's one email (#931): attached to the club, or, when there was no room, on the waitlist. */
-export function matchedConfirmationNote(input: { teamName: string; clubName: string; confirmationCode: string; waitlisted?: boolean }) {
+export function matchedConfirmationNote(input: { teamName: string; clubName: string; confirmationCode: string; waitlisted?: boolean; teams?: boolean }) {
+  if (input.teams === false) {
+    return input.waitlisted
+      ? `Your registration was matched to ${input.clubName}, but there is no room right now, so it is on the waitlist. It is not a confirmed registration yet. Reference: ${input.confirmationCode}.`
+      : `Your registration is attached to ${input.clubName}. Reference: ${input.confirmationCode}.`;
+  }
   const team = teamNameForEmail(input.teamName);
   return input.waitlisted
     ? `Your team "${team}" was matched to ${input.clubName}, but there is no room right now, so it is on the waitlist. It is not a confirmed registration yet. Reference: ${input.confirmationCode}.`
     : `Your team "${team}" is attached to ${input.clubName}. Reference: ${input.confirmationCode}.`;
 }
 
-export function rejectedDirectorEmail(input: { eventName: string; teamName: string; confirmationCode: string; reason: string }) {
+export function rejectedDirectorEmail(input: { eventName: string; teamName: string; confirmationCode: string; reason: string; teams?: boolean }) {
+  const teams = input.teams !== false;
   return {
-    subject: `Your team registration for ${input.eventName} was not accepted`,
+    subject: `Your ${teams ? "team" : "club"} registration for ${input.eventName} was not accepted`,
     bodyText: [
-      `The registration for the team "${teamNameForEmail(input.teamName)}" for ${input.eventName} was not accepted by the event team.`,
+      `${teams ? `The registration for the team "${teamNameForEmail(input.teamName)}"` : "Your club's registration"} for ${input.eventName} was not accepted by the event team.`,
       "",
       `Reason: ${input.reason}`,
       "",
@@ -192,11 +278,14 @@ export function rejectedDirectorEmail(input: { eventName: string; teamName: stri
 }
 
 /** One digest for all the teams waiting in an event: the count and the review link, nothing a submitter typed. */
-export function staffPendingDigestNotice(input: { eventName: string; waitingCount: number; reviewUrl: string }) {
+export function staffPendingDigestNotice(input: { eventName: string; waitingCount: number; reviewUrl: string; teams?: boolean }) {
+  const teams = input.teams !== false;
+  const one = teams ? "team is" : "registration is";
+  const many = teams ? "teams are" : "registrations are";
   return {
-    subject: `Teams waiting for club confirmation: ${input.eventName}`,
+    subject: `${teams ? "Teams" : "Registrations"} waiting for club confirmation: ${input.eventName}`,
     bodyText: [
-      `${input.waitingCount} ${input.waitingCount === 1 ? "team is" : "teams are"} waiting for club confirmation for ${input.eventName} (registered through the general registration link).`,
+      `${input.waitingCount} ${input.waitingCount === 1 ? one : many} waiting for club confirmation for ${input.eventName} (registered through the general registration link).`,
       "",
       `Confirm or change the club: ${input.reviewUrl}`,
       "",

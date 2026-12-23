@@ -7,7 +7,7 @@ import { listActiveAreaCoordinators, listEventLocations } from "@/modules/event-
 import { EventTeamSettingsPanel } from "@/components/event-team-settings-panel";
 import { getTeamSettings } from "@/modules/club-teams/settings-repository";
 import { EventGeneralLinkPanel } from "@/components/event-general-link-panel";
-import { generalLinkUrl } from "@/modules/general-link-registrations/domain";
+import { generalLinkUrl, generalLinkUsesTeams } from "@/modules/general-link-registrations/domain";
 import { getGeneralLinkSettings } from "@/modules/general-link-registrations/repository";
 import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
@@ -74,6 +74,7 @@ export default async function EventSettingsPage({
               key={`general-link-${event.id}`}
               eventId={event.id}
               initialSettings={generalLink}
+              usesTeams={generalLinkUsesTeams(teamSettings)}
               publicUrl={generalLinkUrl(getServerEnv().APP_BASE_URL, settings.slug)}
             />
           )}

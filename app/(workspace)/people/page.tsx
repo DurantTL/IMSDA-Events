@@ -32,7 +32,7 @@ import { listEventAnnouncementOptOuts } from "@/modules/communications/email-pre
 import { listEventSuppressionMarks } from "@/modules/communications/email-suppression";
 import { backgroundFlaggedAttendeeIds } from "@/modules/background-checks/repository";
 import { getResponsibleAdultsByAttendee } from "@/modules/guardian-authority/repository";
-import { countPendingTeams } from "@/modules/general-link-registrations/repository";
+import { countPendingTeams, getPendingListContext } from "@/modules/general-link-registrations/repository";
 import { staffPageTitles } from "@/components/staff-navigation";
 import { AdminPageHeader } from "@/components/admin-page-header";
 import { StaffContextualHelp } from "@/components/contextual-help-slot";
@@ -79,6 +79,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   const offPageRegistrationId = searchResult && registration && !searchResult.registrationIds.includes(registration) ? [registration] : [];
   // Teams from the general registration link that wait for a club (#931): said at the top, for someone who can resolve them.
   const pendingTeamCount = permissions.includes("MANAGE_REGISTRATION") ? await countPendingTeams(event.id) : 0;
+  const pendingUsesTeams = pendingTeamCount > 0 ? (await getPendingListContext(event.id)).teams : true;
   const canEdit = permissions.includes("MANAGE_REGISTRATION");
   // The cross-event duplicate-people queue is for system administrators only, the same rule its page applies.
   const canReviewPeopleMatches = user?.globalRole === "SYSTEM_ADMIN";
@@ -167,7 +168,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     {user ? <SavedViewsPanel eventId={event.id} views={savedViews} archivedViews={archivedViews} currentQuery={currentViewQuery} canSave={hasSavableContent({ ...searchQuery, page: 1 }) && searchParseIssues.length === 0 && retiredAnswerParams.length === 0} canShare={canShareSavedViews(permissions)} /> : null}
     <LocationFilter basePath="/people" locations={locations} params={searchResult ? searchParamsForLinks : { event: event.id, filter, [CHOICE_FILTER_QUESTION_PARAM]: choice?.question.id, [CHOICE_FILTER_VALUE_PARAM]: choice?.value ?? undefined }} selectedId={locationId} />
     <ChoiceAnswerFilter eventId={event.id} view={choiceView} carry={{ filter, location: locationId ?? undefined }} canEmail={permissions.includes("MANAGE_COMMUNICATIONS")} canExport={permissions.includes("VIEW_REPORTS") && permissions.includes("VIEW_SENSITIVE_DATA")} />
-    </>} key={`${event.id}:${choice?.question.id ?? ""}:${choice?.value ?? ""}:${searchResult?.queryString ?? ""}`} eventId={event.id} eventSlug={event.slug} eventTimezone={event.timezone} waitlistEnabled={event.waitlistEnabled} initialRegistrations={registrations} canEdit={permissions.includes("MANAGE_REGISTRATION")} canEmail={permissions.includes("MANAGE_COMMUNICATIONS")} bulkActionsHref={bulkActionsHref} canBulk={permissions.includes("VIEW_SENSITIVE_DATA") && (permissions.includes("MANAGE_REGISTRATION") || permissions.includes("MANAGE_COMMUNICATIONS") || permissions.includes("VIEW_REPORTS"))} initialFilter={filter} initialRegistrationId={registration} backgroundFlaggedAttendeeIds={[...flagged]} announcementOptOuts={announcementOptOuts} emailSuppressions={suppressionMarks} responsibleAdults={responsibleAdults} matchingPersonFilter={Boolean(choice?.value)} locationId={locationId} pageScoped={Boolean(searchResult)} serverFiltered={Boolean(searchResult) || Boolean(locationId) || Boolean(choice?.value)} serverQuery={searchQuery.text} openOnlyRegistration={openOnlyRegistration} resultOrderText={searchResult ? describeSearchOrder(searchResult) : undefined} pendingTeamCount={pendingTeamCount} />
+    </>} key={`${event.id}:${choice?.question.id ?? ""}:${choice?.value ?? ""}:${searchResult?.queryString ?? ""}`} eventId={event.id} eventSlug={event.slug} eventTimezone={event.timezone} waitlistEnabled={event.waitlistEnabled} initialRegistrations={registrations} canEdit={permissions.includes("MANAGE_REGISTRATION")} canEmail={permissions.includes("MANAGE_COMMUNICATIONS")} bulkActionsHref={bulkActionsHref} canBulk={permissions.includes("VIEW_SENSITIVE_DATA") && (permissions.includes("MANAGE_REGISTRATION") || permissions.includes("MANAGE_COMMUNICATIONS") || permissions.includes("VIEW_REPORTS"))} initialFilter={filter} initialRegistrationId={registration} backgroundFlaggedAttendeeIds={[...flagged]} announcementOptOuts={announcementOptOuts} emailSuppressions={suppressionMarks} responsibleAdults={responsibleAdults} matchingPersonFilter={Boolean(choice?.value)} locationId={locationId} pageScoped={Boolean(searchResult)} serverFiltered={Boolean(searchResult) || Boolean(locationId) || Boolean(choice?.value)} serverQuery={searchQuery.text} openOnlyRegistration={openOnlyRegistration} resultOrderText={searchResult ? describeSearchOrder(searchResult) : undefined} pendingTeamCount={pendingTeamCount} pendingUsesTeams={pendingUsesTeams} />
     </section>
   </>;
 }

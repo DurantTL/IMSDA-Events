@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { CheckCircle2, Plus, Users, XCircle } from "lucide-react";
 import { DisabledHint, disabledHintId } from "@/components/disabled-hint";
+import { CLUB_KINDS, clubKindLabels, type ClubKindValue } from "@/modules/organizations/club-kind";
 import { pendingTeamButtons } from "@/modules/general-link-registrations/review-actions";
 import type { PendingTeamMemberView, PendingTeamView } from "@/modules/general-link-registrations/repository";
 import { addClubBlock, type SimilarClub } from "@/modules/organizations/similar-clubs";
@@ -33,7 +34,7 @@ type SendOutcome = { ok: boolean; code: string | null };
 
 type Action =
   | { action: "CONFIRM" | "REASSIGN"; organizationId: string }
-  | { action: "ADD_CLUB"; clubName: string; sponsoringChurchId: string; acknowledgeSimilar: boolean }
+  | { action: "ADD_CLUB"; clubName: string; sponsoringChurchId: string; acknowledgeSimilar: boolean; clubKind?: ClubKindValue }
   | { action: "REJECT"; reason: string };
 
 /**
@@ -41,9 +42,10 @@ type Action =
  * typed; staff correct it and choose the sponsoring church. Close names already in the directory are listed first, so a team
  * that belongs to one of them is attached to it instead of making a duplicate.
  */
-function AddClubForm({ eventId, team, sponsors, busy, onSend }: {
-  eventId: string; team: PendingTeamView; sponsors: SponsorChoice[]; busy: boolean; onSend: (body: Action) => Promise<SendOutcome>;
+function AddClubForm({ eventId, team, sponsors, busy, chooseClubKind, usesTeams, onSend }: {
+  eventId: string; team: PendingTeamView; sponsors: SponsorChoice[]; busy: boolean; chooseClubKind: boolean; usesTeams: boolean; onSend: (body: Action) => Promise<SendOutcome>;
 }) {
+  const [clubKind, setClubKind] = useState<ClubKindValue | "">("");
   const [name, setName] = useState(team.clubNameAsEntered);
   const [sponsorId, setSponsorId] = useState("");
   const [matches, setMatches] = useState<SimilarClub[]>([]);
@@ -88,7 +90,7 @@ function AddClubForm({ eventId, team, sponsors, busy, onSend }: {
   }
 
   async function add() {
-    const outcome = await onSend({ action: "ADD_CLUB", clubName: name, sponsoringChurchId: sponsorId, acknowledgeSimilar: acknowledged });
+    const outcome = await onSend({ action: "ADD_CLUB", clubName: name, sponsoringChurchId: sponsorId, acknowledgeSimilar: acknowledged, ...(chooseClubKind && clubKind ? { clubKind } : {}) });
     // The directory changed since the last check (a club was added, or one is a duplicate): look again and start from the new list.
     if (!outcome.ok && (outcome.code === "SIMILAR_CLUBS" || outcome.code === "CLUB_EXISTS")) await check(name, sponsorId);
   }
@@ -96,9 +98,10 @@ function AddClubForm({ eventId, team, sponsors, busy, onSend }: {
   const checked = checkedFor === key;
   const blocked = checked ? addClubBlock(matches, true) : null;
   const reason = name.trim().length < 2 ? "Enter the club's name."
+    : chooseClubKind && clubKind === "" ? "Choose the kind of club."
     : sponsorId === "" ? "Choose the sponsoring church or company."
     : !checked ? (checking ? "Checking the directory for similar clubs…" : "The directory is checked for similar clubs when you leave the name or choose a church.")
-    : blocked ? "A club with this name is already in the directory. Attach the team to it, or change the name."
+    : blocked ? `A club with this name is already in the directory. Attach ${usesTeams ? "the team" : "this sign-up"} to it, or change the name.`
     : matches.length > 0 && !acknowledged ? "Check the clubs above, then tick that none of them is the club."
     : null;
   const status = checking ? "Checking the directory…"
@@ -111,6 +114,15 @@ function AddClubForm({ eventId, team, sponsors, busy, onSend }: {
         Club name
         <input disabled={busy} maxLength={160} onBlur={() => void check(name, sponsorId)} onChange={(event) => setName(event.target.value)} type="text" value={name} />
       </label>
+      {chooseClubKind && (
+        <label>
+          Kind of club
+          <select disabled={busy} onChange={(event) => setClubKind(event.target.value as ClubKindValue | "")} value={clubKind}>
+            <option value="">Choose a kind…</option>
+            {CLUB_KINDS.map((kind) => <option key={kind} value={kind}>{clubKindLabels[kind]}</option>)}
+          </select>
+        </label>
+      )}
       <label>
         Sponsoring church or company
         <select aria-describedby={`${idBase}-sponsor-help`} disabled={busy} onChange={(event) => { setSponsorId(event.target.value); void check(name, event.target.value); }} value={sponsorId}>
@@ -123,7 +135,7 @@ function AddClubForm({ eventId, team, sponsors, busy, onSend }: {
       <p aria-live="polite" className="field-help pending-team-check-status" role="status">{status}</p>
       {matches.length > 0 && (
         <div className="pending-team-matches" role="region" aria-label="Clubs already in the directory with a similar name">
-          <p className="field-help"><strong>Already in the directory.</strong> If the team belongs to one of these, attach it instead of adding a duplicate.</p>
+          <p className="field-help"><strong>Already in the directory.</strong> If {usesTeams ? "the team" : "this sign-up"} belongs to one of these, attach it instead of adding a duplicate.</p>
           <ul>
             {matches.map((match) => (
               <li key={match.id}>
@@ -153,7 +165,7 @@ function AddClubForm({ eventId, team, sponsors, busy, onSend }: {
           onClick={() => void add()}
           type="button"
         >
-          <Plus aria-hidden="true" size={16} /> Add club and confirm team
+          <Plus aria-hidden="true" size={16} /> {usesTeams ? "Add club and confirm team" : "Add club and confirm"}
         </button>
       </div>
       <DisabledHint id={`${idBase}-hint`} reason={reason} />
@@ -161,9 +173,9 @@ function AddClubForm({ eventId, team, sponsors, busy, onSend }: {
   );
 }
 
-function TeamRow({ eventId, team, clubs, sponsors, canAddClub, timeZone }: { eventId: string; team: PendingTeamView; clubs: Club[]; sponsors: SponsorChoice[]; canAddClub: boolean; timeZone: string }) {
+function TeamRow({ eventId, team, clubs, sponsors, canAddClub, chooseClubKind, usesTeams, timeZone }: { eventId: string; team: PendingTeamView; clubs: Club[]; sponsors: SponsorChoice[]; canAddClub: boolean; chooseClubKind: boolean; usesTeams: boolean; timeZone: string }) {
   const router = useRouter();
-  const [choice, setChoice] = useState(team.suggestedClub?.id ?? team.emailClubs[0]?.id ?? "");
+  const [choice, setChoice] = useState(team.suggestedClub?.id ?? team.emailClubs.find((club) => clubs.some((entry) => entry.id === club.id))?.id ?? "");
   const [rejecting, setRejecting] = useState(false);
   const [addingClub, setAddingClub] = useState(false);
   const [reason, setReason] = useState("");
@@ -190,7 +202,7 @@ function TeamRow({ eventId, team, clubs, sponsors, canAddClub, timeZone }: { eve
       setDone(result.result?.status === "REJECTED"
         ? "Rejected. The director was told."
         : body.action === "ADD_CLUB"
-          ? `Added ${result.result?.clubName ?? "the club"} to the directory and attached the team.`
+          ? `Added ${result.result?.clubName ?? "the club"} to the directory and attached ${usesTeams ? "the team" : "the sign-up"}.`
           : `Attached to ${result.result?.clubName ?? "the club"}.`);
       router.refresh();
       return { ok: true, code: null };
@@ -207,11 +219,11 @@ function TeamRow({ eventId, team, clubs, sponsors, canAddClub, timeZone }: { eve
   // Confirming the club the director named and attaching to the club picked are the same action when they are the same club.
   const buttons = pendingTeamButtons({ suggestedId: suggested?.id ?? null, choiceId: choice });
   return (
-    <article className="panel pending-team" aria-label={`Team ${team.teamName || team.confirmationCode}`}>
+    <article className="panel pending-team" aria-label={usesTeams ? `Team ${team.teamName || team.confirmationCode}` : `Sign-up ${team.confirmationCode}`}>
       <header className="pending-team-head">
         <h3 className="pending-team-title">
           <Users aria-hidden="true" size={18} />
-          <span translate={team.teamName ? "no" : undefined}>{team.teamName || "Team"}</span>
+          <span translate={team.teamName ? "no" : undefined}>{team.teamName || (usesTeams ? "Team" : team.clubNameAsEntered || "Sign-up")}</span>
           <small className="pending-team-code" translate="no">{team.confirmationCode}</small>
         </h3>
         <p className="pending-team-meta">
@@ -224,9 +236,10 @@ function TeamRow({ eventId, team, clubs, sponsors, canAddClub, timeZone }: { eve
           {" "}({team.directorEmail})
         </p>
         <p className="field-help">
-          <strong>Members{team.members.length > 0 ? ` (${team.members.length})` : ""}:</strong>{" "}
+          <strong>{usesTeams ? "Members" : "People"}{team.members.length > 0 ? ` (${team.members.length})` : ""}:</strong>{" "}
           {team.members.length > 0 ? team.members.map(personLabel).join(", ") : "none listed"}
         </p>
+        {team.church && <p className="field-help"><strong>Church:</strong> <span translate="no">{team.church}</span></p>}
         {team.coaches.length > 0 && (
           <p className="field-help"><strong>Coaches ({team.coaches.length}):</strong> {team.coaches.map(personLabel).join(", ")}</p>
         )}
@@ -271,7 +284,7 @@ function TeamRow({ eventId, team, clubs, sponsors, canAddClub, timeZone }: { eve
           {!suggested && !canAddClub && (
             <p className="field-help">This club is not in the directory. A system administrator can add it and confirm the team in one step.</p>
           )}
-          {addingClub && !suggested && canAddClub && <AddClubForm busy={busy} eventId={eventId} onSend={send} sponsors={sponsors} team={team} />}
+          {addingClub && !suggested && canAddClub && <AddClubForm busy={busy} chooseClubKind={chooseClubKind} usesTeams={usesTeams} eventId={eventId} onSend={send} sponsors={sponsors} team={team} />}
           {rejecting && (
             <div className="form-stack">
               <label>
@@ -279,7 +292,7 @@ function TeamRow({ eventId, team, clubs, sponsors, canAddClub, timeZone }: { eve
                 <textarea maxLength={500} onChange={(event) => setReason(event.target.value)} rows={3} value={reason} />
               </label>
               <div className="intro-actions">
-                <button className="secondary-button" disabled={busy || !reason.trim()} onClick={() => void send({ action: "REJECT", reason })} type="button">Reject this team</button>
+                <button className="secondary-button" disabled={busy || !reason.trim()} onClick={() => void send({ action: "REJECT", reason })} type="button">{usesTeams ? "Reject this team" : "Reject this sign-up"}</button>
               </div>
             </div>
           )}
@@ -290,12 +303,12 @@ function TeamRow({ eventId, team, clubs, sponsors, canAddClub, timeZone }: { eve
 }
 
 /** The waiting teams (#931), each with one-click confirm of the club the director picked, a club menu to change it, and reject. */
-export function PendingTeamsReview({ eventId, teams, clubs, sponsors = [], canAddClub = false, timeZone = "UTC" }: {
-  eventId: string; teams: PendingTeamView[]; clubs: Club[]; sponsors?: SponsorChoice[]; canAddClub?: boolean; timeZone?: string;
+export function PendingTeamsReview({ eventId, teams, clubs, sponsors = [], canAddClub = false, chooseClubKind = false, usesTeams = true, timeZone = "UTC" }: {
+  eventId: string; teams: PendingTeamView[]; clubs: Club[]; sponsors?: SponsorChoice[]; canAddClub?: boolean; chooseClubKind?: boolean; usesTeams?: boolean; timeZone?: string;
 }) {
   return (
     <div className="page-stack" aria-label="Teams waiting for a club">
-      {teams.map((team) => <TeamRow canAddClub={canAddClub} clubs={clubs} eventId={eventId} key={team.id} sponsors={sponsors} team={team} timeZone={timeZone} />)}
+      {teams.map((team) => <TeamRow canAddClub={canAddClub} chooseClubKind={chooseClubKind} usesTeams={usesTeams} clubs={clubs} eventId={eventId} key={team.id} sponsors={sponsors} team={team} timeZone={timeZone} />)}
     </div>
   );
 }
