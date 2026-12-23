@@ -1,0 +1,146 @@
+/**
+ * Proves attendee groups (#89, first slice) against a real PostgreSQL database:
+ *
+ * - many simultaneous adds into one group stop exactly at its capacity;
+ * - simultaneous adds of one person to two groups of a type leave one current membership, and the database itself refuses a second;
+ * - a capacity lowered while people are being added never ends below the number in the group;
+ * - moving and removing keep the history with who did it; a cancelled registration leaves the counts; an attendee removed
+ *   from a registration keeps their history row;
+ * - another event's attendee and group are refused;
+ * - deleting the event removes every row.
+ *
+ * Uses fictitious rows it creates and removes itself.
+ *
+ *   npm run test:attendee-groups
+ */
+import { randomUUID } from "node:crypto";
+import { loadEnvConfig } from "@next/env";
+import { PrismaClient } from "@prisma/client";
+import { assertLocalDatabase } from "./support/local-only-guard";
+import {
+  assignAttendee,
+  createGroup,
+  createGroupType,
+  loadGroupsState,
+  loadRoster,
+  removeMember,
+  updateGroup,
+} from "@/modules/attendee-groups/repository";
+
+loadEnvConfig(process.cwd());
+assertLocalDatabase();
+
+const prisma = new PrismaClient();
+const run = randomUUID().slice(0, 8);
+const eventId = `ag_event_${run}`;
+const otherEventId = `ag_other_${run}`;
+const actor = `ag_staff_${run}`;
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(`Assertion failed: ${message}`);
+}
+
+async function makeAttendee(event: string, index: number) {
+  const person = await prisma.person.create({ data: { id: `ag_person_${event}_${index}`, firstName: "Synthetic", lastName: `Member ${index}` } });
+  const registration = await prisma.registration.create({
+    data: { eventId: event, accountHolderPersonId: person.id, confirmationCode: `AG-${run}-${index}`, status: "CONFIRMED", totalAmount: 0 },
+  });
+  const attendee = await prisma.registrationAttendee.create({
+    data: { eventId: event, registrationId: registration.id, personId: person.id, attendeeType: "ADULT", profileSnapshot: {} },
+  });
+  return { attendeeId: attendee.id, registrationId: registration.id, personId: person.id };
+}
+
+const input = (name: string, capacity: number) => ({ name, capacity, locationText: "", leaderName: "" });
+const members = async (groupId: string) => (await loadGroupsState(eventId)).groups.find((group) => group.id === groupId)!.memberCount;
+const codes = (results: PromiseSettledResult<unknown>[]) => results.map((result) => (result.status === "rejected" ? (result.reason as { code?: string }).code ?? String(result.reason) : "OK"));
+
+async function main() {
+  await prisma.user.create({ data: { id: actor, email: `${actor}@example.invalid`, displayName: "Synthetic Staff" } });
+  for (const id of [eventId, otherEventId]) {
+    await prisma.event.create({
+      data: { id, slug: id.replaceAll("_", "-"), name: "Synthetic groups event", startsAt: new Date("2027-06-01T15:00:00Z"), endsAt: new Date("2027-06-03T18:00:00Z"), timezone: "America/Chicago" },
+    });
+  }
+  const people = [];
+  for (let index = 0; index < 12; index += 1) people.push(await makeAttendee(eventId, index));
+  const stranger = await makeAttendee(otherEventId, 100);
+
+  const type = await createGroupType(eventId, { name: "Team", defaultCapacity: 4 }, actor);
+  const red = await createGroup(eventId, type.id, input("Red", 4), actor);
+  const blue = await createGroup(eventId, type.id, input("Blue", 20), actor);
+
+  const rush = await Promise.allSettled(people.map((person) => assignAttendee(eventId, red.id, person.attendeeId, actor)));
+  assert(codes(rush).filter((code) => code === "OK").length === 4, `exactly four fit: ${codes(rush).join(",")}`);
+  assert(codes(rush).filter((code) => code === "GROUP_FULL").length === 8, `the rest are told it is full: ${codes(rush).join(",")}`);
+  assert((await members(red.id)) === 4, "Red holds four");
+
+  const free = people.filter((_, index) => rush[index]!.status === "rejected");
+  const one = free[0]!;
+  const green = await createGroup(eventId, type.id, input("Green", 20), actor);
+  const twice = await Promise.allSettled([blue.id, green.id, blue.id, green.id].map((groupId) => assignAttendee(eventId, groupId, one.attendeeId, actor)));
+  assert(codes(twice).every((code) => code === "OK"), `each add is a move: ${codes(twice).join(",")}`);
+  assert((await prisma.attendeeGroupMembership.count({ where: { groupTypeId: type.id, personId: one.personId, endedAt: null } })) === 1, "one current group per type");
+  const second = await prisma.attendeeGroupMembership
+    .create({ data: { eventId, groupTypeId: type.id, groupId: red.id, personId: one.personId, attendeeId: one.attendeeId, startedByUserId: actor } })
+    .then(() => "created", () => "refused");
+  assert(second === "refused", "the database refuses a second current membership");
+
+  const race = await Promise.allSettled([
+    updateGroup(eventId, blue.id, input("Blue", 2), actor),
+    ...free.slice(1, 6).map((person) => assignAttendee(eventId, blue.id, person.attendeeId, actor)),
+  ]);
+  const blueRow = await prisma.attendeeGroup.findUniqueOrThrow({ where: { id: blue.id } });
+  assert((await members(blue.id)) <= blueRow.capacity, `capacity ${blueRow.capacity} is never below the members: ${codes(race).join(",")}`);
+
+  const roster = await loadRoster(eventId, red.id);
+  const [first, gone, cancelled] = roster.members;
+  await assignAttendee(eventId, green.id, first!.attendee.id, actor);
+  await removeMember(eventId, red.id, gone!.membershipId, actor);
+  const again = await removeMember(eventId, red.id, gone!.membershipId, actor).then(() => "OK", (error: { code?: string }) => error.code);
+  assert(again === "CHANGED", "removing twice is refused");
+  const ended = await prisma.attendeeGroupMembership.findMany({ where: { groupId: red.id, endedAt: { not: null } } });
+  assert(ended.length === 2 && ended.every((row) => row.endedByUserId === actor), "moved and removed rows are kept with who did it");
+
+  const cancelledPerson = people.find((person) => person.attendeeId === cancelled!.attendee.id)!;
+  assert((await members(red.id)) === 2, "two remain");
+  await prisma.registration.update({ where: { id: cancelledPerson.registrationId }, data: { status: "CANCELLED" } });
+  assert((await members(red.id)) === 1, "a cancelled registration leaves the count");
+  const refused = await assignAttendee(eventId, green.id, cancelledPerson.attendeeId, actor).then(() => "OK", (error: { code?: string }) => error.code);
+  assert(refused === "NOT_ELIGIBLE", "a cancelled registration cannot be assigned");
+  await prisma.registrationAttendee.delete({ where: { id: cancelledPerson.attendeeId } });
+  const after = await loadRoster(eventId, red.id);
+  assert(after.history.some((entry) => entry.name.includes("Member")) && after.history.length === 4, "history survives the attendee row");
+
+  for (const [groupId, attendeeId, code] of [[green.id, stranger.attendeeId, "NOT_ELIGIBLE"], ["missing", one.attendeeId, "NOT_FOUND"]] as const) {
+    const result = await assignAttendee(eventId, groupId, attendeeId, actor).then(() => "OK", (error: { code?: string }) => error.code);
+    assert(result === code, `refused with ${code}, got ${result}`);
+  }
+  const crossEvent = await assignAttendee(otherEventId, green.id, stranger.attendeeId, actor).then(() => "OK", (error: { code?: string }) => error.code);
+  assert(crossEvent === "NOT_FOUND", "another event cannot use this group");
+
+  await prisma.event.delete({ where: { id: eventId } });
+  for (const count of [
+    await prisma.attendeeGroupType.count({ where: { eventId } }),
+    await prisma.attendeeGroup.count({ where: { eventId } }),
+    await prisma.attendeeGroupMembership.count({ where: { eventId } }),
+  ]) assert(count === 0, "deleting the event removes every row");
+
+  console.log("Attendee groups checks passed.");
+}
+
+async function cleanup() {
+  await prisma.event.deleteMany({ where: { id: { in: [eventId, otherEventId] } } });
+  await prisma.person.deleteMany({ where: { id: { startsWith: "ag_person_" } } });
+  await prisma.user.deleteMany({ where: { id: actor } }).catch(() => undefined);
+}
+
+main()
+  .catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await cleanup();
+    await prisma.$disconnect();
+  });

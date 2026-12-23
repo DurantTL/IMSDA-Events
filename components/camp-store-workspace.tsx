@@ -3,14 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { EditorDialog } from "@/components/editor-dialog";
 import { ExportLink } from "@/components/export-link";
-import { FieldError, fieldErrorProps } from "@/components/field-error";
-import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
+import { FormErrorSummary } from "@/components/form-error-summary";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
 import { Money } from "@/components/exact-value";
 import { ListPager } from "@/components/list-pager";
 import { SortOrderNote, SortableHeader, useAddressSort } from "@/components/list-sort";
 import { cardCell } from "@/components/table-card-labels";
 import { useConfirm } from "@/components/use-confirm";
+import { fieldMessages, sendJson as send, useFieldErrors } from "@/components/use-field-errors";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import {
   MAX_NAME_LENGTH,
@@ -54,48 +54,6 @@ const accessors: Record<Column, (item: CampStoreItemView) => string | number> = 
 const sortWords: Record<Column, string> = { name: "item name", category: "category", price: "price", onHand: "number on hand", status: "status" };
 const PAGE_SIZE = 25;
 const HISTORY_PAGE_SIZE = 10;
-
-type FieldMessages<K extends string> = Partial<Record<K, string>>;
-
-/** The first message for each field a shared schema refused. */
-function fieldMessages<K extends string>(issues: ReadonlyArray<{ path: PropertyKey[]; message: string }>) {
-  const found: FieldMessages<K> = {};
-  for (const issue of issues) found[issue.path[0] as K] ??= issue.message;
-  return found;
-}
-
-/** Field messages, and the linked summary at the top of the form (rule B7). `ids` and `labels` are in the form's order. */
-function useFieldErrors<K extends string>(prefix: string, labels: Record<K, string>) {
-  const [errors, setErrors] = useState<FieldMessages<K>>({});
-  const { ref: summaryRef, items: summaryItems, show, clear, clearField } = useFormErrorSummary();
-  const id = (key: K) => `${prefix}-${key}`;
-  /** Shows the problems; true when there is nothing to fix. */
-  function report(found: FieldMessages<K>) {
-    setErrors(found);
-    const keys = (Object.keys(labels) as K[]).filter((key) => found[key]);
-    if (keys.length === 0) { clear(); return true; }
-    show(keys.map((key) => ({ targetId: id(key), message: summaryMessage(labels[key], found[key] as string) })));
-    return false;
-  }
-  function changed(key: K) {
-    clearField(id(key));
-    setErrors((current) => (current[key] ? { ...current, [key]: undefined } : current));
-  }
-  const props = (key: K) => ({ ...fieldErrorProps(`${id(key)}-error`, errors[key]), id: id(key) });
-  const message = (key: K) => <FieldError id={`${id(key)}-error`}>{errors[key]}</FieldError>;
-  return { summaryRef, summaryItems, report, changed, props, message };
-}
-
-/** Sends JSON and returns the parsed body, or the server's plain reason. */
-async function send<T>(url: string, method: string, body: unknown): Promise<{ data: T } | { error: string; code?: string; reason?: string }> {
-  try {
-    const response = await fetch(url, { method, cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const data = await response.json().catch(() => ({})) as T & { message?: string; error?: string };
-    return response.ok ? { data } : { error: notSavedMessage(data.message ?? "Try again."), code: data.error, reason: data.message };
-  } catch {
-    return { error: notSavedMessage("Check your connection and try again.") };
-  }
-}
 
 /** Camp store items and stock (#94 slice 1). The server checks permission, the module switch and the stock count on every call. */
 export function CampStoreWorkspace({ eventId, initial }: { eventId: string; initial: State }) {

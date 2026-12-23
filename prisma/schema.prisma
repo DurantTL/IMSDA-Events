@@ -2647,6 +2647,9 @@ model Event {
   refundAllocations           RefundAllocation[]
   paymentDisputes             PaymentDispute[]
   apiKeys                     ApiKeyEvent[]
+  attendeeGroupTypes                  AttendeeGroupType[]
+  attendeeGroups                      AttendeeGroup[]
+  attendeeGroupMemberships            AttendeeGroupMembership[]
 
   @@index([badgeBackgroundAssetId])
   @@index([archivedAt])
@@ -4867,6 +4870,7 @@ model RegistrationAttendee {
   assetIssuances         AssetIssuance[]
   lodgingPlaceholderLinks EventLodgingPlaceholder[]
   mealSelections         EventMealSelection[]
+  groupMemberships       AttendeeGroupMembership[]
 
   @@unique([registrationId, personId])
   @@index([registrationId, position])
@@ -15748,4 +15752,70 @@ model SquarePayoutSync {
   lastError       String?
   /// Payouts whose lines are still to be read.
   pendingPayouts  Int       @default(0)
+}
+
+/// General attendee grouping (#89). A group is a membership list with history, never an inventory: lodging beds, bus
+/// seats and class seats stay with their own modules.
+model AttendeeGroupType {
+  id              String    @id @default(cuid())
+  eventId         String
+  name            String
+  /// Lower-cased name; unique among an event's live types (partial index in the migration).
+  nameKey         String
+  defaultCapacity Int?
+  removedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  event  Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  groups AttendeeGroup[]
+
+  @@unique([id, eventId])
+  @@index([eventId])
+}
+
+model AttendeeGroup {
+  id           String    @id @default(cuid())
+  eventId      String
+  groupTypeId  String
+  name         String
+  nameKey      String
+  capacity     Int
+  locationText String    @default("")
+  leaderName   String    @default("")
+  removedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  event       Event                     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  groupType   AttendeeGroupType         @relation(fields: [groupTypeId, eventId], references: [id, eventId], onDelete: Cascade)
+  memberships AttendeeGroupMembership[]
+
+  @@unique([id, groupTypeId])
+  @@index([eventId])
+  @@index([groupTypeId])
+}
+
+/// One stay in a group. Moving or removing ends the row; it is never rewritten. A partial index allows one current
+/// row per person and group type.
+model AttendeeGroupMembership {
+  id              String    @id @default(cuid())
+  eventId         String
+  groupTypeId     String
+  groupId         String
+  /// Kept so history still names the person after their attendee row is removed from a registration.
+  personId        String
+  attendeeId      String?
+  startedAt       DateTime  @default(now())
+  startedByUserId String
+  endedAt         DateTime?
+  endedByUserId   String?
+
+  event    Event                 @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  group    AttendeeGroup         @relation(fields: [groupId, groupTypeId], references: [id, groupTypeId], onDelete: Cascade)
+  attendee RegistrationAttendee? @relation(fields: [attendeeId], references: [id], onDelete: SetNull)
+
+  @@index([eventId])
+  @@index([groupId])
+  @@index([attendeeId])
 }
