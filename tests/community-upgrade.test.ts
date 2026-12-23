@@ -1,0 +1,200 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+const db = vi.hoisted(() => ({
+  event: { findFirst: vi.fn(), findUnique: vi.fn() },
+  communityParticipation: { findUnique: vi.fn(), upsert: vi.fn() },
+  communityPost: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
+  communityReaction: { createMany: vi.fn(), deleteMany: vi.fn() },
+  communityNotification: { findMany: vi.fn(), count: vi.fn(), updateMany: vi.fn(), createMany: vi.fn() },
+  communityReport: { create: vi.fn() },
+  auditLog: { create: vi.fn() },
+  $transaction: vi.fn(),
+}));
+
+vi.mock("@/lib/prisma", () => ({ getPrisma: () => db }));
+vi.mock("@/modules/attendee-accounts/registrations-repository", () => ({
+  matchingRegistrationIdsForVerifiedEmail: vi.fn(async () => ["registration-1"]),
+}));
+
+import { communityClosesAt, isCommunityClosed, parseCommunityTopic, staffCommunityActionSchema } from "@/modules/community/domain";
+import {
+  acceptCommunityConduct,
+  createCommunityPost,
+  deleteCommunityPost,
+  editCommunityPost,
+  getAttendeeCommunity,
+  getAttendeeCommunityPostPage,
+  markCommunityNotificationsRead,
+  moderateCommunityPost,
+  pinCommunityPost,
+  reportCommunityPost,
+  searchAttendeeCommunityPosts,
+  setCommunityAmen,
+  updateCommunityNotifications,
+} from "@/modules/community/repository";
+
+const account = { id: "account-1", verifiedEmail: "person@example.test", displayName: "Synthetic Person" };
+const settings = {
+  isEnabled: true, allowNewPosts: true, allowReplies: true, conductVersion: 1,
+  conductText: "Be kind.", retentionDays: 90, closeAfterDays: 30,
+};
+const event = { id: "event-1", slug: "retreat", name: "Retreat", endsAt: new Date("2026-10-11T17:00:00Z"), communitySettings: settings };
+
+function row(id: string, over: Record<string, unknown> = {}) {
+  return {
+    id, parentId: null, body: `Body ${id}`, status: "PUBLISHED", topic: "GENERAL", pinnedAt: null,
+    authorDeletedAt: null, lastEditedAt: null, createdAt: new Date("2026-10-10T12:00:00Z"), authorAccountId: "account-2",
+    author: { displayName: "Other Person" }, reports: [], reactions: [], _count: { reactions: 0 }, replies: [], ...over,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-20T12:00:00Z"));
+  db.event.findFirst.mockResolvedValue(event);
+  db.communityParticipation.findUnique.mockResolvedValue({ acceptedConductVersion: 1, notificationPreference: "REPLIES" });
+  db.communityPost.findMany.mockResolvedValue([]);
+  db.communityPost.create.mockResolvedValue({ id: "post-new" });
+  db.communityNotification.findMany.mockResolvedValue([]);
+  db.communityParticipation.findUnique.mockClear();
+  db.$transaction.mockImplementation(async (run) => run({
+    ...db,
+    communityParticipation: { ...db.communityParticipation, findMany: vi.fn(async () => []) },
+  }));
+});
+
+describe("closing period", () => {
+  it("counts whole days from the event end", () => {
+    const end = new Date("2026-10-11T17:00:00Z");
+    expect(communityClosesAt(end, 30).toISOString()).toBe("2026-11-10T17:00:00.000Z");
+    expect(isCommunityClosed(end, 30, new Date("2026-11-10T16:59:59Z"))).toBe(false);
+    expect(isCommunityClosed(end, 30, new Date("2026-11-10T17:00:00Z"))).toBe(true);
+  });
+
+  it("gives attendees nothing to read once closed", async () => {
+    vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+    const view = await getAttendeeCommunity(account, "retreat");
+    expect(view).toMatchObject({ closed: true, posts: [], notifications: [], nextPostCursor: null });
+    expect(await getAttendeeCommunityPostPage(account, "event-1")).toEqual({ posts: [], nextPostCursor: null });
+    expect(await searchAttendeeCommunityPosts(account, "event-1", "ride")).toEqual([]);
+    expect(db.communityPost.findMany).not.toHaveBeenCalled();
+    expect(db.communityNotification.findMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["accept conduct", () => acceptCommunityConduct(account, "event-1")],
+    ["notification choice", () => updateCommunityNotifications(account, "event-1", "ALL")],
+    ["post", () => createCommunityPost(account, "event-1", { body: "Hello" })],
+    ["reply", () => createCommunityPost(account, "event-1", { body: "Hello", parentId: "post-1" })],
+    ["edit", () => editCommunityPost(account, "event-1", { postId: "post-1", body: "Hello" })],
+    ["delete", () => deleteCommunityPost(account, "event-1", { postId: "post-1" })],
+    ["report", () => reportCommunityPost(account, "event-1", { postId: "post-1", reason: "SPAM" })],
+    ["amen", () => setCommunityAmen(account, "event-1", { postId: "post-1", amen: true })],
+    ["mark read", () => markCommunityNotificationsRead(account, "event-1")],
+  ])("refuses to %s once closed", async (_name, run) => {
+    vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+    await expect(run()).rejects.toMatchObject({ code: "COMMUNITY_CLOSED" });
+    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(db.communityParticipation.upsert).not.toHaveBeenCalled();
+    expect(db.communityNotification.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("needs a closing period of at least a day", () => {
+    const base = { action: "UPDATE_SETTINGS", isEnabled: true, allowNewPosts: true, allowReplies: true, conductText: "x".repeat(40), retentionDays: 30 };
+    expect(staffCommunityActionSchema.safeParse({ ...base, closeAfterDays: 0 }).success).toBe(false);
+    expect(staffCommunityActionSchema.safeParse({ ...base, closeAfterDays: 30 }).success).toBe(true);
+  });
+});
+
+describe("topics and pinned posts", () => {
+  it("reads a topic from the address and ignores anything else", () => {
+    expect(parseCommunityTopic("rides")).toBe("RIDES");
+    expect(parseCommunityTopic("everything")).toBeNull();
+    expect(parseCommunityTopic(null)).toBeNull();
+  });
+
+  it("saves the chosen topic on a post and leaves replies at the default", async () => {
+    await createCommunityPost(account, "event-1", { body: "Need a ride", topic: "RIDES" });
+    expect(db.communityPost.create.mock.calls[0]![0].data).toMatchObject({ topic: "RIDES" });
+    db.communityPost.findFirst.mockResolvedValue({ id: "post-1", authorAccountId: "account-2" });
+    await createCommunityPost(account, "event-1", { body: "I can help", parentId: "post-1", topic: "PRAYER" });
+    expect(db.communityPost.create.mock.calls[1]![0].data).toMatchObject({ topic: "GENERAL" });
+  });
+
+  it("filters in the query and shows pinned posts once, first", async () => {
+    db.communityPost.findMany
+      .mockResolvedValueOnce([row("pinned", { pinnedAt: new Date("2026-10-11T00:00:00Z") })])
+      .mockResolvedValueOnce(Array.from({ length: 26 }, (_, index) => row(`dated-${index}`)));
+    const page = await getAttendeeCommunityPostPage(account, "event-1", undefined, "PRAYER");
+    const [pinnedQuery, datedQuery] = db.communityPost.findMany.mock.calls.map((call) => call[0]);
+    expect(pinnedQuery.where).toMatchObject({ topic: "PRAYER", pinnedAt: { not: null } });
+    expect(datedQuery.where).toMatchObject({ topic: "PRAYER", pinnedAt: null });
+    expect(page.posts.map((post) => post.id).slice(0, 2)).toEqual(["pinned", "dated-0"]);
+    expect(page.posts).toHaveLength(26);
+    expect(page.nextPostCursor).toBe("dated-24");
+  });
+
+  it("leaves pinned posts out of later pages and continues after the cursor post", async () => {
+    db.communityPost.findFirst.mockResolvedValue({ id: "dated-24", createdAt: new Date("2026-10-10T12:00:00Z") });
+    await getAttendeeCommunityPostPage(account, "event-1", "dated-24");
+    expect(db.communityPost.findMany).toHaveBeenCalledTimes(1);
+    expect(db.communityPost.findMany.mock.calls[0]![0].where).toMatchObject({
+      pinnedAt: null,
+      OR: [{ createdAt: { lt: new Date("2026-10-10T12:00:00Z") } }, { createdAt: new Date("2026-10-10T12:00:00Z"), id: { lt: "dated-24" } }],
+    });
+  });
+
+  it("pins a visible conversation and audits it", async () => {
+    db.communityPost.findFirst.mockResolvedValue({ id: "post-1", parentId: null, status: "PUBLISHED", authorDeletedAt: null });
+    await pinCommunityPost("event-1", "staff-1", { postId: "post-1", pinned: true });
+    expect(db.communityPost.update.mock.calls[0]![0].data.pinnedAt).toBeInstanceOf(Date);
+    expect(db.auditLog.create.mock.calls[0]![0].data).toMatchObject({ action: "COMMUNITY_POST_PINNED", actorUserId: "staff-1" });
+  });
+
+  it.each([
+    ["a reply", { id: "r", parentId: "post-1", status: "PUBLISHED", authorDeletedAt: null }],
+    ["a hidden post", { id: "h", parentId: null, status: "HIDDEN", authorDeletedAt: null }],
+    ["a deleted post", { id: "d", parentId: null, status: "PUBLISHED", authorDeletedAt: new Date() }],
+  ])("will not pin %s", async (_name, post) => {
+    db.communityPost.findFirst.mockResolvedValue(post);
+    await expect(pinCommunityPost("event-1", "staff-1", { postId: post.id, pinned: true })).rejects.toMatchObject({ code: "COMMUNITY_POST_NOT_EDITABLE" });
+    expect(db.communityPost.update).not.toHaveBeenCalled();
+  });
+
+  it("unpins a post that staff hide", async () => {
+    db.communityPost.findFirst.mockResolvedValue({ id: "post-1" });
+    await moderateCommunityPost("event-1", "staff-1", { postId: "post-1", status: "HIDDEN" });
+    expect(db.communityPost.update.mock.calls[0]![0].data).toMatchObject({ pinnedAt: null });
+  });
+});
+
+describe("Amen", () => {
+  it("adds once and takes back, on a visible post with a visible parent", async () => {
+    db.communityPost.findFirst.mockResolvedValue({ id: "post-1" });
+    await setCommunityAmen(account, "event-1", { postId: "post-1", amen: true });
+    expect(db.communityReaction.createMany).toHaveBeenCalledWith({ data: [{ postId: "post-1", accountId: "account-1" }], skipDuplicates: true });
+    expect(db.communityPost.findFirst.mock.calls[0]![0].where).toMatchObject({ eventId: "event-1", status: "PUBLISHED", authorDeletedAt: null });
+    await setCommunityAmen(account, "event-1", { postId: "post-1", amen: false });
+    expect(db.communityReaction.deleteMany).toHaveBeenCalledWith({ where: { postId: "post-1", accountId: "account-1" } });
+  });
+
+  it("needs the current conduct agreement", async () => {
+    db.communityParticipation.findUnique.mockResolvedValue({ acceptedConductVersion: 0 });
+    await expect(setCommunityAmen(account, "event-1", { postId: "post-1", amen: true })).rejects.toMatchObject({ code: "COMMUNITY_CONDUCT_REQUIRED" });
+    expect(db.communityReaction.createMany).not.toHaveBeenCalled();
+  });
+
+  it("is refused on a hidden, removed or deleted post", async () => {
+    db.communityPost.findFirst.mockResolvedValue(null);
+    await expect(setCommunityAmen(account, "event-1", { postId: "post-1", amen: true })).rejects.toMatchObject({ code: "COMMUNITY_POST_NOT_FOUND" });
+  });
+
+  it("shows no count on a post that is no longer visible", async () => {
+    db.communityPost.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([row("h", { status: "HIDDEN", _count: { reactions: 4 }, reactions: [{ id: "x" }] })]);
+    const page = await getAttendeeCommunityPostPage(account, "event-1");
+    expect(page.posts[0]).toMatchObject({ amenCount: 0, hasAmen: false });
+  });
+});

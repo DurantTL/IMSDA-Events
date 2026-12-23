@@ -213,7 +213,6 @@ const PENDING = "pending #1445/#1435 merge; follow-up";
 const pendingOtherBuilds: Record<string, string> = {
   "app/(workspace)/check-in/passes/page.tsx": PENDING,
   "components/asset-issue-desk.tsx": PENDING,
-  "components/attendee-community-board.tsx": PENDING,
   "components/cancellation-policy-workspace.tsx": PENDING,
   "components/check-in-workspace.tsx": PENDING,
   "components/communications-workspace.tsx": PENDING,

@@ -7,6 +7,7 @@ import {
   CommunityError,
   getStaffCommunity,
   moderateCommunityPost,
+  pinCommunityPost,
   resolveCommunityReport,
   updateCommunitySettings,
 } from "@/modules/community/repository";
@@ -69,6 +70,9 @@ async function patchHandler(
         break;
       case "MODERATE_POST":
         await moderateCommunityPost(eventId, access.user.id, input);
+        break;
+      case "PIN_POST":
+        await pinCommunityPost(eventId, access.user.id, input);
         break;
       case "RESOLVE_REPORT":
         await resolveCommunityReport(eventId, access.user.id, input);

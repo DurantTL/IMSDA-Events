@@ -30,6 +30,8 @@ const mocks = vi.hoisted(() => {
     updateCommunitySettings: vi.fn(),
     moderateCommunityPost: vi.fn(),
     resolveCommunityReport: vi.fn(),
+    setCommunityAmen: vi.fn(),
+    pinCommunityPost: vi.fn(),
     checkAttendeeCommunityPostRateLimit: vi.fn(),
   };
 });
@@ -67,6 +69,8 @@ vi.mock("@/modules/community/repository", () => ({
   updateCommunitySettings: mocks.updateCommunitySettings,
   moderateCommunityPost: mocks.moderateCommunityPost,
   resolveCommunityReport: mocks.resolveCommunityReport,
+  setCommunityAmen: mocks.setCommunityAmen,
+  pinCommunityPost: mocks.pinCommunityPost,
 }));
 vi.mock("@/modules/rate-limit/service", () => ({
   checkAttendeeCommunityPostRateLimit: mocks.checkAttendeeCommunityPostRateLimit,
@@ -259,5 +263,33 @@ describe("staff community route", () => {
       mocks.findActiveMembership,
     );
     expect(mocks.updateCommunitySettings).toHaveBeenCalledWith("event-1", "staff-1", input);
+  });
+});
+
+describe("Amen, pinning and topics over the routes", () => {
+  it("records an Amen under its own rate limit", async () => {
+    const response = await attendeePost(request("POST", { action: "SET_AMEN", postId: "post-1", amen: true }), context);
+    expect(response.status).toBe(200);
+    expect(mocks.setCommunityAmen).toHaveBeenCalledWith(account, "event-1", { action: "SET_AMEN", postId: "post-1", amen: true });
+    expect(mocks.checkAttendeeCommunityPostRateLimit).toHaveBeenCalledWith(expect.any(Request), account.id, "event-1", "amen");
+  });
+
+  it("passes the topic filter to the server-side page", async () => {
+    mocks.getAttendeeCommunityPostPage.mockResolvedValue({ posts: [], nextPostCursor: null });
+    await attendeeGet(new Request("https://events.imsda.test/api/community?topic=rides&cursor=post-9"), context);
+    expect(mocks.getAttendeeCommunityPostPage).toHaveBeenCalledWith(account, "event-1", "post-9", "RIDES");
+  });
+
+  it("lets only communications staff pin", async () => {
+    const response = await staffPatch(request("PATCH", { action: "PIN_POST", postId: "post-1", pinned: true }), context);
+    expect(response.status).toBe(200);
+    expect(mocks.requirePermission).toHaveBeenCalledWith(expect.anything(), "event-1", "MANAGE_COMMUNICATIONS", mocks.findActiveMembership);
+    expect(mocks.pinCommunityPost).toHaveBeenCalledWith("event-1", "staff-1", { action: "PIN_POST", postId: "post-1", pinned: true });
+
+    mocks.pinCommunityPost.mockClear();
+    mocks.requirePermission.mockRejectedValue(new mocks.AccessDeniedError("No access."));
+    const refused = await staffPatch(request("PATCH", { action: "PIN_POST", postId: "post-1", pinned: true }), context);
+    expect(refused.status).toBe(403);
+    expect(mocks.pinCommunityPost).not.toHaveBeenCalled();
   });
 });

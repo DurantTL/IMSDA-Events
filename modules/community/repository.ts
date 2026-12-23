@@ -11,7 +11,13 @@ import type {
 } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { matchingRegistrationIdsForVerifiedEmail } from "@/modules/attendee-accounts/registrations-repository";
-import { defaultCommunityConduct } from "@/modules/community/domain";
+import {
+  communityClosesAt,
+  defaultCommunityCloseAfterDays,
+  defaultCommunityConduct,
+  isCommunityClosed,
+  type CommunityTopic,
+} from "@/modules/community/domain";
 
 const activeRegistrationStatuses = ["SUBMITTED", "CONFIRMED"] as const;
 
@@ -20,6 +26,7 @@ export class CommunityError extends Error {
     public readonly code:
       | "COMMUNITY_NOT_FOUND"
       | "COMMUNITY_DISABLED"
+      | "COMMUNITY_CLOSED"
       | "COMMUNITY_CONDUCT_REQUIRED"
       | "COMMUNITY_POSTS_DISABLED"
       | "COMMUNITY_REPLIES_DISABLED"
@@ -46,6 +53,7 @@ const defaultSettings = {
   conductVersion: 1,
   conductText: defaultCommunityConduct,
   retentionDays: 30,
+  closeAfterDays: defaultCommunityCloseAfterDays,
 };
 
 function settingsRecord(settings: {
@@ -55,6 +63,7 @@ function settingsRecord(settings: {
   conductVersion: number;
   conductText: string;
   retentionDays: number;
+  closeAfterDays: number;
 } | null) {
   return settings ?? defaultSettings;
 }
@@ -93,11 +102,28 @@ async function attendeeEventAccess(account: AttendeeIdentity, eventIdOrSlug: {
   return event;
 }
 
-type CommunityPostRecord = {
+/**
+ * Every attendee write and read goes through this: after the closing date there is nothing to read or change,
+ * whatever the other settings say. The staff moderation view does not use it.
+ */
+async function openCommunityAccess(account: AttendeeIdentity, eventId: string) {
+  const event = await attendeeEventAccess(account, { id: eventId });
+  const settings = settingsRecord(event.communitySettings);
+  if (isCommunityClosed(event.endsAt, settings.closeAfterDays)) {
+    throw new CommunityError("COMMUNITY_CLOSED", "This community has closed.", 409);
+  }
+  return { event, settings };
+}
+
+export type CommunityPostRecord = {
   id: string;
   parentId: string | null;
   body: string;
   status: CommunityPostStatus;
+  topic: CommunityTopic;
+  pinned: boolean;
+  amenCount: number;
+  hasAmen: boolean;
   createdAt: string;
   authorName: string;
   isOwn: boolean;
@@ -107,30 +133,42 @@ type CommunityPostRecord = {
   replies: CommunityPostRecord[];
 };
 
-function postRecord(post: {
-  id: string;
-  parentId: string | null;
-  body: string;
-  status: CommunityPostStatus;
-  authorDeletedAt: Date | null;
-  lastEditedAt: Date | null;
-  createdAt: Date;
-  authorAccountId: string;
-  author: { displayName: string };
-  reports?: Array<{ id: string }>;
-  replies?: Array<{
-    id: string;
-    parentId: string | null;
-    body: string;
-    status: CommunityPostStatus;
-    authorDeletedAt: Date | null;
-    lastEditedAt: Date | null;
-    createdAt: Date;
-    authorAccountId: string;
-    author: { displayName: string };
-    reports?: Array<{ id: string }>;
-  }>;
-}, accountId: string): CommunityPostRecord {
+/** What one viewer needs about a post. A viewer of "" (staff preview) owns, reports and reacts to nothing. */
+function viewerPostSelect(accountId: string) {
+  return {
+    id: true,
+    parentId: true,
+    body: true,
+    status: true,
+    topic: true,
+    pinnedAt: true,
+    authorDeletedAt: true,
+    lastEditedAt: true,
+    createdAt: true,
+    authorAccountId: true,
+    author: { select: { displayName: true } },
+    reports: { where: { reporterAccountId: accountId }, select: { id: true } },
+    reactions: { where: { accountId }, select: { id: true } },
+    _count: { select: { reactions: true } },
+  } satisfies Prisma.CommunityPostSelect;
+}
+
+function feedPostSelect(accountId: string) {
+  return {
+    ...viewerPostSelect(accountId),
+    replies: {
+      orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }],
+      select: viewerPostSelect(accountId),
+    },
+  } satisfies Prisma.CommunityPostSelect;
+}
+
+type ViewerPost = Prisma.CommunityPostGetPayload<{ select: ReturnType<typeof viewerPostSelect> }> & {
+  replies?: ViewerPost[];
+};
+
+function postRecord(post: ViewerPost, accountId: string): CommunityPostRecord {
+  const visible = !post.authorDeletedAt && post.status === "PUBLISHED";
   const visibleBody = post.authorDeletedAt
     ? "This post was deleted by its author."
     : post.status === "PUBLISHED"
@@ -143,20 +181,67 @@ function postRecord(post: {
     parentId: post.parentId,
     body: visibleBody,
     status: post.status,
+    topic: post.topic,
+    pinned: visible && Boolean(post.pinnedAt),
+    amenCount: visible ? post._count.reactions : 0,
+    hasAmen: visible && post.reactions.length > 0,
     createdAt: post.createdAt.toISOString(),
     authorName: post.author.displayName,
     isOwn: post.authorAccountId === accountId,
-    isReported: Boolean(post.reports?.length),
+    isReported: post.reports.length > 0,
     authorDeleted: Boolean(post.authorDeletedAt),
     editedAt: post.lastEditedAt?.toISOString() ?? null,
     replies: post.replies?.map((reply) => postRecord(reply, accountId)) ?? [],
   };
 }
 
+const feedPageSize = 25;
+
+/**
+ * Pinned posts lead the first page and are left out of the dated pages, so no post shows twice. The dated pages use
+ * the last post's time and id as the cursor, which holds even if that post is pinned in between.
+ */
+async function loadCommunityFeed(
+  eventId: string,
+  accountId: string,
+  { topic, cursor }: { topic?: CommunityTopic | null; cursor?: string },
+) {
+  const scope = { eventId, parentId: null, ...(topic ? { topic } : {}) };
+  let after: Prisma.CommunityPostWhereInput = {};
+  if (cursor) {
+    const last = await getPrisma().communityPost.findFirst({
+      where: { id: cursor, eventId, parentId: null },
+      select: { id: true, createdAt: true },
+    });
+    if (!last) return { posts: [], nextPostCursor: null };
+    after = { OR: [{ createdAt: { lt: last.createdAt } }, { createdAt: last.createdAt, id: { lt: last.id } }] };
+  }
+  const select = feedPostSelect(accountId);
+  const [pinned, dated] = await Promise.all([
+    cursor
+      ? Promise.resolve([])
+      : getPrisma().communityPost.findMany({
+          where: { ...scope, pinnedAt: { not: null } },
+          orderBy: [{ pinnedAt: "desc" }, { id: "desc" }],
+          select,
+        }),
+    getPrisma().communityPost.findMany({
+      where: { ...scope, pinnedAt: null, ...after },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: feedPageSize + 1,
+      select,
+    }),
+  ]);
+  return {
+    posts: [...pinned, ...dated.slice(0, feedPageSize)].map((post) => postRecord(post, accountId)),
+    nextPostCursor: dated.length > feedPageSize ? dated[feedPageSize - 1]!.id : null,
+  };
+}
+
 export async function getAttendeeCommunity(
   account: AttendeeIdentity,
   eventSlug: string,
-  postCursor?: string,
+  topic?: CommunityTopic | null,
 ) {
   let event;
   try {
@@ -166,48 +251,16 @@ export async function getAttendeeCommunity(
     throw error;
   }
   const settings = settingsRecord(event.communitySettings);
-  const [participation, posts, notifications] = await Promise.all([
-    getPrisma().communityParticipation.findUnique({
-      where: { eventId_accountId: { eventId: event.id, accountId: account.id } },
-    }),
-    settings.isEnabled
-      ? getPrisma().communityPost.findMany({
-          where: { eventId: event.id, parentId: null },
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          cursor: postCursor ? { id: postCursor } : undefined,
-          skip: postCursor ? 1 : undefined,
-          take: 26,
-          select: {
-            id: true,
-            parentId: true,
-            body: true,
-            status: true,
-            authorDeletedAt: true,
-            lastEditedAt: true,
-            createdAt: true,
-            authorAccountId: true,
-            author: { select: { displayName: true } },
-            reports: { where: { reporterAccountId: account.id }, select: { id: true } },
-            replies: {
-              orderBy: { createdAt: "asc" },
-              select: {
-                id: true,
-                parentId: true,
-                body: true,
-                status: true,
-                authorDeletedAt: true,
-                lastEditedAt: true,
-                createdAt: true,
-                authorAccountId: true,
-                author: { select: { displayName: true } },
-                reports: { where: { reporterAccountId: account.id }, select: { id: true } },
-              },
-            },
-          },
-        })
-      : Promise.resolve([]),
-    settings.isEnabled
-      ? getPrisma().communityNotification.findMany({
+  const closed = settings.isEnabled && isCommunityClosed(event.endsAt, settings.closeAfterDays);
+  const open = settings.isEnabled && !closed;
+  const participation = await getPrisma().communityParticipation.findUnique({
+    where: { eventId_accountId: { eventId: event.id, accountId: account.id } },
+  });
+  const conductAccepted = participation?.acceptedConductVersion === settings.conductVersion;
+  const [feed, notifications] = open && conductAccepted
+    ? await Promise.all([
+        loadCommunityFeed(event.id, account.id, { topic }),
+        getPrisma().communityNotification.findMany({
           where: { eventId: event.id, recipientAccountId: account.id },
           orderBy: { createdAt: "desc" },
           take: 20,
@@ -219,20 +272,22 @@ export async function getAttendeeCommunity(
             actor: { select: { displayName: true } },
             post: { select: { id: true, body: true, status: true, authorDeletedAt: true } },
           },
-        })
-      : Promise.resolve([]),
-  ]);
+        }),
+      ])
+    : [{ posts: [], nextPostCursor: null }, []];
 
   return {
     eventId: event.id,
     eventName: event.name,
+    closed,
+    closesAt: communityClosesAt(event.endsAt, settings.closeAfterDays).toISOString(),
     settings,
     participation: {
-      conductAccepted: participation?.acceptedConductVersion === settings.conductVersion,
+      conductAccepted,
       notificationPreference: participation?.notificationPreference ?? "REPLIES",
     },
-    posts: posts.slice(0, 25).map((post) => postRecord(post, account.id)),
-    nextPostCursor: posts.length > 25 ? posts[24]!.id : null,
+    posts: feed.posts,
+    nextPostCursor: feed.nextPostCursor,
     notifications: notifications.map((notification) => ({
       id: notification.id,
       kind: notification.kind,
@@ -247,44 +302,81 @@ export async function getAttendeeCommunity(
   };
 }
 
-/** Cursor pages repeat the same event, registration, and conduct boundary as the first timeline page. */
+/** What the event page's community card needs: no posts, only whether it is there, open, and what is unread. */
+export async function getAttendeeCommunitySummary(account: AttendeeIdentity, eventSlug: string) {
+  let event;
+  try {
+    event = await attendeeEventAccess(account, { slug: eventSlug });
+  } catch (error) {
+    if (error instanceof CommunityError && error.code === "COMMUNITY_NOT_FOUND") return null;
+    throw error;
+  }
+  const settings = settingsRecord(event.communitySettings);
+  if (!settings.isEnabled) return null;
+  if (isCommunityClosed(event.endsAt, settings.closeAfterDays)) return { closed: true, unreadCount: 0 };
+  const participation = await getPrisma().communityParticipation.findUnique({
+    where: { eventId_accountId: { eventId: event.id, accountId: account.id } },
+    select: { acceptedConductVersion: true },
+  });
+  const unreadCount = participation?.acceptedConductVersion === settings.conductVersion
+    ? await getPrisma().communityNotification.count({
+        where: { eventId: event.id, recipientAccountId: account.id, readAt: null },
+      })
+    : 0;
+  return { closed: false, unreadCount };
+}
+
+/** The staff preview's event page card: whether attendee discussion is on and still open. */
+export async function getStaffCommunitySummary(eventId: string) {
+  const event = await getPrisma().event.findUnique({ where: { id: eventId }, select: { endsAt: true, communitySettings: true } });
+  if (!event) return null;
+  const settings = settingsRecord(event.communitySettings);
+  return { isEnabled: settings.isEnabled, closed: settings.isEnabled && isCommunityClosed(event.endsAt, settings.closeAfterDays) };
+}
+
+/** The staff preview shows the first page as an attendee sees it, read only and with no personal state. */
+export async function getStaffCommunityPreview(eventId: string, topic?: CommunityTopic | null) {
+  const event = await getPrisma().event.findUnique({
+    where: { id: eventId },
+    select: { id: true, name: true, endsAt: true, communitySettings: true },
+  });
+  if (!event) return null;
+  const settings = settingsRecord(event.communitySettings);
+  const closed = settings.isEnabled && isCommunityClosed(event.endsAt, settings.closeAfterDays);
+  const feed = settings.isEnabled && !closed
+    ? await loadCommunityFeed(event.id, "", { topic })
+    : { posts: [], nextPostCursor: null };
+  return {
+    eventId: event.id,
+    eventName: event.name,
+    closed,
+    closesAt: communityClosesAt(event.endsAt, settings.closeAfterDays).toISOString(),
+    settings,
+    participation: { conductAccepted: true, notificationPreference: "REPLIES" as const },
+    posts: feed.posts,
+    nextPostCursor: feed.nextPostCursor,
+    notifications: [],
+  };
+}
+
+/** Cursor and topic pages repeat the same event, registration, closing and conduct boundary as the first page. */
 export async function getAttendeeCommunityPostPage(
   account: AttendeeIdentity,
   eventId: string,
   cursor?: string,
+  topic?: CommunityTopic | null,
 ) {
   const event = await attendeeEventAccess(account, { id: eventId });
   const settings = settingsRecord(event.communitySettings);
-  if (!settings.isEnabled) return { posts: [], nextPostCursor: null };
+  if (!settings.isEnabled || isCommunityClosed(event.endsAt, settings.closeAfterDays)) {
+    return { posts: [], nextPostCursor: null };
+  }
   const participation = await getPrisma().communityParticipation.findUnique({
     where: { eventId_accountId: { eventId: event.id, accountId: account.id } },
     select: { acceptedConductVersion: true },
   });
   if (participation?.acceptedConductVersion !== settings.conductVersion) return { posts: [], nextPostCursor: null };
-  const posts = await getPrisma().communityPost.findMany({
-    where: { eventId: event.id, parentId: null },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    cursor: cursor ? { id: cursor } : undefined,
-    skip: cursor ? 1 : undefined,
-    take: 26,
-    select: {
-      id: true, parentId: true, body: true, status: true, authorDeletedAt: true, lastEditedAt: true, createdAt: true, authorAccountId: true,
-      author: { select: { displayName: true } },
-      reports: { where: { reporterAccountId: account.id }, select: { id: true } },
-      replies: {
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: {
-          id: true, parentId: true, body: true, status: true, authorDeletedAt: true, lastEditedAt: true, createdAt: true, authorAccountId: true,
-          author: { select: { displayName: true } },
-          reports: { where: { reporterAccountId: account.id }, select: { id: true } },
-        },
-      },
-    },
-  });
-  return {
-    posts: posts.slice(0, 25).map((post) => postRecord(post, account.id)),
-    nextPostCursor: posts.length > 25 ? posts[24]!.id : null,
-  };
+  return loadCommunityFeed(event.id, account.id, { topic, cursor });
 }
 
 /**
@@ -300,7 +392,7 @@ export async function searchAttendeeCommunityPosts(
   const event = await attendeeEventAccess(account, { id: eventId });
   const settings = settingsRecord(event.communitySettings);
   // An empty search is the paged board list, never an unpaged dump of every post.
-  if (query === "" || !settings.isEnabled) return [];
+  if (query === "" || !settings.isEnabled || isCommunityClosed(event.endsAt, settings.closeAfterDays)) return [];
   const participation = await getPrisma().communityParticipation.findUnique({
     where: { eventId_accountId: { eventId: event.id, accountId: account.id } },
     select: { acceptedConductVersion: true },
@@ -320,6 +412,8 @@ export async function searchAttendeeCommunityPosts(
       id: true,
       parentId: true,
       body: true,
+      topic: true,
+      parent: { select: { topic: true } },
       createdAt: true,
       authorAccountId: true,
       author: { select: { displayName: true } },
@@ -329,6 +423,7 @@ export async function searchAttendeeCommunityPosts(
     id: post.id,
     parentId: post.parentId,
     body: post.body,
+    topic: post.parent?.topic ?? post.topic,
     createdAt: post.createdAt.toISOString(),
     authorName: post.author.displayName,
     isOwn: post.authorAccountId === account.id,
@@ -354,6 +449,8 @@ export async function getStaffCommunity(eventId: string, postCursor?: string) {
           parentId: true,
           body: true,
           status: true,
+          topic: true,
+          pinnedAt: true,
           moderationNote: true,
           authorDeletedAt: true,
           lastEditedAt: true,
@@ -362,6 +459,7 @@ export async function getStaffCommunity(eventId: string, postCursor?: string) {
           author: { select: { displayName: true, email: true } },
           reports: { where: { status: "OPEN" }, select: { id: true } },
           revisions: { orderBy: { createdAt: "asc" }, select: { body: true, createdAt: true } },
+          _count: { select: { reactions: true } },
           replies: {
             orderBy: { createdAt: "asc" },
             select: {
@@ -369,6 +467,9 @@ export async function getStaffCommunity(eventId: string, postCursor?: string) {
               parentId: true,
               body: true,
               status: true,
+              topic: true,
+              pinnedAt: true,
+              _count: { select: { reactions: true } },
               moderationNote: true,
               authorDeletedAt: true,
               lastEditedAt: true,
@@ -410,6 +511,9 @@ export async function getStaffCommunity(eventId: string, postCursor?: string) {
     parentId: post.parentId,
     body: post.body,
     status: post.status,
+    topic: post.topic,
+    pinnedAt: post.pinnedAt?.toISOString() ?? null,
+    amenCount: post._count.reactions,
     moderationNote: post.moderationNote,
     authorDeletedAt: post.authorDeletedAt?.toISOString() ?? null,
     lastEditedAt: post.lastEditedAt?.toISOString() ?? null,
@@ -466,8 +570,7 @@ async function upsertParticipation(
 }
 
 export async function acceptCommunityConduct(account: AttendeeIdentity, eventId: string) {
-  const event = await attendeeEventAccess(account, { id: eventId });
-  const settings = settingsRecord(event.communitySettings);
+  const { event, settings } = await openCommunityAccess(account, eventId);
   if (!settings.isEnabled) {
     throw new CommunityError("COMMUNITY_DISABLED", "The attendee community is not enabled.", 409);
   }
@@ -482,7 +585,7 @@ export async function updateCommunityNotifications(
   eventId: string,
   preference: CommunityNotificationPreference,
 ) {
-  await attendeeEventAccess(account, { id: eventId });
+  await openCommunityAccess(account, eventId);
   await upsertParticipation(eventId, account.id, { notificationPreference: preference });
 }
 
@@ -507,10 +610,9 @@ async function requirePostingParticipation(
 export async function createCommunityPost(
   account: AttendeeIdentity,
   eventId: string,
-  input: { body: string; parentId?: string | null },
+  input: { body: string; parentId?: string | null; topic?: CommunityTopic },
 ) {
-  const event = await attendeeEventAccess(account, { id: eventId });
-  const settings = settingsRecord(event.communitySettings);
+  const { event, settings } = await openCommunityAccess(account, eventId);
   if (!settings.isEnabled) throw new CommunityError("COMMUNITY_DISABLED", "The attendee community is not enabled.", 409);
   if (input.parentId ? !settings.allowReplies : !settings.allowNewPosts) {
     throw new CommunityError(
@@ -537,6 +639,8 @@ export async function createCommunityPost(
         authorAccountId: account.id,
         parentId: parent?.id,
         body: input.body,
+        // A reply belongs to its post's topic, so it keeps the default.
+        topic: parent ? "GENERAL" : input.topic ?? "GENERAL",
       },
     });
     const participants = await tx.communityParticipation.findMany({
@@ -588,8 +692,7 @@ export async function editCommunityPost(
   eventId: string,
   input: { postId: string; body: string },
 ) {
-  const event = await attendeeEventAccess(account, { id: eventId });
-  const settings = settingsRecord(event.communitySettings);
+  const { event, settings } = await openCommunityAccess(account, eventId);
   if (!settings.isEnabled) throw new CommunityError("COMMUNITY_DISABLED", "The attendee community is not enabled.", 409);
   return getPrisma().$transaction(async (tx) => {
     await requirePostingParticipation(tx, event.id, account.id, settings.conductVersion);
@@ -634,7 +737,7 @@ export async function deleteCommunityPost(
   eventId: string,
   input: { postId: string },
 ) {
-  const event = await attendeeEventAccess(account, { id: eventId });
+  const { event } = await openCommunityAccess(account, eventId);
   return getPrisma().$transaction(async (tx) => {
     const post = await tx.communityPost.findFirst({
       where: {
@@ -649,7 +752,7 @@ export async function deleteCommunityPost(
     if (!post) throw new CommunityError("COMMUNITY_POST_NOT_EDITABLE", "Only your active community posts can be deleted.", 409);
     const updated = await tx.communityPost.update({
       where: { id: post.id },
-      data: { authorDeletedAt: new Date() },
+      data: { authorDeletedAt: new Date(), pinnedAt: null },
     });
     await tx.auditLog.create({
       data: {
@@ -671,8 +774,8 @@ export async function reportCommunityPost(
   eventId: string,
   input: { postId: string; reason: CommunityReportReason; detail?: string },
 ) {
-  const event = await attendeeEventAccess(account, { id: eventId });
-  if (!settingsRecord(event.communitySettings).isEnabled) {
+  const { settings } = await openCommunityAccess(account, eventId);
+  if (!settings.isEnabled) {
     throw new CommunityError("COMMUNITY_DISABLED", "The attendee community is not enabled.", 409);
   }
   const post = await getPrisma().communityPost.findFirst({
@@ -717,8 +820,40 @@ export async function reportCommunityPost(
   }
 }
 
+/**
+ * Add or take back one "Amen". It asks for the same access, open community and current conduct acceptance as posting,
+ * and only a visible post (and, for a reply, a visible parent) takes a new one.
+ */
+export async function setCommunityAmen(
+  account: AttendeeIdentity,
+  eventId: string,
+  input: { postId: string; amen: boolean },
+) {
+  const { event, settings } = await openCommunityAccess(account, eventId);
+  if (!settings.isEnabled) throw new CommunityError("COMMUNITY_DISABLED", "The attendee community is not enabled.", 409);
+  await getPrisma().$transaction(async (tx) => {
+    await requirePostingParticipation(tx, event.id, account.id, settings.conductVersion);
+    const post = await tx.communityPost.findFirst({
+      where: {
+        id: input.postId,
+        eventId: event.id,
+        status: "PUBLISHED",
+        authorDeletedAt: null,
+        OR: [{ parentId: null }, { parent: { is: { status: "PUBLISHED", authorDeletedAt: null } } }],
+      },
+      select: { id: true },
+    });
+    if (!post) throw new CommunityError("COMMUNITY_POST_NOT_FOUND", "That post is no longer available.", 404);
+    if (input.amen) {
+      await tx.communityReaction.createMany({ data: [{ postId: post.id, accountId: account.id }], skipDuplicates: true });
+    } else {
+      await tx.communityReaction.deleteMany({ where: { postId: post.id, accountId: account.id } });
+    }
+  });
+}
+
 export async function markCommunityNotificationsRead(account: AttendeeIdentity, eventId: string) {
-  await attendeeEventAccess(account, { id: eventId });
+  await openCommunityAccess(account, eventId);
   return getPrisma().communityNotification.updateMany({
     where: { eventId, recipientAccountId: account.id, readAt: null },
     data: { readAt: new Date() },
@@ -734,6 +869,7 @@ export async function updateCommunitySettings(
     allowReplies: boolean;
     conductText: string;
     retentionDays: number;
+    closeAfterDays?: number;
   },
 ) {
   // The route passes the parsed discriminated-union member, which also has an
@@ -746,6 +882,8 @@ export async function updateCommunitySettings(
     allowReplies: input.allowReplies,
     conductText: input.conductText,
     retentionDays: input.retentionDays,
+    // Left as it is when a save does not send it.
+    ...(input.closeAfterDays === undefined ? {} : { closeAfterDays: input.closeAfterDays }),
   };
   const existing = await getPrisma().eventCommunitySettings.findUnique({ where: { eventId } });
   const conductChanged = Boolean(
@@ -773,6 +911,7 @@ export async function updateCommunitySettings(
         metadata: {
           conductVersion: settings.conductVersion,
           retentionDays: settings.retentionDays,
+          closeAfterDays: settings.closeAfterDays,
         },
       },
     });
@@ -798,6 +937,7 @@ export async function moderateCommunityPost(
         moderatedAt: new Date(),
         moderatedByUserId: actorUserId,
         moderationNote: input.note || null,
+        ...(input.status === "PUBLISHED" ? {} : { pinnedAt: null }),
       },
     });
     await tx.auditLog.create({
@@ -810,6 +950,40 @@ export async function moderateCommunityPost(
         correlationId: randomUUID(),
         summary: `Community post marked ${input.status.toLowerCase()}.`,
         metadata: { note: input.note || null },
+      },
+    });
+    return updated;
+  });
+}
+
+/** Pinning is for a visible top-level post; unpinning is always allowed. */
+export async function pinCommunityPost(
+  eventId: string,
+  actorUserId: string,
+  input: { postId: string; pinned: boolean },
+) {
+  const post = await getPrisma().communityPost.findFirst({
+    where: { id: input.postId, eventId },
+    select: { id: true, parentId: true, status: true, authorDeletedAt: true },
+  });
+  if (!post) throw new CommunityError("COMMUNITY_POST_NOT_FOUND", "That post does not exist.", 404);
+  if (input.pinned && (post.parentId || post.status !== "PUBLISHED" || post.authorDeletedAt)) {
+    throw new CommunityError("COMMUNITY_POST_NOT_EDITABLE", "Only a visible conversation can be pinned.", 409);
+  }
+  return getPrisma().$transaction(async (tx) => {
+    const updated = await tx.communityPost.update({
+      where: { id: post.id },
+      data: { pinnedAt: input.pinned ? new Date() : null },
+    });
+    await tx.auditLog.create({
+      data: {
+        eventId,
+        actorUserId,
+        action: input.pinned ? "COMMUNITY_POST_PINNED" : "COMMUNITY_POST_UNPINNED",
+        entityType: "CommunityPost",
+        entityId: post.id,
+        correlationId: randomUUID(),
+        summary: `Community post ${input.pinned ? "pinned" : "unpinned"}.`,
       },
     });
     return updated;

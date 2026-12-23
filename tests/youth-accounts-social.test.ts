@@ -25,6 +25,7 @@ vi.mock("@/modules/community/repository", () => {
     getAttendeeCommunityPostPage: mocks.work,
     reportCommunityPost: mocks.work,
     searchAttendeeCommunityPosts: mocks.work,
+    setCommunityAmen: mocks.work,
     updateCommunityNotifications: mocks.work,
   };
 });

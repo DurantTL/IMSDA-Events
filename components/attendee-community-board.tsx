@@ -1,80 +1,38 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Bell, CheckCircle2, Flag, Heart, Lock, MessageCircle, Pencil, Pin, Send, ShieldCheck, Trash2 } from "lucide-react";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { useDebouncedCallback, useSearchTicket } from "@/components/search-as-you-type";
-import {
-  Bell,
-  BellOff,
-  CheckCircle2,
-  Flag,
-  MessageCircle,
-  MessagesSquare,
-  Megaphone,
-  Pencil,
-  Pin,
-  Send,
-  ShieldCheck,
-  Trash2,
-} from "lucide-react";
-import { announcementBodyForDisplay } from "@/modules/communications/message-file-rules";
+import { formatInConferenceTime } from "@/modules/calendar/conference-format";
+import { communityTopicLabels, communityTopics, parseCommunityTopic, type CommunityTopic } from "@/modules/community/domain";
+import styles from "./attendee-community-board.module.css";
 
-export type AttendeeTimelineCommunityPost = {
+export type AttendeeCommunityPost = {
   id: string;
   parentId: string | null;
   body: string;
   status: "PUBLISHED" | "HIDDEN" | "REMOVED";
+  topic: CommunityTopic;
+  pinned: boolean;
+  amenCount: number;
+  hasAmen: boolean;
   createdAt: string;
   authorName: string;
   isOwn: boolean;
   isReported: boolean;
   authorDeleted: boolean;
   editedAt: string | null;
-  replies: AttendeeTimelineCommunityPost[];
+  replies: AttendeeCommunityPost[];
 };
-
-export type AttendeeTimelineAnnouncement = {
-  id: string;
-  title: string;
-  body: string;
-  priority: "NORMAL" | "IMPORTANT" | "URGENT";
-  publishedAt: string | null;
-  pinnedAt?: string | null;
-};
-
-export type AttendeeTimelineItem =
-  | { kind: "OFFICIAL"; occurredAt: string; announcement: AttendeeTimelineAnnouncement }
-  | { kind: "COMMUNITY"; occurredAt: string; post: AttendeeTimelineCommunityPost };
-
-/**
- * The attendee timeline deliberately combines only data already visible to a
- * signed-in attendee. It never joins against registrations or attendee
- * profiles, which keeps a shared feed from becoming an attendee directory.
- */
-export function buildAttendeeTimelineItems(
-  announcements: AttendeeTimelineAnnouncement[],
-  posts: AttendeeTimelineCommunityPost[],
-  includeCommunityPosts: boolean,
-): AttendeeTimelineItem[] {
-  return [
-    ...announcements
-      .filter((announcement) => announcement.publishedAt)
-      .map((announcement) => ({ kind: "OFFICIAL" as const, occurredAt: announcement.publishedAt!, announcement })),
-    ...(includeCommunityPosts
-      ? posts.map((post) => ({ kind: "COMMUNITY" as const, occurredAt: post.createdAt, post }))
-      : []),
-  ].sort((left, right) => {
-    const leftPinned = left.kind === "OFFICIAL" && Boolean(left.announcement.pinnedAt);
-    const rightPinned = right.kind === "OFFICIAL" && Boolean(right.announcement.pinnedAt);
-    if (leftPinned !== rightPinned) return leftPinned ? -1 : 1;
-    return right.occurredAt.localeCompare(left.occurredAt);
-  });
-}
 
 export type AttendeeCommunityBoardData = {
   eventId: string;
   eventName: string;
+  closed: boolean;
+  closesAt: string;
   settings: {
     isEnabled: boolean;
     allowNewPosts: boolean;
@@ -87,7 +45,7 @@ export type AttendeeCommunityBoardData = {
     conductAccepted: boolean;
     notificationPreference: "NONE" | "REPLIES" | "ALL";
   };
-  posts: AttendeeTimelineCommunityPost[];
+  posts: AttendeeCommunityPost[];
   nextPostCursor: string | null;
   notifications: Array<{
     id: string;
@@ -104,57 +62,74 @@ type CommunitySearchResult = {
   id: string;
   parentId: string | null;
   body: string;
+  topic: CommunityTopic;
   createdAt: string;
   authorName: string;
   isOwn: boolean;
 };
 
 function dateTime(value: string) {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(value));
+  return formatInConferenceTime(value, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function initials(name: string) {
+  return name.trim().split(/\s+/).map((part) => part[0]?.toUpperCase() ?? "").slice(0, 2).join("") || "?";
+}
+
+function Avatar({ name, small = false }: { name: string; small?: boolean }) {
+  return <span aria-hidden="true" className={small ? `${styles.avatar} ${styles.avatarSmall}` : styles.avatar} translate="no">{initials(name)}</span>;
+}
+
+/** Replaces one post or reply by id. */
+function updatePost(
+  posts: AttendeeCommunityPost[],
+  id: string,
+  change: (post: AttendeeCommunityPost) => AttendeeCommunityPost,
+): AttendeeCommunityPost[] {
+  return posts.map((post) => post.id === id ? change(post) : { ...post, replies: post.replies.map((reply) => reply.id === id ? change(reply) : reply) });
 }
 
 export function AttendeeCommunityBoard({
   community,
-  announcements = [],
+  initialTopic = null,
+  previewPath,
+  side,
 }: {
   community: AttendeeCommunityBoardData;
-  announcements?: AttendeeTimelineAnnouncement[];
+  initialTopic?: CommunityTopic | null;
+  /** Set for the read-only staff preview: the address topic links stay on. */
+  previewPath?: string;
+  /** Announcements, rules and other side content, rendered on the server. */
+  side: ReactNode;
 }) {
+  const preview = Boolean(previewPath);
   const [busy, setBusy] = useState(false);
   const { confirm, confirmDialog } = useConfirm();
   const [error, setError] = useState("");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [topic, setTopic] = useState<CommunityTopic | null>(initialTopic);
+  const [composeTopic, setComposeTopic] = useState<CommunityTopic>(initialTopic ?? "GENERAL");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<CommunitySearchResult[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [posts, setPosts] = useState(community.posts);
   const [nextPostCursor, setNextPostCursor] = useState(community.nextPostCursor);
-  const [loadingMore, setLoadingMore] = useState(false);
-  // A post or reply with typed text that is not sent yet (B6, #1468). The search box and edit/report forms are not dirty;
-  // sending clears the draft. The drafts also stay on this device, so the reload after any action never asks.
+  const [loadingFeed, setLoadingFeed] = useState(false);
+  // A post or reply with typed text that is not sent yet (B6, #1468). The drafts also stay on this device, so the
+  // reload after an action never asks.
   const hasUnsentDraft = Object.values(drafts).some((body) => body.trim() !== "");
   const allowNavigation = useUnsavedChangesGuard(hasUnsentDraft, "You have a post or reply that is not sent. Leave this page and discard it?");
   const endpoint = `/api/attendee/events/${encodeURIComponent(community.eventId)}/community`;
   const draftPrefix = `imsda-community-draft:${community.eventId}:`;
   const unread = community.notifications.filter((notification) => !notification.read);
-  const canReadCommunity = community.settings.isEnabled
-    && community.participation.conductAccepted;
-  const timelineItems = buildAttendeeTimelineItems(
-    announcements,
-    posts,
-    canReadCommunity,
-  );
+  const readable = community.settings.isEnabled && !community.closed && community.participation.conductAccepted;
 
   function draftKey(parentId?: string) {
     return parentId ?? "new-post";
   }
 
   useEffect(() => {
+    if (preview || community.closed) return;
     const frame = window.requestAnimationFrame(() => {
       try {
         const recovered: Record<string, string> = {};
@@ -171,7 +146,7 @@ export function AttendeeCommunityBoard({
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [draftPrefix]);
+  }, [draftPrefix, preview, community.closed]);
 
   function saveDraft(parentId: string | undefined, body: string) {
     const key = draftKey(parentId);
@@ -198,27 +173,21 @@ export function AttendeeCommunityBoard({
     }
   }
 
-  async function deleteOwn(id: string, kind: "post" | "reply") {
-    if (!(await confirm({
-      title: `Delete your ${kind}?`,
-      body: <p>{`Your ${kind} is removed from the board.`}</p>,
-      confirmLabel: `Delete ${kind}`,
-      destructive: true,
-    }))) return;
-    void action({ action: "DELETE_POST", postId: id });
+  async function send(body: Record<string, unknown>) {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const result = await response.json() as { message?: string };
+    if (!response.ok) throw new Error(result.message ?? "The community action failed.");
   }
 
   async function action(body: Record<string, unknown>, onSuccess?: () => void) {
     setBusy(true);
     setError("");
     try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const result = await response.json() as { message?: string };
-      if (!response.ok) throw new Error(result.message ?? "The community action failed.");
+      await send(body);
       onSuccess?.();
       allowNavigation();
       window.location.reload();
@@ -229,12 +198,39 @@ export function AttendeeCommunityBoard({
     }
   }
 
+  /** Amen updates in place, so the reader keeps their spot; a refusal puts the count back. */
+  async function toggleAmen(post: AttendeeCommunityPost) {
+    const amen = !post.hasAmen;
+    const set = (value: boolean) => setPosts((current) => updatePost(current, post.id, (item) => item.hasAmen === value
+      ? item
+      : { ...item, hasAmen: value, amenCount: item.amenCount + (value ? 1 : -1) }));
+    setError("");
+    set(amen);
+    try {
+      await send({ action: "SET_AMEN", postId: post.id, amen });
+    } catch (caught) {
+      set(!amen);
+      setError(caught instanceof Error ? caught.message : "The community action failed.");
+    }
+  }
+
+  async function deleteOwn(id: string, kind: "post" | "reply") {
+    if (!(await confirm({
+      title: `Delete your ${kind}?`,
+      body: <p>{`Your ${kind} is removed from the board.`}</p>,
+      confirmLabel: `Delete ${kind}`,
+      destructive: true,
+    }))) return;
+    void action({ action: "DELETE_POST", postId: id });
+  }
+
   function submitPost(event: React.FormEvent<HTMLFormElement>, parentId?: string) {
     event.preventDefault();
     void action({
       action: "CREATE_POST",
       body: drafts[draftKey(parentId)] ?? "",
       parentId: parentId ?? null,
+      ...(parentId ? {} : { topic: composeTopic }),
     }, () => clearDraft(parentId));
   }
 
@@ -252,15 +248,64 @@ export function AttendeeCommunityBoard({
   function submitEdit(event: React.FormEvent<HTMLFormElement>, postId: string) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void action({
-      action: "EDIT_POST",
-      postId,
-      body: String(form.get("body") ?? ""),
-    });
+    void action({ action: "EDIT_POST", postId, body: String(form.get("body") ?? "") });
   }
 
-  // Search as you type (#1431): a short pause after the last keystroke, and each search takes a ticket so an older
-  // answer never replaces a newer one. Enter or Search goes at once.
+  // Server-side topic filter and paging: each load takes a ticket so an older answer never replaces a newer one.
+  const feedTicket = useRef(0);
+  async function loadFeed(nextTopic: CommunityTopic | null, cursor?: string) {
+    const ticket = ++feedTicket.current;
+    setLoadingFeed(true);
+    setError("");
+    try {
+      const params = new URLSearchParams();
+      if (cursor) params.set("cursor", cursor);
+      if (nextTopic) params.set("topic", nextTopic.toLowerCase());
+      const response = await fetch(`${endpoint}?${params}`, { cache: "no-store" });
+      const result = await response.json() as { message?: string; posts?: AttendeeCommunityPost[]; nextPostCursor?: string | null };
+      if (!response.ok) throw new Error(result.message ?? "Unable to load conversations.");
+      if (ticket !== feedTicket.current) return;
+      const loaded = result.posts ?? [];
+      setPosts((current) => cursor ? [...current, ...loaded.filter((post) => !current.some((item) => item.id === post.id))] : loaded);
+      setNextPostCursor(result.nextPostCursor ?? null);
+    } catch (caught) {
+      if (ticket === feedTicket.current) setError(caught instanceof Error ? caught.message : "Unable to load conversations.");
+    } finally {
+      if (ticket === feedTicket.current) setLoadingFeed(false);
+    }
+  }
+
+  function showTopic(next: CommunityTopic | null) {
+    setTopic(next);
+    if (next) setComposeTopic(next);
+    void loadFeed(next);
+  }
+
+  function chooseTopic(next: CommunityTopic | null) {
+    if (next === topic) return;
+    const url = new URL(window.location.href);
+    if (next) url.searchParams.set("topic", next.toLowerCase());
+    else url.searchParams.delete("topic");
+    window.history.pushState(null, "", url);
+    showTopic(next);
+  }
+
+  // Back and Forward move between topics.
+  const onPopState = useRef<() => void>(() => {});
+  useEffect(() => {
+    onPopState.current = () => {
+      const next = parseCommunityTopic(new URL(window.location.href).searchParams.get("topic"));
+      if (next !== topic) showTopic(next);
+    };
+  });
+  useEffect(() => {
+    if (preview) return;
+    const listen = () => onPopState.current();
+    window.addEventListener("popstate", listen);
+    return () => window.removeEventListener("popstate", listen);
+  }, [preview]);
+
+  // Search as you type (#1431): a short pause after the last keystroke; Enter or Search goes at once.
   const searchTicket = useSearchTicket();
   const searchSoon = useDebouncedCallback(() => void runSearch(searchQuery));
 
@@ -268,7 +313,6 @@ export function AttendeeCommunityBoard({
     const query = text.trim();
     const ticket = searchTicket.next();
     if (query === "") {
-      // An empty search shows the board as usual, with no fetch.
       setError("");
       setSearchResults(null);
       setSearching(false);
@@ -302,71 +346,270 @@ export function AttendeeCommunityBoard({
     setSearching(false);
   }
 
-  async function loadMorePosts() {
-    if (!nextPostCursor) return;
-    setLoadingMore(true);
-    setError("");
-    try {
-      const response = await fetch(`${endpoint}?cursor=${encodeURIComponent(nextPostCursor)}`, { cache: "no-store" });
-      const result = await response.json() as { message?: string; posts?: AttendeeTimelineCommunityPost[]; nextPostCursor?: string | null };
-      if (!response.ok) throw new Error(result.message ?? "Unable to load earlier conversations.");
-      setPosts((current) => [...current, ...(result.posts ?? [])]);
-      setNextPostCursor(result.nextPostCursor ?? null);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to load earlier conversations.");
-    } finally {
-      setLoadingMore(false);
-    }
+  function clearFilters() {
+    clearSearch();
+    chooseTopic(null);
   }
 
+  function renderPost(post: AttendeeCommunityPost, parent?: AttendeeCommunityPost) {
+    const visible = post.status === "PUBLISHED" && !post.authorDeleted;
+    const parentVisible = !parent || (parent.status === "PUBLISHED" && !parent.authorDeleted);
+    const kind = parent ? "reply" : "post";
+    return (
+      <article className={parent ? styles.reply : `${styles.card} ${styles.post}`} id={`post-${post.id}`} key={post.id}>
+        <header className={styles.postHeader}>
+          <Avatar name={post.authorName} small={Boolean(parent)} />
+          <div className={styles.postWho}>
+            <strong translate="no">{post.authorName}</strong>
+            <time dateTime={post.createdAt}>{dateTime(post.createdAt)}</time>
+          </div>
+          <div className={styles.tags}>
+            {post.pinned && <span className={`${styles.tag} ${styles.tagPinned}`}><Pin size={14} aria-hidden="true" /> Pinned</span>}
+            {post.isOwn && <span className={styles.tag}>You</span>}
+            {!parent && <span className={`${styles.tag} ${styles.tagTopic}`}>{communityTopicLabels[post.topic]}</span>}
+          </div>
+        </header>
+        <p className={visible ? styles.body : `${styles.body} ${styles.tombstone}`}>{post.body}</p>
+        {post.editedAt && !post.authorDeleted && <p className={styles.note}>{`Edited ${dateTime(post.editedAt)}`}</p>}
+        {visible && (preview ? (
+          <p className={styles.note}>{`${post.amenCount} Amen`}</p>
+        ) : (
+          <div className={styles.actions}>
+            {parentVisible && (
+              <button
+                aria-pressed={post.hasAmen}
+                className={`secondary-button ${styles.pill} ${post.hasAmen ? styles.pillOn : ""}`}
+                onClick={() => void toggleAmen(post)}
+                type="button"
+              >
+                <Heart size={16} aria-hidden="true" /> Amen <span className={styles.count}>{post.amenCount}</span>
+              </button>
+            )}
+            {!parent && community.settings.allowReplies && (
+              <details className={styles.disclosure}>
+                <summary className={styles.pill}><MessageCircle size={16} aria-hidden="true" /> Reply</summary>
+                <form className={styles.form} onSubmit={(event) => submitPost(event, post.id)}>
+                  <textarea
+                    aria-label={`Reply to ${post.authorName}`}
+                    maxLength={1500}
+                    name="body"
+                    onChange={(event) => saveDraft(post.id, event.target.value)}
+                    required
+                    rows={3}
+                    value={drafts[draftKey(post.id)] ?? ""}
+                  />
+                  <p className={styles.note}>Draft saved on this device.</p>
+                  <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">Post reply</button>
+                </form>
+              </details>
+            )}
+            {post.isOwn && (
+              <>
+                <details className={styles.disclosure}>
+                  <summary className={styles.pill}><Pencil size={16} aria-hidden="true" /> Edit</summary>
+                  <form className={styles.form} onSubmit={(event) => submitEdit(event, post.id)}>
+                    <textarea aria-label={`Edit your ${kind}`} defaultValue={post.body} maxLength={1500} name="body" required rows={3} />
+                    <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">Save changes</button>
+                  </form>
+                </details>
+                <button className={`secondary-button ${styles.pill}`} disabled={busy} onClick={() => void deleteOwn(post.id, kind)} type="button">
+                  <Trash2 size={16} aria-hidden="true" /> Delete
+                </button>
+              </>
+            )}
+            {!post.isOwn && !post.isReported && (
+              <details className={styles.disclosure}>
+                <summary className={styles.pill}><Flag size={16} aria-hidden="true" /> {parent ? "Report reply" : "Report"}</summary>
+                <form className={styles.form} onSubmit={(event) => submitReport(event, post.id)}>
+                  <select aria-label="Report reason" defaultValue="CONDUCT" name="reason">
+                    <option value="CONDUCT">Conduct concern</option>
+                    <option value="HARASSMENT">Harassment</option>
+                    <option value="PRIVACY">Privacy concern</option>
+                    <option value="SPAM">Spam or unrelated</option>
+                    <option value="OTHER">Other</option>
+                  </select>
+                  <textarea aria-label="Report detail" maxLength={500} name="detail" placeholder="Optional detail for the event team" rows={2} />
+                  <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">Send private report</button>
+                </form>
+              </details>
+            )}
+            {post.isReported && <span className={styles.note}><Flag size={14} aria-hidden="true" /> Report sent privately</span>}
+          </div>
+        ))}
+        {!parent && post.replies.length > 0 && (
+          <div className={styles.replies}>{post.replies.map((reply) => renderPost(reply, post))}</div>
+        )}
+      </article>
+    );
+  }
+
+  const topicChoices: Array<CommunityTopic | null> = [null, ...communityTopics];
+  const topicLabel = (value: CommunityTopic | null) => value ? communityTopicLabels[value] : "All topics";
+
   return (
-    <section className="public-manage-card attendee-community-board" id="timeline">
+    <div className={readable ? styles.layout : `${styles.layout} ${styles.layoutNoTopics}`}>
       {confirmDialog}
-      <header className="attendee-community-heading">
-        <div className="public-manage-card-heading">
-          <MessagesSquare size={21} aria-hidden="true" />
-          <div>
-            <p className="public-registration-eyebrow">Event updates</p>
-            <h2>{`${community.eventName} Timeline`}</h2>
-          </div>
-        </div>
-        <span>{timelineItems.length} {timelineItems.length === 1 ? "update" : "updates"}</span>
-      </header>
+      {readable && (
+        <nav aria-label="Topics" className={styles.topics}>
+          <h2 className={styles.sideHeading}>Topics</h2>
+          <ul>
+            {topicChoices.map((value) => (
+              <li key={value ?? "ALL"}>
+                {previewPath ? (
+                  <Link
+                    aria-current={topic === value ? "true" : undefined}
+                    className={topic === value ? `${styles.pill} ${styles.pillOn}` : styles.pill}
+                    href={value ? `${previewPath}&topic=${value.toLowerCase()}` : previewPath}
+                    scroll={false}
+                  >
+                    {topicLabel(value)}
+                  </Link>
+                ) : (
+                  <button
+                    aria-pressed={topic === value}
+                    className={`secondary-button ${styles.pill} ${topic === value ? styles.pillOn : ""}`}
+                    onClick={() => chooseTopic(value)}
+                    type="button"
+                  >
+                    {topicLabel(value)}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
 
-      {error && <p className="inline-notice error" role="alert">{error}</p>}
+      <div className={styles.feed}>
+        {error && <p className="inline-notice error" role="alert">{error}</p>}
 
-      {!community.settings.isEnabled ? (
-        <p className="public-manage-empty">The event team has not opened attendee discussion yet. Official event updates appear here.</p>
-      ) : !community.participation.conductAccepted ? (
-        <div className="attendee-community-conduct">
-          <ShieldCheck size={24} aria-hidden="true" />
-          <div>
-            <h3>Community conduct agreement</h3>
-            <p>{community.settings.conductText}</p>
-            <small>{`Posts are retained for ${community.settings.retentionDays} days after the event ends.`}</small>
-          </div>
-          <button
-            className="primary-button"
-            disabled={busy}
-            onClick={() => void action({ action: "ACCEPT_CONDUCT" })}
-            type="button"
-          >
-            <CheckCircle2 size={16} aria-hidden="true" />
-            Accept and join
-          </button>
-        </div>
-      ) : (
-        <>
-          <div className="attendee-community-controls">
-            <label>
-              <span><Bell size={15} aria-hidden="true" /> In-app notifications</span>
+        {community.closed ? (
+          <section className={`${styles.card} ${styles.state}`}>
+            <Lock size={28} aria-hidden="true" />
+            <h2>This community has closed</h2>
+            <p>{`It closed on ${formatInConferenceTime(community.closesAt, { dateStyle: "long" })}. Thank you for being part of it. Your event page still has the official updates.`}</p>
+          </section>
+        ) : !community.settings.isEnabled ? (
+          <section className={`${styles.card} ${styles.state}`}>
+            <MessageCircle size={28} aria-hidden="true" />
+            <h2>The community is not open yet</h2>
+            <p>The event team has not opened attendee discussion. Official updates are on this page and your event page.</p>
+          </section>
+        ) : !community.participation.conductAccepted ? (
+          <section className={`${styles.card} ${styles.state}`}>
+            <ShieldCheck size={28} aria-hidden="true" />
+            <h2>Community conduct agreement</h2>
+            <p className={styles.conduct}>{community.settings.conductText}</p>
+            <button className={`primary-button ${styles.primary}`} disabled={busy} onClick={() => void action({ action: "ACCEPT_CONDUCT" })} type="button">
+              <CheckCircle2 size={16} aria-hidden="true" /> Accept and join
+            </button>
+          </section>
+        ) : (
+          <>
+            {!preview && (
+              <form className={styles.search} onSubmit={submitSearch}>
+                <label htmlFor="community-search">Search attendee posts</label>
+                <div>
+                  <input
+                    id="community-search"
+                    maxLength={80}
+                    onChange={(event) => {
+                      setSearchQuery(event.target.value);
+                      if (event.target.value.trim() === "") {
+                        searchSoon.cancel();
+                        void runSearch("");
+                      } else searchSoon.schedule();
+                    }}
+                    placeholder="Search questions, rides, or updates"
+                    type="search"
+                    value={searchQuery}
+                  />
+                  <button className={`secondary-button ${styles.pill}`} type="submit">{searching ? "Searching…" : "Search"}</button>
+                  {(searchResults || topic) && <button className={`secondary-button ${styles.pill}`} onClick={clearFilters} type="button">Clear filters</button>}
+                </div>
+                <p className={styles.note}>Searches visible posts and replies in every topic of this event.</p>
+              </form>
+            )}
+
+            {searchResults && (
+              <section aria-live="polite" className={styles.results}>
+                <h2 className={styles.sideHeading}>{searchResults.length} {searchResults.length === 1 ? "matching post" : "matching posts"}</h2>
+                {searchResults.length === 0 ? <p className={styles.empty}>No visible posts match that search. Try fewer words.</p> : searchResults.map((result) => (
+                  <article className={`${styles.card} ${styles.post}`} key={result.id}>
+                    <header className={styles.postHeader}>
+                      <Avatar name={result.authorName} small />
+                      <div className={styles.postWho}><strong translate="no">{result.authorName}</strong><time dateTime={result.createdAt}>{dateTime(result.createdAt)}</time></div>
+                      <div className={styles.tags}>
+                        {result.isOwn && <span className={styles.tag}>You</span>}
+                        {result.parentId && <span className={styles.tag}>Reply</span>}
+                        <span className={`${styles.tag} ${styles.tagTopic}`}>{communityTopicLabels[result.topic]}</span>
+                      </div>
+                    </header>
+                    <p className={styles.body}>{result.body}</p>
+                  </article>
+                ))}
+              </section>
+            )}
+
+            {!preview && community.settings.allowNewPosts && (
+              <form className={`${styles.card} ${styles.form} ${styles.compose}`} onSubmit={submitPost}>
+                <label htmlFor="community-post-body">Start a conversation</label>
+                <textarea
+                  id="community-post-body"
+                  maxLength={1500}
+                  name="body"
+                  onChange={(event) => saveDraft(undefined, event.target.value)}
+                  placeholder="Share a helpful update, question, encouragement, or event moment."
+                  required
+                  rows={3}
+                  value={drafts[draftKey()] ?? ""}
+                />
+                <fieldset className={styles.composeTopics}>
+                  <legend>Topic</legend>
+                  {communityTopics.map((value) => (
+                    <label className={composeTopic === value ? `${styles.pill} ${styles.pillOn}` : styles.pill} key={value}>
+                      <input checked={composeTopic === value} name="topic" onChange={() => setComposeTopic(value)} type="radio" value={value} />
+                      {communityTopicLabels[value]}
+                    </label>
+                  ))}
+                </fieldset>
+                <div className={styles.composeSend}>
+                  <p className={styles.note}>Drafts stay on this device until sent.</p>
+                  <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit"><Send size={16} aria-hidden="true" /> Post</button>
+                </div>
+              </form>
+            )}
+
+            <section aria-busy={loadingFeed} aria-label={`${topicLabel(topic)} conversations`} className={styles.posts}>
+              {posts.map((post) => renderPost(post))}
+              {posts.length === 0 && !loadingFeed && (
+                <p className={`${styles.card} ${styles.empty}`}>
+                  {topic ? `No ${communityTopicLabels[topic]} conversations yet.` : "No conversations yet."}
+                  {!preview && community.settings.allowNewPosts ? " Start one above." : " Check back soon."}
+                </p>
+              )}
+            </section>
+            {nextPostCursor && (preview ? (
+              <p className={styles.note}>The preview shows the newest conversations. Moderation lists them all.</p>
+            ) : (
+              <button className={`secondary-button ${styles.pill}`} disabled={loadingFeed} onClick={() => void loadFeed(topic, nextPostCursor)} type="button">
+                {loadingFeed ? "Loading…" : "Load earlier conversations"}
+              </button>
+            ))}
+          </>
+        )}
+      </div>
+
+      <aside className={styles.side}>
+        {readable && !preview && (
+          <section className={`${styles.card} ${styles.sideCard}`}>
+            <h2 className={styles.sideHeading}><Bell size={16} aria-hidden="true" /> Notifications</h2>
+            <label className={styles.form}>
+              <span className={styles.note}>In-app notifications</span>
               <select
                 disabled={busy}
+                onChange={(event) => void action({ action: "UPDATE_NOTIFICATIONS", preference: event.target.value })}
                 value={community.participation.notificationPreference}
-                onChange={(event) => void action({
-                  action: "UPDATE_NOTIFICATIONS",
-                  preference: event.target.value,
-                })}
               >
                 <option value="NONE">None</option>
                 <option value="REPLIES">Replies to my posts</option>
@@ -374,228 +617,29 @@ export function AttendeeCommunityBoard({
               </select>
             </label>
             {unread.length > 0 ? (
-              <button
-                className="text-button"
-                disabled={busy}
-                onClick={() => void action({ action: "MARK_NOTIFICATIONS_READ" })}
-                type="button"
-              >
-                Mark {unread.length} read
-              </button>
-            ) : <span><BellOff size={14} aria-hidden="true" /> No unread activity</span>}
-          </div>
-
-          {unread.length > 0 && (
-            <details className="attendee-community-notifications">
-              <summary>{`${unread.length} new community ${unread.length === 1 ? "notification" : "notifications"}`}</summary>
-              <ul>
-                {unread.map((notification) => (
-                  <li key={notification.id}>
-                    <strong>{notification.actorName}</strong>
-                    <span>{notification.kind === "REPLY" ? " replied" : " posted"} · {notification.excerpt}</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-
-          <form className="attendee-community-search" onSubmit={submitSearch}>
-            <label htmlFor="community-search">Search attendee posts</label>
-            <div>
-              <input
-                id="community-search"
-                maxLength={80}
-                onChange={(event) => {
-                  setSearchQuery(event.target.value);
-                  if (event.target.value.trim() === "") {
-                    searchSoon.cancel();
-                    void runSearch("");
-                  } else searchSoon.schedule();
-                }}
-                placeholder="Search questions, rides, or updates"
-                type="search"
-                value={searchQuery}
-              />
-              <button className="secondary-button" type="submit">{searching ? "Searching…" : "Search"}</button>
-              {searchResults && <button className="text-button" onClick={clearSearch} type="button">Clear filters</button>}
-            </div>
-            <small>Searches only visible posts and replies from this event.</small>
-          </form>
-
-          {searchResults && (
-            <section className="attendee-community-search-results" aria-live="polite">
-              <h3>{searchResults.length} {searchResults.length === 1 ? "matching post" : "matching posts"}</h3>
-              {searchResults.length === 0 ? <p>No visible posts match that search.</p> : searchResults.map((result) => (
-                <article key={result.id}>
-                  <header><strong>{result.authorName}</strong>{result.isOwn && <small>You</small>}<time dateTime={result.createdAt}>{dateTime(result.createdAt)}</time></header>
-                  <p>{result.body}</p>
-                  {result.parentId && <small>Reply</small>}
-                </article>
-              ))}
-            </section>
-          )}
-
-          {community.settings.allowNewPosts && (
-            <form className="attendee-community-compose" onSubmit={submitPost}>
-              <label htmlFor="community-post-body">Start a conversation</label>
-              <textarea
-                id="community-post-body"
-                maxLength={1500}
-                name="body"
-                placeholder="Share a helpful update, question, encouragement, or event moment."
-                required
-                rows={3}
-                value={drafts[draftKey()] ?? ""}
-                onChange={(event) => saveDraft(undefined, event.target.value)}
-              />
-              <small>Drafts stay on this device until sent.</small>
-              <button className="primary-button" disabled={busy} type="submit">
-                <Send size={15} aria-hidden="true" /> Post
-              </button>
-            </form>
-          )}
-
-          <div className="attendee-community-posts attendee-timeline-items">
-            {timelineItems.map((item) => item.kind === "OFFICIAL" ? (
-              <article className={`attendee-timeline-official is-${item.announcement.priority.toLowerCase()}`} key={`announcement:${item.announcement.id}`}>
-                <header>
-                  <div><Megaphone size={15} aria-hidden="true" /><strong>Official update</strong>{item.announcement.pinnedAt && <small><Pin size={12} aria-hidden="true" /> Pinned</small>}<small>{item.announcement.priority.toLowerCase()}</small></div>
-                  <time dateTime={item.occurredAt}>{dateTime(item.occurredAt)}</time>
-                </header>
-                <h3>{item.announcement.title}</h3>
-                <p>{announcementBodyForDisplay(item.announcement.body)}</p>
-              </article>
-            ) : (() => {
-              const post = item.post;
-              return <article className={`attendee-community-post is-${post.status.toLowerCase()}`} key={`post:${post.id}`}>
-                <header>
-                  <div><strong>{post.authorName}</strong>{post.isOwn && <small>You</small>}</div>
-                  <time dateTime={post.createdAt}>{dateTime(post.createdAt)}</time>
-                </header>
-                <p>{post.body}</p>
-                {post.editedAt && !post.authorDeleted && <small className="community-edited-note">{`Edited ${dateTime(post.editedAt)}`}</small>}
-                {post.status === "PUBLISHED" && !post.authorDeleted && (
-                  <div className="attendee-community-post-actions">
-                    {post.isOwn && (
-                      <>
-                        <details>
-                          <summary><Pencil size={14} aria-hidden="true" /> Edit</summary>
-                          <form onSubmit={(event) => submitEdit(event, post.id)}>
-                            <textarea defaultValue={post.body} maxLength={1500} name="body" required rows={3} aria-label="Edit your post" />
-                            <button className="secondary-button" disabled={busy} type="submit">Save changes</button>
-                          </form>
-                        </details>
-                        <button className="text-button" disabled={busy} onClick={() => void deleteOwn(post.id, "post")} type="button">
-                          <Trash2 size={14} aria-hidden="true" /> Delete
-                        </button>
-                      </>
-                    )}
-                    {community.settings.allowReplies && (
-                      <details>
-                        <summary><MessageCircle size={14} aria-hidden="true" /> Reply</summary>
-                        <form onSubmit={(event) => submitPost(event, post.id)}>
-                          <textarea
-                            maxLength={1500}
-                            name="body"
-                            required
-                            rows={2}
-                            aria-label={`Reply to ${post.authorName}`}
-                            value={drafts[draftKey(post.id)] ?? ""}
-                            onChange={(event) => saveDraft(post.id, event.target.value)}
-                          />
-                          <small>Draft saved on this device.</small>
-                          <button className="secondary-button" disabled={busy} type="submit">Post reply</button>
-                        </form>
-                      </details>
-                    )}
-                    {!post.isOwn && !post.isReported && (
-                      <details>
-                        <summary><Flag size={14} aria-hidden="true" /> Report</summary>
-                        <form onSubmit={(event) => submitReport(event, post.id)}>
-                          <select aria-label="Report reason" defaultValue="CONDUCT" name="reason">
-                            <option value="CONDUCT">Conduct concern</option>
-                            <option value="HARASSMENT">Harassment</option>
-                            <option value="PRIVACY">Privacy concern</option>
-                            <option value="SPAM">Spam or unrelated</option>
-                            <option value="OTHER">Other</option>
-                          </select>
-                          <textarea maxLength={500} name="detail" placeholder="Optional detail for the event team" rows={2} />
-                          <button className="secondary-button" disabled={busy} type="submit">Send private report</button>
-                        </form>
-                      </details>
-                    )}
-                    {post.isReported && <small><Flag size={13} aria-hidden="true" /> Report sent privately</small>}
-                  </div>
-                )}
-                {post.replies.length > 0 && (
-                  <div className="attendee-community-replies">
-                    {post.replies.map((reply) => (
-                      <article className={`is-${reply.status.toLowerCase()}`} key={reply.id}>
-                        <header>
-                          <div><strong>{reply.authorName}</strong>{reply.isOwn && <small>You</small>}</div>
-                          <time dateTime={reply.createdAt}>{dateTime(reply.createdAt)}</time>
-                        </header>
-                        <p>{reply.body}</p>
-                        {reply.editedAt && !reply.authorDeleted && <small className="community-edited-note">{`Edited ${dateTime(reply.editedAt)}`}</small>}
-                        {reply.status === "PUBLISHED" && !reply.authorDeleted && reply.isOwn && (
-                          <div className="attendee-community-post-actions">
-                            <details>
-                              <summary><Pencil size={13} aria-hidden="true" /> Edit</summary>
-                              <form onSubmit={(event) => submitEdit(event, reply.id)}>
-                                <textarea defaultValue={reply.body} maxLength={1500} name="body" required rows={2} aria-label="Edit your reply" />
-                                <button className="secondary-button" disabled={busy} type="submit">Save changes</button>
-                              </form>
-                            </details>
-                            <button className="text-button" disabled={busy} onClick={() => void deleteOwn(reply.id, "reply")} type="button"><Trash2 size={13} aria-hidden="true" /> Delete</button>
-                          </div>
-                        )}
-                        {reply.status === "PUBLISHED" && !reply.authorDeleted && !reply.isOwn && !reply.isReported && (
-                          <details>
-                            <summary><Flag size={13} aria-hidden="true" /> Report reply</summary>
-                            <form onSubmit={(event) => submitReport(event, reply.id)}>
-                              <select aria-label="Report reason" defaultValue="CONDUCT" name="reason">
-                                <option value="CONDUCT">Conduct concern</option>
-                                <option value="HARASSMENT">Harassment</option>
-                                <option value="PRIVACY">Privacy concern</option>
-                                <option value="SPAM">Spam or unrelated</option>
-                                <option value="OTHER">Other</option>
-                              </select>
-                              <textarea maxLength={500} name="detail" placeholder="Optional detail" rows={2} />
-                              <button className="secondary-button" disabled={busy} type="submit">Send report</button>
-                            </form>
-                          </details>
-                        )}
-                      </article>
+              <>
+                <details className={styles.disclosure}>
+                  <summary className={styles.pill}>{`${unread.length} new ${unread.length === 1 ? "notification" : "notifications"}`}</summary>
+                  <ul className={styles.notifications}>
+                    {unread.map((notification) => (
+                      <li key={notification.id}>
+                        <a href={`#post-${notification.postId}`}>
+                          <strong translate="no">{notification.actorName}</strong>
+                          {notification.kind === "REPLY" ? " replied" : " posted"} · {notification.excerpt}
+                        </a>
+                      </li>
                     ))}
-                  </div>
-                )}
-              </article>
-              ;
-            })())}
-            {timelineItems.length === 0 && <p className="public-manage-empty">No updates yet. Official event news and attendee conversations will appear here.</p>}
-          </div>
-          {nextPostCursor && (
-            <button className="secondary-button" disabled={loadingMore} onClick={() => void loadMorePosts()} type="button">
-              {loadingMore ? "Loading…" : "Load earlier conversations"}
-            </button>
-          )}
-        </>
-      )}
-
-      {!canReadCommunity && timelineItems.length > 0 && (
-        <div className="attendee-community-posts attendee-timeline-items">
-          {timelineItems.map((item) => item.kind === "OFFICIAL" && (
-            <article className={`attendee-timeline-official is-${item.announcement.priority.toLowerCase()}`} key={`announcement:${item.announcement.id}`}>
-              <header>
-                <div><Megaphone size={15} aria-hidden="true" /><strong>Official update</strong><small>{item.announcement.priority.toLowerCase()}</small></div>
-                <time dateTime={item.occurredAt}>{dateTime(item.occurredAt)}</time>
-              </header>
-              <h3>{item.announcement.title}</h3>
-              <p>{announcementBodyForDisplay(item.announcement.body)}</p>
-            </article>
-          ))}
-        </div>
-      )}
-    </section>
+                  </ul>
+                </details>
+                <button className={`secondary-button ${styles.pill}`} disabled={busy} onClick={() => void action({ action: "MARK_NOTIFICATIONS_READ" })} type="button">
+                  Mark {unread.length} read
+                </button>
+              </>
+            ) : <p className={styles.note}>No unread activity.</p>}
+          </section>
+        )}
+        {side}
+      </aside>
+    </div>
   );
 }

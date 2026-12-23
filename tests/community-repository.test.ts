@@ -51,6 +51,7 @@ describe("community settings repository", () => {
       allowReplies: true,
       conductText: "Be kind, protect privacy, and keep this discussion focused on the event.",
       retentionDays: 30,
+      closeAfterDays: 14,
     };
     await updateCommunitySettings(
       "event-1",
@@ -68,6 +69,7 @@ describe("community settings repository", () => {
         allowReplies: true,
         conductText: "Be kind, protect privacy, and keep this discussion focused on the event.",
         retentionDays: 30,
+        closeAfterDays: 14,
       },
       update: {
         isEnabled: true,
@@ -75,6 +77,7 @@ describe("community settings repository", () => {
         allowReplies: true,
         conductText: "Be kind, protect privacy, and keep this discussion focused on the event.",
         retentionDays: 30,
+        closeAfterDays: 14,
         updatedByUserId: "staff-1",
       },
     });

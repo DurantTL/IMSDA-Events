@@ -171,6 +171,7 @@ export type SourceCommunitySettings = {
   allowReplies: boolean;
   conductText: string;
   retentionDays: number;
+  closeAfterDays: number;
 };
 
 export type SourceContentSection = {
