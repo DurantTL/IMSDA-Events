@@ -132,6 +132,7 @@ const menuRoutes: readonly Menu[] = [
   ["/more/camp-store", "Event", "More directory", "Sales & content", "Camp store"],
   ["/more/attendee-groups", "Event", "More directory", "People & clubs", "Attendee groups"],
   ["/more/online-sessions", "Event", "More directory", "Event tools", "Online sessions"],
+  ["/more/sessions", "Event", "More directory", "Event tools", "Session schedule"],
   ["/community", "Event", "More directory", "Sales & content", "Attendee community"],
   ["/more/clubs", "Event", "More directory", "People & clubs", "This event's clubs"],
   ["/more/club-assignments", "Event", "More directory", "People & clubs", "Club assignments"],

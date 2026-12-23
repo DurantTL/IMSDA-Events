@@ -534,6 +534,8 @@ const pages: PageSpec[] = [
   // The optional Attendee groups (#89): the types, groups and unassigned list, and one group's list (switched on in seedAttendeeGroups).
   { ...staff("attendee-groups", `/more/attendee-groups?event=${clubEventId}`, "system-admin"), expectText: /Not in a group/ },
   { ...staff("attendee-group-list", `/more/attendee-groups/mobile_attendee_group?event=${clubEventId}`, "system-admin"), expectText: /History/ },
+  // The optional Session schedule (#207), switched on in seedEventSessions.
+  { ...staff("session-schedule", `/more/sessions?event=${clubEventId}`, "system-admin"), expectText: /Print schedule/ },
   staff("program-assignments", "/more/program-assignments"),
   staff("club-forms-staff", "/more/club-forms"),
   staff("reports-packets", "/more/reports/packets"),
@@ -1687,6 +1689,15 @@ async function seedAttendeeGroups(prisma: PrismaClient): Promise<void> {
       skipDuplicates: true,
     });
   }
+}
+
+async function seedEventSessions(prisma: PrismaClient): Promise<void> {
+  await prisma.eventModule.createMany({ data: [{ eventId: clubEventId, moduleKey: "event-sessions" }], skipDuplicates: true });
+  await prisma.eventSession.createMany({ data: [{ id: "mobile_event_session", eventId: clubEventId, title: "Synthetic workshop with a longer title", instructions: "Bring a pencil and wear closed shoes." }], skipDuplicates: true });
+  await prisma.eventSessionOccurrence.createMany({
+    data: [{ id: "mobile_event_session_time", eventId: clubEventId, sessionId: "mobile_event_session", startsAtLocal: "2027-06-05T09:00", endsAtLocal: "2027-06-05T10:30", locationText: "North field by the pavilion", leaderName: "Synthetic Leader", capacity: 30 }],
+    skipDuplicates: true,
+  });
 }
 
 async function seedCampStore(prisma: PrismaClient): Promise<void> {
@@ -5717,6 +5728,7 @@ async function main() {
     await seedRecognitions(prisma);
     await seedCampStore(prisma);
     await seedAttendeeGroups(prisma);
+    await seedEventSessions(prisma);
     await seedEventStaffing(prisma);
     await seedInspections(prisma);
     pages.push(...await seedEventTemplatePages(prisma));

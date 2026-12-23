@@ -2653,6 +2653,8 @@ model Event {
   attendeeGroupTypes                  AttendeeGroupType[]
   attendeeGroups                      AttendeeGroup[]
   attendeeGroupMemberships            AttendeeGroupMembership[]
+  eventSessions            EventSession[]
+  eventSessionOccurrences  EventSessionOccurrence[]
 
   @@index([badgeBackgroundAssetId])
   @@index([archivedAt])
@@ -2940,6 +2942,7 @@ model EventAttendeeType {
   attendees RegistrationAttendee[]
   mealPrices EventMealPrice[]
   consentPolicyApplicabilities EventConsentPolicyApplicability[]
+  sessionRestrictions EventSessionAttendeeType[]
 
   @@unique([eventId, code])
   @@index([eventId, isActive, sortOrder, label])
@@ -15864,6 +15867,62 @@ model AttendeeGroupMembership {
   @@index([eventId])
   @@index([groupId])
   @@index([attendeeId])
+}
+
+/// A scheduled session (#207, first slice): seminar, workshop or activity. Staff only; nothing enrolls in it yet and no
+/// attendee page reads it. Cancelled, never deleted. Honors and online sessions have their own models.
+model EventSession {
+  id           String    @id @default(cuid())
+  eventId      String
+  title        String
+  instructions String    @default("")
+  /// Stored for later; nothing shows sessions to attendees yet.
+  isVisible    Boolean   @default(false)
+  cancelledAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  event         Event                      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  occurrences   EventSessionOccurrence[]
+  attendeeTypes EventSessionAttendeeType[]
+
+  @@unique([id, eventId])
+  @@index([eventId])
+}
+
+/// One time a session happens. The times are wall-clock `YYYY-MM-DDTHH:mm` in the event's time zone. The leader name is
+/// text only and grants no access.
+model EventSessionOccurrence {
+  id            String    @id @default(cuid())
+  eventId       String
+  sessionId     String
+  startsAtLocal String    @db.VarChar(16)
+  endsAtLocal   String    @db.VarChar(16)
+  locationText  String    @default("")
+  leaderName    String    @default("")
+  /// Null means no limit.
+  capacity      Int?
+  cancelledAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  event   Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  session EventSession @relation(fields: [sessionId, eventId], references: [id, eventId], onDelete: Cascade)
+
+  @@index([eventId, startsAtLocal])
+  @@index([sessionId])
+}
+
+/// The attendee types a session is limited to, by id. No rows means everyone. Nothing enforces it until enrollment exists.
+model EventSessionAttendeeType {
+  sessionId      String
+  attendeeTypeId String
+
+  session      EventSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  attendeeType EventAttendeeType @relation(fields: [attendeeTypeId], references: [id], onDelete: Cascade)
+
+  @@id([sessionId, attendeeTypeId])
+  @@index([attendeeTypeId])
 }
 
 enum EadventistList {

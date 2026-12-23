@@ -34,6 +34,7 @@ export const eventModuleKeys = [
   "networking",
   "online-sessions",
   "attendee-groups",
+  "event-sessions",
 ] as const;
 
 export type EventModuleKey = (typeof eventModuleKeys)[number];
@@ -372,6 +373,18 @@ export const eventModuleCatalog: readonly EventModuleDefinition[] = [
     offByDefault: true,
     routes: ["/more/attendee-groups"],
     features: ["attendee-group-assignment"],
+  },
+  {
+    key: "event-sessions",
+    cardKey: "event-sessions",
+    title: "Session schedule",
+    description: "List the event's seminars, workshops and activities with their times, places, leaders and limits, then print or download the schedule. Staff only. Off until a system administrator turns it on.",
+    appliesTo: "any",
+    launcherGroup: "setup",
+    alwaysOn: false,
+    offByDefault: true,
+    routes: ["/more/sessions"],
+    features: ["event-session-schedule"],
   },
 ];
 
