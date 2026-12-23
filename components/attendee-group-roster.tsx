@@ -126,7 +126,7 @@ export function AttendeeGroupRoster({ eventId, eventName, initial }: { eventId: 
                       <div className={styles.pick}>
                         {otherGroups.length > 0 && (
                           <>
-                            <select aria-label={`Move ${member.attendee.name} to`} onChange={(event) => setMoveTo((current) => ({ ...current, [member.membershipId]: event.target.value }))} translate="no" value={moveTo[member.membershipId] ?? ""}>
+                            <select aria-label={`Move ${member.attendee.name} to`} onChange={(event) => setMoveTo((current) => ({ ...current, [member.membershipId]: event.target.value }))} value={moveTo[member.membershipId] ?? ""}>
                               <option value="">Move to…</option>
                               {otherGroups.map((row) => <option disabled={row.memberCount >= row.capacity} key={row.id} value={row.id}>{row.name}: {spacesText(row)}</option>)}
                             </select>

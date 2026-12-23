@@ -256,7 +256,7 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
                           <td {...cardCell("Type")} translate="no">{attendee.attendeeType}</td>
                           <td {...cardCell(null)}>
                             <div className={styles.pick}>
-                              <select aria-label={`Group for ${attendee.name}`} disabled={groups.length === 0} onChange={(event) => setChoice((current) => ({ ...current, [attendee.id]: event.target.value }))} translate="no" value={choice[attendee.id] ?? ""}>
+                              <select aria-label={`Group for ${attendee.name}`} disabled={groups.length === 0} onChange={(event) => setChoice((current) => ({ ...current, [attendee.id]: event.target.value }))} value={choice[attendee.id] ?? ""}>
                                 <option value="">Choose a group</option>
                                 {groups.map((group) => <option disabled={group.memberCount >= group.capacity} key={group.id} value={group.id}>{group.name}: {spacesText(group)}</option>)}
                               </select>
