@@ -2,6 +2,7 @@
 
 import { HonorCombobox, type HonorComboboxOption } from "@/components/honor-combobox";
 import { ClubSetupHelp } from "@/components/role-setup-help";
+import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { usePinAfterScroll } from "@/components/use-pin-after-scroll";
 import { Award, Save } from "lucide-react";
@@ -45,6 +46,7 @@ export function ClubClassPicker({
   setupBase?: string;
 }) {
   const saveUrl = endpoint ?? `/api/attendee/clubs/${encodeURIComponent(organizationId ?? "")}/events/${encodeURIComponent(eventId ?? "")}/classes`;
+  const router = useRouter();
   const [workspace, setWorkspace] = useState(initialWorkspace);
   const [selections, setSelections] = useState<Record<string, string[]>>(initialWorkspace.selections);
   // Confirmations of a missing class level or honor record, and staff's reasons for placing someone anyway (#832), by attendee id.
@@ -162,6 +164,8 @@ export function ClubClassPicker({
         try { sessionStorage.removeItem(honorsNoteKey(organizationId, eventId)); } catch { /* storage is optional */ }
       }
       setNotice(`Classes saved. Seats are held for your ${noun}.`);
+      // The page around the picker counts who still needs a class (#799 G3), so it reads the saved picks too.
+      router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Class choices could not be saved.");
     } finally {

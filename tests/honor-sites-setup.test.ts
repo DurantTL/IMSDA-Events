@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("next/link", async (importOriginal) => ({
   ...await importOriginal<typeof import("next/link")>(),
   default: ({ children, href }: { children: React.ReactNode; href: string }) => createElement("a", { href }, children),
