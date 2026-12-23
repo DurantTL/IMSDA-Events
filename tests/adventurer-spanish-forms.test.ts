@@ -109,7 +109,7 @@ describe("Spanish wording is read like English (drafts and refusals)", () => {
   it.each([
     "Fecha de nacimiento", "Número de seguro médico", "Numero de seguro medico", "Condición de salud", "Enfermedades",
     "Nombre de la madre", "Teléfono del tutor", "Contacto de emergencia", "Lesión reciente", "Alergias", "Medicamentos",
-    "Póliza", "Seguro", "Seguro:", "Tipo sanguíneo", "Presión arterial", "Apoderado", "Nombre del tutor", "Tutor legal", "Custodia del niño", "Restricciones alimentarias", "Silla de ruedas", "Discapacidad", "¿Cuándo nació?",
+    "Póliza", "Seguro", "Seguro:", "Tipo sanguíneo", "Presión arterial", "Apoderado", "Nombre del tutor", "Tutor legal", "Custodia del niño", "Tutor", "Tutor/a", "Tutor o encargado", "Nombre de tutor", "Firma de tutor", "Tutor del niño", "Seguro del niño", "Seguro de la familia", "Custodias", "Restricciones alimentarias", "Silla de ruedas", "Discapacidad", "¿Cuándo nació?",
   ])("refuses %s added to a Spanish form, and names the word", (label) => {
     const definition = structuredClone(parse("adventurer_monthly_report_es"));
     definition.sections[0]!.fields[0]!.label = label;

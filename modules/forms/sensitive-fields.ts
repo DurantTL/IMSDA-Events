@@ -22,8 +22,8 @@ export const SENSITIVE_FIELD_STEMS: readonly string[] = [
   "hearing", "vision", "impair", "lactose", "nut\\s*free", "care\\s*plan",
   "celiac", "intoleran",
   // Spanish (the Spanish forms), the same categories. Written without accents: text is matched after `foldAccents`.
-  "salud(?:able)?\\b", "enferm", "seguros\\b", "seguro\\s+(?:medic|social|dental|contra|del?\\s+(?:salud|vida|viaje|gastos|hospital|accidente))", "(?:de|del|su|tu|mi|el|un)\\s+seguro\\b", "asegurad", "^seguro\\W*$", "poliza", "nacimiento", "nacio\\b", "cumpleanos",
-  "padres?\\b", "madres?\\b", "tutor(?:es|a|as)\\b", "(?:del|el|su|tu|mi|al|un|o)\\s+tutor\\b", "tutor\\s+legal", "apoderad", "emergencia", "lesion", "herida", "lastimad", "cirug", "quirurgic",
+  "salud(?:able)?\\b", "enferm", "seguros\\b", "seguro\\s+(?:medic|social|dental|contra|del?\\s+(?:salud|vida|viaje|gastos|hospital|accidente))", "(?:de|del|su|tu|mi|el|un)\\s+seguro\\b", "asegurad", "^seguro\\W*$", "^tutor\\W*$", "poliza", "nacimiento", "nacio\\b", "cumpleanos",
+  "padres?\\b", "madres?\\b", "tutor(?:es|a|as)\\b", "(?:del|de|nombre|firma|telefono|el|su|tu|mi|al|un|o)\\s+tutor\\b", "tutor\\s+(?:legal|o\\s|del?\\b)", "tutor\\s*\\/", "seguro\\s+del?\\s+(?:la\\s+)?(?:nin|famil|hij|menor)", "custodias\\b", "apoderad", "emergencia", "lesion", "herida", "lastimad", "cirug", "quirurgic",
   "alerg", "dieta\\b", "restriccion", "lactos", "condicion", "limitacion", "discapac", "accesib", "necesidad(?:es)?\\s*especial",
   "silla\\s*de\\s*ruedas", "movilidad", "embaraz", "terapi", "consejer", "conducta", "comportamiento", "custodia\\b",
   "recog(?:er|ida)\\b", "antecedentes", "asma\\b", "convulsion", "inhalad", "vacun", "tetanos", "inmuni[sz]", "ansiedad",
