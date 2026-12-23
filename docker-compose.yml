@@ -46,6 +46,8 @@ services:
       DATABASE_URL: postgresql://imsda:${POSTGRES_PASSWORD}@postgres:5432/imsda_events?schema=public
       APP_BASE_URL: ${APP_BASE_URL?set this to the public https origin; it is written into emailed links}
       APP_RELEASE_SHA: ${APP_RELEASE_SHA:-}
+      # Event websites on their own addresses (docs/EVENT-WEBSITE-ADDRESSES.md). Blank keeps the feature off.
+      EVENT_SITE_BASE_DOMAIN: ${EVENT_SITE_BASE_DOMAIN:-}
       # Uploaded schedules, flyers, and images must live outside the replaceable
       # application container.
       ASSET_STORAGE_DIR: /app/storage/event-assets

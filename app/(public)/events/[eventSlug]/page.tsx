@@ -7,6 +7,9 @@ import { brandingContactLink } from "@/modules/system-admin/branding-domain";
 import { loadPublicOnlineSchedule } from "@/modules/online-sessions/attendee-view";
 import { getPublishedHubContent } from "@/modules/site-content/hub-content";
 import { getAutoEventInfoCards } from "@/modules/event-info-cards/repository";
+import { eventPageMetadata } from "@/modules/events/event-page-metadata";
+import { eventSiteBaseDomain } from "@/modules/events/event-site-host";
+import { eventCanonicalUrl } from "@/modules/events/event-site-repository";
 import { publicPhotoTakedownText } from "@/modules/event-photos/access";
 import { getPublicEventLanding, isArchivedPublicEventSlug } from "@/modules/events/public-repository";
 
@@ -29,22 +32,9 @@ export async function generateMetadata({
     };
   }
 
-  const description = `View details and choose a registration form for ${landing.event.name}, ${landing.event.dateLabel}.`;
-  return {
-    title: `${landing.event.name} registration`,
-    description,
-    alternates: {
-      canonical: `/events/${encodeURIComponent(eventSlug)}`,
-    },
-    robots: { index: true, follow: true },
-    openGraph: {
-      title: `${landing.event.name} registration`,
-      description,
-      type: "website",
-      siteName: branding.productName,
-      url: `/events/${encodeURIComponent(eventSlug)}`,
-    },
-  };
+  // With event website addresses on, an event that has one is known by it (#2330).
+  const url = eventSiteBaseDomain() ? await eventCanonicalUrl(eventSlug) : `/events/${encodeURIComponent(eventSlug)}`;
+  return eventPageMetadata(landing.event, url, branding.productName);
 }
 
 export default async function PublicEventPage({
@@ -67,6 +57,7 @@ export default async function PublicEventPage({
   const photoTakedownText = await publicPhotoTakedownText(eventSlug);
   // Online sessions (#86): titles and times only; links are given on the attendee's own registration page.
   const onlineSchedule = await loadPublicOnlineSchedule(eventSlug);
+  const canonicalUrl = eventSiteBaseDomain() ? await eventCanonicalUrl(landing.event.slug) : undefined;
   return (
     <PublicEventLandingView
       landing={landing}
@@ -75,6 +66,7 @@ export default async function PublicEventPage({
       onlineSchedule={onlineSchedule}
       contact={contact}
       photoTakedownText={photoTakedownText}
+      canonicalUrl={canonicalUrl}
       assetUrl={(assetId) => publicEventAssetUrl(landing.event.slug, assetId)}
     />
   );

@@ -5,6 +5,9 @@ import { EventContentWorkspace } from "@/components/event-content-workspace";
 import { listEventAssets } from "@/modules/events/asset-repository";
 import { sanitizedHtmlBySection } from "@/modules/events/content-html";
 import { listEventContentSections } from "@/modules/events/content-repository";
+import { EventWebsiteAddressPanel } from "@/components/event-website-address-panel";
+import { eventSiteBaseDomain, mainSiteOrigin } from "@/modules/events/event-site-host";
+import { getEventSiteAddress } from "@/modules/events/event-site-repository";
 import { getEventWebsiteSettings } from "@/modules/events/website-repository";
 import { findEventWebsitePage, listEventWebsitePages } from "@/modules/events/website-pages-repository";
 import { eventWebsitePagePath } from "@/modules/events/website-pages";
@@ -43,6 +46,9 @@ export default async function EventContentPage({
   const sections = extraPage ? await listEventContentSections(event.id, extraPage.id) : await listEventContentSections(event.id);
   const { isSaved: websiteSaved, ...website } = await getEventWebsiteSettings(event.id);
   const themeRow = await getPublishedThemeRow(event.id);
+  // The event website's own address (#2330), only while the server has a base domain set.
+  const baseDomain = extraPage ? null : eventSiteBaseDomain();
+  const siteAddress = baseDomain ? await getEventSiteAddress(event.id) : { address: "", useForLinks: false };
   const workspace = (
     <EventContentWorkspace
       key={extraPage ? `${event.id}:${extraPage.id}` : event.id}
@@ -63,6 +69,16 @@ export default async function EventContentPage({
       hasPublishedLook={themeRow !== null}
       initialPages={extraPage ? [] : await listEventWebsitePages(event.id)}
       page={extraPage ?? undefined}
+      websiteAddressPanel={baseDomain ? (
+        <EventWebsiteAddressPanel
+          eventId={event.id}
+          initial={siteAddress}
+          baseDomain={baseDomain}
+          mainOrigin={mainSiteOrigin()}
+          canEdit={user.globalRole === "SYSTEM_ADMIN"}
+          websiteOn={website.isEnabled}
+        />
+      ) : null}
     />
   );
   if (extraPage) {
@@ -102,6 +118,7 @@ export default async function EventContentPage({
               <li><a href="#event-content-uploads">Uploads</a></li>
               <li><a href="#event-content-sections">Sections</a></li>
               <li><a href="#event-content-website">Event website</a></li>
+              {baseDomain && <li><a href="#event-content-website-address">Website address</a></li>}
               <li><a href="#event-content-pages">Website pages</a></li>
               <li><a href="#event-content-preview-link">Preview link</a></li>
               <li><a href="#event-content-versions">Published versions</a></li>

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
+import { eventSiteBaseDomain } from "@/modules/events/event-site-host";
 
 /**
  * The single description of every variable this application reads.
@@ -140,6 +141,11 @@ export const serverEnvSchema = z
     DATABASE_URL: z.string().url().startsWith("postgresql://"),
     APP_BASE_URL: z.string().url().default("http://localhost:3000"),
     APP_RELEASE_SHA: optionalTrimmed,
+    // Event websites on their own addresses (#2330): off while unset.
+    EVENT_SITE_BASE_DOMAIN: optionalTrimmed.refine(
+      (value) => !value || eventSiteBaseDomain({ EVENT_SITE_BASE_DOMAIN: value }) !== null,
+      "must be a domain name with a dot, such as example.org",
+    ),
 
     // Where uploaded event files are written. A deployment points this at a
     // mounted volume so uploads outlive the container that received them.
@@ -595,6 +601,7 @@ export const SERVER_ENV_KEYS = [
     "DATABASE_URL",
     "APP_BASE_URL",
     "APP_RELEASE_SHA",
+    "EVENT_SITE_BASE_DOMAIN",
     "ASSET_STORAGE_DIR",
     "MANAGE_LINK_DERIVATION_SECRET",
     "MANAGE_LINK_DERIVATION_SECRET_PREVIOUS",

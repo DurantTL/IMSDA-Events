@@ -9,4 +9,6 @@
 .note { color: var(--muted); font-weight: 700; }
 .footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .item input, .item select { min-height: 44px; }
+.addressField input { min-height: 44px; }
+.steps { margin: 0; padding-left: 20px; list-style: decimal; color: var(--muted); }
 .actions button { width: auto; flex: 0 0 auto; }

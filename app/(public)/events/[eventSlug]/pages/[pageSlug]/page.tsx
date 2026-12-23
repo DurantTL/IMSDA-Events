@@ -3,6 +3,9 @@ import { notFound, redirect } from "next/navigation";
 import { publicEventAssetUrl } from "@/components/event-content-blocks";
 import { PublicEventWebsitePageView } from "@/components/public-event-website-page-view";
 import { getAutoEventInfoCards } from "@/modules/event-info-cards/repository";
+import { eventExtraPageMetadata } from "@/modules/events/event-page-metadata";
+import { eventSiteBaseDomain } from "@/modules/events/event-site-host";
+import { eventCanonicalUrl } from "@/modules/events/event-site-repository";
 import {
   getPublicEventLanding,
   getPublicEventWebsitePage,
@@ -28,13 +31,8 @@ export async function generateMetadata({ params }: ExtraPageProps): Promise<Meta
   const { eventSlug, pageSlug } = await params;
   const [{ landing, page }, branding] = await Promise.all([load(eventSlug, pageSlug), loadBranding()]);
   if (!landing || !page) return { title: "Page unavailable", robots: { index: false, follow: false } };
-  return {
-    title: `${page.title}: ${landing.event.name}`,
-    description: `${page.title} for ${landing.event.name}, ${landing.event.dateLabel}.`,
-    alternates: { canonical: eventWebsitePagePath(eventSlug, pageSlug) },
-    robots: { index: true, follow: true },
-    openGraph: { title: `${page.title}: ${landing.event.name}`, type: "website", siteName: branding.productName, url: eventWebsitePagePath(eventSlug, pageSlug) },
-  };
+  const url = eventSiteBaseDomain() ? await eventCanonicalUrl(eventSlug, pageSlug) : eventWebsitePagePath(eventSlug, pageSlug);
+  return eventExtraPageMetadata(landing.event, page.title, url, branding.productName);
 }
 
 export default async function PublicEventExtraPage({ params }: ExtraPageProps) {

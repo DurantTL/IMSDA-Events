@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { REQUEST_TARGET_HEADER } from "@/modules/access/login-routing";
 import { wantsRequestTarget } from "@/modules/access/request-target";
+import {
+  eventSiteInternalPath,
+  eventSiteLabelFromHost,
+  eventSiteRoute,
+  mainSiteOrigin,
+} from "@/modules/events/event-site-host";
 import { attendeeSessionCookie, staffSessionCookie } from "@/modules/security/session-cookies";
 import {
   buildContentSecurityPolicy,
@@ -17,14 +23,37 @@ import {
  * the requested path and query on staff and account requests only, so server
  * components can send a signed-out visitor to `/login?next=...` (#108); a
  * client-supplied value is overwritten, and the reader validates it with
- * `safeReturnTo` anyway. No redirects and no rewrites. Every other header
- * still comes from `next.config.ts`.
+ * `safeReturnTo` anyway. Every other header still comes from `next.config.ts`.
+ * There are no redirects or rewrites on the main site. While the setting is
+ * unset nothing is redirected or rewritten anywhere; the one difference is that
+ * a public page prefetch on a dotted host also gets the policy header, because
+ * the second matcher entry cannot read the setting and Next.js hides the
+ * prefetch headers from this function.
+ *
+ * An event website's own address (#2330, `modules/events/event-site-host.ts`)
+ * is an allow-list: `/` and `/pages/<page>` are drawn by the internal
+ * `/event-site` route, the files they load pass, and every other path goes to
+ * the main site (303, so nothing posted goes along). API routes are not matched
+ * here; `withRequestContext` refuses them. Nothing on that address signs
+ * anyone in or writes a cookie.
  */
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+  const site = eventSiteLabelFromHost(request.headers.get("host"));
+  const route = site ? eventSiteRoute(pathname) : null;
+  if (route?.kind === "other") {
+    return NextResponse.redirect(new URL(`${mainSiteOrigin()}${pathname}${search}`), 303);
+  }
+  if (route?.kind === "page" && request.method !== "GET" && request.method !== "HEAD") {
+    return new NextResponse(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+  }
+  // The broad matcher entry below also reaches files on the main site, which need nothing from here.
+  if (!site && !wantsRequestTarget(pathname) && mainSiteSkips(pathname)) return NextResponse.next();
+
   const nonce = generateNonce();
   const policy = buildContentSecurityPolicy({
-    pathname,
+    // An event address shows the event page and its extra pages, so it takes their policy (embedded video and maps).
+    pathname: site && route?.kind === "page" ? (route.pageSlug ? `/events/${site}/pages/${route.pageSlug}` : `/events/${site}`) : pathname,
     nonce,
     isDevelopment: process.env.NODE_ENV === "development",
     embedAllowedOrigins: process.env.EMBED_ALLOWED_ORIGINS?.trim() || DEFAULT_EMBED_ALLOWED_ORIGINS,
@@ -33,16 +62,28 @@ export function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", policy);
-  if (wantsRequestTarget(pathname)) {
+  if (!site && wantsRequestTarget(pathname)) {
     requestHeaders.set(REQUEST_TARGET_HEADER, `${pathname}${search}`);
   } else {
     requestHeaders.delete(REQUEST_TARGET_HEADER);
   }
 
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  let response: NextResponse;
+  if (site && route?.kind === "page") {
+    const internal = request.nextUrl.clone();
+    internal.pathname = eventSiteInternalPath(site, route.pageSlug);
+    response = NextResponse.rewrite(internal, { request: { headers: requestHeaders } });
+  } else {
+    response = NextResponse.next({ request: { headers: requestHeaders } });
+  }
   response.headers.set("Content-Security-Policy", policy);
-  migrateLegacySessionCookies(request, response);
+  if (!site) migrateLegacySessionCookies(request, response);
   return response;
+}
+
+/** The main site's files the first matcher entry leaves out; only the event address rule needs to see them. */
+function mainSiteSkips(pathname: string) {
+  return /^\/(?:_next\/(?:static|image)|favicon\.ico|embed\/embed(?:-host)?\.js$|\.well-known\/|fixtures\/)|\.(?:png|webp|jpe?g|svg|csv|txt)$/.test(pathname);
 }
 
 /**
@@ -73,6 +114,12 @@ export const config = {
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },
       ],
+    },
+    // Hosts with a dot, which every event website address is (#2330): all paths, prefetches and files included, so the
+    // address allow-list cannot be skipped. API routes stay out: matching them would cut large uploads short.
+    {
+      source: "/((?!api(?:/|$)|_next/static).*)",
+      has: [{ type: "host", value: "[a-z0-9-]+(\\.[a-z0-9-]+)+\\.?" }],
     },
     // Staff and account pages also need the request target on prefetches, as
     // before (#568), so they match without the prefetch exclusion. Next.js

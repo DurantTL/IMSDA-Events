@@ -215,6 +215,9 @@ Email (Resend) and Square are left disabled unless you supply their credentials;
 Square stays in Sandbox until `SQUARE_ENVIRONMENT=production` **and**
 `SQUARE_ENABLE_PRODUCTION=true` are both set. See the main README for those.
 
+**Event websites on their own addresses (optional, #2330)** — `EVENT_SITE_BASE_DOMAIN`, for example `imsda.org`.
+Blank or unset keeps the feature off. It is not a secret. See [EVENT-WEBSITE-ADDRESSES.md](EVENT-WEBSITE-ADDRESSES.md).
+
 ## Keeping secrets in xCloud Secret Manager (optional)
 
 xCloud's [Secret Manager](https://xcloud.host/docs/secret-manager/) stores API
