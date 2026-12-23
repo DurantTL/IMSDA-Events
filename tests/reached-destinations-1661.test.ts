@@ -42,10 +42,10 @@ function passing(entry: ReachedDestination): DestinationSearchContext {
 }
 
 describe("the registry", () => {
-  it("lists the 41 pages once each", () => {
-    expect(reachedDestinations).toHaveLength(41);
-    expect(reachedRoutes.size).toBe(41);
-    expect(systemEntries).toHaveLength(6);
+  it("lists the 42 pages once each", () => {
+    expect(reachedDestinations).toHaveLength(42);
+    expect(reachedRoutes.size).toBe(42);
+    expect(systemEntries).toHaveLength(7);
   });
 
   it("accounts for every reached row: in the registry, or excluded here with a reason", () => {

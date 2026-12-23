@@ -258,7 +258,7 @@ describe("old to new route mapping", () => {
       "/admin/organizations", "/admin/clubs/reports", "/admin/clubs/summary", "/admin/clubs/applications", "/admin/clubs/transfers",
       "/more/clubs", "/more/club-forms", "/more/club-assignments",
       "/admin/clubs/import", "/admin/organizations/import", "/admin/clubs/health-import", "/admin/organizations/directory",
-      "/admin/organizations/map-locations", "/admin/clubs/reports/year-end", "/people/staff-invitations",
+      "/admin/organizations/map-locations", "/admin/organizations/eadventist", "/admin/clubs/reports/year-end", "/people/staff-invitations",
       "/people/staff-invitations/approvals", "/people/duplicates", "/people/matches", "/finance/invoices", "/finance/church-owed",
       "/finance/square-payments", "/check-in/badges", "/check-in/passes", "/check-in/assets",
     ];

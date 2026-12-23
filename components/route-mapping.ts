@@ -184,6 +184,7 @@ const reachedRoutes: readonly (readonly [route: string, parent: string, linkedIn
   ["/admin/clubs/records-export", "/admin/clubs/summary", "app/(workspace)/admin/clubs/summary/page.tsx"],
   ["/admin/clubs/roster-export", "/admin/clubs/summary", "app/(workspace)/admin/clubs/summary/page.tsx"],
   ["/admin/organizations/import", "/admin/organizations", "app/(workspace)/admin/organizations/page.tsx"],
+  ["/admin/organizations/eadventist", "/admin/organizations", "app/(workspace)/admin/organizations/page.tsx"],
   ["/admin/organizations/directory", "/admin/organizations", "app/(workspace)/admin/organizations/page.tsx"],
   ["/admin/organizations/map-locations", "/admin/organizations/directory", "app/(workspace)/admin/organizations/directory/page.tsx"],
   ["/admin/clubs/reports/year-end", "/admin/clubs/reports", "app/(workspace)/admin/clubs/reports/page.tsx"],

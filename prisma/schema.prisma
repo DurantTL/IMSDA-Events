@@ -1424,6 +1424,9 @@ model AttendeeAccount {
   visitingClubRequests         VisitingClubRequest[]
   credential                   AttendeeCredential?
   youthAccount                 YouthAccount?
+  /// A system administrator said this account is not the under-18 roster member it looked like; never matched again.
+  youthMatchClearedAt          DateTime?
+  youthMatchClearedByUserId    String?
   identities                   AttendeeIdentity[]
   sessions                     AttendeeSession[]
   tokens                       AttendeeAccountToken[]
@@ -3731,6 +3734,7 @@ model UserPersonLink {
  * relationship.
  */
 model Organization {
+  officers OrganizationOfficer[]
   clubMessageDrafts MessageDraft[] @relation("MessageDraftClub")
   constituencyDelegates ConstituencyDelegate[]
   constituencyChurches ConstituencyChurch[]
@@ -15877,4 +15881,48 @@ model EventSessionAttendeeType {
 
   @@id([sessionId, attendeeTypeId])
   @@index([attendeeTypeId])
+}
+
+enum EadventistList {
+  ORGANIZATIONS
+  OFFICERS
+}
+
+enum EadventistFetchStatus {
+  REQUESTED
+  READY
+  SAVED
+  DISCARDED
+  FAILED
+}
+
+/// One request to eAdventist (#246). Counts against the hourly limit, and holds
+/// the normalized list until staff save or discard it; then `payload` is cleared.
+model EadventistFetch {
+  id                String                @id @default(cuid())
+  list              EadventistList
+  status            EadventistFetchStatus @default(REQUESTED)
+  requestedByUserId String
+  requestedAt       DateTime              @default(now())
+  payload           Json?
+  closedAt          DateTime?
+
+  @@index([list, requestedAt])
+}
+
+/// A church or school officer as eAdventist lists them (#246). Reference only:
+/// it is not a person record and gives no account or permission.
+model OrganizationOfficer {
+  id             String   @id @default(cuid())
+  organizationId String
+  position       String
+  name           String
+  email          String?
+  mobile         String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
 }
