@@ -16,6 +16,7 @@ import { BuilderNotices } from "./builder-notices";
 import { BuilderTemplateNotice } from "./builder-template-notice";
 import { BuilderRosterSettings, BuilderConfirmationEditor } from "./builder-form-settings";
 import { BuilderPaymentSettings } from "./builder-payment-settings";
+import { BuilderDeleteZone } from "./builder-delete-zone";
 import { BuilderWithdrawZone } from "./builder-withdraw-zone";
 import { BuilderPreview } from "./builder-preview";
 import { BuilderVersionHistory } from "./builder-form-list";
@@ -385,6 +386,7 @@ export function BuilderEditorShell({ focusTarget = null, registry }: { focusTarg
               <BuilderPaymentSettings />
               <BuilderConfirmationEditor />
               <BuilderWithdrawZone />
+              <BuilderDeleteZone />
             </div>
           )
       ),

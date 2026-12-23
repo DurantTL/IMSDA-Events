@@ -1,7 +1,7 @@
 // Template picker panels: start a form from a template, or replace the draft
 // of the open form with a template.
 import Link from "next/link";
-import { ChevronRight, Layers3, X } from "lucide-react";
+import { AlertTriangle, ChevronRight, Layers3, X } from "lucide-react";
 import { templatesForPicker } from "@/modules/forms/definition";
 import { useBuilder } from "./builder-context";
 
@@ -21,9 +21,9 @@ export function BuilderDraftTemplatePanel() {
 }
 
 export function BuilderNewTemplatePanel() {
-  const { busy, showTemplates, setShowTemplates, createFromTemplate, eventAudience, eventBillingMode, templates } = useBuilder();
+  const { forms, information, busy, showTemplates, setShowTemplates, createFromTemplate, eventAudience, eventBillingMode, templates } = useBuilder();
   if (!showTemplates) return null;
   return (
-    <section className="panel builder-template-panel"><div className="section-heading"><div><p className="eyebrow">Start with a safe foundation</p><h2>Choose a template</h2></div><button className="icon-button modal-close-button" aria-label="Close templates" type="button" onClick={() => setShowTemplates(false)}><X size={18} /></button></div><ManageLibrariesLine /><div className="template-card-grid">{templatesForPicker(templates, eventAudience, eventBillingMode).map((template) => <article className="template-card" key={template.key}><span><Layers3 size={20} /></span><small>{template.audience}</small><h3>{template.name}</h3><p>{template.description}</p><div>{template.sectionCount} sections · {template.fieldCount} fields</div><button className="secondary-button" type="button" disabled={busy !== null} onClick={() => createFromTemplate(template.key, template.versionId)}>Use template <ChevronRight size={15} /></button></article>)}</div></section>
+    <section className="panel builder-template-panel"><div className="section-heading"><div><p className="eyebrow">Start with a safe foundation</p><h2>Choose a template</h2></div><button className="icon-button modal-close-button" aria-label="Close templates" type="button" onClick={() => setShowTemplates(false)}><X size={18} /></button></div>{!information && forms.length > 0 && <div className="boundary-callout" role="note"><AlertTriangle size={19} /><span><strong>This event already has {forms.length === 1 ? "a form" : `${forms.length} forms`}</strong><small>Using a template here adds another one; it does not replace {forms.length === 1 ? forms[0]!.name : "the others"}. To change an existing form, open it and choose Update draft from a template.</small></span></div>}<ManageLibrariesLine /><div className="template-card-grid">{templatesForPicker(templates, eventAudience, eventBillingMode).map((template) => <article className="template-card" key={template.key}><span><Layers3 size={20} /></span><small>{template.audience}</small><h3>{template.name}</h3><p>{template.description}</p><div>{template.sectionCount} sections · {template.fieldCount} fields</div><button className="secondary-button" type="button" disabled={busy !== null} onClick={() => createFromTemplate(template.key, template.versionId)}>Use template <ChevronRight size={15} /></button></article>)}</div></section>
   );
 }

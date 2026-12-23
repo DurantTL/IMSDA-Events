@@ -25,6 +25,7 @@ export function ClubRosterAgeField({
   href,
   newTab = false,
   onNavigate,
+  testOnly = false,
   organizationId,
   saveToRoster,
   dateText,
@@ -45,6 +46,8 @@ export function ClubRosterAgeField({
   /** Open the roster in a new tab, so edits that are not saved yet stay on this page. */
   newTab?: boolean;
   onNavigate?: (event: MouseEvent<HTMLAnchorElement>) => void;
+  /** The staff test view: there is no real roster to open, so the roster words are not a link. */
+  testOnly?: boolean;
   organizationId: string;
   saveToRoster: boolean;
 }) {
@@ -80,12 +83,12 @@ export function ClubRosterAgeField({
       )}
       <small className="field-help">
         No birth date on the roster. Enter their age on {dateText ?? "the event date"}, or{" "}
-        <Link
+        {testOnly ? <>add a birth date on the roster.</> : <><Link
           href={href ?? `/account/clubs/${organizationId}/roster`}
           data-saves-first={onNavigate ? "" : undefined}
           onClick={onNavigate}
           {...(newTab ? { target: "_blank", rel: "noopener" } : {})}
-        >add a birth date on the roster</Link>{newTab && <> (opens in a new tab)</>}.
+        >add a birth date on the roster</Link>{newTab && <> (opens in a new tab)</>}.</>}
       </small>
     </div>
   );

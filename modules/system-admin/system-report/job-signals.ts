@@ -103,6 +103,18 @@ export function visitingClubAccessEndFields(key: string, run: JobRun, readAt: Da
   return { key, state: "ok", checkedAt: run.lastSucceededAt, whenLabel: "Last success", resultText: `${ended} visiting club ${ended === 1 ? "role" : "roles"} ended across ${clubs} ${clubs === 1 ? "club" : "clubs"}.${marked}` };
 }
 
+/** Day pass buyer details deleted 90 days after their event (#1706). Counts only; a quiet run (0 deleted) is normal. */
+export function dayPassRetentionFields(key: string, run: JobRun, readAt: Date): Fields {
+  const problem = runProblem(key, run, readAt, "the day pass buyer details deletion");
+  if (problem) return problem;
+  const deleted = num(run.summary, "deleted");
+  const events = num(run.summary, "events");
+  if (deleted === null || events === null) {
+    return { key, state: "watch", checkedAt: run.lastSucceededAt, whenLabel: "Last success", resultText: "It ran, but its counts were not recorded." };
+  }
+  return { key, state: "ok", checkedAt: run.lastSucceededAt, whenLabel: "Last success", resultText: `Buyer details deleted from ${deleted} day pass ${deleted === 1 ? "order" : "orders"} across ${events} ${events === 1 ? "event" : "events"}.` };
+}
+
 /* ---------- The rest of the sweep's steps (#1377) ---------- */
 
 const COUNTS_MISSING = "It ran, but its counts were not recorded.";

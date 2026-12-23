@@ -16,7 +16,7 @@ export type SharedTopBarLink = {
   current?: "page" | "location";
   /** A plain `<a>` instead of the client router (a page with its own Content-Security-Policy, such as /calendar, #1212). */
   plain?: boolean;
-  /** An address on another site: a plain link that opens in a new tab (the event website menu, #2288). */
+  /** An address on another site: a plain link that opens in a new tab. */
   external?: boolean;
 };
 
@@ -39,7 +39,6 @@ export function SharedTopBar({
   account,
   menuLabel = "Menu",
   shell = false,
-  wrap = false,
 }: {
   brand: ReactNode;
   brandAddon?: ReactNode;
@@ -51,8 +50,6 @@ export function SharedTopBar({
   menuLabel?: string;
   /** The account shell (family account, club portal, Area Coordinator): its `account` slot draws its own buttons, so the public session-link look is not applied to it. */
   shell?: boolean;
-  /** Let long tabs wrap onto more lines (tabs staff name themselves, as on an event website, #2288). */
-  wrap?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
@@ -95,7 +92,7 @@ export function SharedTopBar({
   // Help, Menu, then the open panel right after its button. The tabs are drawn twice (the wide copy and the phone panel copy);
   // CSS shows one, and the hidden copy is `display: none`, so it is neither read nor tabbed to.
   return (
-    <header className={styles.bar} data-shared-top-bar="" data-wrap={wrap ? "" : undefined}>
+    <header className={styles.bar} data-shared-top-bar="">
       <a className={`skip-link ${styles.skip}`} href={`#${MAIN_CONTENT_ID}`}>Skip to main content</a>
       <div className={styles.inner}>
         <div className={styles.brand}>

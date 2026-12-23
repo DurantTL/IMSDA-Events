@@ -34,7 +34,7 @@ import { AcknowledgmentError, assertAcknowledgmentPoliciesAvailable } from "@/mo
  * they all take this one lock first, there is no lock-order cycle. The lock
  * wait gives up after 5s as a readable "busy" error instead of hanging.
  */
-async function formWriteTransaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>, formId: string, eventId: string): Promise<T> {
+export async function formWriteTransaction<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>, formId: string, eventId: string): Promise<T> {
   try {
     return await getPrisma().$transaction(async (tx) => {
       await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
@@ -81,7 +81,7 @@ async function assertAcknowledgmentPolicies(eventId: string, definition: Registr
 
 export class FormOperationError extends Error {
   constructor(
-    public readonly code: "FORM_NOT_FOUND" | "TEMPLATE_NOT_FOUND" | "EDIT_CONFLICT" | "NO_DRAFT" | "TEST_REQUIRED" | "VERSION_NOT_FOUND" | "NOT_PUBLISHED" | "FORM_BUSY" | "SLUG_LOCKED" | "FORM_SLUG_TAKEN" | "MEAL_PRICE_DRIFT" | "CLUB_QUESTION_ORDER" | "ACKNOWLEDGMENT_POLICY_UNAVAILABLE" | "TEMPLATE_CHANGED" | "ACKNOWLEDGMENT_PLACEHOLDER" | "SIGNATURE_PLACEHOLDER" | "ATTENDEE_TYPES_REQUIRED",
+    public readonly code: "FORM_NOT_FOUND" | "TEMPLATE_NOT_FOUND" | "EDIT_CONFLICT" | "NO_DRAFT" | "TEST_REQUIRED" | "VERSION_NOT_FOUND" | "NOT_PUBLISHED" | "FORM_BUSY" | "SLUG_LOCKED" | "FORM_SLUG_TAKEN" | "MEAL_PRICE_DRIFT" | "CLUB_QUESTION_ORDER" | "ACKNOWLEDGMENT_POLICY_UNAVAILABLE" | "TEMPLATE_CHANGED" | "ACKNOWLEDGMENT_PLACEHOLDER" | "SIGNATURE_PLACEHOLDER" | "ATTENDEE_TYPES_REQUIRED" | "FORM_IN_USE",
     message: string,
   ) {
     super(message);

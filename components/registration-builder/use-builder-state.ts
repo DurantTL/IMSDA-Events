@@ -43,7 +43,7 @@ export function useBuilderState({ initialForms, templates: initialTemplates = []
     setSeenDirty(dirty);
     if (!dirty) setAutoKeyFieldIds(new Set());
   }
-  const [busy, setBusy] = useState<"create" | "save" | "test" | "publish" | "unpublish" | "slug" | "draft-template" | "dismiss-notice" | "save-template" | "restore" | "settings" | "status" | null>(null);
+  const [busy, setBusy] = useState<"create" | "delete-check" | "delete" | "save" | "test" | "publish" | "unpublish" | "slug" | "draft-template" | "dismiss-notice" | "save-template" | "restore" | "settings" | "status" | null>(null);
   // Information mode (#1149): the server's refusal of the last save or publish, by where it applies. Replaced on every attempt.
   const [informationIssues, setInformationIssues] = useState<InformationIssueMap>(noInformationIssues);
   const [notice, setNotice] = useState("");

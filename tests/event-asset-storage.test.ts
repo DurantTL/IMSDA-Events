@@ -6,6 +6,7 @@ import {
   bytesMatchType,
   isAllowedAssetType,
   safeDisplayName,
+  truncateKeepingExtension,
 } from "@/modules/events/asset-storage";
 import { eventContentLinkInputSchema } from "@/modules/events/content-schemas";
 
@@ -117,5 +118,19 @@ describe("a tile points at exactly one thing", () => {
     expect(eventContentLinkInputSchema.safeParse({
       label: "Flyer", url: "javascript:alert(1)",
     }).success).toBe(false);
+  });
+});
+
+describe("long display names keep their extension", () => {
+  it("cuts the name, not the extension", () => {
+    const name = safeDisplayName(`${"a".repeat(200)}.pdf`, "application/pdf");
+    expect(name).toHaveLength(120);
+    expect(name.endsWith(".pdf")).toBe(true);
+    expect(truncateKeepingExtension("short.pdf", 120)).toBe("short.pdf");
+  });
+
+  it("just cuts a name with no extension, or a very long one", () => {
+    expect(truncateKeepingExtension("b".repeat(200), 120)).toBe("b".repeat(120));
+    expect(truncateKeepingExtension(`${"c".repeat(200)}.${"d".repeat(40)}`, 120)).toHaveLength(120);
   });
 });

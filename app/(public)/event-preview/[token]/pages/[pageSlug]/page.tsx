@@ -5,6 +5,8 @@ import { getAutoEventInfoCards } from "@/modules/event-info-cards/repository";
 import { findPreviewLinkByToken } from "@/modules/events/preview-link-repository";
 import { getEventPreviewLanding, getEventPreviewWebsitePage } from "@/modules/events/public-repository";
 import { getPublishedHubContent } from "@/modules/site-content/hub-content";
+import { loadBranding } from "@/modules/system-admin/branding";
+import { brandingContactLink } from "@/modules/system-admin/branding-domain";
 import styles from "../../event-preview.module.css";
 
 /** An extra page of an event website on a preview link (#2312), drafts included. Never cached, never indexed. */
@@ -27,8 +29,10 @@ export default async function EventPreviewExtraPage({ params }: { params: Promis
   const base = `/event-preview/${encodeURIComponent(token)}`;
   const assetBase = `/api/public/event-preview/${encodeURIComponent(token)}/assets`;
   const draftTitles = page.sections.filter((section) => !section.isPublished).map((section) => section.title);
+  const contact = brandingContactLink(await loadBranding());
   return (
     <PublicEventWebsitePageView
+      contact={contact}
       landing={landing}
       page={page}
       hubContent={hubContent}

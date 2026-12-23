@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { staffPageTitles } from "@/components/staff-navigation";
 import { AccessRestricted } from "@/components/access-restricted";
+import { DayPassMoneyNote } from "@/components/day-pass-money-note";
 import { EventMoneyReportView } from "@/components/event-money-report";
 import { resolveEventContext } from "@/modules/events/selection";
 import { loadEventMoneyReport, loadUnmatchedSquareSummary } from "@/modules/payments/event-money-report-repository";
@@ -19,5 +20,10 @@ export default async function EventMoneyReportPage({ searchParams }: { searchPar
     loadEventMoneyReport(event.id),
     loadUnmatchedSquareSummary(event.id),
   ]);
-  return <EventMoneyReportView key={event.id} eventId={event.id} data={data} canManageFinance={canManageFinance} unmatchedSquare={unmatchedSquare} />;
+  return (
+    <>
+      <EventMoneyReportView key={event.id} eventId={event.id} data={data} canManageFinance={canManageFinance} unmatchedSquare={unmatchedSquare} />
+      {canManageFinance && <DayPassMoneyNote eventId={event.id} />}
+    </>
+  );
 }
