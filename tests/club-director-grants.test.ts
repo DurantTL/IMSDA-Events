@@ -45,6 +45,7 @@ const day = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const client = {
   // No youth account in these fixtures.
   youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
+  platformSettings: { findUnique: async () => null },
   organization: { findUnique: mocks.findOrganization },
   attendeeAccount: { findUnique: mocks.findAccount },
   clubDirectorGrant: {

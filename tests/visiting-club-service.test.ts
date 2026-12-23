@@ -95,6 +95,7 @@ function fakeDatabase() {
     },
     // No youth account in these fixtures.
     youthAccount: { findUnique: vi.fn(async () => null) },
+    platformSettings: { findUnique: vi.fn(async () => null) },
     attendeeAccount: { findUnique: vi.fn(async ({ where }: any) => accounts.get(where.id) ?? null) },
     visitingClubInvite: {
       create: vi.fn(async ({ data }: any) => {

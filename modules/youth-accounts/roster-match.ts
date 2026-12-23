@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@prisma/client";
 import { logError } from "@/lib/logger";
+import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
 import { openBirthDateOrNull } from "@/modules/club-rosters/birth-dates";
 import { clubYearFor } from "@/modules/club-rosters/domain";
@@ -27,7 +28,7 @@ const nameFields = ["firstName", "lastName", "displayName"];
 function accountNames(account: MatchAccount, history: NameChange[]) {
   const values = (field: "firstName" | "lastName" | "displayName") =>
     [account[field], ...history.filter((change) => change.field === field).map((change) => change.oldValue)].filter((value): value is string => Boolean(value));
-  const full = values("firstName").flatMap((first) => values("lastName").map((last) => `${first} ${last}`));
+  const full = values("firstName").flatMap((firstName) => values("lastName").map((lastName) => formatPersonName({ firstName, lastName })));
   return [...values("displayName"), ...full];
 }
 
@@ -70,7 +71,7 @@ export function rosterMemberMatches(member: Member, account: MatchAccount, now: 
   const own = Boolean(member.contact?.email) && canonicalEmail(member.contact!.email) === address;
   if (!own && !person.attendeeAccountLinks.some((link) => link.accountId === account.id)) return false;
   if ([...member.parents, ...member.guardians].some((contact) => contact.email && canonicalEmail(contact.email) === address)) return false;
-  const name = letters(`${person.firstName} ${person.lastName}`);
+  const name = letters(formatPersonName(person));
   if (name === "" || !accountNames(account, history).some((value) => letters(value) === name)) return false;
   // Last, so a birth date is only opened for the person the account already points at.
   return memberIsMinor(member, now);
