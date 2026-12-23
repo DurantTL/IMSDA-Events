@@ -4,7 +4,7 @@ import { AccessRestricted } from "@/components/access-restricted";
 import { MoneyAcrossEventsView } from "@/components/money-across-events";
 import { resolveEventContext } from "@/modules/events/selection";
 import { parseDateRange } from "@/modules/payments/money-across-events-domain";
-import { loadMoneyAcrossEvents } from "@/modules/payments/money-across-events-repository";
+import { loadMoneyAcrossEvents, loadSquareReadState } from "@/modules/payments/money-across-events-repository";
 
 export const metadata: Metadata = { title: staffPageTitles.moneyAcrossEvents };
 
@@ -21,5 +21,6 @@ export default async function MoneyAcrossEventsPage({ searchParams }: { searchPa
   const range = parseDateRange(from, to);
   const { choices, data } = await loadMoneyAcrossEvents(user, ids, range);
   const allSelected = all === "1";
-  return <MoneyAcrossEventsView allSelected={allSelected} backHref={withCurrentEvent("/finance/money-report", event.id)} eventId={event.id} choices={choices} data={data} />;
+  const squareState = await loadSquareReadState();
+  return <MoneyAcrossEventsView allSelected={allSelected} backHref={withCurrentEvent("/finance/money-report", event.id)} eventId={event.id} choices={choices} data={data} squareState={squareState} />;
 }

@@ -4,7 +4,7 @@ import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
 import { csvDownloadResponse, exportFileName } from "@/modules/reporting/export-response";
 import { parseDateRange, summaryCsvRows, transactionCsvRows } from "@/modules/payments/money-across-events-domain";
-import { exportMoneyAcrossEvents, listMoneyReportEvents } from "@/modules/payments/money-across-events-repository";
+import { exportMoneyAcrossEvents, listMoneyReportEvents, loadSquareReadState } from "@/modules/payments/money-across-events-repository";
 
 /**
  * Money across several events as a CSV: `kind=summary` (totals per event and combined) or `kind=transactions` (every
@@ -30,7 +30,8 @@ async function getHandler(request: Request) {
       return Response.json({ error: "PERMISSION_DENIED", message: "One of the chosen events is not available to you." }, { status: 403 });
     }
     const data = await exportMoneyAcrossEvents(user, all ? null : chosen, range, kind);
-    const rows = kind === "transactions" ? transactionCsvRows(data) : summaryCsvRows(data);
+    const squareState = await loadSquareReadState();
+    const rows = kind === "transactions" ? transactionCsvRows(data, squareState) : summaryCsvRows(data, squareState);
     return csvDownloadResponse(toCsv(rows), exportFileName({ scope: "events", kind: `money-${kind}` }));
   } catch (error) {
     logError("Exporting money across events failed", error);
