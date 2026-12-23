@@ -344,6 +344,17 @@ export const serverEnvSchema = z
       .transform((value) => value === "true"),
     GEOCODING_PROVIDER: z.enum(["census", "fake"]).default("census"),
 
+    // Direct eAdventist sync (#246). Off unless exactly "true". The sign-in is
+    // an eAdventist account with web service access; the mask is the
+    // conference's OrgCode and limits what is asked for.
+    EADVENTIST_SYNC_ENABLED: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
+    EADVENTIST_EMAIL: z.string().optional(),
+    EADVENTIST_PASSWORD: z.string().optional(),
+    EADVENTIST_MASK: z.string().optional(),
+
     // Where alerts go. Any endpoint that accepts a JSON POST — a Slack or
     // Teams incoming webhook, or a small relay. Blank means alerts are only
     // written to the log, where nothing is watching them.
@@ -679,6 +690,10 @@ export const SERVER_ENV_KEYS = [
     "HEALTH_RECORDS_ENABLED",
     "GEOCODING_ENABLED",
     "GEOCODING_PROVIDER",
+    "EADVENTIST_SYNC_ENABLED",
+    "EADVENTIST_EMAIL",
+    "EADVENTIST_PASSWORD",
+    "EADVENTIST_MASK",
     "ALERT_WEBHOOK_URL",
     "ALERT_REPEAT_MINUTES",
     "PASSWORD_BREACH_CHECK",

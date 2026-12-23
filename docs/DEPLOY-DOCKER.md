@@ -92,6 +92,11 @@ events.imsda.org, so pages may load a little slower for a few minutes. It is an
 emergency tool, not a routine one. Unset, the row says "Not set up" and names
 this setting. The app never shows, logs or sends the URL to the browser.
 
+**eAdventist sync (optional, off by default)**: `EADVENTIST_SYNC_ENABLED=true`
+with `EADVENTIST_EMAIL`, `EADVENTIST_PASSWORD` and `EADVENTIST_MASK`. Needs
+outbound HTTPS to `www.eadventist.net`. See
+[eAdventist web services](EADVENTIST-WEB-SERVICES.md).
+
 **Church map locations (optional, off by default)** — `GEOCODING_ENABLED=true`
 lets a system administrator click "Find map locations" on the organization
 directory. That sends each church's public street address, city, state and ZIP

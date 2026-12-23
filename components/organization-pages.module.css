@@ -44,3 +44,8 @@
 .reviewActions { display: flex; flex-wrap: wrap; gap: 8px; }
 .reviewActions > :is(a, button) { min-height: 44px; }
 .reviewActions > a { display: inline-flex; align-items: center; }
+
+/* Officers on file for a directory row (#246): a full-height tap target and a plain list. */
+.officers summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.officers ul { margin: 0; padding-left: 0; list-style: none; }
+.officers li { overflow-wrap: anywhere; }

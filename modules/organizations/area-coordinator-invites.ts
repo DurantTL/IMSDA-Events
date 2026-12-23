@@ -24,7 +24,7 @@ import { neutralizePlaceholders } from "@/modules/club-applications/email";
 import { applyAreaCoordinatorChange, requireAreaCoordinatorActor } from "@/modules/organizations/area-coordinators";
 import { DEFAULT_COORDINATOR_MINISTRIES, grantMinistries, parseMinistriesInput } from "@/modules/organizations/area-coordinator-ministries-domain";
 import type { ClubKindValue } from "@/modules/organizations/club-kind";
-import { isMinorYouthAccountId } from "@/modules/youth-accounts/gate";
+import { isYouthLimitedAccountId } from "@/modules/youth-accounts/roster-match";
 
 /**
  * Area Coordinator invites (#1276): for an email with no website account yet. The same pattern as a club invite
@@ -272,7 +272,7 @@ export async function acceptAreaCoordinatorInvite(inviteId: string, account: { i
       throw new AreaCoordinatorInviteError("INVITE_NOT_OPEN", "That invite is no longer open.");
     }
 
-    if (await isMinorYouthAccountId(tx, account.id, now)) {
+    if (await isYouthLimitedAccountId(tx, account.id, now)) {
       throw new AreaCoordinatorInviteError("INVITE_NOT_OPEN", "Area Coordinator roles are for adults.");
     }
 

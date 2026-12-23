@@ -10,6 +10,7 @@ import {
   parseEadventistCsv,
   planEadventistImport,
   NEW_RECORD,
+  type EadventistParseResult,
   type ExistingOrganization,
   type LinkChoices,
   type ImportPlan,
@@ -47,8 +48,8 @@ async function loadExisting(client: Client): Promise<{ existing: ExistingOrganiz
   const blocked = new Map(foreign.map((identity) => [
     identity.externalId,
     identity.personId
-      ? "This eAdventist id is already recorded for a person, so this row was skipped. Resolve it and upload again."
-      : "This eAdventist id is already recorded under another provider scope, so this row was skipped. Resolve it and upload again.",
+      ? "This eAdventist id is already recorded for a person, so this row was skipped. Resolve it and try again."
+      : "This eAdventist id is already recorded under another provider scope, so this row was skipped. Resolve it and try again.",
   ]));
   const rows = await client.organization.findMany({
     where: { OR: [{ eadventistId: { not: null } }, { type: "CHURCH" }, { externalIdentities: { some: { provider: "EADVENTIST", providerScope: "" } } }] },
@@ -100,7 +101,11 @@ function previewOf(plan: ImportPlan): ImportPreview {
 
 /** Reads the file and reports what committing it would do. Writes nothing. */
 export async function previewEadventistImport(csv: string, choices: LinkChoices = {}): Promise<ImportPreview> {
-  const parsed = parseEadventistCsv(csv);
+  return previewEadventistRecords(parseEadventistCsv(csv), choices);
+}
+
+/** The preview of already-read records, from the file or from the web service (#246). */
+export async function previewEadventistRecords(parsed: EadventistParseResult, choices: LinkChoices = {}): Promise<ImportPreview> {
   const { existing, blocked } = await getPrisma().$transaction((tx) => loadExisting(tx));
   return previewOf(planEadventistImport(parsed, existing, choices, blocked));
 }
@@ -129,11 +134,26 @@ const dataFor = (record: NonNullable<PlanItem["record"]>) => ({
  * decision survives every re-upload.
  */
 export async function commitEadventistImport(csv: string, actorUserId: string, choices: LinkChoices = {}): Promise<ImportCommitResult> {
-  const parsed = parseEadventistCsv(csv);
+  return commitEadventistRecords(parseEadventistCsv(csv), actorUserId, choices);
+}
+
+/**
+ * Applies already-read records. For a fetched list (#246), `claim` runs first
+ * inside the same transaction so the list is used once or not at all, and
+ * `verify` sees what is about to be written and may throw to stop it.
+ */
+export async function commitEadventistRecords(
+  parsed: EadventistParseResult,
+  actorUserId: string,
+  choices: LinkChoices = {},
+  hooks: { claim?: (tx: Client) => Promise<void>; verify?: (preview: ImportPreview) => void } = {},
+): Promise<ImportCommitResult> {
   try {
     return await getPrisma().$transaction(async (tx) => {
+      await hooks.claim?.(tx);
       const { existing, blocked } = await loadExisting(tx);
       const plan = planEadventistImport(parsed, existing, choices, blocked);
+      hooks.verify?.(previewOf(plan));
       if (plan.needsChoice > 0) {
         throw new EadventistImportError("NEEDS_CHOICES", `${plan.needsChoice} ${plan.needsChoice === 1 ? "row needs" : "rows need"} a choice: link to the existing church or create a new record. Nothing was saved.`);
       }
@@ -216,14 +236,14 @@ export async function commitEadventistImport(csv: string, actorUserId: string, c
         actorUserId,
         action: "ORGANIZATIONS_EADVENTIST_IMPORTED",
         entityType: "OrganizationImport",
-        summary: `Imported the eAdventist organizations export: ${plan.counts.new} new, ${plan.counts.updated} updated, ${plan.counts.unchanged} unchanged, ${plan.counts.skipped} skipped, ${plan.counts.flagged} flagged as disbanded; ${applied.created} church locations created, ${applied.updated} updated.`,
+        summary: `Imported eAdventist organizations: ${plan.counts.new} new, ${plan.counts.updated} updated, ${plan.counts.unchanged} unchanged, ${plan.counts.skipped} skipped, ${plan.counts.flagged} flagged as disbanded; ${applied.created} church locations created, ${applied.updated} updated.`,
         metadata: { ...plan.counts, locationsCreated: applied.created, locationsUpdated: applied.updated, rejected: plan.rejected.length, keptAsChurch: plan.items.filter((item) => item.notes.some((note) => note.startsWith("Kept as a church"))).length },
       }, tx);
       return { ...previewOf(plan), locationCounts: applied, committed: true as const };
     }, { timeout: 60_000, maxWait: 10_000 });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      throw new OrganizationOperationError("ORGANIZATION_CONFLICT", "Another upload changed these organizations at the same time. Nothing was saved. Upload the file again.");
+      throw new OrganizationOperationError("ORGANIZATION_CONFLICT", "Another save changed these organizations at the same time. Nothing was saved. Try again.");
     }
     throw error;
   }
