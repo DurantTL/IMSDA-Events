@@ -1,8 +1,10 @@
 import "server-only";
 
+import type { ClubKind } from "@prisma/client";
 import { logError } from "@/lib/logger";
 import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
+import { isActiveClubsAdministrator, isActiveYouthAdministrator } from "@/modules/access/admin-roles";
 import { nameWords } from "@/modules/background-checks/director-match";
 import { namesAgree, registrationShowsMinor, screeningStandingForPerson } from "@/modules/background-checks/repository";
 import type { ChatIneligibility } from "@/modules/club-chat/domain";
@@ -13,7 +15,7 @@ import { canonicalEmail, isYouthMinor } from "@/modules/youth-accounts/domain";
 import { accountNames, isYouthLimitedAccountId } from "@/modules/youth-accounts/roster-match";
 
 /**
- * Who may use club groups. Adults only, with a current club role and passing screening. Read fresh from the database on
+ * Who may use club groups. Adults only, with a current club role in the group's ministry and passing screening. Read fresh from the database on
  * every call and never cached, so losing any of these ends access on the next request. Anything that cannot be read or
  * established counts against the account.
  *
@@ -46,7 +48,7 @@ const memberSelect = {
   sealedBirthDate: true,
   reportedAge: true,
   createdAt: true,
-  organization: { select: { id: true, name: true, type: true, isActive: true, guestEventId: true } },
+  organization: { select: { id: true, name: true, type: true, clubKind: true, isActive: true, guestEventId: true } },
   contact: { select: { email: true } },
   parents: { select: { email: true } },
   guardians: { select: { email: true } },
@@ -117,7 +119,7 @@ async function gatherRecords(account: Account, chosenPersonId: string | null, no
         OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
         organization: { type: "CLUB", isActive: true, guestEventId: null },
       },
-      select: { organizationId: true },
+      select: { organizationId: true, organization: { select: { clubKind: true } } },
     }),
     prisma.attendeeProfileChange.findMany({
       where: { accountId: account.id, field: { in: ["firstName", "lastName", "displayName"] } },
@@ -215,17 +217,14 @@ export async function listChatMemberRecords(accountId: string, now = new Date())
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** What a membership records at approval. */
-export type ChatApproval = { personId: string; accountEmail: string };
+/** What a membership records at approval, plus the ministry of its group. */
+export type ChatApproval = { personId: string; accountEmail: string; ministry: ClubKind };
 
-export async function clubChatEligibility(accountId: string, approval: ChatApproval, now = new Date()): Promise<ChatEligibility> {
+type Gathered = Awaited<ReturnType<typeof gatherRecords>>;
+
+/** Whether anything held for these records says under 18, or cannot be read. */
+async function evidenceShowsMinor({ evidence, refusingRows, recentYears }: Gathered, now: Date) {
   const prisma = getPrisma();
-  const { account, refusal } = await readAccount(accountId, now);
-  if (!account) return no(refusal);
-  if (account.email.trim().toLowerCase() !== approval.accountEmail.trim().toLowerCase()) return no("EMAIL");
-  const { personId } = approval;
-  const { grants, ties, evidence, refusingRows, recentYears } = await gatherRecords(account, personId, now);
-
   const personRows = await prisma.clubRosterMember.findMany({ where: { personId: { in: evidence } }, select: memberSelect });
   const rosterMinor = [...personRows, ...refusingRows].some((row) => {
     if (showsMinor(row.sealedBirthDate, now) || row.parentSignups.some((signup) => showsMinor(signup.sealedBirthDate, now))) return true;
@@ -235,17 +234,71 @@ export async function clubChatEligibility(accountId: string, approval: ChatAppro
     // No date: a recent youth row still says "child".
     return (row.attendeeType === "YOUTH" || row.attendeeType === "UNDERAGE") && recentYears.includes(row.clubYear);
   });
-  if (rosterMinor) return no("UNDER_18");
+  if (rosterMinor) return { minor: true, personRows };
   const checkEntries = await prisma.backgroundCheckMatch.findMany({ where: { personId: { in: evidence } }, select: { entry: { select: { sealedBirthDate: true } } } });
-  if (checkEntries.some((match) => showsMinor(match.entry.sealedBirthDate, now))) return no("UNDER_18");
-  if (await registrationShowsMinor(evidence, now)) return no("UNDER_18");
+  if (checkEntries.some((match) => showsMinor(match.entry.sealedBirthDate, now))) return { minor: true, personRows };
+  return { minor: await registrationShowsMinor(evidence, now), personRows };
+}
+
+const bothMinistries: ClubKind[] = ["PATHFINDER", "ADVENTURER"];
+
+/** Ministries held through the account itself: conference club staff (every ministry) or an Area Coordinator grant. */
+async function accountMinistries(accountId: string, now: Date): Promise<ClubKind[]> {
+  const prisma = getPrisma();
+  const [staff, coordinator] = await Promise.all([
+    prisma.user.findUnique({ where: { attendeeAccountId: accountId }, select: { id: true, globalRole: true, accountStatus: true } }),
+    prisma.areaCoordinatorGrant.findUnique({ where: { attendeeAccountId: accountId }, select: { ministries: true, revokedAt: true, expiresAt: true } }),
+  ]);
+  if (staff && staff.accountStatus === "ACTIVE") {
+    if (staff.globalRole === "SYSTEM_ADMIN" || await isActiveClubsAdministrator(staff.id) || await isActiveYouthAdministrator(staff.id)) return bothMinistries;
+  }
+  return coordinator && !coordinator.revokedAt && (!coordinator.expiresAt || coordinator.expiresAt > now) ? coordinator.ministries : [];
+}
+
+/** Ministries of the current adult roster places (staff or adult) these records hold. */
+function rosterMinistries(rows: Awaited<ReturnType<typeof evidenceShowsMinor>>["personRows"], personIds: string[], now: Date) {
+  return rows.filter((row) => row.personId !== null && personIds.includes(row.personId) && row.clubYear === clubYearFor(now) && row.status === "ACTIVE"
+    && (row.attendeeType === "STAFF" || row.attendeeType === "ADULT") && row.organization.type === "CLUB" && row.organization.isActive && !row.organization.guestEventId)
+    .map((row) => row.organization.clubKind);
+}
+
+/**
+ * The ministries this account may ask to join a group of: an adult, verified account with a club role. It grants
+ * nothing by itself; staff approve a request with every check above, screening and record included.
+ */
+export async function clubChatRequestMinistries(accountId: string, now = new Date()): Promise<ClubKind[]> {
+  const { account } = await readAccount(accountId, now);
+  if (!account) return [];
+  const records = await gatherRecords(account, null, now);
+  const { minor, personRows } = await evidenceShowsMinor(records, now);
+  if (minor) return [];
+  const accountForm = accountNameForm(account);
+  const own = (await ownPeople(accountId, [...records.ties.keys()])).filter((person) => nameForm(formatPersonName(person)) === accountForm);
+  return [...new Set([
+    ...records.grants.map((grant) => grant.organization.clubKind),
+    ...await accountMinistries(accountId, now),
+    ...rosterMinistries(personRows, own.map((person) => person.id), now),
+  ])];
+}
+
+export async function clubChatEligibility(accountId: string, approval: ChatApproval, now = new Date()): Promise<ChatEligibility> {
+  const { account, refusal } = await readAccount(accountId, now);
+  if (!account) return no(refusal);
+  if (account.email.trim().toLowerCase() !== approval.accountEmail.trim().toLowerCase()) return no("EMAIL");
+  const { personId, ministry } = approval;
+  const records = await gatherRecords(account, personId, now);
+  const { grants, ties, evidence } = records;
+
+  const { minor, personRows } = await evidenceShowsMinor(records, now);
+  if (minor) return no("UNDER_18");
 
   const chosen = ties.has(personId) ? (await ownPeople(accountId, [personId]))[0] : undefined;
   if (!chosen) return no("RECORD");
 
-  const staffOnRoster = personRows.some((row) => row.personId === personId && row.clubYear === clubYearFor(now) && row.status === "ACTIVE"
-    && row.attendeeType === "STAFF" && row.organization.type === "CLUB" && row.organization.isActive && !row.organization.guestEventId);
-  if (grants.length === 0 && !staffOnRoster) return no("NO_CLUB_ROLE");
+  const hasRole = grants.some((grant) => grant.organization.clubKind === ministry)
+    || rosterMinistries(personRows, [personId], now).includes(ministry)
+    || (await accountMinistries(accountId, now)).includes(ministry);
+  if (!hasRole) return no("NO_CLUB_ROLE");
 
   // The chosen record must pass, and no record found for this account may fail.
   const standings = await Promise.all(evidence.map(async (id) => ({ id, standing: await screeningStandingForPerson(id, now) })));

@@ -5,15 +5,16 @@ const mocks = vi.hoisted(() => {
   const model = () => ({ findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), count: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() });
   const db = {
     platformSettings: model(), clubChatGroup: model(), clubChatMembership: model(), clubChatMessage: model(), clubChatReaction: model(), clubChatReport: model(), attendeeAccount: model(),
+    clubChatJoinRequest: model(), clubChatAgreement: model(), clubChatAgreementAcceptance: model(),
     $transaction: vi.fn(),
   };
-  return { db, eligibility: vi.fn(), refusal: vi.fn(), records: vi.fn(), attendee: vi.fn(), signInStep: vi.fn(), staff: vi.fn(), audit: vi.fn(), rateLimit: vi.fn() };
+  return { db, requestMinistries: vi.fn(), eligibility: vi.fn(), refusal: vi.fn(), records: vi.fn(), attendee: vi.fn(), signInStep: vi.fn(), staff: vi.fn(), audit: vi.fn(), rateLimit: vi.fn() };
 });
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => mocks.db }));
 vi.mock("@/lib/request-context", () => ({ withRequestContext: <T>(handler: T) => handler }));
-vi.mock("@/modules/club-chat/eligibility", () => ({ clubChatEligibility: mocks.eligibility, clubChatAccountRefusal: mocks.refusal, listChatMemberRecords: mocks.records }));
+vi.mock("@/modules/club-chat/eligibility", () => ({ clubChatEligibility: mocks.eligibility, clubChatAccountRefusal: mocks.refusal, listChatMemberRecords: mocks.records, clubChatRequestMinistries: mocks.requestMinistries }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.attendee }));
 vi.mock("@/modules/attendee-accounts/sign-in-gate", () => ({ accountNeedsSignInStep: mocks.signInStep }));
 vi.mock("@/modules/organizations/access", () => ({ requireClubsAdministration: mocks.staff }));
@@ -23,9 +24,10 @@ vi.mock("@/modules/access/request-security", () => ({
   rejectCrossOriginRequest: (request: Request) => (request.headers.get("origin") === "https://elsewhere.test" ? Response.json({}, { status: 403 }) : null),
 }));
 
-import { GET as listGet } from "@/app/api/attendee/club-chat/route";
+import { POST as listPost, GET as listGet } from "@/app/api/attendee/club-chat/route";
 import { GET as groupGet, POST as groupPost } from "@/app/api/attendee/club-chat/[groupId]/route";
 import { GET as staffGet, POST as staffCreate } from "@/app/api/admin/club-groups/route";
+import { POST as agreementPost } from "@/app/api/admin/club-groups/agreement/route";
 import { GET as staffGroupGet, POST as staffGroupPost } from "@/app/api/admin/club-groups/[groupId]/route";
 import { AccessDeniedError } from "@/modules/access/authorization";
 
@@ -36,6 +38,8 @@ const request = (body?: unknown, origin?: string) => new Request("https://events
 
 const memberCalls: [string, () => Promise<Response>][] = [
   ["list", () => listGet(request())],
+  ["accept", () => listPost(request({ action: "ACCEPT_AGREEMENT", version: 1 }))],
+  ["request", () => listPost(request({ action: "REQUEST", groupId: "g2", version: 1 }))],
   ["read", () => groupGet(request(), params)],
   ["send", () => groupPost(request({ action: "SEND", body: "Hello" }), params)],
   ["react", () => groupPost(request({ action: "REACT", messageId: "m1", reaction: "like", on: true }), params)],
@@ -49,6 +53,8 @@ const staffCalls: [string, () => Promise<Response>][] = [
   ["group", () => staffGroupGet(request(), params)],
   ["add", () => staffGroupPost(request({ action: "ADD_MEMBER", email: "dana@example.test", personId: "p1", role: "MEMBER" }), params)],
   ["hide", () => staffGroupPost(request({ action: "SET_HIDDEN", messageId: "m1", hidden: true }), params)],
+  ["agreement", () => agreementPost(request({ version: 1, body: "A synthetic agreement for testing.", appealText: "Write to the synthetic office." }))],
+  ["decline", () => staffGroupPost(request({ action: "DECLINE_REQUEST", requestId: "r1" }), params)],
 ];
 
 const writes = () => Object.values(mocks.db).flatMap((entry) => typeof entry === "function" ? [] : [entry.create, entry.update, entry.updateMany, entry.upsert, entry.deleteMany]);
@@ -56,7 +62,7 @@ const expectNoWrites = () => { for (const write of writes()) expect(write).not.t
 
 const membership = (extra: Record<string, unknown> = {}, group: Record<string, unknown> = {}) => ({
   id: "cm1", personId: "p1", accountEmail: "dana@example.test", role: "MEMBER", mutedAt: null, ...extra,
-  group: { id: "g1", name: "Leaders", description: "", announcementsOnly: false, closedAt: null, ...group },
+  group: { id: "g1", name: "Leaders", description: "", ministry: "PATHFINDER", announcementsOnly: false, closedAt: null, ...group },
 });
 const stored = (extra: Record<string, unknown> = {}) => ({
   id: "m1", body: "Synthetic words", createdAt: new Date("2027-01-01T00:00:00Z"), deletedAt: null, hiddenAt: null, pinnedAt: null,
@@ -71,7 +77,7 @@ beforeEach(() => {
   db.clubChatMembership.findFirst.mockResolvedValue(membership());
   db.clubChatMembership.count.mockResolvedValue(2);
   db.clubChatMembership.findMany.mockResolvedValue([
-    { personId: "p1", accountEmail: "dana@example.test", mutedAt: null, lastReadAt: null, addedAt: new Date("2027-01-01T00:00:00Z"), group: { id: "g1", name: "Leaders", closedAt: null, messages: [] } },
+    { personId: "p1", accountEmail: "dana@example.test", mutedAt: null, lastReadAt: null, addedAt: new Date("2027-01-01T00:00:00Z"), group: { id: "g1", name: "Leaders", ministry: "PATHFINDER", closedAt: null, messages: [] } },
   ]);
   db.clubChatMessage.findMany.mockResolvedValue([]);
   db.clubChatMessage.findFirst.mockResolvedValue({ id: "m1", authorAccountId: "a2", pinnedAt: null });
@@ -85,6 +91,11 @@ beforeEach(() => {
   mocks.signInStep.mockResolvedValue("OK");
   mocks.staff.mockResolvedValue({ id: "u1" });
   mocks.rateLimit.mockResolvedValue({ allowed: true });
+  db.clubChatAgreementAcceptance.findUnique.mockResolvedValue({ id: "acc1" });
+  db.clubChatJoinRequest.findMany.mockResolvedValue([]);
+  db.clubChatJoinRequest.updateMany.mockResolvedValue({ count: 1 });
+  db.clubChatGroup.count.mockResolvedValue(1);
+  mocks.requestMinistries.mockResolvedValue(["PATHFINDER"]);
 });
 
 describe("club groups: switched off", () => {
@@ -124,7 +135,7 @@ describe("club groups: member routes", () => {
     expectNoWrites();
   });
 
-  it.each(memberCalls.slice(1))("%s answers 404 to someone who is not a current member", async (_name, call) => {
+  it.each(memberCalls.filter(([name]) => !["list", "accept", "request"].includes(name)))("%s answers 404 to someone who is not a current member", async (_name, call) => {
     mocks.db.clubChatMembership.findFirst.mockResolvedValue(null);
     expect((await call()).status).toBe(404);
     expect(mocks.db.clubChatMembership.findFirst.mock.calls[0]![0].where).toEqual({ groupId: "g1", accountId: "a1", removedAt: null, leftAt: null });
@@ -271,5 +282,79 @@ describe("club groups: staff routes", () => {
     expect(mocks.eligibility).toHaveBeenCalledWith("a9", { personId: "p1", accountEmail: "dana@example.test" }, expect.any(Date));
     expect(mocks.db.clubChatMembership.upsert.mock.calls[0]![0].create).toMatchObject({ accountId: "a9", personId: "p1", accountEmail: "dana@example.test" });
     expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: "u1", action: "CLUB_CHAT_MEMBER_ADDED" }), mocks.db);
+  });
+});
+
+describe("club groups: the usage agreement", () => {
+  beforeEach(() => {
+    mocks.db.clubChatAgreementAcceptance.findUnique.mockResolvedValue(null);
+  });
+
+  it.each(memberCalls.filter(([name]) => ["list", "read", "send", "react", "report"].includes(name)))("%s is refused until the current version is accepted", async (_name, call) => {
+    const response = await call();
+    expect(response.status).toBe(403);
+    expect((await response.json()).error).toBe("AGREEMENT");
+    expectNoWrites();
+  });
+
+  it("asks for the newest saved version", async () => {
+    mocks.db.clubChatAgreement.findFirst.mockResolvedValue({ version: 3, body: "Synthetic wording, third time." });
+    await groupGet(request(), params);
+    expect(mocks.db.clubChatAgreementAcceptance.findUnique.mock.lastCall![0].where).toEqual({ accountId_version: { accountId: "a1", version: 3 } });
+  });
+
+  it("still lets a member leave or erase their own words", async () => {
+    for (const action of [{ action: "LEAVE" }, { action: "DELETE", messageId: "m1" }]) {
+      expect((await groupPost(request(action), params)).status).toBe(200);
+    }
+  });
+
+  it("records acceptance of the shown version only", async () => {
+    expect((await listPost(request({ action: "ACCEPT_AGREEMENT", version: 2 }))).status).toBe(409);
+    expect(mocks.db.clubChatAgreementAcceptance.upsert).not.toHaveBeenCalled();
+    expect((await listPost(request({ action: "ACCEPT_AGREEMENT", version: 1 }))).status).toBe(200);
+    expect(mocks.db.clubChatAgreementAcceptance.upsert.mock.calls[0]![0].create).toEqual({ accountId: "a1", version: 1 });
+  });
+});
+
+describe("club groups: asking to join", () => {
+  const ask = () => listPost(request({ action: "REQUEST", groupId: "g2", version: 1 }));
+  beforeEach(() => {
+    mocks.db.clubChatMembership.findMany.mockResolvedValue([]);
+    mocks.db.clubChatGroup.findMany.mockResolvedValue([{ id: "g2", name: "Directors", description: "Synthetic" }]);
+  });
+
+  it("stores only the group and account, for a group of a ministry the account has a role in", async () => {
+    expect((await ask()).status).toBe(200);
+    expect(mocks.db.clubChatJoinRequest.upsert.mock.calls[0]![0].create).toEqual({ groupId: "g2", accountId: "a1", requestedAt: expect.any(Date) });
+    expect(mocks.db.clubChatGroup.findMany.mock.calls[0]![0].where).toMatchObject({ closedAt: null, ministry: { in: ["PATHFINDER"] } });
+    expect(mocks.db.clubChatGroup.findMany.mock.calls[0]![0].select).toEqual({ id: true, name: true, description: true });
+  });
+
+  it("shows nothing to an account without a club role", async () => {
+    mocks.requestMinistries.mockResolvedValue([]);
+    expect((await ask()).status).toBe(404);
+    expectNoWrites();
+  });
+
+  it.each([
+    ["declined", () => mocks.db.clubChatJoinRequest.findMany.mockResolvedValue([{ groupId: "g2", status: "DECLINED", group: { name: "Directors" } }])],
+    ["removed", () => mocks.db.clubChatMembership.findMany.mockResolvedValue([{ groupId: "g2", removedAt: new Date(), leftAt: null, group: { name: "Directors" } }])],
+  ])("refuses someone who was %s", async (_label, arrange) => {
+    arrange();
+    mocks.db.clubChatGroup.findMany.mockResolvedValue([]);
+    expect((await ask()).status).toBe(403);
+    expectNoWrites();
+  });
+
+  it("lets staff decline, and marks a request approved when the member is added", async () => {
+    mocks.db.clubChatGroup.findUnique.mockResolvedValue({ id: "g1", ministry: "ADVENTURER", closedAt: null });
+    expect((await staffGroupPost(request({ action: "DECLINE_REQUEST", requestId: "r1" }), params)).status).toBe(200);
+    expect(mocks.db.clubChatJoinRequest.updateMany.mock.calls[0]![0]).toMatchObject({ where: { id: "r1", groupId: "g1", status: "PENDING" }, data: { status: "DECLINED" } });
+    mocks.db.attendeeAccount.findUnique.mockResolvedValue({ id: "a1", email: "dana@example.test", displayName: "Dana Reyes" });
+    mocks.db.clubChatMembership.upsert.mockResolvedValue({ id: "cm1" });
+    expect((await staffGroupPost(request({ action: "ADD_MEMBER", email: "dana@example.test", personId: "p1", role: "MEMBER" }), params)).status).toBe(200);
+    expect(mocks.eligibility.mock.lastCall![1]).toEqual({ personId: "p1", accountEmail: "dana@example.test", ministry: "ADVENTURER" });
+    expect(mocks.db.clubChatJoinRequest.updateMany.mock.lastCall![0]).toMatchObject({ where: { groupId: "g1", accountId: "a1" }, data: { status: "APPROVED" } });
   });
 });

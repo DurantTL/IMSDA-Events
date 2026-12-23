@@ -1,14 +1,15 @@
 import { withRequestContext } from "@/lib/request-context";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
+import { currentAgreement } from "@/modules/club-chat/agreement";
 import { chatApiError, chatJson, requireClubGroupsStaff } from "@/modules/club-chat/api";
 import { createGroupSchema } from "@/modules/club-chat/domain";
-import { createChatGroup, listOpenChatReports, listStaffChatGroups } from "@/modules/club-chat/staff-repository";
+import { createChatGroup, listOpenChatReports, listPendingChatRequests, listStaffChatGroups } from "@/modules/club-chat/staff-repository";
 
 async function getHandler() {
   try {
     await requireClubGroupsStaff();
-    const [groups, reports] = await Promise.all([listStaffChatGroups(), listOpenChatReports()]);
-    return chatJson({ groups, reports });
+    const [groups, reports, requests, agreement] = await Promise.all([listStaffChatGroups(), listOpenChatReports(), listPendingChatRequests(), currentAgreement()]);
+    return chatJson({ groups, reports, requests, agreement });
   } catch (error) {
     return chatApiError(error);
   }

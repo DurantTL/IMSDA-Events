@@ -1371,6 +1371,8 @@ model AttendeeAccount {
   clubChatMessages    ClubChatMessage[]
   clubChatReactions   ClubChatReaction[]
   clubChatReports     ClubChatReport[]
+  clubChatJoinRequests ClubChatJoinRequest[]
+  clubChatAcceptances ClubChatAgreementAcceptance[]
   eventPhotos EventPhoto[]
   eventPhotoTakedowns EventPhotoTakedown[]
   id                 String                @id @default(cuid())
@@ -2236,6 +2238,8 @@ model PlatformSettings {
   clubChatEnabled            Boolean            @default(false)
   clubChatSetAt              DateTime?
   clubChatSetByUserId        String?
+  /// Who declined or removed people write to. Null means the default text (`modules/club-chat/domain.ts`).
+  clubChatAppealText         String?
   /// Alerts to a Discord channel (#2048). The channel webhook address is a secret: it is sealed with `lib/secret-box.ts`
   /// (purpose `discord-alert-webhook`), never read back to a browser, and never written to a log or an audit row.
   /// `discordWebhookLast4` is the last 4 characters of the address, the only part ever shown.
@@ -16027,6 +16031,8 @@ model ClubChatGroup {
   id                String    @id @default(cuid())
   name              String
   description       String    @default("")
+  /// The club role that lets someone in must be in a club of this ministry.
+  ministry          ClubKind  @default(PATHFINDER)
   announcementsOnly Boolean   @default(false)
   /// A closed group is read-only for its members.
   closedAt          DateTime?
@@ -16034,8 +16040,9 @@ model ClubChatGroup {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
-  memberships ClubChatMembership[]
-  messages    ClubChatMessage[]
+  memberships  ClubChatMembership[]
+  messages     ClubChatMessage[]
+  joinRequests ClubChatJoinRequest[]
 }
 
 /// Approval to be in one group. It never grants access by itself: the eligibility rules are checked on every request.
@@ -16118,6 +16125,50 @@ model ClubChatReport {
 
   @@unique([messageId, reporterAccountId])
   @@index([status, createdAt])
+}
+
+/// A request to join a group. It holds no personal data of its own and never grants access.
+model ClubChatJoinRequest {
+  id              String                @id @default(cuid())
+  groupId         String
+  accountId       String
+  status          ClubChatRequestStatus @default(PENDING)
+  requestedAt     DateTime              @default(now())
+  decidedAt       DateTime?
+  decidedByUserId String?
+
+  group   ClubChatGroup   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  account AttendeeAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, accountId])
+  @@index([accountId])
+  @@index([status, requestedAt])
+}
+
+/// One saved version of the usage agreement. Until staff save one, the built-in text is version 1.
+model ClubChatAgreement {
+  version         Int      @id
+  body            String
+  createdByUserId String
+  createdAt       DateTime @default(now())
+}
+
+/// Who accepted which version of the usage agreement, and when.
+model ClubChatAgreementAcceptance {
+  id         String   @id @default(cuid())
+  accountId  String
+  version    Int
+  acceptedAt DateTime @default(now())
+
+  account AttendeeAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, version])
+}
+
+enum ClubChatRequestStatus {
+  PENDING
+  APPROVED
+  DECLINED
 }
 
 enum ClubChatMemberRole {

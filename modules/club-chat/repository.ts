@@ -10,6 +10,7 @@ import {
   type ChatReaction,
   type MemberChatAction,
 } from "@/modules/club-chat/domain";
+import { hasAcceptedAgreement } from "@/modules/club-chat/agreement";
 import { clubChatAccountRefusal, clubChatEligibility } from "@/modules/club-chat/eligibility";
 import { chatNotFound, ClubChatError } from "@/modules/club-chat/errors";
 import { isClubChatEnabled } from "@/modules/club-chat/switch";
@@ -25,13 +26,17 @@ async function requireSwitchOn() {
   if (!(await isClubChatEnabled())) throw chatNotFound();
 }
 
+async function requireAgreement(accountId: string) {
+  if (!(await hasAcceptedAgreement(accountId))) throw new ClubChatError("AGREEMENT", "Accept the current usage agreement first.");
+}
+
 async function requireMembership(accountId: string, groupId: string, now: Date) {
   await requireSwitchOn();
   const membership = await getPrisma().clubChatMembership.findFirst({
     where: { groupId, accountId, ...activeMembership },
-    select: { id: true, personId: true, accountEmail: true, role: true, mutedAt: true, group: { select: { id: true, name: true, description: true, announcementsOnly: true, closedAt: true } } },
+    select: { id: true, personId: true, accountEmail: true, role: true, mutedAt: true, group: { select: { id: true, name: true, description: true, ministry: true, announcementsOnly: true, closedAt: true } } },
   });
-  if (!membership || !(await clubChatEligibility(accountId, membership, now)).eligible) throw chatNotFound();
+  if (!membership || !(await clubChatEligibility(accountId, { ...membership, ministry: membership.group.ministry }, now)).eligible) throw chatNotFound();
   return membership;
 }
 
@@ -60,6 +65,7 @@ export async function listChatGroups(accountId: string, now = new Date()): Promi
         select: {
           id: true,
           name: true,
+          ministry: true,
           closedAt: true,
           messages: {
             where: { deletedAt: null, hiddenAt: null },
@@ -76,11 +82,14 @@ export async function listChatGroups(accountId: string, now = new Date()): Promi
   const checked = new Map<string, boolean>();
   const allowed: typeof memberships = [];
   for (const membership of memberships) {
-    const key = JSON.stringify([membership.personId, membership.accountEmail]);
-    if (!checked.has(key)) checked.set(key, (await clubChatEligibility(accountId, membership, now)).eligible);
+    const approval = { personId: membership.personId, accountEmail: membership.accountEmail, ministry: membership.group.ministry };
+    const key = JSON.stringify(approval);
+    if (!checked.has(key)) checked.set(key, (await clubChatEligibility(accountId, approval, now)).eligible);
     if (checked.get(key)) allowed.push(membership);
   }
   if (memberships.length > 0 && allowed.length === 0) throw chatNotFound();
+  // Previews carry message text, so nothing is listed before the agreement is accepted.
+  if (allowed.length > 0) await requireAgreement(accountId);
   const rows = await Promise.all(allowed.map(async (membership) => {
     const last = membership.group.messages[0];
     const unread = await prisma.clubChatMessage.count({
@@ -188,6 +197,7 @@ export type ChatConversation = {
 
 export async function getChatConversation(accountId: string, groupId: string, options: { before?: string | null; from?: string | null } = {}, now = new Date()): Promise<ChatConversation> {
   const membership = await requireMembership(accountId, groupId, now);
+  await requireAgreement(accountId);
   const prisma = getPrisma();
   const anchorId = options.before || options.from;
   const anchor = anchorId ? await prisma.clubChatMessage.findFirst({ where: { id: anchorId, groupId }, select: { id: true, createdAt: true } }) : null;
@@ -236,6 +246,8 @@ export async function getChatConversation(accountId: string, groupId: string, op
 
 export async function performMemberChatAction(accountId: string, groupId: string, input: MemberChatAction, now = new Date()) {
   const membership = await requireMembership(accountId, groupId, now);
+  // Leaving and erasing one's own words never wait on the agreement.
+  if (input.action !== "LEAVE" && input.action !== "DELETE") await requireAgreement(accountId);
   const prisma = getPrisma();
   const admin = membership.role === "ADMIN";
   const open = () => {

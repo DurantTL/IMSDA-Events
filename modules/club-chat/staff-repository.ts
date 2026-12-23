@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Prisma } from "@prisma/client";
+import type { ClubKind, Prisma } from "@prisma/client";
 import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
@@ -24,14 +24,15 @@ export async function listStaffChatGroups() {
     select: {
       id: true,
       name: true,
+      ministry: true,
       closedAt: true,
       _count: { select: { memberships: { where: { removedAt: null, leftAt: null } } } },
     },
   });
-  return groups.map((group) => ({ id: group.id, name: group.name, closed: Boolean(group.closedAt), members: group._count.memberships }));
+  return groups.map((group) => ({ id: group.id, name: group.name, ministry: group.ministry, closed: Boolean(group.closedAt), members: group._count.memberships }));
 }
 
-export async function createChatGroup(input: { name: string; description: string; announcementsOnly: boolean }, actorUserId: string) {
+export async function createChatGroup(input: { name: string; description: string; ministry: ClubKind; announcementsOnly: boolean }, actorUserId: string) {
   return getPrisma().$transaction(async (tx) => {
     const group = await tx.clubChatGroup.create({ data: { ...input, createdByUserId: actorUserId }, select: { id: true } });
     await audit(tx, actorUserId, "CLUB_CHAT_GROUP_CREATED", group.id, "Created a club group.", { name: input.name });
@@ -46,6 +47,7 @@ export async function getStaffChatGroup(groupId: string, now = new Date()) {
       id: true,
       name: true,
       description: true,
+      ministry: true,
       announcementsOnly: true,
       closedAt: true,
       memberships: {
@@ -64,7 +66,7 @@ export async function getStaffChatGroup(groupId: string, now = new Date()) {
   const members = [];
   // One at a time: each check is several reads, and a large group must not take every connection.
   for (const membership of group.memberships) {
-    const eligibility = await clubChatEligibility(membership.accountId, membership, now);
+    const eligibility = await clubChatEligibility(membership.accountId, { personId: membership.personId, accountEmail: membership.accountEmail, ministry: group.ministry }, now);
     members.push({
       id: membership.id,
       name: membership.account.displayName,
@@ -78,6 +80,7 @@ export async function getStaffChatGroup(groupId: string, now = new Date()) {
     id: group.id,
     name: group.name,
     description: group.description,
+    ministry: group.ministry,
     announcementsOnly: group.announcementsOnly,
     closed: Boolean(group.closedAt),
     members,
@@ -128,6 +131,29 @@ export async function listOpenChatReports() {
   }));
 }
 
+export async function listPendingChatRequests() {
+  const requests = await getPrisma().clubChatJoinRequest.findMany({
+    where: { status: "PENDING", group: { closedAt: null } },
+    orderBy: { requestedAt: "asc" },
+    take: 100,
+    select: {
+      id: true,
+      groupId: true,
+      requestedAt: true,
+      group: { select: { name: true } },
+      account: { select: { displayName: true, email: true } },
+    },
+  });
+  return requests.map((request) => ({
+    id: request.id,
+    groupId: request.groupId,
+    groupName: request.group.name,
+    name: request.account.displayName,
+    email: request.account.email,
+    requestedAt: request.requestedAt.toISOString(),
+  }));
+}
+
 async function accountByEmail(email: string) {
   const account = await getPrisma().attendeeAccount.findUnique({ where: { email }, select: { id: true, email: true, displayName: true } });
   if (!account) throw new ClubChatError("NOT_FOUND", "No account uses that email address. Ask them to create one first.");
@@ -136,7 +162,7 @@ async function accountByEmail(email: string) {
 
 export async function performStaffChatAction(groupId: string, input: StaffChatAction, actorUserId: string, now = new Date()) {
   const prisma = getPrisma();
-  const group = await prisma.clubChatGroup.findUnique({ where: { id: groupId }, select: { id: true, closedAt: true } });
+  const group = await prisma.clubChatGroup.findUnique({ where: { id: groupId }, select: { id: true, ministry: true, closedAt: true } });
   if (!group) throw chatNotFound();
 
   if (input.action === "FIND_RECORDS") {
@@ -149,7 +175,7 @@ export async function performStaffChatAction(groupId: string, input: StaffChatAc
   if (input.action === "ADD_MEMBER") {
     if (group.closedAt) throw new ClubChatError("CLOSED", "Reopen the group before adding members.");
     const account = await accountByEmail(input.email);
-    const eligibility = await clubChatEligibility(account.id, { personId: input.personId, accountEmail: account.email }, now);
+    const eligibility = await clubChatEligibility(account.id, { personId: input.personId, accountEmail: account.email, ministry: group.ministry }, now);
     if (!eligibility.eligible) throw new ClubChatError("NOT_ELIGIBLE", `Not added. ${ineligibilityText[eligibility.reason]}`);
     await prisma.$transaction(async (tx) => {
       const approval = { personId: input.personId, accountEmail: account.email, role: input.role, addedByUserId: actorUserId, addedAt: now, removedAt: null, removedByUserId: null, leftAt: null };
@@ -159,6 +185,7 @@ export async function performStaffChatAction(groupId: string, input: StaffChatAc
         create: { ...approval, groupId, accountId: account.id },
         select: { id: true },
       });
+      await tx.clubChatJoinRequest.updateMany({ where: { groupId, accountId: account.id }, data: { status: "APPROVED", decidedAt: now, decidedByUserId: actorUserId } });
       await audit(tx, actorUserId, "CLUB_CHAT_MEMBER_ADDED", groupId, "Added a member to a club group.", { accountId: account.id, personId: input.personId, membershipId: membership.id, role: input.role });
     });
     return;
@@ -167,9 +194,15 @@ export async function performStaffChatAction(groupId: string, input: StaffChatAc
   await prisma.$transaction(async (tx) => {
     switch (input.action) {
       case "UPDATE":
-        await tx.clubChatGroup.update({ where: { id: groupId }, data: { name: input.name, description: input.description, announcementsOnly: input.announcementsOnly } });
-        await audit(tx, actorUserId, "CLUB_CHAT_GROUP_UPDATED", groupId, "Updated a club group.", { name: input.name, announcementsOnly: input.announcementsOnly });
+        await tx.clubChatGroup.update({ where: { id: groupId }, data: { name: input.name, description: input.description, ministry: input.ministry, announcementsOnly: input.announcementsOnly } });
+        await audit(tx, actorUserId, "CLUB_CHAT_GROUP_UPDATED", groupId, "Updated a club group.", { name: input.name, ministry: input.ministry, announcementsOnly: input.announcementsOnly });
         return;
+      case "DECLINE_REQUEST": {
+        const changed = await tx.clubChatJoinRequest.updateMany({ where: { id: input.requestId, groupId, status: "PENDING" }, data: { status: "DECLINED", decidedAt: now, decidedByUserId: actorUserId } });
+        if (changed.count === 0) throw new ClubChatError("NOT_FOUND", "That request is already closed.");
+        await audit(tx, actorUserId, "CLUB_CHAT_REQUEST_DECLINED", groupId, "Declined a request to join a club group.", { requestId: input.requestId });
+        return;
+      }
       case "SET_CLOSED":
         await tx.clubChatGroup.update({ where: { id: groupId }, data: { closedAt: input.closed ? now : null } });
         await audit(tx, actorUserId, input.closed ? "CLUB_CHAT_GROUP_CLOSED" : "CLUB_CHAT_GROUP_REOPENED", groupId, input.closed ? "Closed a club group." : "Reopened a club group.");

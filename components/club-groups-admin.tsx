@@ -6,22 +6,34 @@ import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { submitJson } from "@/lib/submit-json";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
-import { chatReportReasonLabels, type StaffChatAction } from "@/modules/club-chat/domain";
-import type { getStaffChatGroup, listOpenChatReports, listStaffChatGroups } from "@/modules/club-chat/staff-repository";
+import type { ChatAgreement } from "@/modules/club-chat/agreement";
+import { AGREEMENT_MAX, APPEAL_MAX, chatMinistries, chatMinistryLabels, chatReportReasonLabels, type StaffChatAction } from "@/modules/club-chat/domain";
+import type { getStaffChatGroup, listOpenChatReports, listPendingChatRequests, listStaffChatGroups } from "@/modules/club-chat/staff-repository";
 import styles from "./club-groups-admin.module.css";
 
 type Groups = Awaited<ReturnType<typeof listStaffChatGroups>>;
 type Group = Awaited<ReturnType<typeof getStaffChatGroup>>;
 type Reports = Awaited<ReturnType<typeof listOpenChatReports>>;
+type Requests = Awaited<ReturnType<typeof listPendingChatRequests>>;
+type Ministry = (typeof chatMinistries)[number];
 type FoundRecords = { accountName: string; records: { personId: string; name: string; ties: string[]; nameDiffers: boolean }[] };
 
 const api = "/api/admin/club-groups";
 const message = (body: Record<string, unknown> | null, fallback: string) => typeof body?.message === "string" ? body.message : fallback;
 
 /** Club groups for conference staff: create, set up, approve and remove members, and act on reports. */
-export function ClubGroupsAdmin({ initialGroups, initialReports }: { initialGroups: Groups; initialReports: Reports }) {
+export function ClubGroupsAdmin({ initialGroups, initialReports, initialRequests, initialAgreement }: {
+  initialGroups: Groups;
+  initialReports: Reports;
+  initialRequests: Requests;
+  initialAgreement: ChatAgreement;
+}) {
   const [groups, setGroups] = useState(initialGroups);
   const [reports, setReports] = useState(initialReports);
+  const [requests, setRequests] = useState(initialRequests);
+  const [agreement, setAgreement] = useState(initialAgreement);
+  // The email of the request being reviewed, filled into the add-member form.
+  const [reviewEmail, setReviewEmail] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [group, setGroup] = useState<Group | null>(null);
   const [busy, setBusy] = useState(false);
@@ -30,14 +42,17 @@ export function ClubGroupsAdmin({ initialGroups, initialReports }: { initialGrou
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [newAnnouncementsOnly, setNewAnnouncementsOnly] = useState(false);
+  const [newMinistry, setNewMinistry] = useState<Ministry>("PATHFINDER");
   useUnsavedChangesGuard(newName !== "" || newDescription !== "" || newAnnouncementsOnly);
 
   const reload = useCallback(async (groupId: string | null) => {
     const list = await fetch(api, { cache: "no-store" });
     if (list.ok) {
-      const body = await list.json() as { groups: Groups; reports: Reports };
+      const body = await list.json() as { groups: Groups; reports: Reports; requests: Requests; agreement: ChatAgreement };
       setGroups(body.groups);
       setReports(body.reports);
+      setRequests(body.requests);
+      setAgreement(body.agreement);
     }
     if (!groupId) return;
     const one = await fetch(`${api}/${encodeURIComponent(groupId)}`, { cache: "no-store" });
@@ -45,7 +60,8 @@ export function ClubGroupsAdmin({ initialGroups, initialReports }: { initialGrou
     else setError("That group could not be loaded.");
   }, []);
 
-  function manage(groupId: string) {
+  function manage(groupId: string, email = "") {
+    setReviewEmail(email);
     setSelected(groupId);
     setGroup(null);
     void reload(groupId);
@@ -68,7 +84,7 @@ export function ClubGroupsAdmin({ initialGroups, initialReports }: { initialGrou
     setBusy(true);
     setError("");
     setNotice("");
-    const response = await submitJson(api, { name: newName, description: newDescription, announcementsOnly: newAnnouncementsOnly });
+    const response = await submitJson(api, { name: newName, description: newDescription, ministry: newMinistry, announcementsOnly: newAnnouncementsOnly });
     setBusy(false);
     if (!response.ok || typeof response.body.id !== "string") { setError(message(response.body, "The group could not be created.")); return; }
     setNewName("");
@@ -82,6 +98,27 @@ export function ClubGroupsAdmin({ initialGroups, initialReports }: { initialGrou
     <>
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="inline-notice" role="status">{notice}</p>}
+
+      <section className="panel" aria-labelledby="club-group-requests">
+        <h2 id="club-group-requests">Requests to join</h2>
+        {requests.length === 0 ? <p>No requests are waiting.</p> : (
+          <ul className={styles.list}>
+            {requests.map((request) => (
+              <li key={request.id}>
+                <div className={styles.who}>
+                  <strong>{`${request.name} asks to join ${request.groupName}`}</strong>
+                  <span>{request.email}</span>
+                  <span>{formatInConferenceTime(request.requestedAt, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+                </div>
+                <div className={styles.actions}>
+                  <button className="secondary-button" type="button" disabled={busy} onClick={() => manage(request.groupId, request.email)}>Review<span className="sr-only">{`: ${request.name}`}</span></button>
+                  <button className="secondary-button" type="button" disabled={busy} onClick={() => void act(request.groupId, { action: "DECLINE_REQUEST", requestId: request.id }, "Request declined. They are told on their Groups page.")}>Decline<span className="sr-only">{`: ${request.name}`}</span></button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="panel" aria-labelledby="club-group-reports">
         <h2 id="club-group-reports">Reported messages</h2>
@@ -117,7 +154,7 @@ export function ClubGroupsAdmin({ initialGroups, initialReports }: { initialGrou
           <ul className={styles.list}>
             {groups.map((row) => (
               <li key={row.id}>
-                <span>{`${row.name} · ${row.members} ${row.members === 1 ? "member" : "members"}${row.closed ? " · Closed" : ""}`}</span>
+                <span>{`${row.name} · ${chatMinistryLabels[row.ministry]} · ${row.members} ${row.members === 1 ? "member" : "members"}${row.closed ? " · Closed" : ""}`}</span>
                 <button className="secondary-button" type="button" aria-pressed={selected === row.id} onClick={() => manage(row.id)}>Manage<span className="sr-only">{` ${row.name}`}</span></button>
               </li>
             ))}
@@ -126,32 +163,85 @@ export function ClubGroupsAdmin({ initialGroups, initialReports }: { initialGrou
         <form className={styles.fields} onSubmit={(event) => void create(event)}>
           <label>New group name<input type="text" value={newName} onChange={(event) => setNewName(event.target.value)} minLength={2} maxLength={80} /></label>
           <label>Description (optional)<input type="text" value={newDescription} onChange={(event) => setNewDescription(event.target.value)} maxLength={300} /></label>
+          <label>Ministry<MinistrySelect value={newMinistry} onChange={setNewMinistry} /></label>
           <label className={styles.check}><input type="checkbox" checked={newAnnouncementsOnly} onChange={(event) => setNewAnnouncementsOnly(event.target.checked)} />Announcements only</label>
           <button className="primary-button" type="submit" disabled={busy}>Create group</button>
         </form>
       </section>
 
-      {group && <ManageGroup key={group.id} group={group} busy={busy} act={act} />}
+      {group && <ManageGroup key={`${group.id} ${reviewEmail}`} group={group} busy={busy} act={act} initialEmail={reviewEmail} />}
+
+      <AgreementEditor key={`${agreement.version} ${agreement.appealText}`} agreement={agreement} onSaved={(saved) => { setAgreement(saved); setNotice("Agreement saved."); }} />
     </>
   );
 }
 
-function ManageGroup({ group, busy, act }: { group: Group; busy: boolean; act: (groupId: string, action: StaffChatAction, done: string) => Promise<boolean> }) {
+function MinistrySelect({ value, onChange }: { value: Ministry; onChange: (value: Ministry) => void }) {
+  return (
+    <select value={value} onChange={(event) => onChange(event.target.value as Ministry)}>
+      {chatMinistries.map((ministry) => <option key={ministry} value={ministry}>{chatMinistryLabels[ministry]}</option>)}
+    </select>
+  );
+}
+
+/** The usage agreement every member accepts, and who declined or removed people write to. */
+function AgreementEditor({ agreement, onSaved }: { agreement: ChatAgreement; onSaved: (saved: ChatAgreement) => void }) {
+  const [body, setBody] = useState(agreement.body);
+  const [appealText, setAppealText] = useState(agreement.appealText);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState("");
+  const { confirm, confirmDialog } = useConfirm();
+  useUnsavedChangesGuard(body !== agreement.body || appealText !== agreement.appealText);
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (body.trim() !== agreement.body && !(await confirm({ title: "Change the agreement", body: "Every member will have to accept the new wording before they can read or post again.", confirmLabel: "Save new wording" }))) return;
+    setSaving(true);
+    setFailed("");
+    const response = await submitJson(`${api}/agreement`, { version: agreement.version, body, appealText });
+    setSaving(false);
+    if (!response.ok) { setFailed(message(response.body, "The agreement could not be saved.")); return; }
+    onSaved(response.body as unknown as ChatAgreement);
+  }
+
+  return (
+    <section className="panel" aria-labelledby="club-group-agreement">
+      <h2 id="club-group-agreement">Usage agreement and appeals</h2>
+      <form className={styles.fields} onSubmit={(event) => void save(event)}>
+        <label>{`Agreement, version ${agreement.version}`}<textarea value={body} onChange={(event) => setBody(event.target.value)} rows={10} minLength={20} maxLength={AGREEMENT_MAX} /></label>
+        <label>Who declined or removed people write to<textarea value={appealText} onChange={(event) => setAppealText(event.target.value)} rows={3} minLength={10} maxLength={APPEAL_MAX} /></label>
+        {failed && <p className="form-error" role="alert">{failed}</p>}
+        <button className="secondary-button" type="submit" disabled={saving}>Save agreement</button>
+      </form>
+      {confirmDialog}
+    </section>
+  );
+}
+
+function ManageGroup({ group, busy, act, initialEmail }: { group: Group; busy: boolean; act: (groupId: string, action: StaffChatAction, done: string) => Promise<boolean>; initialEmail: string }) {
   const [name, setName] = useState(group.name);
   const [description, setDescription] = useState(group.description);
   const [announcementsOnly, setAnnouncementsOnly] = useState(group.announcementsOnly);
-  const [email, setEmail] = useState("");
+  const [ministry, setMinistry] = useState<Ministry>(group.ministry);
+  const [email, setEmail] = useState(initialEmail);
   const [admin, setAdmin] = useState(false);
   const [found, setFound] = useState<FoundRecords | null>(null);
   const [personId, setPersonId] = useState("");
   const [findError, setFindError] = useState("");
   const [finding, setFinding] = useState(false);
   const results = useRef<HTMLDivElement>(null);
-  const latestEmail = useRef("");
+  const latestEmail = useRef(initialEmail);
   // Move to what was found, so it is not missed below the button.
   useEffect(() => { results.current?.focus(); }, [found]);
   const { confirm, confirmDialog } = useConfirm();
-  useUnsavedChangesGuard(name !== group.name || description !== group.description || announcementsOnly !== group.announcementsOnly || email !== "");
+  // Opened from a request to join: bring the add-member form to the reviewer.
+  const addForm = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!initialEmail) return;
+    addForm.current?.scrollIntoView({ block: "center" });
+    addForm.current?.querySelector("input")?.focus({ preventScroll: true });
+  }, [initialEmail]);
+  useUnsavedChangesGuard(name !== group.name || description !== group.description || announcementsOnly !== group.announcementsOnly || ministry !== group.ministry || email !== initialEmail);
 
   async function findRecords() {
     setFinding(true);
@@ -193,9 +283,10 @@ function ManageGroup({ group, busy, act }: { group: Group; busy: boolean; act: (
   return (
     <section className="panel" aria-labelledby="club-group-manage">
       <h2 id="club-group-manage">{group.name}</h2>
-      <form className={styles.fields} onSubmit={(event) => { event.preventDefault(); void act(group.id, { action: "UPDATE", name, description, announcementsOnly }, "Group details updated."); }}>
+      <form className={styles.fields} onSubmit={(event) => { event.preventDefault(); void act(group.id, { action: "UPDATE", name, description, ministry, announcementsOnly }, "Group details updated."); }}>
         <label>Group name<input type="text" value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={80} /></label>
         <label>Description<input type="text" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={300} /></label>
+        <label>Ministry<MinistrySelect value={ministry} onChange={setMinistry} /></label>
         <label className={styles.check}><input type="checkbox" checked={announcementsOnly} onChange={(event) => setAnnouncementsOnly(event.target.checked)} />Announcements only</label>
         <button className="secondary-button" type="submit" disabled={busy}>Save group</button>
       </form>
@@ -220,7 +311,7 @@ function ManageGroup({ group, busy, act }: { group: Group; busy: boolean; act: (
         </ul>
       )}
       {!group.closed && (
-        <form className={styles.fields} noValidate onSubmit={(event) => { event.preventDefault(); void (found ? addMember() : findRecords()); }}>
+        <form ref={addForm} className={styles.fields} noValidate onSubmit={(event) => { event.preventDefault(); void (found ? addMember() : findRecords()); }}>
           <label>Add a member by account email<EmailInput label="Email" value={email} onValueChange={(value) => { latestEmail.current = value; setEmail(value); setFound(null); setPersonId(""); }} autoComplete="off" /></label>
           {findError && <p className="form-error" role="alert">{findError}</p>}
           <p className="sr-only" role="status">

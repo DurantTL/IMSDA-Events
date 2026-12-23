@@ -8,6 +8,10 @@ const mocks = vi.hoisted(() => ({
   checkMatches: vi.fn(),
   standing: vi.fn(),
   registrationMinor: vi.fn(),
+  staffUser: vi.fn(),
+  coordinator: vi.fn(),
+  clubsAdmin: vi.fn(),
+  youthAdmin: vi.fn(),
   youthLimited: vi.fn(),
   openBirthDate: vi.fn(),
   people: [] as Array<Record<string, unknown>>,
@@ -59,8 +63,11 @@ vi.mock("@/lib/prisma", () => ({
       },
     },
     backgroundCheckMatch: { findMany: mocks.checkMatches },
+    user: { findUnique: mocks.staffUser },
+    areaCoordinatorGrant: { findUnique: mocks.coordinator },
   }),
 }));
+vi.mock("@/modules/access/admin-roles", () => ({ isActiveClubsAdministrator: mocks.clubsAdmin, isActiveYouthAdministrator: mocks.youthAdmin }));
 vi.mock("@/modules/background-checks/repository", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/modules/background-checks/repository")>(),
   screeningStandingForPerson: mocks.standing,
@@ -75,10 +82,11 @@ vi.mock("@/modules/club-rosters/birth-dates", async (importOriginal) => ({
   openBirthDateOrLocked: mocks.openBirthDate,
 }));
 
-import { clubChatEligibility, listChatMemberRecords } from "@/modules/club-chat/eligibility";
+import { clubChatEligibility, clubChatRequestMinistries, listChatMemberRecords } from "@/modules/club-chat/eligibility";
 
 const NOW = new Date("2027-01-15T18:00:00Z");
-const CLUB = { id: "club-1", name: "Cedar Club", type: "CLUB", isActive: true, guestEventId: null };
+const CLUB = { id: "club-1", name: "Cedar Club", type: "CLUB", clubKind: "PATHFINDER", isActive: true, guestEventId: null };
+const GRANT = { organizationId: "club-1", organization: { clubKind: "PATHFINDER" } };
 
 const account = (extra: Record<string, unknown> = {}) => ({
   id: "a1", email: "dana@example.test", displayName: "Dana Reyes", firstName: "Dana", lastName: "Reyes",
@@ -104,7 +112,11 @@ beforeEach(() => {
   mocks.merges.length = 0;
   mocks.people.push(person("p1", "Dana", "Reyes", "dana@example.test"));
   mocks.account.mockResolvedValue(account());
-  mocks.grants.mockResolvedValue([{ organizationId: "club-1" }]);
+  mocks.grants.mockResolvedValue([GRANT]);
+  mocks.staffUser.mockResolvedValue(null);
+  mocks.coordinator.mockResolvedValue(null);
+  mocks.clubsAdmin.mockResolvedValue(false);
+  mocks.youthAdmin.mockResolvedValue(false);
   mocks.history.mockResolvedValue([]);
   mocks.checkMatches.mockResolvedValue([]);
   screening({ p1: "PASS" });
@@ -113,7 +125,7 @@ beforeEach(() => {
   mocks.openBirthDate.mockImplementation((value: string) => (value === "locked" ? { locked: true } : { locked: false, birthDate: value }));
 });
 
-const check = (personId = "p1", accountEmail = "dana@example.test") => clubChatEligibility("a1", { personId, accountEmail }, NOW);
+const check = (personId = "p1", accountEmail = "dana@example.test", ministry: "PATHFINDER" | "ADVENTURER" = "PATHFINDER") => clubChatEligibility("a1", { personId, accountEmail, ministry }, NOW);
 const reason = async (personId = "p1", accountEmail?: string) => {
   const result = await check(personId, accountEmail);
   return result.eligible ? "ELIGIBLE" : result.reason;
@@ -174,15 +186,80 @@ describe("club groups eligibility", () => {
     expect(await reason()).toBe("UNDER_18");
   });
 
-  it("needs a club role: a director grant or a current STAFF roster row on the chosen record", async () => {
+  it("needs a club role: a director grant or a current STAFF or ADULT roster row on the chosen record", async () => {
     mocks.grants.mockResolvedValue([]);
     expect(await reason()).toBe("NO_CLUB_ROLE");
     mocks.rows.push(row());
     expect(await reason()).toBe("ELIGIBLE");
-    for (const extra of [{ attendeeType: "ADULT" }, { status: "REMOVED" }, { clubYear: "2025-26" }, { organization: { ...CLUB, guestEventId: "e1" } }, { organization: { ...CLUB, isActive: false } }]) {
+    mocks.rows.splice(0, 1, row({ attendeeType: "ADULT" }));
+    expect(await reason()).toBe("ELIGIBLE");
+    for (const extra of [{ status: "REMOVED" }, { clubYear: "2025-26" }, { organization: { ...CLUB, guestEventId: "e1" } }, { organization: { ...CLUB, isActive: false } }]) {
       mocks.rows.splice(0, 1, row(extra));
       expect(await reason()).toBe("NO_CLUB_ROLE");
     }
+  });
+
+  describe("the group's ministry", () => {
+    const adventurer = () => check("p1", "dana@example.test", "ADVENTURER");
+
+    it("needs the director grant or roster place to be in a club of that ministry", async () => {
+      expect(await adventurer()).toEqual({ eligible: false, reason: "NO_CLUB_ROLE" });
+      mocks.grants.mockResolvedValue([{ ...GRANT, organization: { clubKind: "ADVENTURER" } }]);
+      expect(await adventurer()).toEqual({ eligible: true });
+      expect(await reason()).toBe("NO_CLUB_ROLE");
+      mocks.grants.mockResolvedValue([]);
+      mocks.rows.push(row({ organization: { ...CLUB, clubKind: "ADVENTURER" } }));
+      expect(await adventurer()).toEqual({ eligible: true });
+      expect(await reason()).toBe("NO_CLUB_ROLE");
+    });
+
+    it("counts an Area Coordinator of that ministry while the grant stands", async () => {
+      mocks.grants.mockResolvedValue([]);
+      const grant = { ministries: ["ADVENTURER"], revokedAt: null, expiresAt: null };
+      mocks.coordinator.mockResolvedValue(grant);
+      expect(await adventurer()).toEqual({ eligible: true });
+      expect(await reason()).toBe("NO_CLUB_ROLE");
+      for (const ended of [{ revokedAt: new Date("2027-01-01") }, { expiresAt: new Date("2027-01-01") }]) {
+        mocks.coordinator.mockResolvedValue({ ...grant, ...ended });
+        expect(await adventurer()).toEqual({ eligible: false, reason: "NO_CLUB_ROLE" });
+      }
+    });
+
+    it("counts conference club staff through their linked staff account, in either ministry", async () => {
+      mocks.grants.mockResolvedValue([]);
+      mocks.staffUser.mockResolvedValue({ id: "u1", globalRole: null, accountStatus: "ACTIVE" });
+      expect(await reason()).toBe("NO_CLUB_ROLE");
+      for (const holds of [mocks.clubsAdmin, mocks.youthAdmin]) {
+        holds.mockResolvedValue(true);
+        expect(await adventurer()).toEqual({ eligible: true });
+        holds.mockResolvedValue(false);
+      }
+      mocks.staffUser.mockResolvedValue({ id: "u1", globalRole: "SYSTEM_ADMIN", accountStatus: "ACTIVE" });
+      expect(await reason()).toBe("ELIGIBLE");
+      mocks.staffUser.mockResolvedValue({ id: "u1", globalRole: "SYSTEM_ADMIN", accountStatus: "DISABLED" });
+      expect(await reason()).toBe("NO_CLUB_ROLE");
+    });
+
+    it("does not let a coordinator or conference role skip age, screening or the record", async () => {
+      mocks.coordinator.mockResolvedValue({ ministries: ["PATHFINDER"], revokedAt: null, expiresAt: null });
+      mocks.registrationMinor.mockResolvedValue(true);
+      expect(await reason()).toBe("UNDER_18");
+      mocks.registrationMinor.mockResolvedValue(false);
+      screening({});
+      expect(await reason()).toBe("SCREENING");
+      expect(await reason("gone")).toBe("RECORD");
+    });
+
+    it("says which ministries an adult may ask about, without needing screening, and none for a minor", async () => {
+      screening({});
+      expect(await clubChatRequestMinistries("a1", NOW)).toEqual(["PATHFINDER"]);
+      mocks.grants.mockResolvedValue([]);
+      expect(await clubChatRequestMinistries("a1", NOW)).toEqual([]);
+      mocks.rows.push(row({ attendeeType: "ADULT", organization: { ...CLUB, clubKind: "ADVENTURER" } }));
+      expect(await clubChatRequestMinistries("a1", NOW)).toEqual(["ADVENTURER"]);
+      mocks.registrationMinor.mockResolvedValue(true);
+      expect(await clubChatRequestMinistries("a1", NOW)).toEqual([]);
+    });
   });
 
   it("asks only for unrevoked, in-date grants on active conference clubs", async () => {

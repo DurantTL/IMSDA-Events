@@ -14,11 +14,16 @@ Checked on the server on every read and write, never cached. All of these must h
 - **Adult.** Refused if anything the system holds shows under 18: a roster birth date or reported age, a parent
   signup birth date, a current or previous year youth roster row with no birth date, a screening list birth date, a
   registration age or birth date answer, or the youth roster match. A birth date that cannot be read counts as under 18.
-- **An active club role:** a director, deputy, registrar or reporter grant on an active conference club, or an active
-  `STAFF` roster row this club year. Visiting clubs, `ADULT` roster rows and Area Coordinators do not count by itself.
+- **A club role in the group's ministry** (each group is Pathfinder, the default, or Adventurer). Any one of: a
+  director, deputy, registrar or reporter grant on an active conference club of that ministry; an active `STAFF` or
+  `ADULT` roster row this club year in such a club; a current Area Coordinator grant for that ministry; or, for either
+  ministry, conference club staff (system administrator, Clubs Administrator or Youth Admin) whose active staff account
+  is linked to the attendee account. Visiting clubs do not count.
 - **Passing screening:** a current Sterling Volunteers record with no lapsed screening or child-protection training
   item. Pass or fail only; no dates or notes are shown. No record is a fail.
 - **Approval:** a Clubs Administrator or system administrator added the account to the group.
+- **The agreement:** the current version of the usage agreement is accepted before anything is read or posted. Leaving
+  and deleting your own message never wait on it.
 
 **The person record.** When adding a member, staff choose which person record the account holder is, and the account's
 email at that moment is stored with the membership. All of this is judged again on every request:
@@ -37,10 +42,22 @@ rows at the current address (compared ignoring "+tag" and Gmail dots) under any 
 address is also a parent's, roster rows giving it as the member's own, roster rows listing it as a parent's under a name the account has had, and everyone merged with any of these. Earlier
 email addresses are not recorded, so records held only under one are not read.
 
+## Asking to join, and appeals
+
+A signed-in adult with a club role (no youth account, nothing on file showing under 18) sees the name and description
+of open groups of their ministry, accepts the agreement and sends a request. Screening and the record are not judged
+yet, and nothing else is collected. Staff review the request in a queue: approving is the same record pick and checks
+as adding a member; declining closes it.
+
+Someone declined or removed is told so on their Groups page, with the appeal text. They cannot ask again for that
+group; staff can still add them.
+
 ## Who does what
 
 - **Conference staff** (Clubs Administrator or system administrator): create, edit, close and reopen groups, add and
-  remove members, choose group admins, handle reports and hide messages. There is no self-serve group creation.
+  remove members, decline requests, choose group admins, handle reports, hide messages, and edit the agreement and
+  appeal text. New agreement wording makes a new version that every member must accept again. There is no self-serve
+  group creation.
 - **Group admins:** pin messages, turn announcements only on or off, and post when it is on.
 - **Members:** send text, quote a reply, react, mute, leave, report, and delete their own messages.
 
@@ -55,12 +72,38 @@ Staff read a message only when a member has reported it.
 | Reactions | With the message; removed when the author deletes it. |
 | Reports | The reason and the reporter's note, with the message. |
 | Memberships | Kept after removal or leaving, for the record, with the id of the chosen person record and the account email at approval. |
+| Join requests | The group, the account, the status, and who decided and when. |
+| Agreement | Each saved version, and which account accepted which version and when. |
 | Audit log | Staff actions and leaving a group, by id. Never message text. |
 
-Deleting an attendee account removes its memberships, messages, reactions and reports. Backups hold messages as they
+Deleting an attendee account removes its memberships, requests, acceptances, messages, reactions and reports. Backups hold messages as they
 were when taken and age out on the normal backup schedule.
 
 **Not yet decided:** there is no automatic age limit on messages.
+
+## The group's written policy
+
+| Policy line | How the app meets it |
+| --- | --- |
+| Membership is for active members or leaders in the conference's Pathfinder clubs. | A current club role in the group's ministry, plus adult, record and name checks, on every request. |
+| Stay current on child protection training and background checks. | A current passing Sterling Volunteers record is required on every request. |
+| Communicate in a way that follows God's laws and civil law. | In the agreement each member accepts; members report messages and staff hide them or remove members. |
+| No contact with minors without their director, or with fewer than three in the thread. | Minors cannot be in a group. The line stays in the agreement for contact outside what the app controls. |
+| Membership is requested; the conference approves, and may deny or revoke at any time. | Request, approval queue, decline and remove. Access ends on the next request. |
+| Written appeals go to the conference coordinator or the Youth Director. | Declined and removed people see the appeal text, which staff can edit. The app does not take the appeal. |
+
+## Not built yet: members under 18
+
+Nobody under 18 can use club groups. If that changes, the rules to build first:
+
+- Ages 13 and up only.
+- A director is included, or there are at least three people, in any thread.
+- No one-to-one conversations.
+- Parents can read.
+- Youth are not required to hold screening.
+
+Open questions: how many adults each group needs; the parent permission wording and how it is given; quiet hours;
+whether a reported message is held from view until reviewed; who reviews reports.
 
 ## Not included
 

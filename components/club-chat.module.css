@@ -63,4 +63,7 @@
   .chat .pill, .chat .primary { transition: none; }
   .chat .pill:active:not(:disabled), .chat .primary:active:not(:disabled) { transform: none; }
 }
+.agree { display: flex; gap: 10px; align-items: center; min-height: 44px; font-size: var(--type-public-body); font-weight: 700; }
+.agree input { width: 20px; height: 20px; flex: none; }
+.chat h2 { margin: 0; font-weight: 800; font-size: var(--heading-section); line-height: 1.3; }
 .allGroups { display: inline-flex; align-items: center; min-height: 44px; }

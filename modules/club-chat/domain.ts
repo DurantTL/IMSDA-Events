@@ -13,6 +13,26 @@ export type ChatReaction = keyof typeof chatReactions;
 export const chatReactionKeys = Object.keys(chatReactions) as [ChatReaction, ...ChatReaction[]];
 export const chatReactionLabels: Record<ChatReaction, string> = { like: "Like", love: "Love", pray: "Praying", laugh: "Laugh", celebrate: "Celebrate" };
 
+export const chatMinistries = ["PATHFINDER", "ADVENTURER"] as const;
+export const chatMinistryLabels: Record<(typeof chatMinistries)[number], string> = { PATHFINDER: "Pathfinder", ADVENTURER: "Adventurer" };
+
+/** Version 1 of the usage agreement, used until staff save their own. */
+export const DEFAULT_AGREEMENT = [
+  "These groups are for adults who are active members or leaders in the conference's club ministries.",
+  "I will keep my child-protection training and background check up to date.",
+  "I will communicate in a way that follows God's laws and the laws of civil government.",
+  "I will not contact a minor through these groups without including their director, or without at least three people in the conversation.",
+  "Membership is requested and the conference approves it. The conference may decline a request or end my access at any time.",
+  "I may appeal a decision in writing.",
+].join("\n");
+
+export const DEFAULT_APPEAL_TEXT = "To appeal, write to the conference coordinator for your club ministry, the Conference Youth Director, or both.";
+
+export const AGREEMENT_MAX = 4_000;
+export const APPEAL_MAX = 500;
+
+const agreementVersion = z.number().int().min(1);
+
 export const chatReportReasons = ["CONDUCT", "HARASSMENT", "PRIVACY", "SPAM", "OTHER"] as const;
 export const chatReportReasonLabels: Record<(typeof chatReportReasons)[number], string> = {
   CONDUCT: "Conduct", HARASSMENT: "Harassment", PRIVACY: "Privacy", SPAM: "Spam", OTHER: "Something else",
@@ -36,12 +56,13 @@ export type MemberChatAction = z.infer<typeof memberChatActionSchema>;
 
 const groupName = z.string().trim().min(2, "Give the group a name.").max(80);
 const description = z.string().trim().max(300);
-export const createGroupSchema = z.object({ name: groupName, description: description.optional().default(""), announcementsOnly: z.boolean().optional().default(false) }).strict();
+export const createGroupSchema = z.object({ name: groupName, description: description.optional().default(""), ministry: z.enum(chatMinistries).optional().default("PATHFINDER"), announcementsOnly: z.boolean().optional().default(false) }).strict();
 
 const accountEmail = z.string().trim().toLowerCase().email("Enter the account's email address.").max(200);
 
 export const staffChatActionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("UPDATE"), name: groupName, description, announcementsOnly: z.boolean() }).strict(),
+  z.object({ action: z.literal("UPDATE"), name: groupName, description, ministry: z.enum(chatMinistries), announcementsOnly: z.boolean() }).strict(),
+  z.object({ action: z.literal("DECLINE_REQUEST"), requestId: id }).strict(),
   z.object({ action: z.literal("SET_CLOSED"), closed: z.boolean() }).strict(),
   z.object({ action: z.literal("FIND_RECORDS"), email: accountEmail }).strict(),
   z.object({ action: z.literal("ADD_MEMBER"), email: accountEmail, personId: id, role: z.enum(["MEMBER", "ADMIN"]) }).strict(),
@@ -52,6 +73,21 @@ export const staffChatActionSchema = z.discriminatedUnion("action", [
 ]);
 export type StaffChatAction = z.infer<typeof staffChatActionSchema>;
 
+/** What someone does on the Groups page before they are in a group. */
+export const joinChatActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("ACCEPT_AGREEMENT"), version: agreementVersion }).strict(),
+  z.object({ action: z.literal("REQUEST"), groupId: id, version: agreementVersion }).strict(),
+]);
+export type JoinChatAction = z.infer<typeof joinChatActionSchema>;
+
+/** `version` is the one the editor was showing, so two people cannot overwrite each other. */
+export const saveAgreementSchema = z.object({
+  version: agreementVersion,
+  body: z.string().trim().min(20, "Write the agreement first.").max(AGREEMENT_MAX),
+  appealText: z.string().trim().min(10, "Say who to write to.").max(APPEAL_MAX),
+}).strict();
+export type SaveAgreement = z.infer<typeof saveAgreementSchema>;
+
 /** Why an account may not use club groups. Screening is a pass or a fail and nothing more. */
 export type ChatIneligibility = "UNVERIFIED" | "YOUTH_ACCOUNT" | "UNDER_18" | "NO_CLUB_ROLE" | "SCREENING" | "RECORD" | "NAME" | "EMAIL";
 
@@ -59,7 +95,7 @@ export const ineligibilityText: Record<ChatIneligibility, string> = {
   UNVERIFIED: "The account is not active with a verified email address.",
   YOUTH_ACCOUNT: "Adults only: this is a youth account.",
   UNDER_18: "Adults only: a birth date or age on file shows under 18, or could not be read.",
-  NO_CLUB_ROLE: "Not an active club leader or staff member.",
+  NO_CLUB_ROLE: "Not an active club leader, staff member or coordinator in this group's ministry.",
   SCREENING: "Screening (including child-protection training) has not passed.",
   RECORD: "The chosen person record is not tied to this account. Find the records again.",
   NAME: "The name on the account does not match the person record. Correct one so they match.",

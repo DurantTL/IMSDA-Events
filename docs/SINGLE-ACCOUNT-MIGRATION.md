@@ -160,11 +160,15 @@ resolver helper in slice (b) should expose so no page reads the two columns sepa
 | ClubChatMessage | `authorAccountId` | AttendeeAccount | FK, Cascade, required | C |
 | ClubChatReaction | `accountId` | AttendeeAccount | FK, Cascade, required | C (drop duplicates before repointing) |
 | ClubChatReport | `reporterAccountId` | AttendeeAccount | FK, Cascade, required | C (one row per message and account: drop duplicates before repointing) |
+| ClubChatJoinRequest | `accountId` | AttendeeAccount | FK, Cascade, required | C (one row per group and account: drop duplicates before repointing) |
+| ClubChatAgreementAcceptance | `accountId` | AttendeeAccount | FK, Cascade, required | C (one row per account and version: drop duplicates before repointing) |
 | ClubChatGroup | `createdByUserId` | User | string, no FK, required | Un |
 | ClubChatMembership | `addedByUserId` | User | string, no FK, required | Un |
 | ClubChatMembership | `removedByUserId` | User | string, no FK, optional | Un |
 | ClubChatMessage | `hiddenByUserId` | User | string, no FK, optional | Un |
 | ClubChatReport | `resolvedByUserId` | User | string, no FK, optional | Un |
+| ClubChatJoinRequest | `decidedByUserId` | User | string, no FK, optional | Un |
+| ClubChatAgreement | `createdByUserId` | User | string, no FK, required | Un |
 | PlatformSettings | `clubChatSetByUserId` | User | string, no FK, optional | Un |
 | AuditLog | `actorUserId` | User | FK, SetNull, optional | U |
 | ImportRun | `startedByUserId` | User | FK, default(Restrict), required | U |

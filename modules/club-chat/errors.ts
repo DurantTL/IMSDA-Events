@@ -1,11 +1,11 @@
 export class ClubChatError extends Error {
-  constructor(public readonly code: "NOT_FOUND" | "FORBIDDEN" | "CLOSED" | "CONFLICT" | "NOT_ELIGIBLE", message: string) {
+  constructor(public readonly code: "NOT_FOUND" | "FORBIDDEN" | "CLOSED" | "CONFLICT" | "NOT_ELIGIBLE" | "AGREEMENT", message: string) {
     super(message);
     this.name = "ClubChatError";
   }
 
   get status() {
-    return this.code === "NOT_FOUND" ? 404 : this.code === "FORBIDDEN" ? 403 : 409;
+    return this.code === "NOT_FOUND" ? 404 : this.code === "FORBIDDEN" || this.code === "AGREEMENT" ? 403 : 409;
   }
 }
 
