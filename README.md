@@ -511,7 +511,7 @@ Signed attendee QR passes, camera/manual staff resolution, the recoverable offli
 
 ## License and credit
 
-Copyright © 2026 Iowa-Missouri Conference of Seventh-day Adventists. All rights reserved. This is **not open source**: running, copying or changing it needs written permission, and permitted copies must credit the conference. Read [LICENSE](LICENSE) for the terms and how to ask.
+Copyright © 2026 Iowa-Missouri Conference of Seventh-day Adventists. All rights reserved. This is **not open source**: running, copying or changing it needs written permission, and permitted copies must show the credit line in the license. Caleb Durant and Jonathan Swena manage IMAdventist and handle all support at [support@imsda.org](mailto:support@imsda.org). Read [LICENSE](LICENSE) for the terms and how to ask.
 
 ---
 
