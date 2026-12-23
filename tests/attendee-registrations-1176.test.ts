@@ -38,6 +38,7 @@ vi.mock("@/modules/cancellation-requests/repository", () => ({
   getRegistrantRequestViewById: async (id: string) => mocks.cancellations[id] ?? null,
 }));
 vi.mock("@/lib/logger", () => ({ logError: vi.fn() }));
+vi.mock("@/modules/merchandise/card-payments", () => ({ merchandiseCardAvailable: async () => false }));
 vi.mock("@/components/public-square-payment", () => ({ PublicSquarePayment: () => createElement("div", null, "SQUARE") }));
 vi.mock("@/components/attendee-registration-contact-form", () => ({ AttendeeRegistrationContactForm: () => createElement("form") }));
 vi.mock("@/components/attendee-registration-answers-form", async (importActual) => ({

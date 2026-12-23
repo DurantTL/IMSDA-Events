@@ -1,0 +1,11 @@
+.panel { display: grid; gap: 12px; }
+.panel h2, .panel h3, .panel h4, .panel h5 { margin: 0; }
+.panel h5 { font-size: var(--type-public-body); font-weight: 700; }
+.panel h2 { font-size: var(--type-public-body); }
+.orders { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.order { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-card); }
+.order ul { margin: 0; padding: 0; list-style: none; }
+.order p { margin: 0; font-size: var(--type-public-label); }
+.button { min-height: 44px; justify-self: start; }
+.total { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin: 0; font-size: var(--type-public-label); font-weight: 700; }
+.note { margin: 0; color: var(--muted); font-size: var(--type-public-label); }

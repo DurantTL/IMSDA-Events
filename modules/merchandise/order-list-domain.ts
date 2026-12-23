@@ -1,3 +1,4 @@
+import { merchandiseReviewWords, type MerchandiseReviewReason } from "@/modules/merchandise/card-payment-domain";
 import { merchandiseOrderStatusWords, type MerchandiseOrderStatusValue } from "@/modules/merchandise/domain";
 import { merchandisePaymentMethodLine, type MerchandiseHistoryActionValue } from "@/modules/merchandise/order-actions-domain";
 
@@ -16,6 +17,8 @@ export type StaffMerchandiseOrder = {
   /** "Cash", "Check #123", "Card (Square), ref …" or "Comped — no charge"; null while unpaid. */
   paymentLine: string | null;
   paidAt: string | null;
+  /** Set when a card payment (#147) needs a person to look at it in Square. */
+  reviewNote: string | null;
   lines: Array<{ id: string; productId: string | null; productName: string; variantId: string | null; variantLabel: string; quantity: number; unitPriceCents: number; taxTreatment: string; feePolicy: string; lineTotalCents: number }>;
   /** Staff actions, oldest first: who, when, what and the reason they gave. */
   history: Array<{ id: string; action: MerchandiseHistoryActionValue | null; fromStatus: MerchandiseOrderStatusValue; toStatus: MerchandiseOrderStatusValue; actorName: string; createdAt: string; reason: string | null }>;
@@ -60,6 +63,7 @@ export function staffOrderFromRecord(order: {
   paymentMethod?: string | null;
   paymentReference?: string | null;
   paidAt?: Date | null;
+  cardPayments?: Array<{ needsReviewReason: string | null }>;
   lines: Array<{ id?: string; productId?: string | null; variantId?: string | null; productNameSnapshot: string; variantLabelSnapshot: string; quantity: number; lineTotalCents: number; unitPriceCentsSnapshot?: number; taxTreatmentSnapshot?: string; feePolicySnapshot?: string }>;
   statusChanges?: Array<{ id: string; action: MerchandiseHistoryActionValue | null; fromStatus: MerchandiseOrderStatusValue; toStatus: MerchandiseOrderStatusValue; reason: string | null; createdAt: Date; actor: { displayName: string } | null }>;
 }): StaffMerchandiseOrder {
@@ -78,6 +82,7 @@ export function staffOrderFromRecord(order: {
     receiptNumber: order.receiptNumber ?? null,
     paymentLine: merchandisePaymentMethodLine({ status: order.status, method: order.paymentMethod ?? null, reference: order.paymentReference ?? null }),
     paidAt: order.paidAt?.toISOString() ?? null,
+    reviewNote: (order.cardPayments ?? []).flatMap((payment) => (payment.needsReviewReason ? [merchandiseReviewWords[payment.needsReviewReason as MerchandiseReviewReason] ?? "Check this payment in Square"] : [])).join("; ") || null,
     history: (order.statusChanges ?? []).map((change) => ({ id: change.id, action: change.action, fromStatus: change.fromStatus, toStatus: change.toStatus, actorName: change.actor?.displayName ?? "Staff", createdAt: change.createdAt.toISOString(), reason: change.reason })),
     lines: order.lines.map((line) => ({ id: line.id ?? "", productId: line.productId ?? null, variantId: line.variantId ?? null, unitPriceCents: line.unitPriceCentsSnapshot ?? 0, taxTreatment: line.taxTreatmentSnapshot ?? "", feePolicy: line.feePolicySnapshot ?? "", productName: line.productNameSnapshot, variantLabel: line.variantLabelSnapshot, quantity: line.quantity, lineTotalCents: line.lineTotalCents })),
   };

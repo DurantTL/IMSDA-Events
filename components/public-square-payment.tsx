@@ -1,7 +1,6 @@
 "use client";
 
 import { formatCents } from "@/modules/payments/format-cents";
-import Script from "next/script";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
@@ -12,6 +11,7 @@ import {
 } from "react";
 import { SubmitRetryNotice } from "@/components/submit-retry-notice";
 import { useBranding } from "@/components/branding-provider";
+import { SquareScript, SQUARE_LOAD_TIMEOUT_MS } from "@/components/square-script";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
 import { CreditCard, ExternalLink, LoaderCircle, ShieldCheck, TriangleAlert } from "lucide-react";
 import {
@@ -26,7 +26,6 @@ import {
 } from "@/modules/payments/hosted-return-presentation";
 import { squareTestModeNotice } from "@/modules/payments/square-sandbox-notice";
 
-const SQUARE_LOAD_TIMEOUT_MS = 20_000;
 
 /** A card form that never finishes attaching (a blocker holding a frame open) is a failure, not a wait. */
 function withTimeout<T>(promise: Promise<T>, milliseconds: number): Promise<T> {
@@ -941,13 +940,12 @@ export function PublicSquarePayment({
       {returnElement}
       {paymentChoicePanel}
       <div className="public-square-checkout">
-      <Script
+      <SquareScript
         key={loadAttempt}
         id={`square-web-payments-${checkout.square.environment}-${loadAttempt}`}
         // A fragment makes a retry a new script to the loader (it remembers addresses it has tried); the request is the same.
         src={loadAttempt > 0 ? `${checkout.square.scriptUrl}#retry-${loadAttempt}` : checkout.square.scriptUrl}
         nonce={nonce}
-        strategy="afterInteractive"
         onReady={() => {
           // A load that finishes after the give-up timer still counts.
           setSdkFailed(false);

@@ -65,6 +65,7 @@ export function MerchandiseOrdersPanel({ eventId, permissions, slice, totals, si
                     <td {...cardCell("Total")}><Money cents={order.totalCents} /></td>
                     <td {...cardCell("Status")}>{order.statusWord}{order.status === "COMPED" && <small className={styles.note}> · No charge</small>}{!order.registrationActive && <small className={styles.note}> · Registration cancelled</small>}
                       {(order.receiptNumber || order.paymentLine) && <span className={styles.facts}>{order.receiptNumber && <span>Receipt {order.receiptNumber}</span>}{order.paymentLine && <span>{order.paymentLine}</span>}</span>}
+                      {order.reviewNote && <span className={styles.facts}><strong>Check in Square: {order.reviewNote}</strong></span>}
                       {order.history.length > 0 && (
                         <details className={styles.history}>
                           <summary>History ({order.history.length})</summary>

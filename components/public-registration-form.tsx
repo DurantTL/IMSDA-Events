@@ -67,6 +67,7 @@ import { PublicLodgingStep } from "@/components/public-lodging-step";
 import {
   merchandiseLines,
   merchandiseNotChargedNotice,
+  merchandiseOnlinePaymentNotice,
   merchandiseSubtotalCents,
   PublicMerchandiseStep,
   type MerchandiseSelection,
@@ -747,11 +748,13 @@ export function PublicRegistrationForm({
   // Prices the server said have changed since this page loaded, by size (#146): shown and sent from then on.
   const [merchandisePriceUpdates, setMerchandisePriceUpdates] = useState<Record<string, number>>({});
   const merchandiseOffer = useMemo<PublicMerchandiseOffer | null>(() => (merchandise ? {
+    ...merchandise,
     products: merchandise.products.map((product) => ({
       ...product,
       variants: product.variants.map((variant) => (merchandisePriceUpdates[variant.id] === undefined ? variant : { ...variant, priceCents: merchandisePriceUpdates[variant.id]! })),
     })),
   } : null), [merchandise, merchandisePriceUpdates]);
+  const merchandiseNotice = merchandise?.onlinePayment ? merchandiseOnlinePaymentNotice : merchandiseNotChargedNotice;
   const merchandiseChosen = useMemo(
     () => (merchandiseActive && !joiningWaitlist ? merchandiseLines(merchandiseOffer, merchandiseSelection) : []),
     [joiningWaitlist, merchandiseOffer, merchandiseActive, merchandiseSelection],
@@ -3302,7 +3305,7 @@ export function PublicRegistrationForm({
                 <li key={line.variantId}>{line.quantity} × {line.productName} {line.variantLabel}: <span translate="no">{formatCents(line.lineTotalCents)}</span></li>
               ))}
             </ul>
-            <p>Merchandise subtotal <strong translate="no">{formatCents(merchandiseSubtotalCents(merchandiseOffer, merchandiseSelection))}</strong>. {merchandiseNotChargedNotice}</p>
+            <p>Merchandise subtotal <strong translate="no">{formatCents(merchandiseSubtotalCents(merchandiseOffer, merchandiseSelection))}</strong>. {merchandiseNotice}</p>
           </section>
         )}
 
@@ -3870,7 +3873,7 @@ export function PublicRegistrationForm({
                   <div key={`${line.productName}_${line.variantLabel}_${index}`}><span>{line.quantity} × {line.productName} {line.variantLabel}</span><strong translate="no">{formatCents(line.lineTotalCents)}</strong></div>
                 ))}
                 <div className="is-total"><span>Merchandise subtotal</span><strong translate="no">{formatCents(confirmation.merchandise.totalCents)}</strong></div>
-                <p>{merchandiseNotChargedNotice}</p>
+                <p>{merchandiseNotice}</p>
               </section>
             )}
             {/* The optional event photo question (#314): nothing shows unless the event has Event photos on. */}

@@ -1,3 +1,4 @@
+import { honorNameKey, isClassListEntry } from "@/modules/honors/class-list-entries";
 import { type HonorCategory, normalizeHonorCode, resolveHonorCategory } from "@/modules/honors/domain";
 import { parseCsvMatrix } from "@/modules/imports/csv-parser";
 import { toCsv } from "@/modules/reporting/csv";
@@ -145,6 +146,9 @@ type ExistingHonor = {
 export function planHonorImport(rows: readonly HonorCsvRow[], existing: readonly ExistingHonor[]) {
   const byCode = new Map(existing.map((honor) => [honor.code, honor]));
   const seen = new Set<string>();
+  // A new code for a name the catalog already has would list the same honor twice.
+  // A class-list entry doesn't hold a name: the real honor must be able to come in so the entry can be combined into it.
+  const names = new Map(existing.filter((honor) => !isClassListEntry(honor)).map((honor) => [honorNameKey(honor.name), honor.code]));
   return rows.map((row): HonorImportStep => {
     const name = row.code ? `${row.name} (${row.code})` : row.name;
     const skip = (message: string, honorId: string | null = null): HonorImportStep => ({ line: row.line, name, action: "SKIP", honorId, message, row });
@@ -152,7 +156,13 @@ export function planHonorImport(rows: readonly HonorCsvRow[], existing: readonly
     if (seen.has(row.code)) return skip("This code is already earlier in the file.");
     seen.add(row.code);
     const honor = byCode.get(row.code);
-    if (!honor) return { line: row.line, name, action: "ADD", honorId: null, message: "Will be added.", row };
+    if (!honor) {
+      if (isClassListEntry({ code: row.code, description: row.description ?? "" })) return skip("This looks like a class, not an honor. Add classes on the event's Classes page.");
+      const sameName = names.get(honorNameKey(row.name));
+      if (sameName) return skip(`An honor with this name is already in the catalog as ${sameName}. Use that code to update it.`);
+      names.set(honorNameKey(row.name), row.code);
+      return { line: row.line, name, action: "ADD", honorId: null, message: "Will be added.", row };
+    }
     const changed = honor.name !== row.name
       || (row.description !== undefined && row.description !== honor.description)
       || (row.isActive !== undefined && row.isActive !== honor.isActive)

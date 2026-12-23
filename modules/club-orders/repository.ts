@@ -165,7 +165,13 @@ export async function syncOrderNeeds(organizationId: string, sourceType: "HONOR"
       select: { personId: true },
     });
     const stillActive = new Set(active.map((member) => member.personId));
-    const current = candidates.filter((candidate) => stillActive.has(candidate.personId));
+    let current = candidates.filter((candidate) => stillActive.has(candidate.personId));
+    // The candidates were worked out before the lock: an honor combined away in the meantime must not get a need.
+    if (sourceType === "HONOR" && current.length > 0) {
+      const honorIds = current.map((candidate) => honorIdFromNeedSourceId(candidate.sourceId)).filter((id) => id !== null);
+      const kept = new Set((await tx.honor.findMany({ where: { id: { in: honorIds } }, select: { id: true } })).map((honor) => honor.id));
+      current = current.filter((candidate) => kept.has(honorIdFromNeedSourceId(candidate.sourceId) ?? ""));
+    }
     if (current.length === 0) return { count: 0 };
     return tx.clubOrderNeed.createMany({
     data: current.map((candidate) => ({
