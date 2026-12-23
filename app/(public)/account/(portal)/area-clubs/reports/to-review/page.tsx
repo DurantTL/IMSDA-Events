@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ReviewQueueEmpty, ReviewQueueTable } from "@/components/area-review-queue";
+import { AdventurerReviewQueue, ReviewQueueEmpty, ReviewQueueTable } from "@/components/area-review-queue";
 import { CoordinatorDestinationHeading } from "@/components/coordinator-destinations";
 import { CoordinatorUnavailable } from "@/components/coordinator-overview";
 import { logError } from "@/lib/logger";
 import { serverSort } from "@/lib/list-sort";
 import { paginate } from "@/lib/pagination";
+import { listAdventurerReportsToReview } from "@/modules/adventurer-reports/area-review";
 import { listRecordsToReview } from "@/modules/club-reports/area-review-queue";
 import {
   REVIEW_QUEUE_DEFAULT_SORT,
@@ -36,6 +37,12 @@ export default async function AreaRecordsToReviewPage({ searchParams }: { search
     logError("Coordinator records to review read failed", error);
     return null;
   });
+  const adventurer = await listAdventurerReportsToReview(kinds).catch((error: unknown) => {
+    logError("Coordinator Adventurer reports to review read failed", error);
+    return "unavailable" as const;
+  });
+  // An Adventurer-only coordinator has no use for the empty Monthly Records message.
+  const hideRecords = adventurer !== null && result !== null && result.rows.length === 0 && !kinds.includes("PATHFINDER");
   const sorting = serverSort(REVIEW_QUEUE_PATH, params, REVIEW_QUEUE_SORT_COLUMNS, REVIEW_QUEUE_DEFAULT_SORT);
   const rows = result ? sortReviewQueueRows(result.rows, sorting.order.key, sorting.order.dir) : [];
   const requested = Number(params.page);
@@ -53,7 +60,7 @@ export default async function AreaRecordsToReviewPage({ searchParams }: { search
       <CoordinatorDestinationHeading clubYear={result?.clubYear} title="Records to review" />
       {result === null ? (
         <CoordinatorUnavailable what="Records to review" />
-      ) : result.rows.length === 0 ? (
+      ) : hideRecords ? null : result.rows.length === 0 ? (
         <ReviewQueueEmpty switchOn={result.switchOn} />
       ) : (
         <>
@@ -61,6 +68,11 @@ export default async function AreaRecordsToReviewPage({ searchParams }: { search
           <ReviewQueueTable pageHref={pageHref} readOnly={viewer.kind === "ACTING"} slice={slice} sorting={sorting} />
         </>
       )}
+      {adventurer === "unavailable" ? (
+        <CoordinatorUnavailable what="Adventurer reports to review" />
+      ) : adventurer !== null ? (
+        <AdventurerReviewQueue readOnly={viewer.kind === "ACTING"} rows={adventurer} />
+      ) : null}
     </section>
   );
 }

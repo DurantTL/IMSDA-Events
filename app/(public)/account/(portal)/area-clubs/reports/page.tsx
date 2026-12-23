@@ -3,6 +3,7 @@ import { serverSort } from "@/lib/list-sort";
 import { COORDINATOR_MONTH_SORT_COLUMNS } from "@/modules/club-reports/area-table-sort";
 import { notFound } from "next/navigation";
 import { ReviewQueueCountLink } from "@/components/area-review-queue";
+import { listAdventurerReportsToReview } from "@/modules/adventurer-reports/area-review";
 import { listRecordsToReview } from "@/modules/club-reports/area-review-queue";
 import { AreaClubSearchForm } from "@/components/area-club-search-form";
 import { CoordinatorFullYearDetails, CoordinatorMonthView } from "@/components/coordinator-monthly-records";
@@ -55,6 +56,10 @@ export default async function AreaMonthlyReportsPage({ searchParams }: { searchP
       logError("Coordinator records to review count failed", error);
       return 0;
     });
+  const adventurerCount = await listAdventurerReportsToReview(kinds).then((rows) => rows?.length ?? 0).catch((error: unknown) => {
+    logError("Coordinator Adventurer reports to review count failed", error);
+    return 0;
+  });
   const clubs = allClubs ? filterClubsByName(allClubs, query) : [];
   return (
     <section className="public-manage-card page-stack coordinator-destination">
@@ -64,7 +69,7 @@ export default async function AreaMonthlyReportsPage({ searchParams }: { searchP
       ) : (
         <>
           <CoordinatorMonthlyRecordsHelp />
-          <ReviewQueueCountLink count={toReviewCount} />
+          <ReviewQueueCountLink adventurerCount={adventurerCount} count={toReviewCount} />
           <CoordinatorExportLink clubYear={clubYear} kind="summary" />
           <AreaClubSearchForm basePath="/account/area-clubs/reports" clubYear={clubYear} label="Search clubs by name" month={month} query={query} shown={clubs.length} total={allClubs.length} />
           {/* The month view, band and chart describe the clubs after the search, the same clubs the grid below lists. */}

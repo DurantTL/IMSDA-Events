@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { CoordinatorOverviewBody, CoordinatorOverviewHeading, type CoordinatorOverviewData } from "@/components/coordinator-overview";
 import { AreaAnalyticsLink } from "@/components/area-analytics";
 import { ReviewQueueCountLink } from "@/components/area-review-queue";
+import { listAdventurerReportsToReview } from "@/modules/adventurer-reports/area-review";
 import { listRecordsToReview } from "@/modules/club-reports/area-review-queue";
 import { CoordinatorFindClub } from "@/components/coordinator-find-club";
 import { ClubNewYearStatus } from "@/components/club-new-year-status";
@@ -37,7 +38,7 @@ export default async function AreaOverviewPage({ searchParams }: { searchParams:
   const clubYear = resolveAreaClubYear(params.year);
   const query = parseClubQuery(params.q);
   const now = new Date();
-  const [clubs, deadlines, newYearStatus, ownClubIds, toReviewCount] = await Promise.all([
+  const [clubs, deadlines, newYearStatus, ownClubIds, toReviewCount, adventurerCount] = await Promise.all([
     getAreaClubsSummary(clubYear, now, { kinds }).catch((error: unknown) => {
       // Logged without club or person data; the page shows "unavailable" instead of any count.
       logError("Coordinator overview summary read failed", error, { clubYear });
@@ -54,6 +55,10 @@ export default async function AreaOverviewPage({ searchParams }: { searchParams:
       logError("Coordinator records to review count failed", error);
       return 0;
     }),
+    listAdventurerReportsToReview(kinds).then((rows) => rows?.length ?? 0).catch((error: unknown) => {
+      logError("Coordinator Adventurer reports to review count failed", error);
+      return 0;
+    }),
   ]);
   const data: CoordinatorOverviewData = clubs
     ? { status: "ready", clubs, overview: buildCoordinatorOverview(clubs, clubYear, now) }
@@ -63,7 +68,7 @@ export default async function AreaOverviewPage({ searchParams }: { searchParams:
       <UpcomingDeadlines deadlines={deadlines} />
       <section className="public-manage-card page-stack area-overview-page coordinator-overview">
         <CoordinatorOverviewHeading clubYear={clubYear} />
-        <ReviewQueueCountLink count={toReviewCount} />
+        <ReviewQueueCountLink adventurerCount={adventurerCount} count={toReviewCount} />
         <AreaAnalyticsLink />
         {clubs && <CoordinatorFindClub clubYear={clubYear} />}
         <CoordinatorOverviewBody data={data} now={now} ownClubIds={ownClubIds} query={query} sorting={serverSort("/account/area-clubs/overview", params, COORDINATOR_GLANCE_SORT_COLUMNS, { key: null, dir: "asc" })} />

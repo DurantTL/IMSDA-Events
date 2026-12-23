@@ -169,6 +169,11 @@ export async function saveAdventurerReport(
         answers: answers as Prisma.InputJsonValue,
         definition: definition as unknown as Prisma.InputJsonValue,
         totalPoints,
+        // Any save clears the Area Coordinator's decision: it was made on the earlier content.
+        reviewOutcome: null,
+        reviewNote: null,
+        reviewedAt: null,
+        reviewedByAccountId: null,
         firstSubmittedAt: submitting ? (existing?.firstSubmittedAt ?? now) : null,
         submittedAt: submitting ? (existing?.submittedAt ?? now) : null,
         ...("accountId" in actor
@@ -212,7 +217,7 @@ export async function saveAdventurerReportSetting(input: AdventurerSettingInput,
   const invalid = (message: string) => new AdventurerReportError("ADVENTURER_REPORT_SETTING_INVALID", message);
   return getPrisma().$transaction(async (tx) => {
     const current = await getAdventurerReportSetting(tx);
-    const { enabled, startMonth, dueDay } = input;
+    const { enabled, startMonth, dueDay, areaReview } = input;
     if (enabled && !startMonth) throw invalid("Choose the first month before turning the report on.");
     // Once a report exists the first month stays, so the switch can always be turned back on.
     if (!startMonth && current.startMonth && (await tx.adventurerMonthlyReport.findFirst({ select: { reportMonth: true } }))) {
@@ -225,7 +230,7 @@ export async function saveAdventurerReportSetting(input: AdventurerSettingInput,
         throw invalid(`A report already exists for ${reportMonthLabel(earliest.reportMonth)}, so the first month can't be later than that.`);
       }
     }
-    const data = { enabled, startMonth, dueDay, updatedByUserId: actorUserId };
+    const data = { enabled, startMonth, dueDay, areaReview, updatedByUserId: actorUserId };
     await tx.adventurerMonthlyReportSetting.upsert({ where: { id: ADVENTURER_SETTING_ID }, update: data, create: { id: ADVENTURER_SETTING_ID, ...data } });
     await writeAuditLog({
       actorUserId,
@@ -233,8 +238,8 @@ export async function saveAdventurerReportSetting(input: AdventurerSettingInput,
       entityType: "AdventurerMonthlyReportSetting",
       entityId: ADVENTURER_SETTING_ID,
       summary: `Saved the Adventurer monthly report settings (${enabled ? "on" : "off"}).`,
-      metadata: { enabled, startMonth, dueDay },
+      metadata: { enabled, startMonth, dueDay, areaReview },
     }, tx);
-    return { enabled, startMonth, dueDay };
+    return { enabled, startMonth, dueDay, areaReview };
   });
 }

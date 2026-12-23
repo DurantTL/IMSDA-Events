@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
-  setting: null as { enabled: boolean; startMonth: string | null; dueDay: number | null } | null,
+  setting: null as { enabled: boolean; startMonth: string | null; dueDay: number | null; areaReview: boolean } | null,
   clubKind: "ADVENTURER",
   pathfinder: null as { id: string } | null,
   adventurer: null as null | { id: string; status: string; firstSubmittedAt: Date | null; submittedAt: Date | null; updatedAt: Date },
@@ -55,7 +55,7 @@ import { saveClubReport } from "@/modules/club-reports/repository";
 import { RosterAccessError } from "@/modules/club-rosters/access";
 
 const now = new Date("2026-12-23T18:00:00Z");
-const on = { enabled: true, startMonth: "2026-11", dueDay: null };
+const on = { enabled: true, startMonth: "2026-11", dueDay: null, areaReview: false };
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -164,24 +164,24 @@ describe("saving an Adventurer report", () => {
 describe("conference settings", () => {
   it("needs a first month to turn on, and refuses a past one", async () => {
     db.setting = null;
-    await expect(saveAdventurerReportSetting({ enabled: true, startMonth: null, dueDay: null }, "user-1")).rejects.toThrow("first month");
-    await expect(saveAdventurerReportSetting({ enabled: true, startMonth: "2026-11", dueDay: null }, "user-1")).rejects.toThrow("this month or later");
+    await expect(saveAdventurerReportSetting({ enabled: true, startMonth: null, dueDay: null, areaReview: false }, "user-1")).rejects.toThrow("first month");
+    await expect(saveAdventurerReportSetting({ enabled: true, startMonth: "2026-11", dueDay: null, areaReview: false }, "user-1")).rejects.toThrow("this month or later");
     expect(db.upsert).not.toHaveBeenCalled();
   });
 
   it("won't clear the first month once a report exists", async () => {
     db.earliest = { reportMonth: "2026-11" };
-    await expect(saveAdventurerReportSetting({ enabled: false, startMonth: null, dueDay: null }, "user-1")).rejects.toThrow("can't be cleared");
+    await expect(saveAdventurerReportSetting({ enabled: false, startMonth: null, dueDay: null, areaReview: false }, "user-1")).rejects.toThrow("can't be cleared");
     db.earliest = null;
-    await saveAdventurerReportSetting({ enabled: false, startMonth: null, dueDay: null }, "user-1");
+    await saveAdventurerReportSetting({ enabled: false, startMonth: null, dueDay: null, areaReview: false }, "user-1");
     expect(db.upsert).toHaveBeenCalledTimes(1);
   });
 
   it("keeps an unchanged past first month, and won't move it past a filed report", async () => {
-    await saveAdventurerReportSetting({ enabled: false, startMonth: "2026-11", dueDay: 10 }, "user-1");
+    await saveAdventurerReportSetting({ enabled: false, startMonth: "2026-11", dueDay: 10, areaReview: false }, "user-1");
     expect(db.upsert).toHaveBeenCalledTimes(1);
     db.earliest = { reportMonth: "2026-11" };
-    await expect(saveAdventurerReportSetting({ enabled: true, startMonth: "2027-01", dueDay: null }, "user-1")).rejects.toThrow("already exists");
+    await expect(saveAdventurerReportSetting({ enabled: true, startMonth: "2027-01", dueDay: null, areaReview: false }, "user-1")).rejects.toThrow("already exists");
   });
 });
 

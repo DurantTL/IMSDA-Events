@@ -16,7 +16,7 @@ export const ADVENTURER_SETTING_ID = "single";
 export async function getAdventurerReportSetting(client: Client = getPrisma()): Promise<AdventurerReportSetting> {
   const row = await client.adventurerMonthlyReportSetting.findUnique({
     where: { id: ADVENTURER_SETTING_ID },
-    select: { enabled: true, startMonth: true, dueDay: true },
+    select: { enabled: true, startMonth: true, dueDay: true, areaReview: true },
   });
   return row ?? ADVENTURER_REPORTS_OFF;
 }

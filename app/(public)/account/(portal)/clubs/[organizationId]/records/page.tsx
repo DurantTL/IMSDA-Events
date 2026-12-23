@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { AdventurerReportForm } from "@/components/adventurer-report-form";
+import { getAdventurerReview, returnedAdventurerMonths } from "@/modules/adventurer-reports/area-review";
 import { getAdventurerReportSetting } from "@/modules/adventurer-reports/coverage";
 import { adventurerReportDefinition } from "@/modules/adventurer-reports/definition";
-import { ADVENTURER_REPORTS_OFF, adventurerStatusText, reportKindFor } from "@/modules/adventurer-reports/domain";
+import { ADVENTURER_REPORTS_OFF, adventurerReviewOn, adventurerStatusText, reportKindFor } from "@/modules/adventurer-reports/domain";
 import { listAdventurerReportsForClubYear } from "@/modules/adventurer-reports/repository";
 import { ClubEventPointsList } from "@/components/club-event-points";
 import { ClubSetupHelp } from "@/components/role-setup-help";
@@ -105,6 +106,9 @@ export default async function ClubRecordsPage({
   }) === "ADVENTURER";
   const adventurerMonth = usesAdventurerReport(month);
   const adventurerReport = adventurerByMonth.get(month);
+  const adventurerReviewing = adventurerReviewOn(adventurerSetting);
+  const adventurerReturned = adventurerReviewing ? await returnedAdventurerMonths(organizationId, clubYear) : new Set<string>();
+  const adventurerReview = adventurerReviewing && adventurerMonth ? await getAdventurerReview(organizationId, month) : null;
   const submittedCount = submittedReports.length + adventurerReports.filter((entry) => entry.status === "SUBMITTED").length;
   // The export only serves the previous, current and next club year.
   const exportable = clubYearChoices(now).includes(clubYear);
@@ -169,7 +173,7 @@ export default async function ClubRecordsPage({
                   {own?.status === "SUBMITTED" ? <CheckCircle2 size={17} aria-hidden="true" /> : <CircleAlert size={17} aria-hidden="true" />}
                   <span>
                     <strong>{reportMonthLabel(candidate)}</strong>
-                    <small>{adventurerStatusText(candidate, own, adventurerSetting.dueDay, now)}</small>
+                    <small>{adventurerStatusText(candidate, own, adventurerSetting.dueDay, now)}{adventurerReturned.has(candidate) ? " · returned" : ""}</small>
                   </span>
                   {candidate === month
                     ? <span aria-current="page" className="count-badge">Viewing</span>
@@ -235,6 +239,12 @@ export default async function ClubRecordsPage({
             <p className="public-registration-eyebrow">{adventurerStatusText(month, adventurerReport, adventurerSetting.dueDay, now)}</p>
             <h2 id="adventurer-report-heading">{reportMonthLabel(month)} Adventurer report</h2>
           </div>
+          {adventurerReview?.outcome === "RETURNED" && (
+            <div className="inline-notice" role="status">
+              <p>Your Area Coordinator returned this report. Change it and submit again.</p>
+              <p translate="no">{adventurerReview.note}</p>
+            </div>
+          )}
           <AdventurerReportForm
             definition={adventurerReportDefinition()}
             endpoint={`${apiBase}/adventurer-reports/${month}`}
