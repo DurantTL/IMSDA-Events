@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AttendeeSignOutButton } from "@/components/attendee-sign-out-button";
+import { BackToEventsLink } from "@/components/back-to-events-link";
 import { PublicSiteBar } from "@/components/public-site-bar";
 import styles from "@/components/youth-account.module.css";
 import { YouthWaitingActions } from "@/components/youth-waiting-actions";
@@ -20,6 +21,7 @@ export default async function YouthWaitingPage() {
       <PublicSiteBar hideAccount />
       <main className="auth-page">
         <section className="auth-card">
+          <BackToEventsLink />
           <div className="auth-heading">
             <p className="eyebrow">TLT account</p>
             <h1>{hold.state === "WAITING" ? "Waiting for your parent" : "Your account is off"}</h1>

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { connection } from "next/server";
+import { BackToEventsLink } from "@/components/back-to-events-link";
 import { PublicSiteBar } from "@/components/public-site-bar";
 import { YouthApprovalActions } from "@/components/youth-approval-actions";
 import { checkYouthApprovalRateLimit } from "@/modules/rate-limit/service";
@@ -34,6 +35,7 @@ export default async function YouthApprovalPage({ params }: { params: Promise<{ 
       <PublicSiteBar hideAccount />
       <main className="auth-page">
         <section className="auth-card">
+          <BackToEventsLink />
           <div className="auth-heading">
             <p className="eyebrow">{view ? <span translate="no">{view.clubName}</span> : "Private link"}</p>
             <h1>{view ? "Your child's account" : rateLimit.allowed ? "This link can't be used" : "Too many attempts"}</h1>
