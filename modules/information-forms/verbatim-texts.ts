@@ -25,6 +25,17 @@ export const ADVENTURER_PARENT_GUARDIAN_NAME_LABEL = "Parent/Guardian Name";
 export const ADVENTURER_PARENT_GUARDIAN_SIGNATURE_LABEL = "Parent/Guardian Signature";
 export const ADVENTURER_CHILD_PARENT_ACTIVITY_LABEL = "Held a Child/Parent activity?";
 
+/** The conference's own Spanish wording of these texts and labels (obvious typos fixed). */
+export const ADVENTURER_PURPOSE_STATEMENT_ES = "El propósito de tener un Programa de Aventureros es proporcionar oportunidades para que los padres y los niños trabajen juntos con el propósito de unir, nutrir y fortalecer la unidad familiar para el bien de sus hijos. El programa está diseñado para niños en edad preescolar hasta el cuarto grado junto con sus padres. Nosotros, los abajo firmantes, hemos leído, entendido y estamos totalmente de acuerdo con el propósito de Aventurarse y estamos de acuerdo en apoyar este programa a través de aquellos medios con los que el Señor ha bendecido a esta iglesia, incluyendo las finanzas, el personal voluntario, la obtención de un lugar para reunirse, el transporte en las salidas, y otras necesidades que puedan surgir en el cumplimiento de este ministerio y para ayudar y apoyar el trabajo del ministerio de Aventurarse en la conferencia.";
+
+export const ADVENTURER_ANNUAL_INTRO_ES = "Debe ser completado y entregado a la oficina de la conferencia cada año escolar antes del 1 de Octubre por el líder aventurero. Este formulario registra a su club en la oficina de la conferencia para el año en curso, actualiza la información de contacto para los boletines, califica a su club para ser invitado a los eventos de Aventureros de toda la conferencia, y asegura que los participantes de Aventureros sean agregados al seguro de la conferencia.";
+
+export const ADVENTURER_PHOTO_RELEASE_TEXT_ES = "Por la presente concedo permiso y autorizo a la {organizationName} y sus Clubes de Aventureros afiliados el derecho irrevocable a utilizar, reproducir y publicar fotografías y vídeos tomados de mí y/o de los hijos menores de edad abajo firmantes, y nuestros nombres, para su uso para todos los fines, en cualquier forma y en cualquier medio de comunicación, incluyendo, sin limitación, publicaciones impresas, sitios web, y fines de divulgación, de cualquier manera o en cualquier medio. Entiendo que dichas fotografías y grabaciones de vídeo de mí pueden ser colocadas en el Internet. Libero a la {organizationName} y a sus Clubes de Aventureros afiliados de cualquier expectativa de confidencialidad para los menores de edad abajo firmantes y para mí mismo, y doy fe de que soy el padre o guardián legal de los niños listados abajo y que tengo la autoridad para consentir y permitir que la {organizationName} y sus Clubes de Aventureros afiliados utilicen sus fotografías, videos y nombres. Reconozco que, dado que la participación es voluntaria, ni los hijos menores ni yo recibiremos ninguna compensación económica. Estoy de acuerdo en que la participación en cualquier publicación y sitio web producido por la {organizationName} y sus Clubes de Aventureros afiliados no me confiere ningún derecho de propiedad y por la presente renuncio al derecho de aprobar el producto final. Libero a la {organizationName}, a sus Clubes de Aventureros afiliados, a sus contratistas y a sus empleados de toda responsabilidad por cualquier reclamo mío o de terceros en relación con mi participación o la participación de los niños menores de edad abajo firmantes. Estoy de acuerdo en que todos los retratos, imágenes, fotografías, grabaciones de vídeo y audio, y cualquier reproducción de los mismos, así como todas las placas, negativos, cintas de grabación y archivos digitales son y seguirán siendo propiedad de la {organizationName} y sus Clubes de Aventureros afiliados. Esta liberación es vinculante para mí y mis herederos, cesionarios y representantes personales.";
+
+export const ADVENTURER_PARENT_GUARDIAN_NAME_LABEL_ES = "Nombre de los padres";
+export const ADVENTURER_PARENT_GUARDIAN_SIGNATURE_LABEL_ES = "Firma del padre/tutor";
+export const ADVENTURER_CHILD_PARENT_ACTIVITY_LABEL_ES = "¿Ha celebrado una actividad para niños y padres este mes?";
+
 export const VERBATIM_ALLOWED_TEXTS: readonly string[] = [
   ADVENTURER_PURPOSE_STATEMENT,
   ADVENTURER_ANNUAL_INTRO,
@@ -32,6 +43,12 @@ export const VERBATIM_ALLOWED_TEXTS: readonly string[] = [
   ADVENTURER_PARENT_GUARDIAN_NAME_LABEL,
   ADVENTURER_PARENT_GUARDIAN_SIGNATURE_LABEL,
   ADVENTURER_CHILD_PARENT_ACTIVITY_LABEL,
+  ADVENTURER_PURPOSE_STATEMENT_ES,
+  ADVENTURER_ANNUAL_INTRO_ES,
+  ADVENTURER_PHOTO_RELEASE_TEXT_ES,
+  ADVENTURER_PARENT_GUARDIAN_NAME_LABEL_ES,
+  ADVENTURER_PARENT_GUARDIAN_SIGNATURE_LABEL_ES,
+  ADVENTURER_CHILD_PARENT_ACTIVITY_LABEL_ES,
 ];
 
 function normalizeWhitespace(text: string) {

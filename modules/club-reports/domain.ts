@@ -1,6 +1,5 @@
 import { calendarDateIn } from "@/modules/calendar/domain";
-import { adventurerClassLevels, CLUB_YEAR_START_MONTH, type AnyClubClassLevel } from "@/modules/club-rosters/domain";
-import { normalizeClubKind } from "@/modules/organizations/club-kind";
+import { CLUB_YEAR_START_MONTH, type ClubClassLevel } from "@/modules/club-rosters/domain";
 
 /**
  * Club monthly reports (#377), replacing the old website's "Pathfinder
@@ -53,7 +52,7 @@ export type ReportHonor = { name: string; participants: number | null };
 export const MAX_MONTHLY_POINTS = ON_TIME_POINTS + pointItems.reduce((sum, item) => sum + Math.max(...item.values), 0);
 
 /** Problems that stop a report from saving. Each names the item, so the form can show it there. */
-export function reportProblems(input: { points: PickedPoints; honors: readonly ReportHonor[]; classLevels: readonly AnyClubClassLevel[] }) {
+export function reportProblems(input: { points: PickedPoints; honors: readonly ReportHonor[]; classLevels: readonly ClubClassLevel[] }) {
   const problems: Array<{ key: PointItemKey | "honorsList"; message: string }> = [];
   for (const item of pointItems) {
     const value = input.points[item.key];
@@ -227,28 +226,4 @@ export function clubJoinedOn(club: { createdAt: Date; newClubApplicationCreated:
  */
 export function monthNotDueForClub(month: string, joinedOn: string | null | undefined, hasReport: boolean) {
   return Boolean(joinedOn) && !hasReport && reportMonthBeforeJoined(month, joinedOn!);
-}
-
-const pathfinderReportClasses: AnyClubClassLevel[] = ["FRIEND", "COMPANION", "EXPLORER", "RANGER", "VOYAGER", "GUIDE"];
-
-/**
- * The "Class levels worked on" boxes, by the club's kind. A level the record already holds stays listed even when it is
- * not one of the club's, so saving never drops it unless the box is cleared.
- */
-export function reportClassOptions(clubKind: string | null | undefined, stored: readonly AnyClubClassLevel[] = []): AnyClubClassLevel[] {
-  const offered = normalizeClubKind(clubKind) === "ADVENTURER" ? adventurerClassLevels : pathfinderReportClasses;
-  return [...offered, ...stored.filter((level) => !(offered as AnyClubClassLevel[]).includes(level))];
-}
-
-/** Why a newly ticked class level can't be saved for this club, or null. Levels already on the record are always kept. */
-export function reportClassProblem(
-  clubKind: string | null | undefined,
-  next: readonly AnyClubClassLevel[],
-  stored: readonly AnyClubClassLevel[] = [],
-): string | null {
-  const adventurer = normalizeClubKind(clubKind) === "ADVENTURER";
-  const allowed = (level: AnyClubClassLevel) => (adventurerClassLevels as AnyClubClassLevel[]).includes(level) === adventurer;
-  return next.every((level) => stored.includes(level) || allowed(level))
-    ? null
-    : `Class levels worked on must be ${adventurer ? "Adventurer" : "Pathfinder"} classes. Reload the page and choose again.`;
 }

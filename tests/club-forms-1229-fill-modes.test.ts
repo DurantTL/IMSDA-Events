@@ -39,6 +39,7 @@ const defaults: Record<string, string> = {
   club_tlt_of_the_year: "CLUB",
   club_tlt_application: "OPEN_APPLICATION",
   adventurer_membership_application: "FAMILY",
+  adventurer_membership_application_es: "FAMILY",
 };
 
 const rowFor = (seed: (typeof clubFormTemplateSeeds)[number], extra: Record<string, unknown> = {}) => ({

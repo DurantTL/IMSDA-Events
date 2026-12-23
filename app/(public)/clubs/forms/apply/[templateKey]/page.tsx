@@ -90,8 +90,8 @@ export default async function OpenApplicationPage({ params }: { params: Promise<
       <section className="public-registration-hero public-manage-hero">
         <div>
           <p className="public-registration-eyebrow"><BrandShortName /></p>
-          <h1>{form.definition.title}</h1>
-          {form.definition.description && <p>{form.definition.description}</p>}
+          <h1 lang={form.definition.language}>{form.definition.title}</h1>
+          {form.definition.description && <p lang={form.definition.language}>{form.definition.description}</p>}
         </div>
       </section>
       <div className="public-manage-layout club-form-public">

@@ -67,9 +67,9 @@ describe("the Adventurer Club Membership Application seed", () => {
 });
 
 describe("Adventurer-only forms stay with Adventurer clubs", () => {
-  it("limits only the Adventurer form; every other seed is open to both kinds", () => {
+  it("limits only the Adventurer forms; every other seed is open to both kinds", () => {
     expect(clubFormOnlyClubKind(KEY)).toBe("ADVENTURER");
-    for (const other of clubFormTemplateSeeds.filter((candidate) => candidate.key !== KEY)) {
+    for (const other of clubFormTemplateSeeds.filter((candidate) => candidate.key !== KEY && candidate.key !== `${KEY}_es`)) {
       expect(clubFormAllowsClubKind(other.key, "PATHFINDER"), other.key).toBe(true);
       expect(clubFormAllowsClubKind(other.key, "ADVENTURER"), other.key).toBe(true);
     }

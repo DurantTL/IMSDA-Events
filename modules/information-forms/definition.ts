@@ -45,13 +45,26 @@ export const MEMBER_LIST_ALLOWED_COLUMNS = [
   { key: "working_on", type: "TEXT", label: "Working on this year" },
 ] as const;
 
+/** The same four columns with the Spanish form's labels. A list uses one language throughout, never a mix. */
+export const MEMBER_LIST_ALLOWED_COLUMNS_ES = [
+  { key: "name", type: "TEXT", label: "Nombre de aventurero" },
+  { key: "age", type: "NUMBER", label: "Edad" },
+  { key: "level", type: "SELECT", label: "Nivel de Aventurero" },
+  { key: "working_on", type: "TEXT", label: "Trabajando en este año" },
+] as const;
+
 function memberListRefusals(field: RegistrationFormField): string[] {
   if (field.type !== "MEMBER_LIST") return [];
   const reasons: string[] = [];
   const columns = field.memberColumns ?? [];
   // Key, type AND label are pinned: a column that differs in any of them is refused.
-  const allowed = new Map<string, string>(MEMBER_LIST_ALLOWED_COLUMNS.map((column) => [column.key, `${column.type}|${column.label}`]));
-  const extra = columns.filter((column) => allowed.get(column.key) !== `${column.type}|${column.label}`);
+  const offList = (set: typeof MEMBER_LIST_ALLOWED_COLUMNS | typeof MEMBER_LIST_ALLOWED_COLUMNS_ES) => {
+    const allowed = new Map<string, string>(set.map((column) => [column.key, `${column.type}|${column.label}`]));
+    return columns.filter((column) => allowed.get(column.key) !== `${column.type}|${column.label}`);
+  };
+  const english = offList(MEMBER_LIST_ALLOWED_COLUMNS);
+  const spanish = offList(MEMBER_LIST_ALLOWED_COLUMNS_ES);
+  const extra = spanish.length < english.length ? spanish : english;
   if (extra.length > 0) reasons.push(`a member list may collect only name, age, level and what they are working on, with their exact labels, not ${extra.map((column) => `"${column.label}"`).join(", ")}`);
   if (MEMBER_LIST_ALLOWED_COLUMNS.some((column) => !columns.some((candidate) => candidate.key === column.key))) {
     reasons.push("a member list must have exactly the name, age, level and working-on columns");
