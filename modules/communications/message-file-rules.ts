@@ -75,11 +75,18 @@ export function safeMessageFileName(rawName: string, type: MessageFileType) {
 export const DOCUMENT_LINK_EXPIRY_DAYS = [7, 30, 90] as const;
 
 /**
- * A name that plainly says it is a blank or instructions, not somebody's record: it starts "how to" or "blank", or ends
- * "template", "instructions", "guide" or "guidelines" (a year, version or "final" may follow). The word elsewhere in a
- * name does not count, so a surname or a title does not clear the whole name.
+ * A name that plainly says it is a blank or instructions, not somebody's record. The wording has to sit where a title
+ * would ("How to ...", "Blank medical ...", "... form blank", "Insurance guide"), so that a surname such as Blank or
+ * Guide does not clear the whole name. A year, version or "final" may come before or after.
  */
-const HOW_TO_DOCUMENT_NAME = /^(?:how to|blank)\b|\b(?:template|instructions?|guide|guidelines)(?: (?:\d+|v ?\d+|final|updated|revised|copy))*$/;
+const HOW_TO_DOCUMENT_NAME = new RegExp(
+  [
+    String.raw`^(?:\d+ )?(?:how to|instructions for|guide to|template)\b`,
+    String.raw`^(?:\d+ )?blank (?:medical|health|immunization|vaccination|consent|insurance|incident|background|sterling|release|form)\b`,
+    String.raw`(?:\bform blank|\b(?:templates?|instructions?)|\b(?:record|history|histories|report|check|insurance|consent|release) (?:guides?|guidelines))(?: (?:\d+|v ?\d+|rev ?\d+|draft|final|updated|revised|copy))*$`,
+    String.raw`\binstructions for (?:volunteers|staff|parents|clubs|directors)$`,
+  ].join("|"),
+);
 /** "Master Guide" is a club class, not a guide. */
 const MASTER_GUIDE = /\bmaster ?guides?\b/g;
 
