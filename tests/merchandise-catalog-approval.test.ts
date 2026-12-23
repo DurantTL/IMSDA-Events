@@ -71,7 +71,7 @@ describe("closeCatalogSales", () => {
   it("returns to draft, clears the approval, audits, and never touches orders", async () => {
     const tx = makeTx({ catalog: { id: "catalog_1", eventId: "event_1", isEnabled: true, status: "APPROVED", approvedAt: now, approvedByUserId: "usr_admin" } });
     const result = await closeCatalogSales("event_1", "usr_admin");
-    expect(tx.merchandiseCatalog.update).toHaveBeenCalledWith({ where: { eventId: "event_1" }, data: { isEnabled: false, status: "DRAFT", approvedByUserId: null, approvedAt: null } });
+    expect(tx.merchandiseCatalog.update).toHaveBeenCalledWith({ where: { eventId: "event_1" }, data: { isEnabled: false, status: "DRAFT", approvedByUserId: null, approvedAt: null, onlinePaymentEnabled: false } });
     expect(result).toMatchObject({ status: "DRAFT", isEnabled: false, approvedAt: null, approvedByUserId: null, changed: true });
     expect(tx.auditLog.create.mock.calls[0][0].data).toMatchObject({ action: "MERCHANDISE_CATALOG_CLOSED", metadata: { before: { isEnabled: true, status: "APPROVED" }, after: { isEnabled: false, status: "DRAFT" } } });
     expect(tx.merchandiseOrder.update).not.toHaveBeenCalled();

@@ -27,6 +27,7 @@ export type PublicMerchandiseOffer = {
     id: string;
     name: string;
     description: string | null;
+    image?: { url: string; altText: string };
     variants: Array<{
       id: string;
       label: string;
@@ -35,8 +36,12 @@ export type PublicMerchandiseOffer = {
       /** What the picker offers; the server still checks stock. Never a stock count. */
       maxQuantity: number;
       soldOut: boolean;
+      /** When sales of this size end (ISO), if staff set an end. */
+      salesEndsAt?: string;
     }>;
   }>;
+  /** Set when the buyer can pay for merchandise by card from their registration (#147). */
+  onlinePayment?: boolean;
 };
 
 export type RegistrationMerchandiseSummary = {

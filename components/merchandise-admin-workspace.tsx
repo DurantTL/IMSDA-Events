@@ -66,7 +66,7 @@ type Product = {
   artwork?: Artwork | null;
   variants: Variant[];
 };
-type Catalog = { eventId: string; isEnabled: boolean; status: "DRAFT" | "PENDING_APPROVAL" | "APPROVED"; approvedAt: string | null; approvedByName: string | null; products: Product[] };
+type Catalog = { eventId: string; isEnabled: boolean; status: "DRAFT" | "PENDING_APPROVAL" | "APPROVED"; approvedAt: string | null; approvedByName: string | null; onlinePaymentEnabled?: boolean; products: Product[] };
 
 /** "Sales open · approved by Pat Example on Nov 12, 2026, 3:04 PM CST", from the stored approval. */
 export function merchandiseSalesStatusLine(catalog: Pick<Catalog, "isEnabled" | "status" | "approvedAt" | "approvedByName">) {
@@ -133,13 +133,16 @@ function variantPayload(variant: Variant, position: number) {
   };
 }
 
-export function MerchandiseSalesStatus({ canApproveSales, catalog, onApprove, onClose, saving = false }: { canApproveSales: boolean; catalog: Pick<Catalog, "isEnabled" | "status" | "approvedAt" | "approvedByName">; onApprove: () => void; onClose: () => void; saving?: boolean }) {
+export function MerchandiseSalesStatus({ canApproveSales, catalog, onApprove, onClose, onToggleOnline, saving = false }: { canApproveSales: boolean; catalog: Pick<Catalog, "isEnabled" | "status" | "approvedAt" | "approvedByName" | "onlinePaymentEnabled">; onApprove: () => void; onClose: () => void; onToggleOnline?: () => void; saving?: boolean }) {
+  const salesOpen = catalog.status === "APPROVED" && catalog.isEnabled;
   return (
     <div className={styles.salesStatus}>
       <p className={styles.salesStatusLine}><strong>{merchandiseSalesStatusLine(catalog)}</strong></p>
+      {salesOpen && <p className={styles.salesStatusHelp}>{catalog.onlinePaymentEnabled ? "Card payment is on: registrants can buy and pay by card from their registration." : "Card payment is off: merchandise is paid to the event team."}</p>}
       {canApproveSales ? (
         <div className={styles.salesStatusActions}>
-          {!(catalog.status === "APPROVED" && catalog.isEnabled) && <button className="secondary-button" type="button" onClick={onApprove} disabled={saving}>Approve and open sales</button>}
+          {salesOpen && onToggleOnline && <button className="secondary-button" type="button" onClick={onToggleOnline} disabled={saving}>{catalog.onlinePaymentEnabled ? "Turn off card payment" : "Turn on card payment"}</button>}
+          {!salesOpen && <button className="secondary-button" type="button" onClick={onApprove} disabled={saving}>Approve and open sales</button>}
           {catalog.status === "APPROVED" && <button className="secondary-button" type="button" onClick={onClose} disabled={saving}>Close sales</button>}
         </div>
       ) : <p className={styles.salesStatusHelp}>A system administrator approves and opens sales.</p>}
@@ -165,7 +168,7 @@ export function MerchandiseAdminWorkspace({ eventId, canApproveSales = false }: 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [approvalTarget, setApprovalTarget] = useState<"approve" | "close" | null>(null);
+  const [approvalTarget, setApprovalTarget] = useState<"approve" | "close" | "online" | null>(null);
   const [variantEditing, setVariantEditing] = useState<Variant | "new" | null>(null);
   // Closing asks its own discard question; this adds the warning for links, Back and reload while an editor is open and changed (#1452).
   useUnsavedChangesGuard(editorDirty && (editing !== null || variantEditing !== null), "You have unsaved changes to this catalog item. Leave this page and discard them?");
@@ -191,7 +194,7 @@ export function MerchandiseAdminWorkspace({ eventId, canApproveSales = false }: 
       throw new Error("Merchandise management is restricted for your event role.");
     }
     if (!catalogResponse.ok) throw new Error(errorMessage(catalogResult, "The merchandise catalog could not be loaded."));
-    setCatalog({ eventId, isEnabled: Boolean(catalogResult.isEnabled), status: catalogResult.status ?? "DRAFT", approvedAt: catalogResult.approvedAt ?? null, approvedByName: catalogResult.approvedByName ?? null, products: catalogResult.products ?? [] });
+    setCatalog({ eventId, isEnabled: Boolean(catalogResult.isEnabled), status: catalogResult.status ?? "DRAFT", approvedAt: catalogResult.approvedAt ?? null, approvedByName: catalogResult.approvedByName ?? null, onlinePaymentEnabled: Boolean(catalogResult.onlinePaymentEnabled), products: catalogResult.products ?? [] });
     if (assetResponse.ok) setAssets(assetResult.assets ?? []);
     await previewLoad;
   }
@@ -369,13 +372,18 @@ export function MerchandiseAdminWorkspace({ eventId, canApproveSales = false }: 
     if (ok) setArchiveTarget(null);
   }
 
-  function openApproval(target: "approve" | "close") {
+  function openApproval(target: "approve" | "close" | "online") {
     setError("");
     setApprovalTarget(target);
   }
 
   async function confirmApproval() {
     if (!approvalTarget) return;
+    if (approvalTarget === "online") {
+      const turnOn = !catalog?.onlinePaymentEnabled;
+      if (await mutate(merchandiseEndpoint(eventId, "/approval"), "PATCH", { enabled: turnOn }, turnOn ? "Card payment turned on." : "Card payment turned off.")) setApprovalTarget(null);
+      return;
+    }
     const ok = await mutate(
       merchandiseEndpoint(eventId, "/approval"),
       approvalTarget === "approve" ? "POST" : "DELETE",
@@ -468,7 +476,7 @@ export function MerchandiseAdminWorkspace({ eventId, canApproveSales = false }: 
       {notice && <div className="inline-notice success" role="status">{notice}</div>}
       {/* While the archive dialog is open, its own alert shows the error; one announcement, not two. */}
       {error && !archiveTarget && !approvalTarget && !editing && !variantEditing && <div className="inline-notice error" role="alert">{error}</div>}
-      <MerchandiseSalesStatus canApproveSales={canApproveSales} catalog={catalog} onApprove={() => openApproval("approve")} onClose={() => openApproval("close")} saving={saving} />
+      <MerchandiseSalesStatus canApproveSales={canApproveSales} catalog={catalog} onApprove={() => openApproval("approve")} onClose={() => openApproval("close")} onToggleOnline={() => openApproval("online")} saving={saving} />
 
       <div className={styles.layout}>
         <section className="panel" aria-labelledby="catalog-products-heading">
@@ -547,17 +555,19 @@ export function MerchandiseAdminWorkspace({ eventId, canApproveSales = false }: 
 
       <ConfirmDialog
         busy={saving}
-        busyLabel={approvalTarget === "close" ? "Closing…" : "Approving…"}
-        confirmLabel={approvalTarget === "close" ? "Close sales" : "Approve and open sales"}
+        busyLabel={approvalTarget === "close" ? "Closing…" : approvalTarget === "online" ? "Saving…" : "Approving…"}
+        confirmLabel={approvalTarget === "close" ? "Close sales" : approvalTarget === "online" ? (catalog.onlinePaymentEnabled ? "Turn off card payment" : "Turn on card payment") : "Approve and open sales"}
         destructive={approvalTarget === "close"}
         error={error}
         onCancel={() => { setError(""); setApprovalTarget(null); }}
         onConfirm={() => void confirmApproval()}
         open={approvalTarget !== null}
-        title={approvalTarget === "close" ? "Close merchandise sales?" : "Approve and open merchandise sales?"}
+        title={approvalTarget === "close" ? "Close merchandise sales?" : approvalTarget === "online" ? (catalog.onlinePaymentEnabled ? "Turn off card payment for merchandise?" : "Turn on card payment for merchandise?") : "Approve and open merchandise sales?"}
       >
         <p>
-          {approvalTarget === "close"
+          {approvalTarget === "online"
+            ? (catalog.onlinePaymentEnabled ? "Registrants can no longer buy or pay for merchandise by card. Payments already taken stay as they are." : "Registrants will be able to buy merchandise after registering and pay for it by card through Square. Check prices and card fee settings first.")
+            : approvalTarget === "close"
             ? "Attendees stop seeing merchandise right away. Existing orders stay as they are."
             : "Attendees will see these products and prices when they register. Event staff can still edit products and prices after approval."}
         </p>

@@ -7,6 +7,8 @@ import { AccountRegistrationCard } from "@/components/account-registration-card"
 import { AttendeeRegistrationContactForm } from "@/components/attendee-registration-contact-form";
 import { AttendeeRegistrationAnswersForm } from "@/components/attendee-registration-answers-form";
 import { CancellationUnavailableNote } from "@/components/cancellation-unavailable-note";
+import { MerchandiseCardPurchase } from "@/components/merchandise-card-purchase";
+import { merchandiseCardAvailable } from "@/modules/merchandise/card-payments";
 import { CancellationRequestPanel } from "@/components/cancellation-request-panel";
 import { PublicSquarePayment } from "@/components/public-square-payment";
 import { RegistrationActionDisclosure } from "@/components/registration-action-disclosure";
@@ -60,18 +62,20 @@ function CardActions({
   registration,
   editable,
   cancellation,
+  merchandise,
   headingLevel,
   nonce,
 }: {
   registration: AttendeeRegistrationSummary;
   editable: boolean;
   cancellation: RegistrantRequestView | null;
+  merchandise: boolean;
   headingLevel: 4 | 5;
   nonce: string | undefined;
 }) {
   const actions = registrationActions(registration, { editable, cancellation });
   const requestCount = cancellation?.requests.length ?? 0;
-  const hasAny = actions.continuePayment || actions.editContact || actions.cancellation || actions.details;
+  const hasAny = actions.continuePayment || actions.editContact || actions.cancellation || actions.details || merchandise;
   const noPolicyNote = actions.cancellationUnavailable ? <CancellationUnavailableNote supportContact={registration.event.supportContact} /> : null;
   if (!hasAny) {
     if (noPolicyNote) return noPolicyNote;
@@ -90,6 +94,11 @@ function CardActions({
       {actions.continuePayment && (
         <RegistrationActionDisclosure eventName={registration.event.name} label="Continue payment" hint={`${formatCents(registration.balanceCents)} remaining`}>
           <PublicSquarePayment manageEndpoint={`/api/attendee/registrations/${encodeURIComponent(registration.id)}`} nonce={nonce} />
+        </RegistrationActionDisclosure>
+      )}
+      {merchandise && (
+        <RegistrationActionDisclosure eventName={registration.event.name} label="Merchandise">
+          <MerchandiseCardPurchase endpoint={`/api/attendee/registrations/${encodeURIComponent(registration.id)}/merchandise`} headingLevel={5} nonce={nonce} />
         </RegistrationActionDisclosure>
       )}
       {actions.editContact && (
@@ -166,6 +175,13 @@ export default async function AttendeeRegistrationsPage({
     await Promise.all(registrations.map(async (registration) => [registration.id, await cancellationFor(registration, editable)] as const)),
   );
 
+  // Merchandise by card (#147): only the person's own session, and only where the event turned it on.
+  const merchandiseOpen = new Set(
+    (await Promise.all(registrations.map(async (registration) => (
+      editable && await merchandiseCardAvailable(registration.id).catch(() => false) ? registration.id : null
+    )))).filter(Boolean),
+  );
+
   const { upcoming, past, cancelled } = splitRegistrationHistory(registrations);
   const counts: Record<HistoryFilter, number> = {
     all: upcoming.length + past.length + cancelled.length,
@@ -198,6 +214,7 @@ export default async function AttendeeRegistrationsPage({
         registration={registration}
         editable={editable}
         cancellation={cancellations.get(registration.id) ?? null}
+        merchandise={merchandiseOpen.has(registration.id)}
         headingLevel={level === 3 ? 4 : 5}
         nonce={nonce}
       />

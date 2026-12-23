@@ -1,12 +1,14 @@
 import "server-only";
 
 import { Prisma } from "@prisma/client";
+import { releaseStaleMerchandisePayments } from "@/modules/merchandise/card-payment-release";
 import { getMerchandiseCatalogForProjection } from "@/modules/merchandise/catalog-repository";
 import {
   buildPublicMerchandiseOffer,
   planRegistrationMerchandiseOrder,
   summarizeMerchandiseDraft,
 } from "@/modules/merchandise/registration-order-domain";
+import { getSquareConfiguration } from "@/modules/payments/square-config";
 import type { PublicMerchandiseOffer, RegistrationMerchandiseSummary, RequestedMerchandiseLine } from "@/modules/merchandise/registration-order-schema";
 
 const countedStatuses = ["PENDING", "PAID", "COMPED"] as const;
@@ -27,12 +29,22 @@ export async function soldByVariant(client: Prisma.TransactionClient, variantIds
   return sold;
 }
 
+/** Where an item's picture is served from, or nothing while the event is unpublished (the route would refuse it). */
+export async function merchandiseArtworkUrl(client: Prisma.TransactionClient, eventId: string) {
+  const event = await client.event.findUnique({ where: { id: eventId }, select: { slug: true, isPublished: true, archivedAt: true } });
+  if (!event?.isPublished || event.archivedAt) return undefined;
+  return (assetId: string) => `/api/public/events/${encodeURIComponent(event.slug)}/assets/${encodeURIComponent(assetId)}?w=320`;
+}
+
 /** The merchandise a registrant can add: null when the catalog is off, not approved, or has nothing buyable. */
 export async function getPublicMerchandiseOffer(eventId: string, client: Prisma.TransactionClient): Promise<PublicMerchandiseOffer | null> {
   const catalog = await getMerchandiseCatalogForProjection(eventId, {}, client);
   const variantIds = catalog.products.flatMap((product) => product.variants.map((variant) => variant.id));
   if (!catalog.isEnabled || catalog.status !== "APPROVED" || variantIds.length === 0) return null;
-  return buildPublicMerchandiseOffer(catalog, await soldByVariant(client, variantIds));
+  const offer = buildPublicMerchandiseOffer(catalog, await soldByVariant(client, variantIds), undefined, await merchandiseArtworkUrl(client, eventId));
+  if (!offer) return null;
+  const settings = await client.merchandiseCatalog.findUnique({ where: { eventId }, select: { onlinePaymentEnabled: true } });
+  return settings?.onlinePaymentEnabled && getSquareConfiguration().paymentConfigured ? { ...offer, onlinePayment: true } : offer;
 }
 
 /**
@@ -55,6 +67,8 @@ export async function recordRegistrationMerchandiseOrder(
   // Locked in a fixed order so concurrent orders for overlapping sizes cannot deadlock.
   // Only this event's variants are locked; an id from another event is left alone and then refused as unavailable.
   await tx.$queryRaw(Prisma.sql`SELECT v."id" FROM "MerchandiseProductVariant" v JOIN "MerchandiseProduct" p ON p."id" = v."productId" WHERE v."id" IN (${Prisma.join([...variantIds].sort())}) AND p."eventId" = ${input.eventId} ORDER BY v."id" FOR UPDATE OF v`);
+  // Holds from card requests Square never confirmed are given up first, so they do not read as sold out.
+  await releaseStaleMerchandisePayments(tx, input.eventId, input.now ?? new Date());
   const catalog = await getMerchandiseCatalogForProjection(input.eventId, {}, tx);
   const sold = await soldByVariant(tx, variantIds);
   const draft = planRegistrationMerchandiseOrder(catalog, sold, {

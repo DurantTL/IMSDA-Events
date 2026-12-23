@@ -140,6 +140,7 @@
     "test:lodging-assignment": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-lodging-assignment.ts",
     "test:day-passes": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-day-passes.ts",
     "test:registration-merchandise": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-registration-merchandise.ts",
+    "test:merchandise-card-payments": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-merchandise-card-payments.ts",
     "report:church-share-drift": "tsx --require ./scripts/support/allow-server-only.cjs scripts/report-church-share-drift.ts",
     "test:issued-assets": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-issued-assets.ts",
     "test:issued-assets-returns": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-issued-assets-returns.ts",

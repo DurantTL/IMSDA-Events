@@ -12,6 +12,7 @@
  * a terminal against Production. It takes no money and writes nothing.
  */
 import type { PrismaClient } from "@prisma/client";
+import { merchandiseReviewWords, type MerchandiseReviewReason } from "@/modules/merchandise/card-payment-domain";
 import {
   listSquarePayments,
   type Fetcher,
@@ -46,6 +47,14 @@ export type SquareReconciliationFindingCode =
    * a payment belonging to someone else, as a real second payment.
    */
   | "ALREADY_SETTLED"
+  /** A merchandise order payment not recorded here; replaying its webhook records it. */
+  | "MERCHANDISE_APPLICABLE"
+  /** A merchandise order payment whose amount is not the quote, which replaying cannot record. */
+  | "MERCHANDISE_AMOUNT_MISMATCH"
+  /** A second Square payment for one merchandise payment request. */
+  | "MERCHANDISE_SECOND_PAYMENT"
+  /** A merchandise payment recorded here but flagged for staff. */
+  | "MERCHANDISE_NEEDS_REVIEW"
   /** Unrecorded, and taken at a Square location this app does not serve. */
   | "OTHER_LOCATION";
 
@@ -103,6 +112,10 @@ const actionableCodes = new Set<SquareReconciliationFindingCode>([
   "AMBIGUOUS_REGISTRATION",
   "AMOUNT_MISMATCH",
   "ALREADY_SETTLED",
+  "MERCHANDISE_APPLICABLE",
+  "MERCHANDISE_AMOUNT_MISMATCH",
+  "MERCHANDISE_SECOND_PAYMENT",
+  "MERCHANDISE_NEEDS_REVIEW",
 ]);
 
 export function isActionable(finding: SquareReconciliationFinding) {
@@ -149,6 +162,31 @@ async function classify(
       code: "RECORDED",
       confirmationCode: attempt.registration.confirmationCode,
       detail: `Tracked by a payment attempt in state ${attempt.status}.`,
+    };
+  }
+  // Merchandise is its own ledger. Only a row this very payment completed counts as recorded.
+  const merchandise = await prisma.merchandiseCardPayment.findFirst({
+    where: { OR: [{ providerPaymentId: payment.id }, ...(payment.referenceId ? [{ id: payment.referenceId }] : [])] },
+    select: { status: true, providerPaymentId: true, amountCents: true, needsReviewReason: true },
+  });
+  if (merchandise) {
+    if (merchandise.providerPaymentId && merchandise.providerPaymentId !== payment.id) {
+      return { ...base, code: "MERCHANDISE_SECOND_PAYMENT", detail: "A second Square payment for one merchandise order payment. Check the order and refund what is not owed in Square." };
+    }
+    if (merchandise.status === "SUCCEEDED") {
+      // A second payment's flag is about that other payment, listed on its own.
+      const reason = merchandise.needsReviewReason === "SECOND_PAYMENT" ? null : merchandise.needsReviewReason;
+      return reason
+        ? { ...base, code: "MERCHANDISE_NEEDS_REVIEW", detail: `Recorded as a merchandise card payment, but it needs review: ${merchandiseReviewWords[reason as MerchandiseReviewReason] ?? reason}. Check the order and refund what is not owed in Square.` }
+        : { ...base, code: "RECORDED", detail: "Recorded as a merchandise order card payment." };
+    }
+    if (payment.amountCents !== merchandise.amountCents || payment.currency !== "USD") {
+      return { ...base, code: "MERCHANDISE_AMOUNT_MISMATCH", detail: "A merchandise order payment whose amount differs from the quote, so it cannot be recorded by replaying the webhook. Check the order, and refund or collect the difference in Square." };
+    }
+    return {
+      ...base,
+      code: "MERCHANDISE_APPLICABLE",
+      detail: `A merchandise order card payment still shown here as ${merchandise.status}. Replaying the Square webhook for it records it.`,
     };
   }
   if (payment.locationId && payment.locationId !== configuration.locationId) {

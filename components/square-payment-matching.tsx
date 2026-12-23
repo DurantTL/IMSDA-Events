@@ -63,7 +63,28 @@ const findingCopy: Record<string, { label: string; guidance: string }> = {
     label: "Nothing to match on",
     guidance: "Neither the note nor the reference names anything. Identify it from the Square receipt.",
   },
+  MERCHANDISE_APPLICABLE: {
+    label: "Merchandise, not recorded",
+    guidance: "This paid a merchandise order, not a registration. Replay the payment's webhook from Square to record it on the order.",
+  },
+  MERCHANDISE_AMOUNT_MISMATCH: {
+    label: "Merchandise, amount differs",
+    guidance: "This is for a merchandise order, but the amount is not what was quoted, so replaying the webhook will not record it. Check the order, then refund or collect the difference in Square.",
+  },
+  MERCHANDISE_SECOND_PAYMENT: {
+    label: "Merchandise, second payment",
+    guidance: "Square took a second payment for one merchandise order. Check the order and refund what is not owed in Square.",
+  },
+  MERCHANDISE_NEEDS_REVIEW: {
+    label: "Merchandise, needs review",
+    guidance: "This merchandise payment is recorded but flagged. Check the order and refund what is not owed in Square.",
+  },
 };
+
+/** Merchandise money is never attached to a registration. */
+function isMerchandiseFinding(finding: SquareReconciliationFinding) {
+  return finding.code.startsWith("MERCHANDISE_");
+}
 
 type DuplicateDetails = {
   netPaidCents?: number;
@@ -300,7 +321,7 @@ export function SquarePaymentMatching({
               {finding.balanceCents === null ? "—" : formatCents(finding.balanceCents)}
             </span>
             <span>{findingCopy[finding.code]?.label ?? finding.code}</span>
-            <span>Match</span>
+            <span>{isMerchandiseFinding(finding) ? "View" : "Match"}</span>
           </button>
         ))}
         {outstanding.length === 0 && unavailable && (
@@ -348,7 +369,7 @@ export function SquarePaymentMatching({
             <div className="modal-head">
               <div>
                 <p className="eyebrow"><Money cents={active.amountCents} /> · {when(active.createdAt)}</p>
-                <h2 id="square-match-title">Attach this Square payment</h2>
+                <h2 id="square-match-title">{isMerchandiseFinding(active) ? "Merchandise order payment" : "Attach this Square payment"}</h2>
               </div>
               <button
                 className="icon-button modal-close-button"
@@ -370,113 +391,119 @@ export function SquarePaymentMatching({
                 <span><small>Reference</small><strong>{active.referenceId ?? "—"}</strong></span>
               </div>
 
-              {selected && gap !== null && gap > 0 && (
-                <div className="inline-notice" role="status">
-                  <AlertTriangle aria-hidden="true" size={16} /> Square took{" "}
-                  <Money cents={gap} /> more than this registration&rsquo;s balance. The
-                  full <Money cents={active.amountCents} /> is recorded as received, so
-                  the registration will show an overpayment until someone
-                  adjusts its total.
-                </div>
-              )}
+              {!isMerchandiseFinding(active) && (
+                <>
+                  {selected && gap !== null && gap > 0 && (
+                    <div className="inline-notice" role="status">
+                      <AlertTriangle aria-hidden="true" size={16} /> Square took{" "}
+                      <Money cents={gap} /> more than this registration&rsquo;s balance. The
+                      full <Money cents={active.amountCents} /> is recorded as received, so
+                      the registration will show an overpayment until someone
+                      adjusts its total.
+                    </div>
+                  )}
 
-              <div>
-                <p className="eyebrow">Attach to registration</p>
-                <label className="search-field">
-                  <Search aria-hidden="true" size={18} />
-                  <span className="sr-only">Search registrations</span>
-                  <input
-                    {...search.inputProps}
-                    placeholder="Search attendee or payer name, email, or confirmation code"
-                  />
-                </label>
-                <SearchResultStatus message={candidates.length === 0 ? "No registrations match." : `${candidates.length} ${candidates.length === 1 ? "registration" : "registrations"} listed.`} />
-                <ul className="finance-attendee-list">
-                  {candidates.map((registration) => (
-                    <li key={registration.id}>
-                      <label>
-                        <input
-                          type="radio"
-                          name="registration"
-                          value={registration.id}
-                          checked={chosen === registration.id}
-                          onChange={() => {
-                            setChosen(registration.id);
-                            setDuplicateWarning(null);
-                          }}
-                        />
-                        <span>
-                          <strong>
-                            {registration.accountHolder.firstName}{" "}
-                            {registration.accountHolder.lastName}
-                          </strong>
-                          <small>
-                            {registration.confirmationCode} · balance{" "}
-                            <Money cents={registration.balanceCents} /> of{" "}
-                            <Money cents={registration.totalAmountCents} />
-                          </small>
-                        </span>
-                      </label>
-                    </li>
-                  ))}
-                </ul>
-                {candidateWindow.notice && (
-                  <p className="quiet-copy" role="status">{candidateWindow.notice}</p>
-                )}
-                {candidates.length === 0 && (
-                  <p className="quiet-copy">
-                    No submitted or confirmed registration matches that search.
-                  </p>
-                )}
-              </div>
+                  <div>
+                    <p className="eyebrow">Attach to registration</p>
+                    <label className="search-field">
+                      <Search aria-hidden="true" size={18} />
+                      <span className="sr-only">Search registrations</span>
+                      <input
+                        {...search.inputProps}
+                        placeholder="Search attendee or payer name, email, or confirmation code"
+                      />
+                    </label>
+                    <SearchResultStatus message={candidates.length === 0 ? "No registrations match." : `${candidates.length} ${candidates.length === 1 ? "registration" : "registrations"} listed.`} />
+                    <ul className="finance-attendee-list">
+                      {candidates.map((registration) => (
+                        <li key={registration.id}>
+                          <label>
+                            <input
+                              type="radio"
+                              name="registration"
+                              value={registration.id}
+                              checked={chosen === registration.id}
+                              onChange={() => {
+                                setChosen(registration.id);
+                                setDuplicateWarning(null);
+                              }}
+                            />
+                            <span>
+                              <strong>
+                                {registration.accountHolder.firstName}{" "}
+                                {registration.accountHolder.lastName}
+                              </strong>
+                              <small>
+                                {registration.confirmationCode} · balance{" "}
+                                <Money cents={registration.balanceCents} /> of{" "}
+                                <Money cents={registration.totalAmountCents} />
+                              </small>
+                            </span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                    {candidateWindow.notice && (
+                      <p className="quiet-copy" role="status">{candidateWindow.notice}</p>
+                    )}
+                    {candidates.length === 0 && (
+                      <p className="quiet-copy">
+                        No submitted or confirmed registration matches that search.
+                      </p>
+                    )}
+                  </div>
 
-              {duplicateWarning && (
-                <div className="inline-notice" role="alert">
-                  <strong>This registration already shows money received.</strong>
-                  <p>{duplicateWarning.message}</p>
-                  <ul>
-                    {(duplicateWarning.details.existingPayments ?? []).map((existing) => (
-                      <li key={existing.id}>
-                        <Money cents={existing.amountCents} /> · reference{" "}
-                        {existing.externalReference ?? "none"}
-                      </li>
-                    ))}
-                  </ul>
-                  <p>
-                    Attaching this would take the registration to{" "}
-                    <Money cents={duplicateWarning.details.resultingPaidCents ?? 0} />{" "}
-                    received against a{" "}
-                    <Money cents={duplicateWarning.details.totalCents ?? 0} /> total.
-                  </p>
-                  <p>
-                    The spreadsheet import recorded whatever payment reference
-                    it was given, and recorded the amount as the registration
-                    total rather than what the card was charged. So the same
-                    money can already be here under a reference Square does not
-                    use, for a different amount. Compare the references above
-                    against the Square receipt. Only continue if this is
-                    genuinely a separate payment.
-                  </p>
-                </div>
+                  {duplicateWarning && (
+                    <div className="inline-notice" role="alert">
+                      <strong>This registration already shows money received.</strong>
+                      <p>{duplicateWarning.message}</p>
+                      <ul>
+                        {(duplicateWarning.details.existingPayments ?? []).map((existing) => (
+                          <li key={existing.id}>
+                            <Money cents={existing.amountCents} /> · reference{" "}
+                            {existing.externalReference ?? "none"}
+                          </li>
+                        ))}
+                      </ul>
+                      <p>
+                        Attaching this would take the registration to{" "}
+                        <Money cents={duplicateWarning.details.resultingPaidCents ?? 0} />{" "}
+                        received against a{" "}
+                        <Money cents={duplicateWarning.details.totalCents ?? 0} /> total.
+                      </p>
+                      <p>
+                        The spreadsheet import recorded whatever payment reference
+                        it was given, and recorded the amount as the registration
+                        total rather than what the card was charged. So the same
+                        money can already be here under a reference Square does not
+                        use, for a different amount. Compare the references above
+                        against the Square receipt. Only continue if this is
+                        genuinely a separate payment.
+                      </p>
+                    </div>
+                  )}
+                </>
               )}
               {error && <p className="form-error" role="alert">{error}</p>}
               <div className="form-actions">
                 <button className="secondary-button" type="button" onClick={close}>
                   Cancel
                 </button>
-                <button
-                  className="primary-button"
-                  type="button"
-                  onClick={attach}
-                  disabled={saving || !chosen}
-                >
-                  <Link2 aria-hidden="true" size={17} />{" "}
-                  {saving
-                    ? "Attaching…"
-                    : duplicateWarning
-                      ? "Attach anyway — this is a separate payment"
-                      : "Attach payment"}
-                </button>
+                {!isMerchandiseFinding(active) && (
+                  <button
+                    className="primary-button"
+                    type="button"
+                    onClick={attach}
+                    disabled={saving || !chosen}
+                  >
+                    <Link2 aria-hidden="true" size={17} />{" "}
+                    {saving
+                      ? "Attaching…"
+                      : duplicateWarning
+                        ? "Attach anyway — this is a separate payment"
+                        : "Attach payment"}
+                  </button>
+                )}
               </div>
             </div>
           </section>

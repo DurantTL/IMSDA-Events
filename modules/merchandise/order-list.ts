@@ -37,6 +37,7 @@ export async function listMerchandiseOrders(eventId: string) {
       paymentMethod: true,
       paymentReference: true,
       paidAt: true,
+      cardPayments: { where: { eventId, needsReviewReason: { not: null } }, select: { needsReviewReason: true } },
       statusChanges: { where: { eventId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, action: true, fromStatus: true, toStatus: true, reason: true, createdAt: true, actor: { select: { displayName: true } } } },
       registration: { select: { status: true } },
       lines: { where: { eventId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, productId: true, variantId: true, productNameSnapshot: true, variantLabelSnapshot: true, quantity: true, lineTotalCents: true, unitPriceCentsSnapshot: true, taxTreatmentSnapshot: true, feePolicySnapshot: true } },
