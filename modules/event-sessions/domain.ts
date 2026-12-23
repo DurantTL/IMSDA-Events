@@ -32,14 +32,21 @@ export const occurrenceInputSchema = z.object({
   capacity: z.number({ message: "Enter a whole number." }).int("Enter a whole number.").min(1, "Enter 1 or more.").max(MAX_SESSION_CAPACITY, `Enter ${MAX_SESSION_CAPACITY} or less.`).nullable().default(null),
 }).strict();
 
+/** An edit says which version it was made from, so a stale form can't overwrite someone else's change. */
+const updatedAt = z.iso.datetime();
+export const sessionUpdateSchema = sessionInputSchema.extend({ updatedAt });
+export const occurrenceUpdateSchema = occurrenceInputSchema.extend({ updatedAt });
+
 export const statusInputSchema = z.object({ cancelled: z.boolean() }).strict();
 
 export type SessionInput = z.infer<typeof sessionInputSchema>;
 export type OccurrenceInput = z.infer<typeof occurrenceInputSchema>;
+export type SessionUpdate = z.infer<typeof sessionUpdateSchema>;
+export type OccurrenceUpdate = z.infer<typeof occurrenceUpdateSchema>;
 
 export type AttendeeTypeOption = { id: string; label: string; isActive: boolean };
-export type SessionView = { id: string; title: string; instructions: string; isVisible: boolean; cancelled: boolean; attendeeTypeIds: string[] };
-export type OccurrenceView = { id: string; sessionId: string; startsAt: string; endsAt: string; locationText: string; leaderName: string; capacity: number | null; cancelled: boolean };
+export type SessionView = { id: string; title: string; instructions: string; isVisible: boolean; cancelled: boolean; attendeeTypeIds: string[]; updatedAt: string };
+export type OccurrenceView = { id: string; sessionId: string; startsAt: string; endsAt: string; locationText: string; leaderName: string; capacity: number | null; cancelled: boolean; updatedAt: string };
 export type ScheduleState = { timeZone: string; attendeeTypes: AttendeeTypeOption[]; sessions: SessionView[]; occurrences: OccurrenceView[] };
 
 /** Whether that wall-clock time happens in the zone: not 30 February, and not the hour skipped when clocks go forward. */

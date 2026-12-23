@@ -1,6 +1,6 @@
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { eventSessionsApiError, jsonNoStore, requireEventSessionsAccess } from "@/modules/event-sessions/api";
-import { occurrenceInputSchema } from "@/modules/event-sessions/domain";
+import { occurrenceUpdateSchema } from "@/modules/event-sessions/domain";
 import { updateOccurrence } from "@/modules/event-sessions/repository";
 import { withRequestContext } from "@/lib/request-context";
 
@@ -10,7 +10,7 @@ async function patchHandler(request: Request, context: { params: Promise<{ event
   try {
     const { eventId, sessionId, occurrenceId } = await context.params;
     const access = await requireEventSessionsAccess(eventId);
-    await updateOccurrence(eventId, sessionId, occurrenceId, occurrenceInputSchema.parse(await request.json()), access.user.id);
+    await updateOccurrence(eventId, sessionId, occurrenceId, occurrenceUpdateSchema.parse(await request.json()), access.user.id);
     return jsonNoStore({ ok: true });
   } catch (error) {
     return eventSessionsApiError(error);

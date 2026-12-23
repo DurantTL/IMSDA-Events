@@ -240,9 +240,11 @@ export function EventSessionsWorkspace({ eventId, eventName, initial }: { eventI
                         <td {...cardCell("Status")}>{status(row.off)}</td>
                         <td {...cardCell(null)}>
                           <div className={`${styles.actions} ${styles.rowActions}`}>
-                            {row.cancelled ? (
+                            {row.session.cancelled ? (
+                              <span className={styles.muted}>Session cancelled</span>
+                            ) : row.cancelled ? (
                               <button aria-label={`Restore ${name}`} className="secondary-button" disabled={busy === row.id} onClick={() => void setCancelled("times", row.id, url, name, false)} type="button">{busy === row.id ? "Saving…" : "Restore"}</button>
-                            ) : !row.session.cancelled && (
+                            ) : (
                               <>
                                 <button aria-label={`Edit ${name}`} className="secondary-button" onClick={() => open({ kind: "time", session: row.session, occurrence: row })} type="button">Edit</button>
                                 <button aria-label={`Cancel the time ${name}`} className="secondary-button" disabled={busy === row.id} onClick={() => void setCancelled("times", row.id, url, name, true)} type="button">{busy === row.id ? "Saving…" : "Cancel time"}</button>
@@ -295,7 +297,7 @@ function SessionForm({ base, session, types, onCancel, onDirty, onSaved }: FormP
     if (!fields.report(fieldMessages<"title" | "instructions">(parsed.success ? [] : parsed.error.issues))) return;
     setBusy(true);
     const result = session
-      ? await sendJson(`${base}/${encodeURIComponent(session.id)}`, "PATCH", input)
+      ? await sendJson(`${base}/${encodeURIComponent(session.id)}`, "PATCH", { ...input, updatedAt: session.updatedAt })
       : await sendJson(base, "POST", input);
     setBusy(false);
     if ("error" in result) { setError(result.error); return; }
@@ -361,7 +363,7 @@ function TimeForm({ base, sessionId, occurrence, previous, timeZone, onCancel, o
     setBusy(true);
     const url = `${base}/${encodeURIComponent(sessionId)}/occurrences`;
     const result = occurrence
-      ? await sendJson(`${url}/${encodeURIComponent(occurrence.id)}`, "PATCH", input)
+      ? await sendJson(`${url}/${encodeURIComponent(occurrence.id)}`, "PATCH", { ...input, updatedAt: occurrence.updatedAt })
       : await sendJson(url, "POST", input);
     setBusy(false);
     if ("error" in result) { setError(result.error); return; }

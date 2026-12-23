@@ -33,22 +33,37 @@ async function main() {
     await refused(createOccurrence(eventId, sessionId, { ...time, startsAt: "2027-03-14T02:30", endsAt: "2027-03-14T03:30" }, actor.id), "INVALID_TIME");
     await refused(createOccurrence(eventId, sessionId, { ...time, endsAt: time.startsAt }, actor.id), "INVALID_TIME");
     await refused(createOccurrence(other.event.id, sessionId, time, actor.id), "NOT_FOUND");
-    await refused(updateSession(other.event.id, sessionId, session, actor.id), "NOT_FOUND");
+    const sessionVersion = async () => (await loadSchedule(eventId)).sessions[0]!.updatedAt;
+    const opened = await sessionVersion();
+    await refused(updateSession(other.event.id, sessionId, { ...session, updatedAt: opened }, actor.id), "NOT_FOUND");
+    await refused(setSessionCancelled(other.event.id, sessionId, true, actor.id), "NOT_FOUND");
+    await updateSession(eventId, sessionId, { ...session, updatedAt: opened }, actor.id);
+    await refused(updateSession(eventId, sessionId, { ...session, title: "Stale title", updatedAt: opened }, actor.id), "STALE");
+    assert.equal((await loadSchedule(eventId)).sessions[0]!.title, session.title);
     const { id: occurrenceId } = await createOccurrence(eventId, sessionId, time, actor.id);
     await assert.rejects(prisma.eventSessionOccurrence.update({ where: { id: occurrenceId }, data: { capacity: 0 } }));
     await assert.rejects(prisma.eventSessionOccurrence.update({ where: { id: occurrenceId }, data: { endsAtLocal: "2027-03-14T08:00" } }));
 
-    await updateOccurrence(eventId, sessionId, occurrenceId, { ...time, startsAt: "2027-03-14T09:30", capacity: null }, actor.id);
+    const timeVersion = async () => (await loadSchedule(eventId)).occurrences[0]!.updatedAt;
+    const timeOpened = await timeVersion();
+    const { id: otherSessionId } = await createSession(eventId, { ...session, title: "Synthetic second" }, actor.id);
+    const edit = { ...time, startsAt: "2027-03-14T09:30", locationText: "Room B", capacity: null, updatedAt: timeOpened };
+    await refused(updateOccurrence(other.event.id, sessionId, occurrenceId, edit, actor.id), "NOT_FOUND");
+    await refused(updateOccurrence(eventId, otherSessionId, occurrenceId, edit, actor.id), "NOT_FOUND");
+    await refused(setOccurrenceCancelled(other.event.id, sessionId, occurrenceId, true, actor.id), "NOT_FOUND");
+    await refused(setOccurrenceCancelled(eventId, otherSessionId, occurrenceId, true, actor.id), "NOT_FOUND");
+    await updateOccurrence(eventId, sessionId, occurrenceId, edit, actor.id);
+    await refused(updateOccurrence(eventId, sessionId, occurrenceId, { ...edit, capacity: 5 }, actor.id), "STALE");
     await setOccurrenceCancelled(eventId, sessionId, occurrenceId, true, actor.id);
-    await refused(updateOccurrence(eventId, sessionId, occurrenceId, time, actor.id), "CANCELLED");
+    await refused(updateOccurrence(eventId, sessionId, occurrenceId, { ...time, updatedAt: await timeVersion() }, actor.id), "CANCELLED");
     await setOccurrenceCancelled(eventId, sessionId, occurrenceId, false, actor.id);
     await setSessionCancelled(eventId, sessionId, true, actor.id);
     await refused(createOccurrence(eventId, sessionId, time, actor.id), "CANCELLED");
 
     const state = await loadSchedule(eventId);
-    assert.equal(state.sessions.length, 1);
-    assert.deepEqual(state.sessions[0]!.attendeeTypeIds, [first.type.id]);
-    assert.equal(state.sessions[0]!.cancelled, true);
+    assert.equal(state.sessions.length, 2);
+    assert.deepEqual(state.sessions.find((row) => row.id === sessionId)!.attendeeTypeIds, [first.type.id]);
+    assert.equal(state.sessions.find((row) => row.id === sessionId)!.cancelled, true);
     assert.equal(state.occurrences.length, 1);
     assert.equal(state.occurrences[0]!.capacity, null);
     assert.equal((await loadSchedule(other.event.id)).sessions.length, 0);
@@ -56,7 +71,10 @@ async function main() {
     const audit = await prisma.auditLog.findMany({ where: { eventId } });
     const changed = audit.find((row) => row.action === "EVENT_SESSION_TIME_CHANGED");
     assert.equal((changed?.metadata as Record<string, unknown>).fromStartsAt, "2027-03-14T09:00");
-    assert.ok(!JSON.stringify(audit.map((row) => [row.summary, row.metadata])).match(/Synthetic (workshop|Leader)|pencil/));
+    const details = changed!.metadata as Record<string, unknown>;
+    assert.deepEqual([details.locationChanged, details.leaderChanged], [true, false]);
+    assert.deepEqual((audit.find((row) => row.action === "EVENT_SESSION_UPDATED")!.metadata as Record<string, unknown>).attendeeTypeIds, [first.type.id]);
+    assert.ok(!JSON.stringify(audit.map((row) => [row.summary, row.metadata])).match(/Synthetic (workshop|Leader|second)|Room [AB]|pencil/));
 
     await prisma.event.delete({ where: { id: other.event.id } });
     await prisma.auditLog.deleteMany({ where: { eventId } });

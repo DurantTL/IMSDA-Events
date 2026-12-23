@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({ getCurrentSession: vi.fn(), findActiveMembersh
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/request-context", () => ({ withRequestContext: (handler: unknown) => handler }));
-vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/events/repository", () => ({ findActiveMembership: mocks.findActiveMembership }));
 vi.mock("@/modules/event-modules/service", () => ({ isModuleEnabled: async () => mocks.moduleOn.value }));
@@ -28,26 +27,29 @@ import { PUT as timeStatus } from "@/app/api/events/[eventId]/sessions/[sessionI
 import { GET as exportCsv } from "@/app/api/events/[eventId]/sessions/export/route";
 import { defaultModuleKeys, eventModuleDefinition } from "@/modules/event-modules/catalog";
 import { occurrenceTimeProblem, scheduleCsv, whenText, type ScheduleState } from "@/modules/event-sessions/domain";
+import { EventSessionError } from "@/modules/event-sessions/repository";
 import { archivedWriteTarget } from "@/modules/events/archived-read-only";
 
 const zone = "America/Chicago";
 const as = (role: string | null) => mocks.findActiveMembership.mockImplementation(async () => (role ? { eventId: "event-1", userId: "u1", role, status: "ACTIVE", permissions: [] } : null));
 const context = { params: Promise.resolve({ eventId: "event-1", sessionId: "s1", occurrenceId: "o1" }) };
 const get = () => new Request("https://events.imsda.test/x");
-const send = (body: unknown, method = "POST") => new Request("https://events.imsda.test/x", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const send = (body: unknown, method = "POST", origin = "https://events.imsda.test") => new Request("https://events.imsda.test/x", { method, headers: { "content-type": "application/json", origin }, body: JSON.stringify(body) });
+const version = "2027-01-01T00:00:00.000Z";
 const session = { title: "Workshop" };
+
 const time = { startsAt: "2027-06-05T09:00", endsAt: "2027-06-05T10:00" };
 
 const state: ScheduleState = {
   timeZone: zone,
   attendeeTypes: [{ id: "t1", label: "Adult", isActive: true }],
-  sessions: [{ id: "s1", title: "=Workshop", instructions: "+bring", isVisible: false, cancelled: true, attendeeTypeIds: ["t1"] }],
-  occurrences: [{ id: "o1", sessionId: "s1", ...time, locationText: "-Hall", leaderName: "@lead", capacity: null, cancelled: false }],
+  sessions: [{ id: "s1", title: "=Workshop", instructions: "+bring", isVisible: false, cancelled: true, attendeeTypeIds: ["t1"], updatedAt: "2027-01-01T00:00:00.000Z" }],
+  occurrences: [{ id: "o1", sessionId: "s1", ...time, locationText: "-Hall", leaderName: "@lead", capacity: null, cancelled: false, updatedAt: "2027-01-01T00:00:00.000Z" }],
 };
 
 const everyRoute = () => [
-  getState(get(), context), exportCsv(get(), context), addSession(send(session), context), editSession(send(session, "PATCH"), context),
-  sessionStatus(send({ cancelled: true }, "PUT"), context), addTime(send(time), context), editTime(send(time, "PATCH"), context),
+  getState(get(), context), exportCsv(get(), context), addSession(send(session), context), editSession(send({ ...session, updatedAt: version }, "PATCH"), context),
+  sessionStatus(send({ cancelled: true }, "PUT"), context), addTime(send(time), context), editTime(send({ ...time, updatedAt: version }, "PATCH"), context),
   timeStatus(send({ cancelled: true }, "PUT"), context),
 ];
 const changes = () => Object.entries(mocks.repository).filter(([name]) => !name.startsWith("load")).map(([, mock]) => mock);
@@ -86,6 +88,30 @@ describe("session schedule permissions and module switch (#207)", () => {
     expect((await addTime(send({ ...time, capacity: 0 }), context)).status).toBe(400);
     expect((await addTime(send({ ...time, leaderUserId: "u1" }), context)).status).toBe(400);
     for (const mock of changes()) expect(mock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["add a session", () => addSession(send(session, "POST", "https://elsewhere.example"), context)],
+    ["edit a session", () => editSession(send({ ...session, updatedAt: version }, "PATCH", "https://elsewhere.example"), context)],
+    ["cancel a session", () => sessionStatus(send({ cancelled: true }, "PUT", "https://elsewhere.example"), context)],
+    ["add a time", () => addTime(send(time, "POST", "https://elsewhere.example"), context)],
+    ["edit a time", () => editTime(send({ ...time, updatedAt: version }, "PATCH", "https://elsewhere.example"), context)],
+    ["cancel a time", () => timeStatus(send({ cancelled: true }, "PUT", "https://elsewhere.example"), context)],
+  ])("refuses a cross-origin request to %s", async (_name, call) => {
+    expect((await call()).status).toBe(403);
+    for (const mock of changes()) expect(mock).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 to an edit made from an old version, and requires the version", async () => {
+    const stale = new EventSessionError("STALE", "This changed since you opened it. Reload and try again.");
+    mocks.repository.updateSession.mockRejectedValue(stale);
+    mocks.repository.updateOccurrence.mockRejectedValue(stale);
+    for (const response of [await editSession(send({ ...session, updatedAt: version }, "PATCH"), context), await editTime(send({ ...time, updatedAt: version }, "PATCH"), context)]) {
+      expect(response.status).toBe(409);
+      expect((await response.json() as { message: string }).message).toBe("This changed since you opened it. Reload and try again.");
+    }
+    expect((await editSession(send(session, "PATCH"), context)).status).toBe(400);
+    expect((await editTime(send(time, "PATCH"), context)).status).toBe(400);
   });
 
   it("is off for new events and every write is covered by the archived-event guard", () => {

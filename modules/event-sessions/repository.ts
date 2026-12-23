@@ -8,8 +8,10 @@ import {
   EVENT_SESSIONS_MODULE_KEY,
   occurrenceTimeProblem,
   type OccurrenceInput,
+  type OccurrenceUpdate,
   type ScheduleState,
   type SessionInput,
+  type SessionUpdate,
 } from "@/modules/event-sessions/domain";
 
 /**
@@ -19,7 +21,7 @@ import {
  */
 
 export class EventSessionError extends Error {
-  constructor(public readonly code: "MODULE_OFF" | "NOT_FOUND" | "CANCELLED" | "INVALID_TIME" | "UNKNOWN_TYPE", message: string) {
+  constructor(public readonly code: "MODULE_OFF" | "NOT_FOUND" | "CANCELLED" | "STALE" | "INVALID_TIME" | "UNKNOWN_TYPE", message: string) {
     super(message);
     this.name = "EventSessionError";
   }
@@ -47,10 +49,11 @@ export async function loadSchedule(eventId: string): Promise<ScheduleState> {
     sessions: sessions.map((row) => ({
       id: row.id, title: row.title, instructions: row.instructions, isVisible: row.isVisible, cancelled: row.cancelledAt !== null,
       attendeeTypeIds: row.attendeeTypes.map((type) => type.attendeeTypeId),
+      updatedAt: row.updatedAt.toISOString(),
     })),
     occurrences: occurrences.map((row) => ({
       id: row.id, sessionId: row.sessionId, startsAt: row.startsAtLocal, endsAt: row.endsAtLocal,
-      locationText: row.locationText, leaderName: row.leaderName, capacity: row.capacity, cancelled: row.cancelledAt !== null,
+      locationText: row.locationText, leaderName: row.leaderName, capacity: row.capacity, cancelled: row.cancelledAt !== null, updatedAt: row.updatedAt.toISOString(),
     })),
   };
 }
@@ -64,6 +67,11 @@ async function lockSession(tx: Tx, eventId: string, sessionId: string) {
 
 function refuseCancelled(row: { cancelledAt: Date | null }, what: "session" | "time") {
   if (row.cancelledAt) throw new EventSessionError("CANCELLED", `That ${what} is cancelled. Restore it first.`);
+}
+
+/** Read after the lock, so two saves from the same version can't both pass. */
+function refuseStale(row: { updatedAt: Date }, expected: string) {
+  if (row.updatedAt.getTime() !== new Date(expected).getTime()) throw new EventSessionError("STALE", "This changed since you opened it. Reload and try again.");
 }
 
 /** The ids, once each, all of them attendee types of this event. */
@@ -84,7 +92,7 @@ const occurrenceData = (input: OccurrenceInput) => ({
   startsAtLocal: input.startsAt, endsAtLocal: input.endsAt, locationText: input.locationText, leaderName: input.leaderName, capacity: input.capacity,
 });
 
-const audit = (tx: Tx, eventId: string, actorUserId: string, action: string, entityType: string, entityId: string, summary: string, metadata: Record<string, string | number | boolean | null> = {}) =>
+const audit = (tx: Tx, eventId: string, actorUserId: string, action: string, entityType: string, entityId: string, summary: string, metadata: Record<string, string | number | boolean | null | string[]> = {}) =>
   writeAuditLog({ eventId, actorUserId, action, entityType, entityId, summary, metadata }, tx);
 
 export async function createSession(eventId: string, input: SessionInput, actorUserId: string) {
@@ -93,21 +101,26 @@ export async function createSession(eventId: string, input: SessionInput, actorU
     const row = await tx.eventSession.create({
       data: { eventId, title: input.title, instructions: input.instructions, isVisible: input.isVisible, attendeeTypes: { create: typeIds.map((attendeeTypeId) => ({ attendeeTypeId })) } },
     });
-    await audit(tx, eventId, actorUserId, "EVENT_SESSION_CREATED", "EventSession", row.id, "Added a session.", { isVisible: row.isVisible, attendeeTypes: typeIds.length });
+    await audit(tx, eventId, actorUserId, "EVENT_SESSION_CREATED", "EventSession", row.id, "Added a session.", { isVisible: row.isVisible, attendeeTypeIds: [...typeIds].sort() });
     return { id: row.id };
   });
 }
 
-export async function updateSession(eventId: string, sessionId: string, input: SessionInput, actorUserId: string) {
+export async function updateSession(eventId: string, sessionId: string, input: SessionUpdate, actorUserId: string) {
   await getPrisma().$transaction(async (tx) => {
-    refuseCancelled(await lockSession(tx, eventId, sessionId), "session");
+    const session = await lockSession(tx, eventId, sessionId);
+    refuseStale(session, input.updatedAt);
+    refuseCancelled(session, "session");
     const typeIds = await eventTypeIds(tx, eventId, input.attendeeTypeIds);
+    const before = await tx.eventSessionAttendeeType.findMany({ where: { sessionId }, select: { attendeeTypeId: true } });
     await tx.eventSessionAttendeeType.deleteMany({ where: { sessionId } });
     await tx.eventSession.update({
       where: { id: sessionId },
       data: { title: input.title, instructions: input.instructions, isVisible: input.isVisible, attendeeTypes: { create: typeIds.map((attendeeTypeId) => ({ attendeeTypeId })) } },
     });
-    await audit(tx, eventId, actorUserId, "EVENT_SESSION_UPDATED", "EventSession", sessionId, "Changed a session.", { isVisible: input.isVisible, attendeeTypes: typeIds.length });
+    await audit(tx, eventId, actorUserId, "EVENT_SESSION_UPDATED", "EventSession", sessionId, "Changed a session.", {
+      isVisible: input.isVisible, fromAttendeeTypeIds: before.map((row) => row.attendeeTypeId).sort(), attendeeTypeIds: [...typeIds].sort(),
+    });
   });
 }
 
@@ -138,9 +151,10 @@ async function lockOccurrence(tx: Tx, eventId: string, sessionId: string, occurr
   return { session, occurrence };
 }
 
-export async function updateOccurrence(eventId: string, sessionId: string, occurrenceId: string, input: OccurrenceInput, actorUserId: string) {
+export async function updateOccurrence(eventId: string, sessionId: string, occurrenceId: string, input: OccurrenceUpdate, actorUserId: string) {
   await getPrisma().$transaction(async (tx) => {
     const { session, occurrence } = await lockOccurrence(tx, eventId, sessionId, occurrenceId);
+    refuseStale(occurrence, input.updatedAt);
     refuseCancelled(session, "session");
     refuseCancelled(occurrence, "time");
     await checkTimes(tx, eventId, input);
@@ -149,6 +163,7 @@ export async function updateOccurrence(eventId: string, sessionId: string, occur
       sessionId,
       fromStartsAt: occurrence.startsAtLocal, fromEndsAt: occurrence.endsAtLocal, fromCapacity: occurrence.capacity,
       startsAt: input.startsAt, endsAt: input.endsAt, capacity: input.capacity,
+      locationChanged: input.locationText !== occurrence.locationText, leaderChanged: input.leaderName !== occurrence.leaderName,
     });
   });
 }
