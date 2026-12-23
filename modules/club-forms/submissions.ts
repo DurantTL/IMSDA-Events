@@ -144,11 +144,11 @@ export async function saveClubFormSubmission(viewer: ClubFormsViewer, input: Sav
   const prisma = getPrisma();
   const club = await prisma.organization.findUnique({
     where: { id: input.organizationId },
-    select: { type: true, isActive: true },
+    select: { type: true, isActive: true, clubKind: true },
   });
   if (!club || club.type !== "CLUB" || !club.isActive) throw new ClubFormError("CLUB_NOT_FOUND", "That club could not be found.");
 
-  const template = await getEnabledClubFormTemplate(input.templateKey, prisma);
+  const template = await getEnabledClubFormTemplate(input.templateKey, club.clubKind, prisma);
   assertClubFormTemplateCurrent(template);
   // Fields hidden from new versions (#712) are not offered, so they cannot be written either.
   const definition = await withLiveDirectory(fillDefinition(template), prisma);

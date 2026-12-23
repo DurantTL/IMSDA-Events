@@ -20,6 +20,7 @@ import {
   clubMayDeleteSubmission,
 } from "@/modules/club-forms/domain";
 import { todayDateValue } from "@/modules/forms/definition";
+import { clubFormAllowsClubKind } from "@/modules/club-forms/definitions";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { clubFormAnswersUnderHold } from "@/modules/legal-holds/answers-under-hold";
 import { loadBranding } from "@/modules/system-admin/branding";
@@ -87,10 +88,10 @@ export async function createClubFormLink(viewer: ClubFormsViewer, input: CreateC
   const prisma = getPrisma();
   const club = await prisma.organization.findUnique({
     where: { id: input.organizationId },
-    select: { type: true, isActive: true, name: true },
+    select: { type: true, isActive: true, name: true, clubKind: true },
   });
   if (!club || club.type !== "CLUB" || !club.isActive) throw new ClubFormError("CLUB_NOT_FOUND", "That club could not be found.");
-  const template = await getEnabledClubFormTemplate(input.templateKey, prisma);
+  const template = await getEnabledClubFormTemplate(input.templateKey, club.clubKind, prisma);
   assertClubFormTemplateCurrent(template);
   if (input.outingId && leader.kind !== "CLUB_LEADER") {
     throw new ClubFormError("FORBIDDEN", "Only the club's director or deputy can send an outing permission slip.");
@@ -415,7 +416,7 @@ const linkSelect = {
   clubYear: true,
   outingId: true,
   outing: { select: { status: true, details: true, questions: true } },
-  organization: { select: { name: true, isActive: true, type: true } },
+  organization: { select: { name: true, isActive: true, type: true, clubKind: true } },
   template: {
     select: {
       id: true, key: true, name: true, description: true, version: true, definition: true, sectionNotes: true,
@@ -434,6 +435,7 @@ async function findUsableLink(token: string, now: Date) {
     || !link.template.enabled
     || !link.organization.isActive
     || link.organization.type !== "CLUB"
+    || !clubFormAllowsClubKind(link.template.key, link.organization.clubKind)
     || (Boolean(link.outingId) && link.outing?.status !== "OPEN")
   ) {
     throw unavailable();

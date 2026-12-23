@@ -33,7 +33,7 @@ export default async function AreaClubFormsPage({ params, searchParams }: { para
   if (!viewer) notFound();
   const club = await getPrisma().organization.findUnique({
     where: { id: organizationId },
-    select: { type: true, name: true, isActive: true },
+    select: { type: true, name: true, isActive: true, clubKind: true },
   });
   if (!club || club.type !== "CLUB" || !club.isActive) notFound();
   const listed = await listSubmissionsForViewer(viewer, { organizationId });
@@ -45,7 +45,7 @@ export default async function AreaClubFormsPage({ params, searchParams }: { para
     submitted: (row) => (row.submittedAt ? new Date(row.submittedAt) : null),
   });
   // Forms that are turned off are not offered (#1221); the server refuses them too.
-  const sendable = viewerCanSendLinkForClub(viewer, organizationId) ? await listEnabledClubFormTemplates() : [];
+  const sendable = viewerCanSendLinkForClub(viewer, organizationId) ? await listEnabledClubFormTemplates(club.clubKind) : [];
 
   return (
     <>

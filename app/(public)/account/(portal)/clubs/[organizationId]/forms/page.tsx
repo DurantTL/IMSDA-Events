@@ -64,7 +64,7 @@ export default async function ClubFormsPage({
   // Club-made forms (#2098) are the club's own: staff acting as the director get a plain refusal, never the list.
   const made = madeFormsViewerFromAccess(access);
   const [templates, rosterMembers, allSubmissions, allLinks, requiredStatus, yearState, outings, slip, madeForms] = await Promise.all([
-    listEnabledClubFormTemplates(),
+    listEnabledClubFormTemplates(access.club.clubKind),
     listRosterChoices(organizationId),
     listSubmissionsForViewer(viewer, member ? { rosterMemberId: member } : {}),
     listClubFormLinks(viewer, organizationId),

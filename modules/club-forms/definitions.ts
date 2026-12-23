@@ -3,6 +3,7 @@ import { fillBrandingDeep } from "@/modules/forms/branding-text";
 import type { Branding } from "@/modules/system-admin/branding-domain";
 import { buildYearNominationTemplate, tltApplicationTemplate, type FormTemplate, type RegistrationFormDefinition, type RegistrationFormField } from "@/modules/forms/definition";
 import { SLIP_MEDICAL_NOTE_AFTER } from "@/modules/club-forms/plain-emergency";
+import { normalizeClubKind, type ClubKindValue } from "@/modules/organizations/club-kind";
 
 /**
  * The seeded club form templates (the first four, #610; six more, #1221) (#610, with the field-level specs from
@@ -55,6 +56,12 @@ export type ClubFormTemplateSeed = {
    * Read from the code's seed by template key, so a copy edited in the app keeps the restriction.
    */
   schoolDetailFieldKeys?: string[];
+  /**
+   * A form for one kind of club only. Clubs of the other kind never see, list, link, fill, submit or owe it, even when
+   * it is turned on. Read from the code's seed by template key (`clubFormAllowsClubKind`), and the builder refuses to
+   * copy such a form, so a copy cannot drop the rule.
+   */
+  onlyClubKind?: ClubKindValue;
   printLayout: "STANDARD" | "PASSENGER_LIST";
   /**
    * The pre-filled "Add to roster" mapping (#721), always off here: an
@@ -650,6 +657,83 @@ const photoRelease: ClubFormTemplateSeed = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// 11. Adventurer Club Membership Application (the conference's paper "Adventurer Club Registration Form")
+
+const adventurerPledge = "The Adventurer Pledge: Because Jesus loves me, I will always do my best.";
+const adventurerLaw = "The Adventurer Law: Jesus can help me to: Be obedient, Be pure, Be true, Be kind, Be respectful, Be attentive, Be helpful, Be cheerful, Be thoughtful, Be reverent.";
+
+const adventurerApplication: ClubFormTemplateSeed = {
+  key: "adventurer_membership_application",
+  name: "Adventurer Club Membership Application",
+  description: "A child's Adventurer Club application with the parent or guardian's approval and signatures. For Adventurer clubs only.",
+  version: 1,
+  sortOrder: 110,
+  fillMode: "FAMILY",
+  printLayout: "STANDARD",
+  onlyClubKind: "ADVENTURER",
+  // Off. The paper form has no gender question and its classes are those already earned, not the current one, so neither is mapped.
+  rosterMapping: {
+    enabled: false,
+    rosterType: "YOUTH",
+    fields: { fullName: "child_name", birthDate: "birth_date", schoolGrade: "grade" },
+    guardians: [{ name: "parent_name", relationshipLabel: "Parent or guardian", email: "email", phone: "cell_phone" }],
+  },
+  sensitiveFieldKeys: ["birth_date"],
+  birthDateFieldKeys: ["birth_date"],
+  staffOnlyFieldKeys: [],
+  sectionNotes: {
+    sec_child: [adventurerPledge, adventurerLaw],
+    sec_statement: [
+      "I want to join the Adventurer Club named above. I will attend meetings, activities, field trips, and other club activities. I will proudly wear my Adventurer uniform and obey club guidelines. I will be cheerful, helpful, honest, kind and courteous.",
+    ],
+    sec_approval: [
+      "As parent/guardian, we understand that the Adventurer program is an active one which includes many opportunities for service, adventure, fun and learning. I will support the program by",
+      "1. Encouraging my Adventurer to take an active part in all club meetings and functions.",
+      "2. Attending events to which parents are invited in support of my Adventurer.",
+      "3. Assisting club leaders by serving as a helper when needed.",
+      "4. Not holding any individual club staff member liable in the event of an accidental injury.",
+      "5. Giving my permission for the above-named Adventurer to attend Adventurer activities.",
+    ],
+  },
+  definition: {
+    title: "Adventurer Club Membership Application",
+    description: "Membership application for one child in an Adventurer Club of {theOrganizationName}. The parent or guardian approves and signs.",
+    confirmationMessage: "Thank you. The membership application has been received.",
+    sections: [
+      section("sec_child", "Applicant information", [
+        text("club_name", "Adventurer Club name", true),
+        text("child_name", "Child's name", true),
+        date("birth_date", "Birthdate", true),
+        field("grade", "Grade", "SELECT", true, { options: ["Pre-K", "Kindergarten", "1st", "2nd", "3rd", "4th"] }),
+        text("parent_names", "Parent(s) name(s)", true),
+        text("street", "Street address", true),
+        text("city", "City", true),
+        text("state", "State", true),
+        text("zip", "ZIP", true),
+        phone("phone_home", "Home phone"),
+        phone("phone_emergency", "Emergency phone", true),
+        churchField(false),
+        churchOther(),
+        text("school", "School"),
+        field("classes_invested", "Classes this child has been invested in", "MULTISELECT", false, { options: ["Little Lamb", "Eager Beaver", "Busy Bee", "Sunbeam", "Builder", "Helping Hand"] }),
+      ]),
+      section("sec_statement", "Child's statement", [
+        text("child_signature", "Signature of Adventurer child (type full name)", true, { helpText: "Typing the name is the signature. A parent or guardian may help a young child type it." }),
+        date("child_signature_date", "Date signed by child", true, today),
+      ]),
+      section("sec_approval", "Approval and consent of parent or guardian", [
+        field("approval_agreement", "I have read and agree to the approval and consent statements above.", "CHECKBOX", true),
+        text("parent_signature", "Signature of parent or guardian (type full name)", true, { helpText: "Typing your name here is your signature." }),
+        text("parent_name", "Print parent name", true),
+        phone("cell_phone", "Cell phone", true),
+        field("email", "Email address", "EMAIL", true),
+        date("parent_signature_date", "Date signed by parent or guardian", true, today),
+      ]),
+    ],
+  },
+};
+
 export const clubFormTemplateSeeds: readonly ClubFormTemplateSeed[] = [
   membershipApplication,
   staffForm,
@@ -661,7 +745,22 @@ export const clubFormTemplateSeeds: readonly ClubFormTemplateSeed[] = [
   tltRecommendation,
   canCollecting,
   photoRelease,
+  adventurerApplication,
 ];
+
+/** The staff note on a form limited to Adventurer clubs. */
+export const ADVENTURER_ONLY_NOTE = "For Adventurer clubs only. Pathfinder clubs never see it, even when it is on.";
+
+/** The one kind of club a form is for, from the code's seed; null for a form every club may use. */
+export function clubFormOnlyClubKind(templateKey: string): ClubKindValue | null {
+  return clubFormTemplateSeeds.find((seed) => seed.key === templateKey)?.onlyClubKind ?? null;
+}
+
+/** Whether a club of this kind (`Organization.clubKind`; missing reads as Pathfinder) may use the form. */
+export function clubFormAllowsClubKind(templateKey: string, clubKind: string | null | undefined): boolean {
+  const only = clubFormOnlyClubKind(templateKey);
+  return only === null || only === normalizeClubKind(clubKind);
+}
 
 /**
  * The seeds with the conference's names filled in from the branding (#2026): the text the sync writes. The seeds above hold

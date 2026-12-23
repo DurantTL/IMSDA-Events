@@ -203,7 +203,7 @@ async function main() {
   const seeded = await prisma.clubFormTemplate.findMany({ where: { key: { in: templateKeys } } });
   assert(seeded.length === 4, "all four templates are seeded");
   assert(seeded.every((row) => row.enabled === false), "every seeded template starts disabled");
-  assert((await templates.listEnabledClubFormTemplates()).filter((row) => templateKeys.includes(row.key)).length === 0, "a club sees no disabled form");
+  assert((await templates.listEnabledClubFormTemplates("PATHFINDER")).filter((row) => templateKeys.includes(row.key)).length === 0, "a club sees no disabled form");
   await expectCode(
     submissions.saveClubFormSubmission(directorA, { organizationId: clubs.a, templateKey: SLIP, answers: slipAnswers, submit: true }),
     "TEMPLATE_NOT_FOUND",
@@ -220,7 +220,7 @@ async function main() {
     "a disabled form can't be sent by an Area Coordinator either",
   );
   for (const key of templateKeys) await templates.setClubFormTemplateEnabled(key, true, users.admin);
-  assert((await templates.listEnabledClubFormTemplates()).filter((row) => templateKeys.includes(row.key)).length === 4, "an enabled form shows to clubs");
+  assert((await templates.listEnabledClubFormTemplates("PATHFINDER")).filter((row) => templateKeys.includes(row.key)).length === 4, "an enabled form shows to clubs");
   // The seeded slip's physician and emergency answers are plain (owner decision, 2026-11-07). The sealing, audit and
   // restriction rules below are the same for any sensitive key, so until section 12 the stored slip row lists the old
   // keys, as a copy edited in the app that still seals them would. Section 12 runs the real decision end to end.
