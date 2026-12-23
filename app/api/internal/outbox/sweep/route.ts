@@ -27,6 +27,7 @@ import { runAlertScan } from "@/modules/operations/alert-scan";
 import { sweepStaleMerchandisePayments } from "@/modules/merchandise/card-payment-release";
 import { sendDueHeldSignupNotices } from "@/modules/parent-signups/held-notice";
 import { sweepHostedCheckouts } from "@/modules/payments/square-hosted-invalidation";
+import { syncSquarePayouts } from "@/modules/payments/square-payouts-sync";
 import { renewDueClubPaymentTokens } from "@/modules/club-payments/repository";
 import { recordJobRun, recordSweepHeartbeat } from "@/modules/operations/sweep-heartbeat-repository";
 import {
@@ -234,6 +235,11 @@ async function postHandler(request: Request) {
       hostedLinks !== null,
       hostedLinks ? { withdrawn: hostedLinks.withdrawn, deleted: hostedLinks.deleted, failed: hostedLinks.failed } : undefined,
     );
+    // Square payouts (#2340): a copy of what Square kept and sent to the bank, for the money reports. Read only, at most
+    // once an hour (sooner while there is a backlog). Failures are recorded on its own row and shown on the report.
+    await syncSquarePayouts().catch((error) => {
+      logError("Reading Square payouts failed after a successful outbox sweep", error);
+    });
     // Club card payment connections (#2093): renew the tokens that are close to expiring, a few per sweep. A failed
     // renewal is counted and tried again next time. The step records counts only; its failure must not make a
     // successful sweep look failed.

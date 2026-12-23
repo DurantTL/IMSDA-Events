@@ -314,6 +314,11 @@ without them. Square is the only payment provider.
    `SQUARE_WEBHOOK_NOTIFICATION_URL` to the same address exactly, and
    `SQUARE_WEBHOOK_SIGNATURE_KEY` to the key Square gives you.
 4. Rebuild, then test a payment in the sandbox end to end.
+
+The **Money across events** report also reads Square's payouts to show fees and
+bank deposits. It only reads, and the access token needs permission to read
+payouts (`PAYOUTS_READ`); a personal access token for your own account has it.
+
 5. Going live is a separate, deliberate step. It needs your production
    credentials, `SQUARE_ENVIRONMENT=production`, `SQUARE_ENABLE_PRODUCTION=true`,
    and a production `SQUARE_API_URL` (the default points at the sandbox).

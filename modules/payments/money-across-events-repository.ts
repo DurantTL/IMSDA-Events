@@ -15,8 +15,10 @@ import {
   type DateRange,
   type EventControlFigures,
   type MoneyAcrossEvents,
-  type MoneyEntry,
+  type RecordedMoneyEntry,
 } from "@/modules/payments/money-across-events-domain";
+import type { SquareKey, SquareLine } from "@/modules/payments/square-money-domain";
+import { getSquareConfiguration } from "@/modules/payments/square-config";
 
 /**
  * Money across several events. Reads only. The caller passes the signed-in user; events are limited to those where
@@ -46,9 +48,11 @@ const centralDate = (value: Date) => calendarDateIn(value, CONFERENCE_TIME_ZONE)
 /** A date-only column is stored at UTC midnight. */
 const dateOnly = (value: Date) => value.toISOString().slice(0, 10);
 
+const squareKey = (kind: SquareKey["kind"], reference: string | null | undefined): SquareKey | null => (reference?.trim() ? { kind, id: reference.trim() } : null);
+
 const contributionMethods: Record<string, string> = { CASH: "Cash", CHECK: "Check", CARD: "Card", BANK_TRANSFER: "Bank transfer", OTHER: "Other" };
 
-async function loadMoneyEntries(eventIds: string[]): Promise<MoneyEntry[]> {
+async function loadMoneyEntries(eventIds: string[]): Promise<RecordedMoneyEntry[]> {
   if (eventIds.length === 0) return [];
   const prisma = getPrisma();
   const where = { eventId: { in: eventIds } };
@@ -80,41 +84,74 @@ async function loadMoneyEntries(eventIds: string[]): Promise<MoneyEntry[]> {
     }),
   ]);
   return [
-    ...payments.flatMap((payment): MoneyEntry[] => {
-      const base = { eventId: payment.eventId, source: "REGISTRATION" as const, method: moneyMethodLabels[payment.method], reference: payment.registration.confirmationCode };
+    ...payments.flatMap((payment): RecordedMoneyEntry[] => {
+      const base = { eventId: payment.eventId, source: "REGISTRATION" as const, method: moneyMethodLabels[payment.method], reference: payment.registration.confirmationCode, card: payment.method === "CARD_REFERENCE" };
       return [
-        { ...base, date: centralDate(payment.receivedAt ?? payment.createdAt), type: "Payment", cents: cents(payment.amount), externalReference: safeReference(payment.externalReference, payment.method) },
-        ...payment.refunds.map((refund): MoneyEntry => ({ ...base, date: centralDate(refund.createdAt), type: "Refund", cents: -cents(refund.amount), externalReference: safeReference(refund.externalReference, payment.method) })),
+        { ...base, date: centralDate(payment.receivedAt ?? payment.createdAt), type: "Payment", cents: cents(payment.amount), externalReference: safeReference(payment.externalReference, payment.method), squareKey: squareKey("payment", payment.externalReference) },
+        ...payment.refunds.map((refund): RecordedMoneyEntry => ({ ...base, date: centralDate(refund.createdAt), type: "Refund", cents: -cents(refund.amount), externalReference: safeReference(refund.externalReference, payment.method), squareKey: squareKey("refund", refund.externalReference) })),
       ];
     }),
-    ...invoicePayments.map((payment): MoneyEntry => ({
+    ...invoicePayments.map((payment): RecordedMoneyEntry => ({
       eventId: payment.eventId, date: dateOnly(payment.receivedOn), source: "CHURCH_INVOICE",
       type: payment.kind === "REVERSAL" ? "Voided payment" : "Payment", method: payment.checkNumber ? "Check" : "Church payment",
       cents: payment.kind === "REVERSAL" ? -payment.amountCents : payment.amountCents,
       reference: payment.invoice.baseNumber ?? "", externalReference: safeReference(payment.checkNumber, "CHECK"),
     })),
-    ...dayPasses.map((order): MoneyEntry => ({
+    ...dayPasses.map((order): RecordedMoneyEntry => ({
       eventId: order.eventId, date: centralDate(order.paidAt ?? order.createdAt), source: "DAY_PASS", type: "Payment",
       method: order.paymentMethod ? moneyMethodLabels[order.paymentMethod] : "Not recorded", cents: order.totalCents,
-      reference: order.confirmationCode, externalReference: safeReference(order.paymentReference, order.paymentMethod === "CARD_REFERENCE" ? null : order.paymentMethod),
+      reference: order.confirmationCode, card: order.paymentMethod === "CARD_REFERENCE", squareKey: squareKey("payment", order.paymentReference), externalReference: safeReference(order.paymentReference, order.paymentMethod === "CARD_REFERENCE" ? null : order.paymentMethod),
     })),
-    ...merchandise.map((order): MoneyEntry => ({
+    ...merchandise.map((order): RecordedMoneyEntry => ({
       eventId: order.eventId, date: centralDate(order.paidAt ?? order.createdAt), source: "MERCHANDISE", type: "Payment",
       method: order.paymentMethod ? moneyMethodLabels[order.paymentMethod] : "Not recorded", cents: order.totalCents,
-      reference: order.receiptNumber ?? "", externalReference: safeReference(order.paymentReference, order.paymentMethod === "CARD_REFERENCE" ? null : order.paymentMethod),
+      reference: order.receiptNumber ?? "", card: order.paymentMethod === "CARD_REFERENCE", squareKey: squareKey("payment", order.paymentReference), externalReference: safeReference(order.paymentReference, order.paymentMethod === "CARD_REFERENCE" ? null : order.paymentMethod),
     })),
-    ...contributions.map((gift): MoneyEntry => ({
+    ...contributions.map((gift): RecordedMoneyEntry => ({
       eventId: gift.eventId, date: dateOnly(gift.receivedOn), source: "SCHOLARSHIP",
       type: gift.amountCents < 0 ? "Voided payment" : "Payment", method: contributionMethods[gift.method] ?? gift.method,
       cents: gift.amountCents, reference: "Scholarship fund", externalReference: "",
     })),
-    ...deposits.map((deposit): MoneyEntry => ({
+    ...deposits.map((deposit): RecordedMoneyEntry => ({
       eventId: deposit.eventId, date: centralDate(deposit.createdAt), source: "CASH_DEPOSIT",
       type: deposit.kind === "DEPOSIT_RECEIVED" ? "Deposit" : "Deposit returned", method: "Cash",
       cents: deposit.kind === "DEPOSIT_RECEIVED" ? deposit.amountCents : -deposit.amountCents,
       reference: deposit.registration?.confirmationCode ?? "", externalReference: "",
     })),
   ];
+}
+
+/** The stored payout lines for these rows, from the Square account and location the site is set to. */
+async function loadSquareLines(entries: readonly RecordedMoneyEntry[]): Promise<SquareLine[]> {
+  const ids = (kind: SquareKey["kind"]) => [...new Set(entries.flatMap((entry) => (entry.card && entry.squareKey?.kind === kind ? [entry.squareKey.id] : [])))];
+  const payments = ids("payment");
+  const refunds = ids("refund");
+  if (payments.length === 0 && refunds.length === 0) return [];
+  const { environment, locationId } = getSquareConfiguration();
+  const lines = await getPrisma().squarePayoutEntry.findMany({
+    where: {
+      payout: { environment, locationId },
+      OR: [{ providerPaymentId: { in: payments }, providerRefundId: null }, { providerRefundId: { in: refunds } }],
+    },
+    select: {
+      type: true, grossCents: true, feeCents: true, netCents: true, providerPaymentId: true, providerRefundId: true,
+      payout: { select: { status: true, arrivalDate: true } },
+    },
+  });
+  return lines.map(({ payout, ...line }) => ({ ...line, payoutStatus: payout.status, arrivalDate: payout.arrivalDate }));
+}
+
+export type SquareReadState = { configured: boolean; lastReadAt: string | null; problem: string | null; pendingPayouts: number };
+
+export async function loadSquareReadState(): Promise<SquareReadState> {
+  const { environment, paymentConfigured } = getSquareConfiguration();
+  const row = await getPrisma().squarePayoutSync.findUnique({ where: { environment } });
+  return {
+    configured: paymentConfigured,
+    lastReadAt: row?.lastSucceededAt?.toISOString() ?? null,
+    problem: row?.lastError ?? null,
+    pendingPayouts: row?.pendingPayouts ?? 0,
+  };
 }
 
 /** `eventIds` null means every event this user may see. */
@@ -161,7 +198,8 @@ async function readOnce(chosen: MoneyEventChoice[], ids: string[], range: DateRa
       churchReceivedCents: report.churchBilled.invoices.receivedCents,
     });
   }
-  return buildMoneyAcrossEvents(controls, await loadMoneyEntries(ids), range);
+  const entries = await loadMoneyEntries(ids);
+  return buildMoneyAcrossEvents(controls, entries, range, await loadSquareLines(entries));
 }
 
 /** The download's data, with one audit line per event in it (counts only). */

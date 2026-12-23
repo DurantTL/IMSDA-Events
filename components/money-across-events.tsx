@@ -4,15 +4,25 @@ import { ExportLink } from "@/components/export-link";
 import { Money } from "@/components/exact-value";
 import { withCurrentEvent } from "@/components/staff-navigation";
 import { moneyNotes, moneySourceLabels, moneySources, type MoneyAcrossEvents } from "@/modules/payments/money-across-events-domain";
-import type { MoneyEventChoice } from "@/modules/payments/money-across-events-repository";
+import { SquarePayoutRefresh } from "@/components/square-payout-refresh";
+import { squareAmount, type SquareTotals } from "@/modules/payments/square-money-domain";
+import { dateTimeInZone } from "@/lib/format-date-time";
+import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
+import type { MoneyEventChoice, SquareReadState } from "@/modules/payments/money-across-events-repository";
 import styles from "@/components/money-across-events.module.css";
 
-type Props = { allSelected: boolean; backHref: string; eventId: string; choices: MoneyEventChoice[]; data: MoneyAcrossEvents };
+type Props = { allSelected: boolean; backHref: string; eventId: string; choices: MoneyEventChoice[]; data: MoneyAcrossEvents; squareState: SquareReadState };
 
 /** A date-only value in the site's usual words. */
 const day = (value: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
 
-export function MoneyAcrossEventsView({ allSelected, backHref, eventId, choices, data }: Props) {
+/** A Square total in money, in words when Square has not reported it, or a dash with no card money. */
+function SquareCell({ totals, cents }: { totals: SquareTotals; cents: number }) {
+  const value = squareAmount(totals, cents);
+  return typeof value === "number" ? <Money cents={value} /> : <>{value ?? "No card money"}</>;
+}
+
+export function MoneyAcrossEventsView({ allSelected, backHref, eventId, choices, data, squareState }: Props) {
   const { range, events, combined } = data;
   const chosen = new Set(events.map((line) => line.eventId));
   const query = new URLSearchParams([
@@ -112,6 +122,50 @@ export function MoneyAcrossEventsView({ allSelected, backHref, eventId, choices,
             </div>
           </section>
         </>
+      )}
+
+      {events.length === 0 ? null : (
+        <section className={styles.panel} aria-labelledby="money-across-square">
+          <h3 className={styles.heading} id="money-across-square">Square fees and bank deposits, {dates}</h3>
+          <p className={styles.note}>
+            {!squareState.configured
+              ? "Square is not set up on this site, so there are no fees or deposits to show."
+              : squareState.lastReadAt
+                ? `Last read from Square ${dateTimeInZone(squareState.lastReadAt, CONFERENCE_TIME_ZONE)}. It is read again about every hour.`
+                : "Square has not been read yet."}
+          </p>
+          {squareState.problem ? <p className={styles.bad} role="alert">{squareState.problem}</p> : null}
+          {squareState.pendingPayouts > 0 ? <p className={styles.note} role="status">{squareState.pendingPayouts} bank deposits are still being read, so these figures are not complete yet.</p> : null}
+          {combined.square.amountDiffersRows > 0 ? <p className={styles.bad} role="alert">{combined.square.amountDiffersRows === 1 ? "1 row has" : `${combined.square.amountDiffersRows} rows have`} a different amount in Square. The download names them.</p> : null}
+          {squareState.configured ? <SquarePayoutRefresh /> : null}
+          <dl className={styles.figures}>
+            <div><dt>Card money Square has reported</dt><dd><SquareCell totals={combined.square} cents={combined.square.reportedCents} /></dd></div>
+            <div><dt>Square fees</dt><dd><SquareCell totals={combined.square} cents={combined.square.feeCents} /></dd></div>
+            <div><dt>Reached the bank</dt><dd><SquareCell totals={combined.square} cents={combined.square.depositedCents} /></dd></div>
+            <div><dt>On the way to the bank</dt><dd><SquareCell totals={combined.square} cents={combined.square.onTheWayCents} /></dd></div>
+            <div><dt>Card money Square has not reported yet</dt><dd><Money cents={combined.square.notReportedCents} /></dd></div>
+            <div><dt>Card money not matched to Square</dt><dd><Money cents={combined.square.notMatchedCents} /></dd></div>
+            {combined.square.failedRows > 0 ? <div><dt>Card money in a failed deposit</dt><dd><Money cents={combined.square.failedCents} /></dd></div> : null}
+          </dl>
+          <div className="report-table-wrap">
+            <table className="report-table table-cards" role="table">
+              <thead>
+                <tr><th scope="col">Event</th><th scope="col">Square fees</th><th scope="col">Reached the bank</th><th scope="col">On the way</th><th scope="col">Not reported yet</th></tr>
+              </thead>
+              <tbody>
+                {events.map((line) => (
+                  <tr key={line.eventId}>
+                    <th scope="row" data-label="Event">{line.eventName}</th>
+                    <td data-label="Square fees"><SquareCell totals={line.square} cents={line.square.feeCents} /></td>
+                    <td data-label="Reached the bank"><SquareCell totals={line.square} cents={line.square.depositedCents} /></td>
+                    <td data-label="On the way"><SquareCell totals={line.square} cents={line.square.onTheWayCents} /></td>
+                    <td data-label="Not reported yet"><Money cents={line.square.notReportedCents} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
 
       <ul className={styles.notes}>{moneyNotes.map((note) => <li key={note}>{note}</li>)}</ul>
