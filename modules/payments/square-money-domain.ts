@@ -36,6 +36,8 @@ export type SquareFigure = {
   depositDate: string | null;
   /** Square's amount for the payment or refund differs from ours. */
   amountDiffers: boolean;
+  /** Square refunded some of this payment and no refund row here matches it. */
+  refundNotHere: boolean;
 };
 
 /** Square's identifiers are long and unbroken; a short typed receipt number or a name is not one. */
@@ -46,7 +48,7 @@ const separateFeeTypes = new Set(["FEE", "PROCESSING_FEE", "TAX_ON_FEE", "FREE_P
 
 export type SquareReadState = { configured: boolean; lastReadAt: string | null; problem: string | null; pendingPayouts: number };
 
-const empty = (status: SquareStatus): SquareFigure => ({ status, feeCents: null, depositedCents: null, onTheWayCents: null, depositDate: null, amountDiffers: false });
+const empty = (status: SquareStatus): SquareFigure => ({ status, feeCents: null, depositedCents: null, onTheWayCents: null, depositDate: null, amountDiffers: false, refundNotHere: false });
 
 function figureFor(cents: number, kind: SquareKey["kind"], lines: readonly SquareLine[]): SquareFigure {
   const saleType = kind === "refund" ? "REFUND" : "CHARGE";
@@ -64,6 +66,7 @@ function figureFor(cents: number, kind: SquareKey["kind"], lines: readonly Squar
     onTheWayCents: sum(onTheWay, (line) => line.netCents),
     depositDate: paid.map((line) => line.arrivalDate).filter((date): date is string => Boolean(date)).sort().at(-1) ?? null,
     amountDiffers: sum(original, (line) => line.grossCents) !== cents,
+    refundNotHere: false,
   };
 }
 
@@ -83,6 +86,10 @@ export function squareFigures(
     map.set(id, [...(map.get(id) ?? []), line]);
   }
   const used = new Set<string>();
+  // Refunds made in Square's own dashboard, or recorded here without Square's reference.
+  const refundsHere = new Set(rows.flatMap(({ card, key }) => (card && key?.kind === "refund" ? [key.id] : [])));
+  const refundedElsewhere = new Set(lines.flatMap((line) =>
+    line.type === "REFUND" && line.payoutStatus !== "FAILED" && line.providerPaymentId && !refundsHere.has(line.providerRefundId ?? "") ? [line.providerPaymentId] : []));
   return rows.map(({ cents, card, key }) => {
     if (!card) return null;
     if (!key) return empty("Card payment not matched to Square");
@@ -91,7 +98,8 @@ export function squareFigures(
     const claim = `${key.kind}:${key.id}`;
     if (used.has(claim)) return empty("Same Square payment as another row");
     used.add(claim);
-    return figureFor(cents, key.kind, found);
+    const figure = figureFor(cents, key.kind, found);
+    return key.kind === "payment" && refundedElsewhere.has(key.id) ? { ...figure, refundNotHere: true } : figure;
   });
 }
 
@@ -109,13 +117,14 @@ export type SquareTotals = {
   failedCents: number;
   failedRows: number;
   amountDiffersRows: number;
+  refundNotHereRows: number;
 };
 
 export function totalSquare(rows: ReadonlyArray<{ cents: number; square: SquareFigure | null }>): SquareTotals {
   const totals: SquareTotals = {
     reportedCents: 0, reportedRows: 0, feeCents: 0, depositedCents: 0, onTheWayCents: 0,
     notReportedCents: 0, notReportedRows: 0, notMatchedCents: 0, notMatchedRows: 0,
-    failedCents: 0, failedRows: 0, amountDiffersRows: 0,
+    failedCents: 0, failedRows: 0, amountDiffersRows: 0, refundNotHereRows: 0,
   };
   for (const { cents, square } of rows) {
     if (!square) continue;
@@ -126,6 +135,7 @@ export function totalSquare(rows: ReadonlyArray<{ cents: number; square: SquareF
       totals.depositedCents += square.depositedCents ?? 0;
       totals.onTheWayCents += square.onTheWayCents ?? 0;
       if (square.amountDiffers) totals.amountDiffersRows += 1;
+      if (square.refundNotHere) totals.refundNotHereRows += 1;
     } else if (square.status === "Not reported by Square yet") {
       totals.notReportedCents += cents;
       totals.notReportedRows += 1;

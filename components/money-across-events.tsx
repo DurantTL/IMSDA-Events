@@ -137,6 +137,7 @@ export function MoneyAcrossEventsView({ allSelected, backHref, eventId, choices,
           {squareState.problem ? <p className={styles.bad} role="alert">{squareState.problem}</p> : null}
           {squareState.pendingPayouts > 0 ? <p className={styles.note} role="status">Bank deposits still being read: {squareState.pendingPayouts}. These figures are not complete yet.</p> : null}
           {combined.square.amountDiffersRows > 0 ? <p className={styles.bad} role="alert">{combined.square.amountDiffersRows === 1 ? "1 row has" : `${combined.square.amountDiffersRows} rows have`} a different amount in Square. The download names them.</p> : null}
+          {combined.square.refundNotHereRows > 0 ? <p className={styles.bad} role="alert">Square shows a refund that is not recorded here on {combined.square.refundNotHereRows === 1 ? "1 payment" : `${combined.square.refundNotHereRows} payments`}, so the bank received less than these totals show. The download names them.</p> : null}
           {squareState.configured ? <SquarePayoutRefresh /> : null}
           <dl className={styles.figures}>
             <div><dt>Card money Square has reported</dt><dd><SquareCell totals={combined.square} cents={combined.square.reportedCents} /></dd></div>

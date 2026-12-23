@@ -213,7 +213,7 @@ const optionalDollars = (value: number | string | null) => (typeof value === "nu
 
 const squareSummaryHeadings = [
   "Card money Square has reported", "Square fees", "Reached the bank", "On the way to the bank",
-  "Card money Square has not reported yet", "Card money not matched to Square", "Card money in a failed deposit", "Rows where Square shows a different amount",
+  "Card money Square has not reported yet", "Card money not matched to Square", "Card money in a failed deposit", "Rows where Square shows a different amount", "Payments with a Square refund not recorded here",
 ];
 
 /** A file read while Square's figures are missing or behind has to say so itself. */
@@ -232,7 +232,7 @@ const squareSummaryCells = (square: SquareTotals) => [
   optionalDollars(squareAmount(square, square.feeCents)),
   optionalDollars(squareAmount(square, square.depositedCents)),
   optionalDollars(squareAmount(square, square.onTheWayCents)),
-  dollars(square.notReportedCents), dollars(square.notMatchedCents), dollars(square.failedCents), square.amountDiffersRows,
+  dollars(square.notReportedCents), dollars(square.notMatchedCents), dollars(square.failedCents), square.amountDiffersRows, square.refundNotHereRows,
 ];
 
 export function summaryCsvRows(data: MoneyAcrossEvents, squareState?: SquareReadState): Array<Array<string | number>> {
@@ -273,7 +273,7 @@ export function transactionCsvRows(data: MoneyAcrossEvents, squareState?: Square
       entry.date, names.get(entry.eventId) ?? "", moneySourceLabels[entry.source], entry.type, entry.method, entry.reference, entry.externalReference, dollars(entry.cents),
       optionalDollars(entry.square?.feeCents ?? null), optionalDollars(entry.square?.depositedCents ?? null), optionalDollars(entry.square?.onTheWayCents ?? null),
       entry.square?.depositDate ?? "",
-      entry.square ? `${entry.square.status}${entry.square.amountDiffers ? "; Square shows a different amount" : ""}` : "",
+      entry.square ? `${entry.square.status}${entry.square.amountDiffers ? "; Square shows a different amount" : ""}${entry.square.refundNotHere ? "; Square shows a refund not recorded here" : ""}` : "",
     ]),
   ];
 }

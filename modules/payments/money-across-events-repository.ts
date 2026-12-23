@@ -131,7 +131,8 @@ async function loadSquareLines(entries: readonly RecordedMoneyEntry[]): Promise<
   const lines = await getPrisma().squarePayoutEntry.findMany({
     where: {
       payout: { environment, locationId },
-      OR: [{ providerPaymentId: { in: payments }, providerRefundId: null }, { providerRefundId: { in: refunds } }],
+      // By payment id this includes its refunds, so one made only in Square is noticed.
+      OR: [{ providerPaymentId: { in: payments } }, { providerRefundId: { in: refunds } }],
     },
     select: {
       type: true, grossCents: true, feeCents: true, netCents: true, providerPaymentId: true, providerRefundId: true,

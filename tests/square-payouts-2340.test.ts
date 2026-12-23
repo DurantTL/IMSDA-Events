@@ -55,7 +55,7 @@ describe("what Square kept and what reached the bank", () => {
       [card(10_000, paymentId), card(-2_000, refundId, "refund")],
       [line(), line({ type: "REFUND", grossCents: -2_000, feeCents: -64, netCents: -1_936, providerRefundId: refundId, arrivalDate: "2027-04-02" })],
     );
-    expect(figures[0]).toEqual({ status: "Deposited", feeCents: 320, depositedCents: 9_680, onTheWayCents: 0, depositDate: "2027-03-05", amountDiffers: false });
+    expect(figures[0]).toEqual({ status: "Deposited", feeCents: 320, depositedCents: 9_680, onTheWayCents: 0, depositDate: "2027-03-05", amountDiffers: false, refundNotHere: false });
     expect(figures[1]).toMatchObject({ feeCents: -64, depositedCents: -1_936, depositDate: "2027-04-02" });
   });
 
@@ -113,6 +113,12 @@ describe("what Square kept and what reached the bank", () => {
     }
   });
 
+  it("flags a refund made in Square that is not recorded here", () => {
+    const refund = line({ type: "REFUND", grossCents: -2_000, feeCents: -64, netCents: -1_936, providerRefundId: refundId });
+    expect(squareFigures([card(10_000, paymentId)], [line(), refund])[0]).toMatchObject({ depositedCents: 9_680, refundNotHere: true });
+    expect(squareFigures([card(10_000, paymentId), card(-2_000, refundId, "refund")], [line(), refund])[0]).toMatchObject({ refundNotHere: false });
+  });
+
   it("counts one Square payment once when two rows carry its reference", () => {
     const figures = squareFigures([card(10_000, paymentId), card(10_000, paymentId)], [line()]);
     expect(figures[1]).toMatchObject({ status: "Same Square payment as another row", feeCents: null });
@@ -128,7 +134,7 @@ describe("what Square kept and what reached the bank", () => {
     expect(JSON.stringify(data.entries)).not.toContain(paymentId);
     expect(transactionCsvRows(data).at(-1)!.slice(-6)).toEqual([100, 3.2, 96.8, 0, "2027-03-05", "Deposited"]);
     const total = summaryCsvRows(data).at(-1)!;
-    expect(total.slice(-8)).toEqual([100, 3.2, 96.8, 0, 0, 0, 0, 0]);
+    expect(total.slice(-9)).toEqual([100, 3.2, 96.8, 0, 0, 0, 0, 0, 0]);
   });
 });
 
