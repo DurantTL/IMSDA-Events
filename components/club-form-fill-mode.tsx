@@ -23,6 +23,7 @@ export function ClubFormFillMode({
   applicationUrl,
   clubYear,
   closed,
+  openApplicationAllowed = true,
 }: {
   templateKey: string;
   name: string;
@@ -30,6 +31,8 @@ export function ClubFormFillMode({
   applicationUrl: string;
   clubYear: string;
   closed: boolean;
+  /** False for a form limited to one kind of club: it can never be a public application. */
+  openApplicationAllowed?: boolean;
 }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
@@ -68,7 +71,7 @@ export function ClubFormFillMode({
           onChange={(event) => void put("fill-mode", { fillMode: event.target.value }, "The change could not be saved.")}
           value={fillMode}
         >
-          {(Object.keys(labels) as FillMode[]).map((mode) => <option key={mode} value={mode}>{labels[mode]}</option>)}
+          {(Object.keys(labels) as FillMode[]).filter((mode) => openApplicationAllowed || mode !== "OPEN_APPLICATION").map((mode) => <option key={mode} value={mode}>{labels[mode]}</option>)}
         </select>
       </label>
       {fillMode === "OPEN_APPLICATION" && (

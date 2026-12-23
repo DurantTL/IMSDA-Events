@@ -63,7 +63,7 @@ export function MonthlyRecordReminders({
     <section aria-labelledby="monthly-reminders-heading" className={styles.card} data-testid="monthly-record-reminders" id="monthly-record-reminders">
       <h2 className={styles.heading} id="monthly-reminders-heading">Monthly Record reminders</h2>
       <p className={styles.note}>
-        {`The director and deputy of each club that has not submitted last month's record get a friendly email on the ${MONTHLY_RECORD_EARLY_REMINDER_DAY_TEXT}, before it is due on the ${MONTHLY_RECORD_DUE_DAY_TEXT}, and another on the ${MONTHLY_RECORD_REMINDER_DAY_TEXT} if it is still not submitted. Each has a link to the record. Area Coordinators get a summary of counts only, on the ${MONTHLY_RECORD_REMINDER_DAY_TEXT}.`}
+        {`The director and deputy of each Pathfinder club that has not submitted last month's record get a friendly email on the ${MONTHLY_RECORD_EARLY_REMINDER_DAY_TEXT}, before it is due on the ${MONTHLY_RECORD_DUE_DAY_TEXT}, and another on the ${MONTHLY_RECORD_REMINDER_DAY_TEXT} if it is still not submitted. Each has a link to the record. Area Coordinators get a summary of counts only, on the ${MONTHLY_RECORD_REMINDER_DAY_TEXT}. Adventurer clubs are not reminded or counted.`}
       </p>
       {!emailConfigured && (isSystemAdmin ? (
         <div role="status">

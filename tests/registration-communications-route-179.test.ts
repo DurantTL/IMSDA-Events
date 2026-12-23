@@ -66,6 +66,13 @@ describe("GET registration communications (#179)", () => {
     expect(mocks.messageFindMany).not.toHaveBeenCalled();
   });
 
+  it("offers the download only with both export permissions", async () => {
+    expect((await (await call()).json()).canExport).toBe(true);
+    // Check-in staff see the history but may not export people.
+    mocks.findActiveMembership.mockResolvedValue({ eventId: "evt_1", userId: "usr_1", role: "CHECK_IN_STAFF", status: "ACTIVE", permissions: [] });
+    expect((await (await call()).json()).canExport).toBe(false);
+  });
+
   it("masks a health message for staff without VIEW_HEALTH_INFORMATION, and sends no-store", async () => {
     const response = await call();
     expect(response.status).toBe(200);

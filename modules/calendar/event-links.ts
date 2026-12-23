@@ -1,3 +1,4 @@
+import { EVENT_ARCHIVED_READ_ONLY_MESSAGE, isArchivedReadOnly } from "@/modules/events/archived-read-only";
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
@@ -91,11 +92,18 @@ export async function linkCalendarEntryToEvent(entryId: string, eventId: string,
   await getPrisma().$transaction((tx) => linkInTransaction(tx, entryId, eventId, actorUserId, "existing"));
 }
 
+/** An archived event keeps its calendar links and suggestions as they are (#159). No row lock: a link locks the event before the item. */
+async function refuseArchivedLinkChange(tx: Tx, eventId: string) {
+  const event = await tx.event.findUnique({ where: { id: eventId }, select: { archivedAt: true, isBillingContainer: true } });
+  if (isArchivedReadOnly(event)) throw new CalendarError("EVENT_ARCHIVED", EVENT_ARCHIVED_READ_ONLY_MESSAGE);
+}
+
 /** Unlink: the item shows on its own again, and nothing else about it or the event changes. */
 export async function unlinkCalendarEntry(entryId: string, actorUserId: string) {
   await getPrisma().$transaction(async (tx) => {
     const entry = await lockEntry(tx, entryId);
     if (!entry.linkedEventId) throw new CalendarError("NOT_LINKED", "That calendar item isn't linked to an event.");
+    await refuseArchivedLinkChange(tx, entry.linkedEventId);
     await tx.calendarEntry.update({
       where: { id: entryId },
       data: { linkedEventId: null, linkedAt: null, linkedByUserId: null, baselineStartsOn: null, baselineEndsOn: null },
@@ -121,6 +129,7 @@ export async function dismissPossibleMatch(entryId: string, eventId: string, act
     ]);
     if (!entry) throw new CalendarError("ENTRY_NOT_FOUND", "That calendar item could not be found.");
     if (!event) throw new CalendarError("EVENT_NOT_FOUND", "That event could not be found.");
+    await refuseArchivedLinkChange(tx, eventId);
     const existing = await tx.calendarEventMatchDismissal.findUnique({ where: { calendarEntryId_eventId: { calendarEntryId: entryId, eventId } } });
     if (existing) return;
     await tx.calendarEventMatchDismissal.create({ data: { calendarEntryId: entryId, eventId, dismissedByUserId: actorUserId } });

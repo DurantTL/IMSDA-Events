@@ -38,6 +38,10 @@ export function PhotoPermissionPanel({ endpoint }: { endpoint: string }) {
 
   if (!view?.enabled || view.children.length === 0) return null;
 
+  // The event is archived (#159): only a recorded Yes can be changed, to take it back.
+  const withdrawOnly = view.withdrawOnly;
+  const canSave = !withdrawOnly || view.children.some((child) => child.answer === true);
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !view) return;
@@ -73,7 +77,7 @@ export function PhotoPermissionPanel({ endpoint }: { endpoint: string }) {
       <div className="public-manage-card-heading">
         <p className="public-registration-eyebrow">Optional</p>
         <h2 id="photo_permission_title">Event photos of your children</h2>
-        <p>Leave a box unticked to answer No.</p>
+        <p>{withdrawOnly ? "A ticked box means Yes. This event is archived: you can untick a box to take back a Yes, but a new Yes can't be given." : "Leave a box unticked to answer No."}</p>
       </div>
       <form onSubmit={save}>
         <ul className={styles.list}>
@@ -82,6 +86,7 @@ export function PhotoPermissionPanel({ endpoint }: { endpoint: string }) {
               <label className={styles.choice}>
                 <input
                   checked={ticked[child.attendeeId] ?? false}
+                  disabled={withdrawOnly && child.answer !== true}
                   onChange={(event) => {
                     setTicked((current) => ({ ...current, [child.attendeeId]: event.target.checked }));
                     setMessage(null);
@@ -93,9 +98,11 @@ export function PhotoPermissionPanel({ endpoint }: { endpoint: string }) {
             </li>
           ))}
         </ul>
-        <p className={styles.note}>
-          <button className="secondary-button" disabled={busy} type="submit">{busy ? "Saving…" : "Save photo answers"}</button>
-        </p>
+        {canSave && (
+          <p className={styles.note}>
+            <button className="secondary-button" disabled={busy} type="submit">{busy ? "Saving…" : "Save photo answers"}</button>
+          </p>
+        )}
         {message && <FormMessage message={message.text} tone={message.tone} />}
         <p className={styles.note}>{photoTakedownByEmailText(view.helpEmail)}</p>
       </form>

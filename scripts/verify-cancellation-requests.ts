@@ -244,6 +244,14 @@ async function main() {
   assert(!stable(submittedAudit).includes(SECRET_REASON), "the audit entry holds ids only");
   console.log("ok: a request saves the calculation, the timeline, an audit entry and a status email");
 
+  // An archived event (#159): the request stays readable, with nothing to send or withdraw.
+  await base.event.update({ where: { id: eventId }, data: { archivedAt: now } });
+  const archivedView = await requests.getRegistrantRequestView(target, now);
+  await base.event.update({ where: { id: eventId }, data: { archivedAt: null } });
+  assert(archivedView.archived === true && !archivedView.available, "an archived event offers no new request");
+  assert(archivedView.requests.length === 1 && !archivedView.requests[0].canWithdraw, "the earlier request is listed and cannot be withdrawn");
+  console.log("ok: an archived event lists requests read-only");
+
   // ---- Duplicates, overlaps and races. ----
   {
     const again = await requests.submitCancellationRequest(target, { via: "MANAGE_LINK" }, firstInput, now);

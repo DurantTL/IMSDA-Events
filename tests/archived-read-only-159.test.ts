@@ -45,7 +45,7 @@ describe("archivedWriteTarget (#159)", () => {
     ["POST", "/api/events/e1/forms/f1/test-submissions", "e1"],
     ["POST", "/api/events/e%201/tags", "e 1"],
   ])("%s %s is a write to %s", (method, pathname, expected) => {
-    expect(archivedWriteTarget(method, pathname)).toEqual({ eventId: expected });
+    expect(archivedWriteTarget(method, pathname)).toEqual({ kind: "event", eventId: expected });
   });
 
   it.each([
@@ -70,13 +70,15 @@ describe("archivedWriteTarget (#159)", () => {
     ["POST", "/api/event-clones"],
     ["POST", "/api/public/events/e1/registrations"],
     ["POST", "/api/admin/events/e1"],
+    ["POST", "/api/webhooks/square"],
+    ["POST", "/api/public/registration-recovery"],
   ])("%s %s is not refused", (method, pathname) => {
     expect(archivedWriteTarget(method, pathname)).toBeNull();
   });
 
   it("only exempts the read-only POSTs for POST", () => {
-    expect(archivedWriteTarget("PUT", "/api/events/e1/club-reports/columns")).toEqual({ eventId: "e1" });
-    expect(archivedWriteTarget("DELETE", "/api/events/e1/tags")).toEqual({ eventId: "e1" });
+    expect(archivedWriteTarget("PUT", "/api/events/e1/club-reports/columns")).toEqual({ kind: "event", eventId: "e1" });
+    expect(archivedWriteTarget("DELETE", "/api/events/e1/tags")).toEqual({ kind: "event", eventId: "e1" });
     expect(archivedWriteTarget("POST", "/api/events/e1/forms/f1/test-submissions")).not.toBeNull();
   });
 });

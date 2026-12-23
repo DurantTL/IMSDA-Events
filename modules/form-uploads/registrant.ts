@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isArchivedReadOnly } from "@/modules/events/archived-read-only";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { deleteAsset } from "@/modules/events/asset-storage";
@@ -54,14 +55,14 @@ async function uploadFormId(access: RegistrantUploadAccess, now: Date) {
     select: {
       status: true,
       clubRegistration: { select: { id: true } },
-      event: { select: { endsAt: true, timezone: true } },
+      event: { select: { endsAt: true, timezone: true, archivedAt: true, isBillingContainer: true } },
       publicFormSubmission: { select: { formVersion: { select: { formId: true } } } },
     },
   });
   const formId = registration?.publicFormSubmission?.formVersion.formId;
   if (!registration || !formId || registration.clubRegistration || !ACTIVE_STATUSES.has(registration.status)) return null;
   if (formUploadRetention(registration.event.endsAt, registration.event.timezone).expiresAt <= now) return null;
-  return formId;
+  return { formId, archived: isArchivedReadOnly(registration.event) };
 }
 
 /**
@@ -69,8 +70,9 @@ async function uploadFormId(access: RegistrantUploadAccess, now: Date) {
  * off, or the question changed), which only allows removing them. Empty for a registration that has no files page.
  */
 export async function getRegistrantUploadFields(access: RegistrantUploadAccess, now: Date = new Date()): Promise<RegistrantUploadField[]> {
-  const formId = await uploadFormId(access, now);
-  if (!formId) return [];
+  const target = await uploadFormId(access, now);
+  if (!target) return [];
+  const { formId, archived } = target;
   const client = getPrisma();
   const open = await openUploadFields(access.eventId, formId);
   const uploads = await client.formUpload.findMany({
@@ -90,12 +92,14 @@ export async function getRegistrantUploadFields(access: RegistrantUploadAccess, 
     files: filesOf(field.key),
   }));
   const closedKeys = [...new Set(uploads.map((upload) => upload.fieldKey))].filter((key) => !result.some((field) => field.fieldKey === key));
-  if (closedKeys.length === 0) return result;
+  // An archived event (#159) lists only what was added, with nothing to add.
+  const shown = archived ? result.filter((field) => field.files.length > 0).map((field) => ({ ...field, canAdd: false })) : result;
+  if (closedKeys.length === 0) return shown;
   const settings = await client.formUploadFieldSetting.findMany({
     where: { eventId: access.eventId, registrationFormId: formId },
     select: { fieldKey: true, fieldLabel: true },
   });
-  return [...result, ...closedKeys.map((fieldKey) => ({
+  return [...shown, ...closedKeys.map((fieldKey) => ({
     fieldKey,
     label: settings.find((row) => row.fieldKey === fieldKey)?.fieldLabel ?? "Uploaded file",
     helpText: "",
@@ -113,7 +117,7 @@ export async function addRegistrantUpload(
   input: { fieldKey: string; bytes: Uint8Array; claimedType: string; fileName: string },
   now: Date = new Date(),
 ) {
-  const formId = await uploadFormId(access, now);
+  const formId = (await uploadFormId(access, now))?.formId;
   if (!formId || !(await openUploadFields(access.eventId, formId)).some(({ field }) => field.key === input.fieldKey)) throw new FormUploadError("UPLOADS_OFF");
   await storeFormUpload({
     eventId: access.eventId,

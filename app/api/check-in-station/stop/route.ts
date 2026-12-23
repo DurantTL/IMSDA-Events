@@ -10,7 +10,7 @@ import { stopStation } from "@/modules/checkin-stations/repository";
  * sign-out does. A station that is already stopped answers 401 before this runs, so that case never signs anyone out.
  * Every cookie, the station's included, is cleared through `cookies()`, which Next merges into this response.
  */
-export const POST = stationPostHandler({}, async ({ station }) => {
+export const POST = stationPostHandler({ allowedWhenArchived: true }, async ({ station }) => {
   await stopStation(station);
   let signedOut = false;
   try {

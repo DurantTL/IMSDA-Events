@@ -27,7 +27,7 @@ export default async function NewClubFormPage({
   if (access.state !== "OPEN") return clubAccessClosed(access);
   if (!isClubFormsRole(access.club.role)) notFound();
   clubLeaderViewerFromAccess(access);
-  const template = await getEnabledClubFormTemplate(templateKey).catch((error: unknown) => {
+  const template = await getEnabledClubFormTemplate(templateKey, access.club.clubKind).catch((error: unknown) => {
     if (error instanceof ClubFormError) return null;
     throw error;
   });

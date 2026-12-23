@@ -1,5 +1,6 @@
 import "server-only";
 
+import { EVENT_ARCHIVED_SELF_SERVICE_MESSAGE, isArchivedReadOnly } from "@/modules/events/archived-read-only";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { phoneToStore } from "@/lib/field-validation";
@@ -33,7 +34,7 @@ async function liveBooth(token: string, client: Prisma.TransactionClient = getPr
   if (!boothTokenSchema.safeParse(token).success) return null;
   const booth = await client.exhibitor.findFirst({
     where: { boothToken: token, isActive: true, linkActive: true, event: moduleOn },
-    select: { id: true, name: true, eventId: true, event: { select: { name: true, ...eventEndSelect } } },
+    select: { id: true, name: true, eventId: true, event: { select: { name: true, archivedAt: true, isBillingContainer: true, ...eventEndSelect } } },
   });
   // Closed once shared cards for the event are due for deletion.
   return booth && effectiveEventEnd(booth.event) > sharedCardCutoff(new Date()) ? booth : null;
@@ -48,7 +49,7 @@ async function accountCard(accountId: string, verifiedEmail: string, displayName
 /** What the booth page shows: the exhibitor, whether this person may share, exactly what would be shared, and any share already made. */
 export async function loadBooth(account: Account, token: string) {
   const booth = await liveBooth(token);
-  if (!booth) return null;
+  if (!booth || isArchivedReadOnly(booth.event)) return null;
   const [self, card, lead] = await Promise.all([
     findAdultSelfAtEvent(getPrisma(), account, booth.eventId),
     accountCard(account.id, account.verifiedEmail, account.displayName),
@@ -77,6 +78,7 @@ export async function shareContactCard(account: Account, raw: unknown) {
     await tx.$queryRaw`SELECT "id" FROM "Exhibitor" WHERE "boothToken" = ${input.token} FOR SHARE`;
     const booth = await liveBooth(input.token, tx);
     if (!booth) throw new ExhibitorError("UNAVAILABLE", BOOTH_UNAVAILABLE_MESSAGE);
+    if (isArchivedReadOnly(booth.event)) throw new ExhibitorError("UNAVAILABLE", EVENT_ARCHIVED_SELF_SERVICE_MESSAGE);
     const self = await findAdultSelfAtEvent(tx, account, booth.eventId);
     if (!self) throw new ExhibitorError("NOT_ELIGIBLE", SHARE_REFUSED_MESSAGE);
     const card = await accountCard(account.id, account.verifiedEmail, account.displayName, tx);
@@ -196,6 +198,12 @@ export async function listExhibitorLeads(account: { verifiedEmail: string }) {
 
 export async function updateFollowUp(account: { id: string; verifiedEmail: string }, raw: unknown) {
   const input = followUpInputSchema.parse(raw);
+  // A lead on an archived event is view-only (#159); listing and exporting still work.
+  const lead = await getPrisma().exhibitorLead.findFirst({
+    where: { id: input.leadId, withdrawnAt: null, exhibitor: ownExhibitors(account.verifiedEmail) },
+    select: { event: { select: { archivedAt: true, isBillingContainer: true } } },
+  });
+  if (isArchivedReadOnly(lead?.event)) throw new ExhibitorError("UNAVAILABLE", EVENT_ARCHIVED_SELF_SERVICE_MESSAGE);
   const changed = await getPrisma().exhibitorLead.updateMany({
     where: { id: input.leadId, withdrawnAt: null, exhibitor: ownExhibitors(account.verifiedEmail) },
     data: { followUpStatus: input.status, followUpNote: input.note || null },

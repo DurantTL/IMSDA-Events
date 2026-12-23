@@ -129,6 +129,10 @@ Not refused, and why:
 
 - `archive` and `unarchive`: the archive actions themselves; unarchive must always work.
 - `DELETE /api/events/<eventId>`: the separate, confirmed system-administrator deletion of an event with nothing attached.
+- Taking something back or down: `PATCH .../photos` to remove or reject an event photo (the handler still refuses
+  approving one and keeping one against a removal request), and
+  `registrations/<id>/acknowledgments/<id>/withdraw`. Voiding and new acknowledgments are refused.
+- `form-uploads/<id>/access` (POST): opens an uploaded file and changes nothing.
 - `cancellation-policy/preview`, `content/html-preview`, `attendee-passes/resolve`, `forms/<id>/field-answer-counts`,
   `general-link/teams/<id>/similar-clubs`, `club-reports/columns` (POST): they carry
   a body but only read, and reporting must stay available. Reads (GET) and exports always work.
@@ -141,8 +145,30 @@ attendee-side `report-columns` route) is refused with the same 409 even though t
 
 The Area Coordinator and TLT director event routes already refuse archived events (404) through `loadScopedToolEvent`.
 
-Not yet covered: check-in station writes (`/api/check-in-station/...`, the event is not in the path) and attendee
-self-service writes.
+**Self-service and station writes** get the same 409 `EVENT_ARCHIVED`, with wording for the person reading it:
+
+- Private manage links (`/api/public/manage/<token>/...`), signed-in registrations (`/api/attendee/registrations/<id>/...`),
+  club event writes (`/api/attendee/clubs/<org>/events/<eventId>/...`) and honor instructor marks, invites and preferences.
+  As for staff, only a caller who may act on the record is told it is archived.
+- Check-in stations: every write, in `stationPostHandler`. Lookups, the gate mode poll and Stop still work
+  (`allowedWhenArchived`).
+- Staff writes outside `/api/events/`: calendar settings and date decisions, and approving a registration move (skipping
+  one still works, so the list can be cleared).
+
+Private links and My registrations stay view-only: the pages show a notice and offer nothing to change. Cancellation
+requests, lodging preferences and rooms, uploaded files, responsible adults and group details stay readable. A module
+request can be declined but not approved, and a calendar item's link to the event can't be changed. Networking and booth
+sharing are refused in their repositories; leaving, withdrawing a shared card, reporting a person and deleting your own
+event photo still work. A parent can always take back a photo Yes, from the private link
+(`PUT /api/public/manage/<token>/photo-permission`) or signed in (`/api/attendee/events/<eventId>/photo-permission`);
+a new Yes is refused, and withdrawing still hides the affected photos until staff check them. A parent's private sign-up
+link stays readable. Public
+registration, invitations, community, coordinator tools and the external API check-in already load only unarchived events.
+Payment provider webhooks are never refused, so money that moved is always recorded. Sending a private link again and
+email unsubscribe still work.
+
+`tests/archived-self-service-159.test.ts` lists every write route that can reach an event and fails when one is neither
+checked nor listed with a reason.
 
 Unarchiving restores everything. The money lock for Closed events (see Closeout) still applies after unarchive.
 
@@ -178,4 +204,4 @@ is a human step.
 ## Follow-ups
 
 Staff UI (state badge, transition buttons, history), preview behaviour for Test, whether test registrations are
-accepted, automatic In progress and Complete, read-only Archived.
+accepted, automatic In progress and Complete, read-only settings forms on an archived event, retention rules.

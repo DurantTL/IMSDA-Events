@@ -6,6 +6,8 @@
  * upload is a claim, so it is never consulted.
  */
 
+import { splitIntoWords } from "@/modules/form-uploads/policy";
+
 const MB = 1024 * 1024;
 
 /** One attachment. */
@@ -69,12 +71,65 @@ export function safeMessageFileName(rawName: string, type: MessageFileType) {
   return `${stem || "attachment"}.${extension}`;
 }
 
+/** The expiry choices for a file sent as a private link (#178). */
+export const DOCUMENT_LINK_EXPIRY_DAYS = [7, 30, 90] as const;
+
+/**
+ * A name that plainly says it is a blank or instructions, not somebody's record. The wording has to sit where a title
+ * would ("How to ...", "Blank medical ...", "... form blank", "Insurance guide"), so that a surname such as Blank or
+ * Guide does not clear the whole name. A year, version or "final" may come before or after.
+ */
+const HOW_TO_DOCUMENT_NAME = new RegExp(
+  [
+    String.raw`^(?:\d+ )?(?:how to|instructions for|guide to|template)\b`,
+    String.raw`^(?:\d+ )?blank (?:medical|health|immunization|vaccination|consent|insurance|incident|background|sterling|release|form)\b`,
+    String.raw`(?:\bform blank|\b(?:templates?|instructions?)|\b(?:record|history|histories|report|check|insurance|consent|release) (?:guides?|guidelines))(?: (?:\d+|v ?\d+|rev ?\d+|draft|final|updated|revised|copy))*$`,
+    String.raw`\binstructions for (?:volunteers|staff|parents|clubs|directors)$`,
+  ].join("|"),
+);
+/** "Master Guide" is a club class, not a guide. */
+const MASTER_GUIDE = /\bmaster ?guides?\b/g;
+
+const PROTECTED_DOCUMENT_NAMES = [
+  /\b(?:medical|health|immunization|vaccination) (?:record|history|histories|report)s?\b/,
+  /\bconsent (?:evidence|record)s?\b/,
+  // "Sterling Volunteers" results and the checks behind them; the incident and note records.
+  /\b(?:background ?check|sterling volunteers (?:report|result)|incident report|restricted note)s?\b/,
+  /\binsurance\b/,
+];
+
+/** "Signed" anywhere with consent, medical or release, in either order. */
+const SIGNED = /\bsigned\b/;
+const SIGNED_SUBJECT = /\b(?:consent|medical|release)s?\b/;
+
+/**
+ * A file name that says it is a protected record (#178): medical or health records, signed consent, Sterling Volunteers
+ * results, insurance, incident reports and restricted notes are never sent by email. Names only: a file's contents are
+ * not read. A blank form or a how-to ("Blank medical history form", "How to file an insurance claim") is not one of
+ * these, but a name that says "signed" is never treated as a blank.
+ */
+export function isProtectedDocumentName(name: string) {
+  const words = splitIntoWords(name.replace(/\.[A-Za-z0-9]{1,5}$/, ""))
+    .replace(/([a-z])([0-9])|([0-9])([a-z])/gi, "$1$3 $2$4")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(MASTER_GUIDE, " ")
+    .replace(/ {2,}/g, " ")
+    .trim();
+  const signed = SIGNED.test(words);
+  if (!signed && HOW_TO_DOCUMENT_NAME.test(words)) return false;
+  return PROTECTED_DOCUMENT_NAMES.some((pattern) => pattern.test(words)) || (signed && SIGNED_SUBJECT.test(words));
+}
+
 export type MessageFileRecord = {
   id: string;
   filename: string;
   contentType: string;
   sizeBytes: number;
   isInlineImage: boolean;
+  /** Null or absent when the file is attached; otherwise it is sent as a private link that lasts this many days. */
+  linkExpiryDays?: number | null;
+  versionNumber?: number;
   createdAt: string;
   /** The staff-only route that serves the file. */
   url: string;

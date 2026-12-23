@@ -128,6 +128,15 @@ const nextConfig: NextConfig = {
         headers: privateRegistrationHeaders,
       },
       {
+        // An emailed private document link (#178): never cached, never indexed, no referrer.
+        source: "/documents/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
+        source: "/api/public/documents/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
         // An announcement's unsubscribe link (#838) names one address: never cached, never indexed, no referrer.
         source: "/unsubscribe/:path*",
         headers: privateRegistrationHeaders,

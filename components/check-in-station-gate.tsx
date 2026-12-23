@@ -71,6 +71,7 @@ export function CheckInStationGate({
   lookupPath = "/api/check-in-station/gate-lookup",
   arrivalPath = "/api/check-in-station/gate-arrival",
   onArrival,
+  saveOff = false,
 }: {
   offline: boolean;
   send: GateSend;
@@ -80,6 +81,8 @@ export function CheckInStationGate({
   arrivalPath?: string;
   /** Called after an arrival is saved, so a list on the page can refresh. */
   onArrival?: () => void;
+  /** Arrivals can't be logged on an archived event (#159); lookups still work. */
+  saveOff?: boolean;
 }) {
   const [entry, setEntry] = useState("");
   const [busy, setBusy] = useState(false);
@@ -231,7 +234,7 @@ export function CheckInStationGate({
                 <button
                   type="button"
                   className={`secondary-button ${styles.gateButton}`}
-                  disabled={arriving !== "" || offline}
+                  disabled={saveOff || arriving !== "" || offline}
                   onClick={() => void logArrival(person)}
                 >
                   {arriving === person.attendeeId ? "Logging..." : "Log arrival at gate"}

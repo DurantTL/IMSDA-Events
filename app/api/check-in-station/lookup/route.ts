@@ -5,6 +5,7 @@ import { checkCheckInStationLookupRateLimit } from "@/modules/rate-limit/service
 
 export const POST = stationPostHandler(
   {
+    allowedWhenArchived: true,
     schema: stationLookupSchema,
     rateLimit: (station) => checkCheckInStationLookupRateLimit(station.station.id, STATION_LOOKUP_LIMIT_PER_MINUTE),
   },

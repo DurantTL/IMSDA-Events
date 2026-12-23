@@ -1,0 +1,3 @@
+/* How newly chosen files are sent: attached, or as an expiring private link (#178). */
+label.delivery { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 0 0 8px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
+.delivery select { min-height: 44px; width: 100%; max-width: 26rem; }

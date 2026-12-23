@@ -84,6 +84,7 @@ import type { ResolvedStation } from "@/modules/checkin-stations/repository";
 const station: ResolvedStation = {
   station: { id: "station_1", eventId: "event_1", label: "Front desk tablet", expiresAt: new Date("2026-11-01T18:00:00.000Z") },
   eventName: "Synthetic Camp Meeting",
+  eventReadOnly: false,
   starter: { id: "user_1", displayName: "Casey Staff" },
   permissions: ["MANAGE_CHECK_IN", "MANAGE_FINANCE"],
   capabilities: { canCheckIn: true, canRecordPayments: true },

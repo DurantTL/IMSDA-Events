@@ -44,6 +44,7 @@ import { gateLookup, isGateModeEnabled, recordGateArrival, setGateMode } from "@
 const station: ResolvedStation = {
   station: { id: "station_1", eventId: "event_1", label: "Front gate", expiresAt: new Date("2026-11-01T18:00:00.000Z") },
   eventName: "Synthetic Pathfinder Camporee",
+  eventReadOnly: false,
   starter: { id: "user_1", displayName: "Casey Staff" },
   permissions: ["MANAGE_CHECK_IN"],
   capabilities: { canCheckIn: true, canRecordPayments: false },

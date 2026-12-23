@@ -126,7 +126,7 @@ export type MessageOutboxRecord = {
   registration: { id: string; confirmationCode: string } | null;
   templateVersion: { id: string; versionNumber: number } | null;
   /** What the message sends besides its text (#824): names and sizes only. */
-  files: Array<{ id: string; filename: string; sizeBytes: number; disposition: "ATTACHMENT" | "INLINE" }>;
+  files: Array<{ id: string; filename: string; sizeBytes: number; disposition: "ATTACHMENT" | "INLINE" | "LINK" }>;
   attempts: MessageAttemptRecord[];
 };
 

@@ -22,6 +22,7 @@ import { clubsWithFormsMissing } from "@/modules/club-forms/required-domain";
 import { resolveAreaClubYear } from "@/modules/club-reports/area-export";
 import { listClosedOpenApplicationKeys } from "@/modules/club-forms/open-applications";
 import { openApplicationUrl } from "@/modules/club-forms/open-applications-domain";
+import { ADVENTURER_ONLY_NOTE, clubFormOnlyClubKind } from "@/modules/club-forms/definitions";
 import { listClubFormTemplatesForAdmin } from "@/modules/club-forms/templates";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { ClubFormDeletionRequestsAdmin } from "@/components/club-form-deletion-requests-admin";
@@ -88,14 +89,14 @@ export default async function AdminClubFormsPage({ searchParams }: { searchParam
       <p className="inline-notice" role="status">
         Every form starts off. A form that is on shows in each club&apos;s Forms tab for its director and deputy. Wording that is drafted from the conference&apos;s summaries should be checked against the official forms before you turn a form on.
       </p>
-      <ClubFormCreate templates={templates.filter((template) => template.version > 0).map((template) => ({ key: template.key, name: template.name }))} />
+      <ClubFormCreate templates={templates.filter((template) => template.version > 0 && !clubFormOnlyClubKind(template.key)).map((template) => ({ key: template.key, name: template.name }))} />
       {user.globalRole === "SYSTEM_ADMIN"
         ? <ClubFormSync pendingCount={templates.filter((template) => template.needsSync).length} />
         : <p className="inline-notice" role="status">Bringing form templates up to date with the code is done by a system administrator.</p>}
       <section aria-labelledby="club-forms-help-heading" className="panel">
         <h2 id="club-forms-help-heading">Where each setting is</h2>
         <ul>
-          <li><strong>On or Off.</strong> Turning a form on lets every club&apos;s director and deputy use it. It also makes the form&apos;s private links work, opens its public application if it is an open application, lets the public club forms page link to it, and counts it on the Missing forms view when it is required. Turning it off stops all of that and hides it from clubs. Everything already filled in is kept. Publishing a new version is a separate step in Edit: build it, publish it, then turn it on when it is ready.</li>
+          <li><strong>On or Off.</strong> Turning a form on lets every club&apos;s director and deputy use it. It also makes the form&apos;s private links work, opens its public application if it is an open application, lets the public club forms page link to it, and counts it on the Missing forms view when it is required. Turning it off stops all of that and hides it from clubs. Everything already filled in is kept. Publishing a new version is a separate step in Edit: build it, publish it, then turn it on when it is ready. A form marked for Adventurer clubs works only for those clubs, and can&apos;t be copied or made an open application.</li>
           <li><strong>Who fills it in.</strong> Choose families and individuals, club forms or an open application. The choice saves as soon as you pick it. An open application also shows its public address to copy and a button to close or reopen it for the club year.</li>
           <li><strong>Required.</strong> Choose not required, once per club each year, or each member of the roles you pick each year, then press Save. Only forms that are on count as missing on the Missing forms view.</li>
           <li><strong>Edit.</strong> Opens the form builder. Changes are saved as a draft; publishing makes a new version for new fills, and forms already filled in keep the version they were filled in on.</li>
@@ -121,7 +122,7 @@ export default async function AdminClubFormsPage({ searchParams }: { searchParam
             <tbody role="rowgroup">
               {sortedTemplates.map((template) => (
                 <tr role="row" key={template.key}>
-                  <th role="rowheader" scope="row">{template.name}<small className="quiet-copy"> · {template.description}</small></th>
+                  <th role="rowheader" scope="row">{template.name}<small className="quiet-copy"> · {template.description}</small>{clubFormOnlyClubKind(template.key) === "ADVENTURER" && <small className="quiet-copy" data-testid="adventurer-only"> · {ADVENTURER_ONLY_NOTE}</small>}</th>
                   <td {...cardCell("Status")}>{template.enabled ? "On" : "Off"}{template.needsSync && <small className="club-report-problem"> · Needs sync: use Sync templates above</small>}</td>
                   <td {...cardCell("Who fills it in")}>
                     {template.version > 0
@@ -134,6 +135,7 @@ export default async function AdminClubFormsPage({ searchParams }: { searchParam
                           key={`${template.key}-${template.fillMode}-${closedKeys.has(template.key)}`}
                           name={template.name}
                           templateKey={template.key}
+                          openApplicationAllowed={!clubFormOnlyClubKind(template.key)}
                         />
                       )
                       : <small className="quiet-copy">Sync first</small>}

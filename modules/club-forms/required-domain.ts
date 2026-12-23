@@ -10,6 +10,8 @@
  * output of `computeRequiredForms`, so the card's count is the length of the list it links to.
  */
 
+import { normalizeClubKind } from "@/modules/organizations/club-kind";
+
 export const CLUB_FORM_REQUIREMENTS = ["NOT_REQUIRED", "ONCE_PER_CLUB_YEAR", "PER_ROLE_MEMBER_YEAR"] as const;
 export type ClubFormRequirementValue = (typeof CLUB_FORM_REQUIREMENTS)[number];
 
@@ -49,8 +51,9 @@ export function requirementSummary(requirement: ClubFormRequirementValue, roles:
   return `Each member (${names.join(", ") || "no role chosen"}) each club year`;
 }
 
-export type RequiredTemplate = { key: string; name: string; requirement: ClubFormRequirementValue; requiredRoles: readonly string[] };
-export type RequiredClub = { id: string; name: string; church: string };
+/** `onlyClubKind`: a form for one kind of club is never owed by, or listed for, the other kind. */
+export type RequiredTemplate = { key: string; name: string; requirement: ClubFormRequirementValue; requiredRoles: readonly string[]; onlyClubKind?: string | null };
+export type RequiredClub = { id: string; name: string; church: string; clubKind?: string | null };
 export type RequiredRosterMember = { id: string; organizationId: string; attendeeType: string; name: string };
 /** One SUBMITTED entry. `rosterMemberId` is null for a club-level form. */
 export type RequiredSubmission = { templateKey: string; organizationId: string; rosterMemberId: string | null };
@@ -82,6 +85,7 @@ export function computeRequiredForms(input: {
   return input.clubs.map((club) => {
     const clubMembers = input.members.filter((member) => member.organizationId === club.id);
     const items = required.flatMap((template): RequiredFormItem[] => {
+      if (template.onlyClubKind && template.onlyClubKind !== normalizeClubKind(club.clubKind)) return [];
       if (template.requirement === "ONCE_PER_CLUB_YEAR") {
         const done = anyFiled.has(`${template.key}|${club.id}`);
         return [{ templateKey: template.key, name: template.name, requirement: "ONCE_PER_CLUB_YEAR", roles: [], status: done ? "DONE" : "MISSING", missingMembers: [], memberCount: 0 }];

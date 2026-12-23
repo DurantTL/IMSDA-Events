@@ -1,7 +1,11 @@
 import { getPrisma } from "@/lib/prisma";
+import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
 import type { EventPermission } from "@/modules/access/permissions";
 import {
   NO_TEMPLATE_VERSION_LABEL,
+  NO_TIMELINE_FILTERS,
+  timelineFilterWhere,
+  type TimelineFilters,
   REGISTRATION_TIMELINE_LIMIT,
   TIMELINE_EXCLUDED_RECIPIENT_KINDS,
   WITHHELD_SUBJECT,
@@ -47,6 +51,8 @@ export type RegistrationTimelineRow = {
   deliveredAt: string | null;
   failedAt: string | null;
   lastError: string | null;
+  /** The exact file versions this message sent; empty when its content is withheld. */
+  documents: { filename: string; versionNumber: number; sentAs: "attachment" | "private link"; linkExpiresAt: string | null }[];
 };
 
 export type RegistrationTimeline = {
@@ -54,9 +60,16 @@ export type RegistrationTimeline = {
   limit: number;
   /** True when older messages exist beyond `limit`. */
   hasMore: boolean;
+  /** The message types in this registration's whole history, for the type filter. */
+  types: { key: string; label: string }[];
 };
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
+
+/** The time zone an event's date filters and export times are read in. */
+export async function findEventTimeZone(eventId: string) {
+  return (await getPrisma().event.findUnique({ where: { id: eventId }, select: { timezone: true } }))?.timezone ?? null;
+}
 
 /**
  * The communication timeline of one registration of one event, newest first. Only messages stamped with both this
@@ -67,18 +80,25 @@ export async function loadRegistrationTimeline(input: {
   eventId: string;
   registrationId: string;
   permissions: readonly EventPermission[];
+  filters?: TimelineFilters;
+  /** The event's time zone, which the date filters are read in. */
+  timeZone?: string;
+  limit?: number;
 }): Promise<RegistrationTimeline | null> {
   const prisma = getPrisma();
   const registration = await prisma.registration.findFirst({ where: { id: input.registrationId, eventId: input.eventId }, select: { id: true } });
   if (!registration) return null;
+  const limit = input.limit ?? REGISTRATION_TIMELINE_LIMIT;
+  const scope = {
+    eventId: input.eventId,
+    registrationId: input.registrationId,
+    recipientKind: { notIn: [...TIMELINE_EXCLUDED_RECIPIENT_KINDS] },
+  };
+  const conditions = timelineFilterWhere(input.filters ?? NO_TIMELINE_FILTERS, input.timeZone ?? CONFERENCE_TIME_ZONE);
   const rows = await prisma.messageOutbox.findMany({
-    where: {
-      eventId: input.eventId,
-      registrationId: input.registrationId,
-      recipientKind: { notIn: [...TIMELINE_EXCLUDED_RECIPIENT_KINDS] },
-    },
+    where: conditions.length > 0 ? { ...scope, AND: conditions } : scope,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: REGISTRATION_TIMELINE_LIMIT + 1,
+    take: limit + 1,
     select: {
       id: true,
       templateKey: true,
@@ -102,10 +122,16 @@ export async function loadRegistrationTimeline(input: {
       templateVersion: { select: { versionNumber: true } },
       retries: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true } },
       scheduledEmailRecipient: { select: { batch: { select: { id: true, name: true } } } },
+      files: {
+        where: { disposition: { in: ["ATTACHMENT", "LINK"] } },
+        orderBy: { position: "asc" },
+        select: { disposition: true, linkExpiresAt: true, file: { select: { filename: true, versionNumber: true } } },
+      },
     },
   });
+  const types = await prisma.messageOutbox.findMany({ where: scope, distinct: ["templateKey"], select: { templateKey: true } });
 
-  const shown = rows.slice(0, REGISTRATION_TIMELINE_LIMIT);
+  const shown = rows.slice(0, limit);
   return {
     rows: shown.map((row) => {
       const visibility = contentVisibility(row.templateKey, input.permissions);
@@ -139,9 +165,16 @@ export async function loadRegistrationTimeline(input: {
         failedAt: iso(row.failedAt),
         // A delivery error can quote the message, so a withheld row keeps only its status.
         lastError: withheld ? null : row.lastError,
+        documents: withheld ? [] : (row.files ?? []).map((link) => ({
+          filename: link.file.filename,
+          versionNumber: link.file.versionNumber,
+          sentAs: link.disposition === "LINK" ? "private link" as const : "attachment" as const,
+          linkExpiresAt: iso(link.linkExpiresAt),
+        })),
       };
     }),
-    limit: REGISTRATION_TIMELINE_LIMIT,
-    hasMore: rows.length > REGISTRATION_TIMELINE_LIMIT,
+    limit,
+    hasMore: rows.length > limit,
+    types: (types ?? []).map((type) => ({ key: type.templateKey, label: messageTypeLabel(type.templateKey) })).sort((a, b) => a.label.localeCompare(b.label)),
   };
 }

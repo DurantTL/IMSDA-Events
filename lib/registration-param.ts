@@ -1,3 +1,5 @@
+import { REGISTRATION_FILTER_PARAMS } from "@/modules/communications/timeline-domain";
+
 /**
  * The query string without `registration`, every other parameter kept in order.
  * Closing a registration opened from a "Filter by answer" result (#783) uses it
@@ -7,6 +9,8 @@
 export function withoutRegistrationParam(search: string): string {
   const params = new URLSearchParams(search);
   params.delete("registration");
+  // The open registration's history filters go with it.
+  for (const name of Object.values(REGISTRATION_FILTER_PARAMS)) params.delete(name);
   return params.toString();
 }
 

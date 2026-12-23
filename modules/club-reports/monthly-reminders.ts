@@ -36,7 +36,7 @@ import { clubYearFor } from "@/modules/club-rosters/domain";
 import { clampPage, pageCountFor, type PageSlice } from "@/lib/pagination";
 
 /**
- * The automatic Monthly Record reminders (#1895), run by the scheduled outbox sweep. Each active club whose record for
+ * The automatic Monthly Record reminders (#1895), run by the scheduled outbox sweep. Each active Pathfinder club whose record for
  * the previous month is not submitted gets one friendly email to its director and deputy from the 7th through the 10th
  * (conference time), and one more from the 11th; Area Coordinators get one counts-only summary with the second only.
  * Caleb approved the reminder as automatic on November 11, 2026, and later the early one; everything else that sends email in bulk still waits for a person.
@@ -105,8 +105,9 @@ export async function sendDueMonthlyRecordReminders(options: { now?: Date } = {}
   const sender = getAccountEmailSender(await loadBranding());
   const baseUrl = getServerEnv().APP_BASE_URL;
 
+  // The Monthly Record is the Pathfinder one, so Adventurer clubs are neither reminded nor counted.
   const orgs = await prisma.organization.findMany({
-    where: conferenceClubWhere(),
+    where: { ...conferenceClubWhere(), clubKind: "PATHFINDER" },
     select: { id: true, name: true, ...clubJoinSelect },
   });
   const clubIds = orgs.map((club) => club.id);
@@ -250,7 +251,7 @@ async function queueCoordinatorSummary(input: {
   sender: ReturnType<typeof getAccountEmailSender>;
 }): Promise<string[]> {
   const prisma = getPrisma();
-  const reminded = await prisma.monthlyRecordReminderLog.count({ where: { reportMonth: input.window.reportMonth, kind: "OVERDUE" } });
+  const reminded = await prisma.monthlyRecordReminderLog.count({ where: { reportMonth: input.window.reportMonth, kind: "OVERDUE", organization: { clubKind: "PATHFINDER" } } });
   if (reminded === 0) return [];
   const coordinators = await prisma.areaCoordinatorGrant.findMany({
     where: { revokedAt: null, expiresAt: null, attendeeAccount: { disabledAt: null, status: "ACTIVE" } },

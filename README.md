@@ -509,6 +509,10 @@ Before this workspace holds real attendee, medical, or payment data, read [the p
 
 Signed attendee QR passes, camera/manual staff resolution, the recoverable offline check-in conflict queue, reviewed balance reminders, corrected-address confirmation copies, bounded promo-code administration, whole-registration transfer, in-place attendee substitution, printable pass sheets, grouped retreat packets, and the moderated attendee community are complete. Scheduled/targeted announcements remain later work. Production Square activation remains gated behind approved credentials, an exact public webhook URL, operational refund testing, and the explicit production unlock.
 
+## License and credit
+
+Copyright © 2026 Iowa-Missouri Conference of Seventh-day Adventists. All rights reserved. This is **not open source**: running, copying or changing it needs written permission, and permitted copies must show the credit line in the license. Caleb Durant and Jonathan Swena manage IMAdventist and handle all support at [support@imsda.org](mailto:support@imsda.org). Read [LICENSE](LICENSE) for the terms and how to ask.
+
 ---
 
 <p align="center"><sub>IMAdventist is built for the Iowa-Missouri Conference of Seventh-day Adventists. Questions: <a href="mailto:support@imsda.org">support@imsda.org</a></sub></p>

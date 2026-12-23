@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isArchivedReadOnly } from "@/modules/events/archived-read-only";
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
@@ -48,6 +49,7 @@ import type {
   StaffQueueRow,
   StaffRequestDetail,
 } from "@/modules/cancellation-requests/views";
+import { noRequestsView } from "@/modules/cancellation-requests/views";
 import { formatPersonName } from "@/lib/person-name";
 
 /**
@@ -146,7 +148,7 @@ async function loadEligibility(db: Pick<Client, "registration">, target: Request
       status: true,
       groupRegistration: { select: { id: true } },
       clubRegistration: { select: { id: true } },
-      event: { select: { billingMode: true } },
+      event: { select: { billingMode: true, archivedAt: true, isBillingContainer: true } },
     },
   });
   if (!registration) return { registration: null, reason: "This registration could not be found." };
@@ -220,6 +222,7 @@ function registrantSummary(row: RequestRow, names: Map<string, string>, charges:
 export async function getRegistrantRequestView(target: RequestTarget, now = new Date()): Promise<RegistrantRequestView> {
   const db = getPrisma();
   const eligibility = await loadEligibility(db, target);
+  if (isArchivedReadOnly(eligibility.registration?.event)) return archivedRequestView(target, now);
   const rows = await db.cancellationRequest.findMany({
     where: { registrationId: target.registrationId, eventId: target.eventId },
     orderBy: { createdAt: "desc" },
@@ -254,6 +257,26 @@ export async function getRegistrantRequestView(target: RequestTarget, now = new 
     components,
     requests: rows.map((row) => registrantSummary(row, names, charges)),
     hasOpenRequest: rows.some((row) => isOpenStatus(row.status)),
+  };
+}
+
+/** An archived event (#159): what was asked stays readable, and nothing can be sent or withdrawn. */
+async function archivedRequestView(target: RequestTarget, now: Date): Promise<RegistrantRequestView> {
+  const rows = await getPrisma().cancellationRequest.findMany({
+    where: { registrationId: target.registrationId, eventId: target.eventId },
+    orderBy: { createdAt: "desc" },
+    take: 20,
+    select: requestSelect,
+  });
+  const summary = rows.length > 0
+    ? await loadRegistrationFacts(target.eventId, target.registrationId, now).then((loaded) => loaded.summary, () => null)
+    : null;
+  const names = new Map((summary?.attendees ?? []).map((attendee) => [attendee.id, attendee.name]));
+  const charges = new Map((summary?.charges ?? []).map((charge) => [charge.id, charge.label]));
+  return {
+    ...noRequestsView,
+    archived: true,
+    requests: rows.map((row) => ({ ...registrantSummary(row, names, charges), canWithdraw: false })),
   };
 }
 

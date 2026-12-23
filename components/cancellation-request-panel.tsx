@@ -239,11 +239,13 @@ export function CancellationRequestPanel({
       {confirmDialog}
       <div className="public-manage-card-heading">
         <p className="public-registration-eyebrow">Cancellation</p>
-        <Heading id={`${uid}-title`}>Ask to cancel</Heading>
-        <p>
-          Send a request and the event team will review it. Sending a request does not cancel anything, refund anything or
-          change your registration.
-        </p>
+        <Heading id={`${uid}-title`}>{view.archived ? "Your cancellation requests" : "Ask to cancel"}</Heading>
+        {!view.archived && (
+          <p>
+            Send a request and the event team will review it. Sending a request does not cancel anything, refund anything or
+            change your registration.
+          </p>
+        )}
       </div>
 
       {/* Always mounted, so a change of its content is announced. */}

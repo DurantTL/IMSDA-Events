@@ -72,6 +72,7 @@ page that replaced them.
 | `/unsubscribe/[token]` | The person the email was sent to | Link in an event announcement email | Event email preferences |
 | `/verify` | Anyone with a certificate | Address printed on a club certificate; the check page's own form | Type a certificate's verification number to check it |
 | `/verify/[code]` | Anyone with a certificate | QR code or link on a printed club certificate | Whether a certificate is genuine, with its honor or class, date and club only |
+| `/documents/[token]` | The person the email was sent to, until the link expires | Private link in an email | Download a document staff emailed as an expiring link |
 | `/embed/[eventSlug]/[formSlug]` | Anyone | Embedded on another website | An embedded registration form |
 | `/embed/calendar` | Anyone | Embedded on another website (`docs/CALENDAR-WIDGET.md`) | Embedded upcoming events |
 

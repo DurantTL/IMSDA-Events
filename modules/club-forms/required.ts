@@ -2,6 +2,7 @@ import "server-only";
 
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { getPrisma } from "@/lib/prisma";
+import { clubFormOnlyClubKind } from "@/modules/club-forms/definitions";
 import { computeRequiredForms, isRequirement, type ClubRequiredForms, type RequiredTemplate } from "@/modules/club-forms/required-domain";
 import { formatPersonName } from "@/lib/person-name";
 
@@ -20,14 +21,14 @@ export async function getRequiredFormsStatus(clubYear: string, organizationIds?:
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     select: { id: true, key: true, name: true, requirement: true, requiredRoles: true },
   });
-  const templates: RequiredTemplate[] = templateRows.flatMap((row) => (isRequirement(row.requirement) ? [{ key: row.key, name: row.name, requirement: row.requirement, requiredRoles: row.requiredRoles }] : []));
+  const templates: RequiredTemplate[] = templateRows.flatMap((row) => (isRequirement(row.requirement) ? [{ key: row.key, name: row.name, requirement: row.requirement, requiredRoles: row.requiredRoles, onlyClubKind: clubFormOnlyClubKind(row.key) }] : []));
   const clubRows = await prisma.organization.findMany({
     where: { ...conferenceClubWhere(), ...(organizationIds ? { id: { in: [...organizationIds] } } : {}) },
     orderBy: { name: "asc" },
-    select: { id: true, name: true, parentOrganization: { select: { name: true } } },
+    select: { id: true, name: true, clubKind: true, parentOrganization: { select: { name: true } } },
   });
   if (templates.length === 0) {
-    return computeRequiredForms({ templates, clubs: clubRows.map((club) => ({ id: club.id, name: club.name, church: club.parentOrganization?.name ?? "" })), members: [], submissions: [] });
+    return computeRequiredForms({ templates, clubs: clubRows.map((club) => ({ id: club.id, name: club.name, church: club.parentOrganization?.name ?? "", clubKind: club.clubKind })), members: [], submissions: [] });
   }
   const clubIds = clubRows.map((club) => club.id);
   const needsMembers = templateRows.some((row) => row.requirement === "PER_ROLE_MEMBER_YEAR");
@@ -46,7 +47,7 @@ export async function getRequiredFormsStatus(clubYear: string, organizationIds?:
   ]);
   return computeRequiredForms({
     templates,
-    clubs: clubRows.map((club) => ({ id: club.id, name: club.name, church: club.parentOrganization?.name ?? "" })),
+    clubs: clubRows.map((club) => ({ id: club.id, name: club.name, church: club.parentOrganization?.name ?? "", clubKind: club.clubKind })),
     members: memberRows.map((member) => ({
       id: member.id,
       organizationId: member.organizationId,

@@ -15,7 +15,12 @@ function sizeLabel(bytes: number) {
  * The file questions of a registration on its private link (#151): choose a file to add it, or remove one already added.
  * The server decides what is accepted; the checks here only save a wasted upload.
  */
-export function PublicRegistrationFiles({ token, initialFields }: { token: string; initialFields: RegistrantUploadField[] }) {
+export function PublicRegistrationFiles({ token, initialFields, readOnly = false }: {
+  token: string;
+  initialFields: RegistrantUploadField[];
+  /** The event is archived (#159): the files are listed with nothing to add or remove. */
+  readOnly?: boolean;
+}) {
   const [fields, setFields] = useState(initialFields);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ fieldKey: string; text: string; failed: boolean } | null>(null);
@@ -73,7 +78,7 @@ export function PublicRegistrationFiles({ token, initialFields }: { token: strin
       <div className="public-manage-card-heading">
         <p className="public-registration-eyebrow">Files</p>
         <h2 id="registration-files-title" tabIndex={-1}>{fields.some((field) => field.canAdd) ? "Add your files" : "Your files"}</h2>
-        <p>Don&apos;t upload insurance cards or medical documents here.</p>
+        {!readOnly && <p>Don&apos;t upload insurance cards or medical documents here.</p>}
       </div>
       <p className={styles.note} role="status">{notice}</p>
       <ul className={styles.fields}>
@@ -89,7 +94,7 @@ export function PublicRegistrationFiles({ token, initialFields }: { token: strin
                   {field.files.map((file) => (
                     <li key={file.id}>
                       <span translate="no">{file.fileName} <small>{sizeLabel(file.byteSize)}</small></span>
-                      <button id={`remove-${file.id}`} type="button" className="secondary-button" disabled={busy !== null} onClick={() => remove(field, file.id, file.fileName)} aria-label={`Remove ${file.fileName}`}>Remove</button>
+                      {!readOnly && <button id={`remove-${file.id}`} type="button" className="secondary-button" disabled={busy !== null} onClick={() => remove(field, file.id, file.fileName)} aria-label={`Remove ${file.fileName}`}>Remove</button>}
                     </li>
                   ))}
                 </ul>
@@ -113,7 +118,7 @@ export function PublicRegistrationFiles({ token, initialFields }: { token: strin
                     {field.allowedTypes.map((type) => typeNames[type] ?? type).join(", ")}, up to {sizeLabel(field.maxBytes)} each. {full ? `You have added ${field.maxFiles}; remove one to add another.` : `Up to ${field.maxFiles} files.`}
                   </p>
                 </>
-              ) : (
+              ) : !readOnly && (
                 <p className={styles.note}>You can&apos;t add more files to this question. You can still remove yours.</p>
               )}
               <p id={`${inputId}-status`} tabIndex={-1} className={message?.failed && message.fieldKey === field.fieldKey ? "form-error" : styles.note} role="status">
