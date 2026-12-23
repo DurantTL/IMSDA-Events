@@ -124,7 +124,7 @@ function ownAccount(overrides: Record<string, unknown> = {}) {
 
 describe("the hold survives a deleted club", () => {
   it("keeps the youth row, with no club, when the club goes", () => {
-    const sql = readFileSync("prisma/migrations/20270322000000_youth_accounts/migration.sql", "utf8");
+    const sql = readFileSync("prisma/migrations/20270331000000_youth_accounts/migration.sql", "utf8");
     expect(sql).toMatch(/"YouthAccount_organizationId_fkey"[^;]+ON DELETE SET NULL/);
   });
 
