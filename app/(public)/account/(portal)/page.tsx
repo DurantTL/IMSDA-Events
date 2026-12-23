@@ -33,14 +33,22 @@ import { AccountInstallCard } from "@/components/account-install-card";
 import { AccountPageBanner } from "@/components/account-page-banner";
 import { PortalSectionHeading } from "@/components/portal-section-heading";
 import styles from "./overview.module.css";
-import { ACCOUNT_CARD_INTRO, HELP_NOTES, SECURITY_NOTES } from "./overview-help";
+import { HELP_NOTES, SECURITY_NOTES } from "./overview-help";
+import { LanguageSwitch } from "@/components/i18n/language-switch";
+import { EnglishContent, PageLanguage } from "@/components/i18n/page-language";
+import { getPageLanguage } from "@/modules/i18n/server";
+import { messageTemplate, translator } from "@/modules/i18n/translate";
+import { rich } from "@/components/i18n/rich";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Your account",
-  robots: { index: false, follow: false, nocache: true },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = translator((await getPageLanguage()).language);
+  return {
+    title: t("home.title"),
+    robots: { index: false, follow: false, nocache: true },
+  };
+}
 
 /** An email address with a break opportunity before "@" and each ".", so a long one wraps at a natural place. */
 function emailWithBreaks(email: string) {
@@ -109,6 +117,9 @@ export default async function AttendeeAccountOverviewPage() {
     // (#1947) Null unless this is an attendee session linked to a staff account whose staff sign-in has ended. Never throws.
     via === "attendee" ? staffSignInEndedMarker() : Promise.resolve(null),
   ]);
+  const { language, offered } = await getPageLanguage();
+  const t = translator(language);
+  const english = language === "es" ? "en" : undefined;
   const registrations = registrationsResult.registrations;
   const upcoming = upcomingRegistrations(registrations);
   const amountDue = accountAmountDue(registrations);
@@ -134,7 +145,7 @@ export default async function AttendeeAccountOverviewPage() {
   const onlyPastDue = uncardedDueCount === 1 && amountDue.registrationCount === 1;
   const dueAmount = <span translate="no">{formatCents(amountDue.totalCents)}</span>;
   const dueLine = amountDue.totalCents > 0 && (
-    <p className="account-overview-alert attendee-ov-due">
+    <p className="account-overview-alert attendee-ov-due" lang={english}>
       <CircleDollarSign size={16} aria-hidden="true" />{" "}
       {uncardedDue
         ? <span>{dueAmount} still due {amountDue.scope}{onlyPastDue ? " (a past registration)" : ", including past registrations"}. <Link className="empty-state-link" href="/account/registrations">See my registrations</Link></span>
@@ -144,37 +155,41 @@ export default async function AttendeeAccountOverviewPage() {
   const helpSlug = upcoming[0]?.event.slug;
   const helpNote = helpSlug ? HELP_NOTES.withEvent : HELP_NOTES.noEvent;
   const securityNote = authenticatorOn ? SECURITY_NOTES.on : clubs.length > 0 ? SECURITY_NOTES.club : SECURITY_NOTES.off;
+  const securityKey = authenticatorOn ? "home.security.on" : clubs.length > 0 ? "home.security.club" : "home.security.off";
 
   return (
-    <>
-      <AccountPageBanner title={<>Hello, <span translate="no">{account.displayName}</span></>}>
-        <p>Here are your event plans and anything you need to finish.</p>
+    <PageLanguage language={language}>
+      <AccountPageBanner label={t("home.bannerLabel")} tabsLang={english} title={rich(messageTemplate(language, "home.hello"), { name: <span translate="no">{account.displayName}</span> })}>
+        <p>{t("home.intro")}</p>
       </AccountPageBanner>
 
-      <Suspense fallback={null}><PayPalReturnNotice /></Suspense>
+      <EnglishContent language={language}><Suspense fallback={null}><PayPalReturnNotice /></Suspense></EnglishContent>
 
+      <EnglishContent language={language}>
       {invites.length > 0 && <ClubInviteAccept invites={invites} fill="first" />}
       {areaInvites.length > 0 && <AreaCoordinatorInviteAccept invites={areaInvites} fill={invites.length > 0 ? "none" : "first"} />}
       {instructorInvites.length > 0 && <InstructorInviteAccept invites={instructorInvites} fill={invites.length > 0 || areaInvites.length > 0 ? "none" : "first"} />}
 
       {staffEndedMarker && <StaffSignInEndedNotice marker={staffEndedMarker} />}
+      </EnglishContent>
       <div className="attendee-ov-layout">
         <div className="attendee-ov-main">
+          <LanguageSwitch offered={offered} />
           <section aria-labelledby="attendee-ov-upcoming">
-            <PortalSectionHeading eyebrow="Your events" id="attendee-ov-upcoming" title="Coming up for you" />
+            <PortalSectionHeading eyebrow={t("home.eventsEyebrow")} id="attendee-ov-upcoming" title={t("home.comingUp")} />
             {!registrationsResult.ok ? (
               <div className="attendee-ov-notice" role="alert">
                 <CircleAlert size={20} aria-hidden="true" />
                 <div>
-                  <strong>We could not load your registrations</strong>
-                  <p>Nothing has been changed. Try again in a moment, or ask the event team if it keeps happening.</p>
-                  <a className={`${retryPrimary ? "primary-button" : "secondary-button"} attendee-ov-retry`} href="/account">Try again</a>
+                  <strong>{t("home.loadFailed")}</strong>
+                  <p>{t("home.loadFailedHelp")}</p>
+                  <a className={`${retryPrimary ? "primary-button" : "secondary-button"} attendee-ov-retry`} href="/account">{t("common.tryAgain")}</a>
                 </div>
               </div>
             ) : upcoming.length > 0 ? (
               <>
                 {dueLine}
-                <ul className="attendee-ov-cards">
+                <ul className="attendee-ov-cards" lang={english}>
                   {upcoming.map((registration) => (
                     <AccountRegistrationCard key={registration.id} registration={registration} primary={cardPrimary && registration.id === primaryCardId} viewFallback />
                   ))}
@@ -186,15 +201,15 @@ export default async function AttendeeAccountOverviewPage() {
               <div className="attendee-ov-empty">
                 <Inbox size={22} aria-hidden="true" />
                 <div>
-                  <h3>{registrations.length === 0 ? "No registrations yet" : "Nothing coming up"}</h3>
+                  <h3>{registrations.length === 0 ? t("home.noRegistrations") : t("home.nothingComing")}</h3>
                   <p>
                     {registrations.length === 0
-                      ? <>Registrations made with <span translate="no">{emailWithBreaks(account.verifiedEmail)}</span> show up here.</>
-                      : "Your past and cancelled registrations are still listed under My registrations."}
+                      ? rich(messageTemplate(language, "home.showUpHere"), { email: <span translate="no">{emailWithBreaks(account.verifiedEmail)}</span> })
+                      : t("home.pastListed")}
                   </p>
                   <p className="attendee-ov-empty-links">
-                    <Link className={findEventsPrimary ? "primary-button" : "secondary-button"} href="/events">Find events</Link>
-                    <Link className="empty-state-link" href="/recover-registration">Find a registration made with another email</Link>
+                    <Link className={findEventsPrimary ? "primary-button" : "secondary-button"} href="/events">{t("home.findEvents")}</Link>
+                    <Link className="empty-state-link" href="/recover-registration">{t("home.findOtherEmail")}</Link>
                   </p>
                 </div>
               </div>
@@ -204,51 +219,53 @@ export default async function AttendeeAccountOverviewPage() {
               <p className="attendee-ov-all">
                 <Link className="text-button" href="/account/registrations">
                   {registrations.length > upcoming.length && upcoming.length > 0
-                    ? `All my registrations (${registrations.length}), including past and cancelled`
-                    : "All my registrations"}
+                    ? t("home.allRegistrationsCount", { count: registrations.length })
+                    : t("home.allRegistrations")}
                   {" "}<ArrowRight size={14} aria-hidden="true" />
                 </Link>
               </p>
             )}
           </section>
 
-          <MyEventStaffing assignments={ownStaffing} />
+          <EnglishContent language={language}><MyEventStaffing assignments={ownStaffing} /></EnglishContent>
 
           {hasWorkspaceCards && (
             <section aria-labelledby="attendee-ov-roles">
-              <PortalSectionHeading eyebrow="Your account" id="attendee-ov-roles" title="Your other roles" />
+              <PortalSectionHeading eyebrow={t("home.title")} id="attendee-ov-roles" title={t("home.otherRoles")} />
               <div className="attendee-ov-roles">
                 {areaCoordinator && (
-                  <Suspense fallback={<AreaCoordinatorCardSkeleton />}>
-                    <AreaCoordinatorCardSection account={areaCoordinator} />
-                  </Suspense>
+                  <EnglishContent language={language}>
+                    <Suspense fallback={<AreaCoordinatorCardSkeleton />}>
+                      <AreaCoordinatorCardSection account={areaCoordinator} />
+                    </Suspense>
+                  </EnglishContent>
                 )}
 
                 {clubs.length > 0 && (
                   <section className="public-manage-card account-overview-card">
-                    <p className="public-registration-eyebrow"><UsersRound size={15} aria-hidden="true" /> {clubs.length === 1 ? "My club" : "My clubs"}</p>
+                    <p className="public-registration-eyebrow"><UsersRound size={15} aria-hidden="true" /> {clubs.length === 1 ? t("home.myClub") : t("home.myClubs")}</p>
                     <ul className="account-overview-list">
                       {clubs.map((club) => (
                         <li key={club.organizationId}>
                           <Link href={`/account/clubs/${club.organizationId}`}>
                             <strong translate="no">{club.name}</strong>
-                            <small>{clubDirectorRoleLabels[club.role]}</small>
+                            <small lang={english}>{clubDirectorRoleLabels[club.role]}</small>
                             <ArrowRight size={15} aria-hidden="true" />
                           </Link>
                         </li>
                       ))}
                     </ul>
-                    <p className="field-help">Roster, club event registration, and class choices.</p>
+                    <p className="field-help">{t("home.clubsHelp")}</p>
                   </section>
                 )}
 
                 {isInstructor && (
                   <section className="public-manage-card account-overview-card">
-                    <p className="public-registration-eyebrow"><GraduationCap size={15} aria-hidden="true" /> {isInstructor === "tracks" ? "Teaching" : "Honors Weekend"}</p>
-                    <h3>Your classes</h3>
-                    <p className="field-help">{isInstructor === "tracks" ? "Rosters for the training tracks you teach." : "Class rosters and marking attendance and completion for the classes you teach."}</p>
+                    <p className="public-registration-eyebrow"><GraduationCap size={15} aria-hidden="true" /> {isInstructor === "tracks" ? t("home.teaching") : t("home.honorsWeekend")}</p>
+                    <h3>{t("home.yourClasses")}</h3>
+                    <p className="field-help">{isInstructor === "tracks" ? t("home.tracksHelp") : t("home.classesHelp")}</p>
                     <Link className="secondary-button account-overview-link" href="/account/instructor">
-                      Open your classes <ArrowRight size={14} aria-hidden="true" />
+                      {t("home.openClasses")} <ArrowRight size={14} aria-hidden="true" />
                     </Link>
                   </section>
                 )}
@@ -257,39 +274,39 @@ export default async function AttendeeAccountOverviewPage() {
           )}
         </div>
 
-        <aside className="attendee-ov-side" aria-label="Account and help">
+        <aside className="attendee-ov-side" aria-label={t("home.sideLabel")}>
           <section className="public-manage-card account-overview-card">
             <p className="public-registration-eyebrow">
-              {authenticatorOn ? <ShieldCheck size={15} aria-hidden="true" /> : <ShieldAlert size={15} aria-hidden="true" />} Your registration account
+              {authenticatorOn ? <ShieldCheck size={15} aria-hidden="true" /> : <ShieldAlert size={15} aria-hidden="true" />} {t("home.accountEyebrow")}
             </p>
             <p className="attendee-ov-email" translate="no">{emailWithBreaks(account.verifiedEmail)}</p>
             <p {...reservedHelp(securityNote.lines)}>
-              {ACCOUNT_CARD_INTRO}{" "}
-              {securityNote.text}
+              {t("home.cardIntro")}{" "}
+              {t(securityKey)}
             </p>
             <Link className={`${authenticatorPrimary ? "primary-button" : "secondary-button"} account-overview-link`} href="/account/profile">
-              <UserRound size={14} aria-hidden="true" /> {needsAuthenticator ? "Set up an authenticator" : "Profile and security"} <ArrowRight size={14} aria-hidden="true" />
+              <UserRound size={14} aria-hidden="true" /> {needsAuthenticator ? t("home.setUpAuthenticator") : t("home.profileSecurity")} <ArrowRight size={14} aria-hidden="true" />
             </Link>
           </section>
 
           <section className="public-manage-card account-overview-card">
-            <p className="public-registration-eyebrow"><CircleHelp size={15} aria-hidden="true" /> Help</p>
-            <h2>A question about your event?</h2>
+            <p className="public-registration-eyebrow"><CircleHelp size={15} aria-hidden="true" /> {t("home.helpEyebrow")}</p>
+            <h2>{t("home.helpHeading")}</h2>
             <p {...reservedHelp(helpNote.lines)}>
-              {helpNote.text}
+              {helpSlug ? t("home.help.withEvent") : t("home.help.noEvent")}
             </p>
             <Link
               className="secondary-button account-overview-link"
               href={helpSlug ? `/account/events/${encodeURIComponent(helpSlug)}` : "/recover-registration"}
             >
-              {helpSlug ? "Get event help" : "Find my registration"} <ArrowRight size={14} aria-hidden="true" />
+              {helpSlug ? t("home.getHelp") : t("home.findRegistration")} <ArrowRight size={14} aria-hidden="true" />
             </Link>
           </section>
 
           {/* Save to the Home Screen (#1713): only for the person's own sign-in; renders nothing where the browser cannot install. */}
-          {via === "attendee" && <AccountInstallCard />}
+          {via === "attendee" && <EnglishContent language={language}><AccountInstallCard /></EnglishContent>}
         </aside>
       </div>
-    </>
+    </PageLanguage>
   );
 }

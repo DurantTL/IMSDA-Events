@@ -4,6 +4,7 @@ import { ExactValue } from "@/components/exact-value";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
+import { EnglishContent, useTranslation } from "@/components/i18n/page-language";
 import { Eye, EyeOff, KeyRound, MailCheck } from "lucide-react";
 import { SecurityCheck, type SecurityCheckConfig, type SecurityCheckHandle } from "@/components/security-check/security-check";
 import { OneTimeCodeInput } from "@/components/one-time-code-input";
@@ -25,6 +26,7 @@ export function AttendeePasswordResetForm({ securityCheck = null }: { securityCh
   const check = useRef<SecurityCheckHandle>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
+  const { language, t, serverText } = useTranslation();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -34,7 +36,7 @@ export function AttendeePasswordResetForm({ securityCheck = null }: { securityCh
 
   async function requestCode(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!check.current?.require("Send me a code")) return;
+    if (!check.current?.require(t("reset.sendCode"))) return;
     setBusy(true);
     setError("");
     const form = new FormData(event.currentTarget);
@@ -51,13 +53,13 @@ export function AttendeePasswordResetForm({ securityCheck = null }: { securityCh
         setBusy(false);
         return;
       }
-      if (!response.ok) throw new Error(result.message ?? "Unable to send a code.");
+      if (!response.ok) throw new Error(result.message ?? t("reset.sendFailed"));
       setDevelopmentCode(result.developmentCode ?? null);
       setSentTo(email);
       setBusy(false);
     } catch (caught) {
       check.current?.settle();
-      setError(caught instanceof Error ? caught.message : "Unable to send a code.");
+      setError(caught instanceof Error ? caught.message : t("reset.sendFailed"));
       setBusy(false);
     }
   }
@@ -74,11 +76,11 @@ export function AttendeePasswordResetForm({ securityCheck = null }: { securityCh
         body: JSON.stringify({ code: form.get("code"), password: form.get("password") }),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.message ?? "That code could not be checked.");
+      if (!response.ok) throw new Error(result.message ?? t("signIn.codeFailed"));
       router.replace("/account");
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "That code could not be checked.");
+      setError(caught instanceof Error ? caught.message : t("signIn.codeFailed"));
       setBusy(false);
     }
   }
@@ -87,25 +89,21 @@ export function AttendeePasswordResetForm({ securityCheck = null }: { securityCh
     return (
       <form className="auth-form" onSubmit={completeReset}>
         <div className="auth-success">
-          <strong>Check <ExactValue>{sentTo}</ExactValue></strong>
-          <p>
-            If that address has an account with a password, a six-digit code is on its way. Enter
-            it here with your new password — the code only works in this browser, and it expires in
-            twenty minutes.
-          </p>
+          <strong>{t("common.check")} <ExactValue>{sentTo}</ExactValue></strong>
+          <p>{t("reset.codeSent")}</p>
         </div>
         {developmentCode && (
           <div className="local-credentials">
-            <strong>Development code</strong>
+            <strong>{t("common.developmentCode")}</strong>
             <span>{developmentCode}</span>
-            <small>Shown only because this server cannot send email</small>
+            <small>{t("common.developmentCodeNote")}</small>
           </div>
         )}
         {/* Not auto-submitting: the new password is still to come, and posting
           * an empty one would spend the code on a request that cannot succeed. */}
-        <OneTimeCodeInput label="Six-digit code" autoFocus disabled={busy} autoSubmit={false} />
+        <OneTimeCodeInput label={t("common.sixDigitCode")} autoFocus disabled={busy} autoSubmit={false} />
         <label>
-          New password
+          {t("reset.newPassword")}
           <span className="password-field">
             <input
               name="password"
@@ -116,26 +114,24 @@ export function AttendeePasswordResetForm({ securityCheck = null }: { securityCh
             />
             <button
               type="button"
-              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-label={showPassword ? t("common.hidePassword") : t("common.showPassword")}
               onClick={() => setShowPassword((value) => !value)}
             >
               {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
             </button>
           </span>
         </label>
-        <p className="field-help">
-          Setting a new password signs you out everywhere else.
-        </p>
-        {error && <p className="form-error" role="alert">{error}</p>}
+        <p className="field-help">{t("reset.signsOut")}</p>
+        {error && <p className="form-error" role="alert">{serverText(error)}</p>}
         <button className="primary-button full-button" type="submit" disabled={busy}>
-          <KeyRound aria-hidden="true" size={17} /> {busy ? "Saving…" : "Set new password"}
+          <KeyRound aria-hidden="true" size={17} /> {busy ? t("reset.saving") : t("reset.setPassword")}
         </button>
         <button
           className="auth-back-link"
           type="button"
           onClick={() => { setSentTo(null); setDevelopmentCode(null); setError(""); }}
         >
-          Use a different address
+          {t("common.useDifferentAddress")}
         </button>
       </form>
     );
@@ -144,16 +140,16 @@ export function AttendeePasswordResetForm({ securityCheck = null }: { securityCh
   return (
     <form className="auth-form" onSubmit={requestCode}>
       <label>
-        Email address
+        {t("common.email")}
         <input name="email" type="email" autoComplete="username" required maxLength={254} ref={emailRef} />
       </label>
-      <SecurityCheck config={securityCheck} action="forgot-password" handleRef={check} emailCode={{ getEmail: () => emailRef.current?.value ?? "" }} />
-      {error && <p className="form-error" role="alert">{error}</p>}
+      <EnglishContent language={language}><SecurityCheck config={securityCheck} action="forgot-password" handleRef={check} emailCode={{ getEmail: () => emailRef.current?.value ?? "" }} /></EnglishContent>
+      {error && <p className="form-error" role="alert">{serverText(error)}</p>}
       <button className="primary-button full-button" type="submit" disabled={busy}>
-        <MailCheck aria-hidden="true" size={17} /> {busy ? "Sending…" : "Send me a code"}
+        <MailCheck aria-hidden="true" size={17} /> {busy ? t("common.sending") : t("reset.sendCode")}
       </button>
       <p className="field-help">
-        Remembered it? <Link href="/account/sign-in">Sign in</Link>.
+        {t("reset.remembered")} <Link href="/account/sign-in">{t("common.signIn")}</Link>.
       </p>
     </form>
   );

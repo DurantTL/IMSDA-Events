@@ -13,6 +13,8 @@ export function SubmitRetryNotice({
   message,
   className,
   focusOnShow = false,
+  retryLabel = "Try again",
+  retryingLabel = "Trying again…",
 }: {
   onRetry: () => void;
   busy?: boolean;
@@ -21,6 +23,8 @@ export function SubmitRetryNotice({
   className?: string;
   /** Bring the notice into view and focus it when it appears, for a long form whose Submit is far from it. */
   focusOnShow?: boolean;
+  retryLabel?: string;
+  retryingLabel?: string;
 }) {
   const noticeRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -30,7 +34,7 @@ export function SubmitRetryNotice({
     <div ref={noticeRef} tabIndex={-1} className={["submit-retry-notice", className].filter(Boolean).join(" ")} role="alert" aria-live="assertive">
       <span>{message}</span>
       <button type="button" className="secondary-button" onClick={onRetry} disabled={busy} aria-busy={busy}>
-        {busy ? "Trying again…" : "Try again"}
+        {busy ? retryingLabel : retryLabel}
       </button>
     </div>
   );

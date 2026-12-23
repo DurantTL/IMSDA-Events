@@ -15,13 +15,21 @@ import {
 import { hasPendingAttendeeSignInCode } from "@/modules/attendee-accounts/sign-in-code-service";
 import { accountNeedsSignInStep } from "@/modules/attendee-accounts/sign-in-gate";
 import { PublicSiteBar } from "@/components/public-site-bar";
+import { LanguageSwitch } from "@/components/i18n/language-switch";
+import { EnglishContent, PageLanguage } from "@/components/i18n/page-language";
+import { getPageLanguage } from "@/modules/i18n/server";
+import { messageTemplate, translator } from "@/modules/i18n/translate";
+import { rich } from "@/components/i18n/rich";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Check your email",
-  robots: { index: false, follow: false, nocache: true },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = translator((await getPageLanguage()).language);
+  return {
+    title: t("code.title"),
+    robots: { index: false, follow: false, nocache: true },
+  };
+}
 
 /**
  * Step 2 of 2 of sign-in for a club role that has not set up two-step sign-in (#1410). It sits outside the
@@ -42,21 +50,25 @@ export default async function SignInCodePage({
   if (step === "OK") redirect(next || "/account");
   if (step === "VERIFY") redirect(twoStepPathFor(next));
   const codeAlreadySent = await hasPendingAttendeeSignInCode(account.id, sessionId);
+  const { language, offered } = await getPageLanguage();
+  const t = translator(language);
+  const email = <strong>{account.verifiedEmail}</strong>;
 
   return (
-    <>
-      <PublicSiteBar hideAccount />
+    <PageLanguage language={language}>
+      <EnglishContent language={language}><PublicSiteBar hideAccount /></EnglishContent>
       <main className="auth-page">
         <section className="auth-card">
           <BackToEventsLink />
+          <LanguageSwitch offered={offered} />
           <div className="auth-heading">
             <span className={styles.icon}><Mail size={22} aria-hidden="true" /></span>
-            <p className="eyebrow">Step 2 of 2</p>
-            <h1>Check your email</h1>
+            <p className="eyebrow">{t("code.step")}</p>
+            <h1>{t("code.title")}</h1>
             <p>
               {codeAlreadySent
-                ? <>We sent a six-digit code to <strong>{account.verifiedEmail}</strong>. It works for {SIGN_IN_CODE_LIFETIME_MINUTES} minutes.</>
-                : <>To finish signing in, we&apos;ll email a six-digit code to <strong>{account.verifiedEmail}</strong>.</>}
+                ? rich(messageTemplate(language, "code.sent"), { email, minutes: SIGN_IN_CODE_LIFETIME_MINUTES })
+                : rich(messageTemplate(language, "code.willSend"), { email })}
             </p>
           </div>
           <SignInCodeForm
@@ -65,10 +77,10 @@ export default async function SignInCodePage({
             codeAlreadySent={codeAlreadySent}
           />
           <div className={styles.links}>
-            <AttendeeSignOutButton className={styles.linkButton} label="Use a different email" />
+            <AttendeeSignOutButton className={styles.linkButton} label={t("code.useDifferentEmail")} busyLabel={t("code.signingOut")} />
           </div>
         </section>
       </main>
-    </>
+    </PageLanguage>
   );
 }

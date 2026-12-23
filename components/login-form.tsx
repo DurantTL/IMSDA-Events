@@ -8,10 +8,11 @@ import { Check, Copy, Eye, EyeOff, LogIn, ShieldCheck } from "lucide-react";
 import QRCode from "qrcode";
 import { EmailInput } from "@/components/email-input";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
-import { EMAIL_FIELD_MESSAGE, isEmail } from "@/lib/field-validation";
+import { isEmail } from "@/lib/field-validation";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
 import { SecurityCheck, type SecurityCheckConfig, type SecurityCheckHandle } from "@/components/security-check/security-check";
 import { OneTimeCodeInput } from "@/components/one-time-code-input";
+import { EnglishContent, useTranslation } from "@/components/i18n/page-language";
 import { useBranding } from "@/components/branding-provider";
 import {
   attendeeAuthReturnPathFromHash,
@@ -25,7 +26,7 @@ import {
  * is kept for anyone who prefers the keyboard, and for browsers where the
  * clipboard write is refused.
  */
-function CopyField({ label, value }: { label: string; value: string }) {
+function CopyField({ label, value, copyLabel }: { label: string; value: string; copyLabel: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="mfa-copy-field">
@@ -40,7 +41,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
         />
         <button
           type="button"
-          aria-label={`Copy ${label.toLowerCase()}`}
+          aria-label={copyLabel}
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(value);
@@ -88,6 +89,7 @@ export function LoginForm({
   securityCheck?: SecurityCheckConfig;
 }) {
   const { productName } = useBranding();
+  const { language, t, serverText } = useTranslation();
   const check = useRef<SecurityCheckHandle>(null);
   const [email, setEmail] = useState("");
   useEffect(() => {
@@ -137,7 +139,7 @@ export function LoginForm({
       body: JSON.stringify(body),
     });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.message ?? "That step could not be completed.");
+    if (!response.ok) throw new Error(result.message ?? t("signIn.stepFailed"));
     return result;
   }
 
@@ -147,13 +149,13 @@ export function LoginForm({
     // What the browser's required and email checks enforced before noValidate. Wrong-password answers stay general.
     const typedEmail = String(form.get("email") ?? "").trim();
     const found: { email?: string; password?: string } = {};
-    if (!typedEmail) found.email = "Enter your email address.";
-    else if (!isEmail(typedEmail)) found.email = EMAIL_FIELD_MESSAGE;
-    if (!String(form.get("password") ?? "")) found.password = "Enter your password.";
+    if (!typedEmail) found.email = t("signIn.enterEmail");
+    else if (!isEmail(typedEmail)) found.email = t("common.invalidEmail");
+    if (!String(form.get("password") ?? "")) found.password = t("signIn.enterPassword");
     setFieldErrors(found);
     const items = [
-      found.email ? { targetId: "sign-in-email", message: summaryMessage("Email address", found.email) } : null,
-      found.password ? { targetId: "sign-in-password", message: summaryMessage("Password", found.password) } : null,
+      found.email ? { targetId: "sign-in-email", message: summaryMessage(t("common.email"), found.email) } : null,
+      found.password ? { targetId: "sign-in-password", message: summaryMessage(t("common.password"), found.password) } : null,
     ].filter((item) => item !== null);
     if (items.length > 0) {
       setError("");
@@ -161,7 +163,7 @@ export function LoginForm({
       return;
     }
     clearSummary();
-    if (!check.current?.require("Sign in")) return;
+    if (!check.current?.require(t("common.signIn"))) return;
     setBusy(true);
     setError("");
     try {
@@ -177,7 +179,7 @@ export function LoginForm({
         setBusy(false);
         return;
       }
-      if (!response.ok) throw new Error(result.message ?? "Unable to sign in.");
+      if (!response.ok) throw new Error(result.message ?? t("signIn.failed"));
 
       if (result.mfa?.required) {
         // A correct password has not signed anyone in yet.
@@ -211,7 +213,7 @@ export function LoginForm({
       router.refresh();
     } catch (caught) {
       check.current?.settle();
-      setError(caught instanceof Error ? caught.message : "Unable to sign in.");
+      setError(caught instanceof Error ? caught.message : t("signIn.failed"));
       setBusy(false);
     }
   }
@@ -221,10 +223,10 @@ export function LoginForm({
     if (!mfa) return;
     const form = new FormData(event.currentTarget);
     if (!String(form.get("code") ?? "").trim()) {
-      const message = "Enter the code.";
+      const message = t("signIn.enterCode");
       setFieldErrors({ code: message });
       setError("");
-      showSummary([{ targetId: "sign-in-code", message: summaryMessage(mfa.offer ? "Code from your authenticator" : "Six-digit code", message) }]);
+      showSummary([{ targetId: "sign-in-code", message: summaryMessage(mfa.offer ? t("signIn.authenticatorCode") : t("common.sixDigitCode"), message) }]);
       return;
     }
     setFieldErrors({});
@@ -248,7 +250,7 @@ export function LoginForm({
       router.replace(result.redirectTo ?? DEFAULT_DESTINATION);
       router.refresh();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "That code could not be checked.");
+      setError(caught instanceof Error ? caught.message : t("signIn.codeFailed"));
       setBusy(false);
     }
   }
@@ -256,11 +258,8 @@ export function LoginForm({
   if (recoveryCodes) {
     return (
       <div className="auth-success">
-        <strong>Save your recovery codes</strong>
-        <p>
-          Each of these signs you in once if you lose your authenticator. Store them somewhere
-          other than the device holding the authenticator. They are shown only now.
-        </p>
+        <strong>{t("signIn.saveRecoveryCodes")}</strong>
+        <p>{t("signIn.recoveryCodesHelp")}</p>
         <ul className="recovery-code-list">
           {recoveryCodes.map((code) => <li key={code}><code>{code}</code></li>)}
         </ul>
@@ -269,7 +268,7 @@ export function LoginForm({
           type="button"
           onClick={() => { router.replace(destination); router.refresh(); }}
         >
-          I have saved them — continue
+          {t("signIn.savedContinue")}
         </button>
       </div>
     );
@@ -278,52 +277,45 @@ export function LoginForm({
   if (mfa) {
     return (
       <form className="auth-form" noValidate onChange={fieldChanged} onSubmit={submitCode}>
-        {summaryItems.length > 0 && <FormErrorSummary action="signing in" items={summaryItems} ref={summaryRef} />}
+        {summaryItems.length > 0 && <FormErrorSummary heading={t("signIn.errorSummary", { count: summaryItems.length })} items={summaryItems} ref={summaryRef} />}
         {mfa.offer && (
           <div className="auth-success">
-            <strong>Set up two-factor authentication</strong>
-            <p>
-              Your role requires a second factor. Scan this with an
-              authenticator app or password manager, then enter the six-digit code it shows.
-            </p>
+            <strong>{t("signIn.setUpTwoFactor")}</strong>
+            <p>{t("signIn.scanQr")}</p>
             {qrDataUrl && (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img
                 className="mfa-qr"
                 src={qrDataUrl}
-                alt="QR code containing this account's two-factor setup key"
+                alt={t("signIn.qrAlt")}
                 width={200}
                 height={200}
               />
             )}
-            <p className="field-help">
-              Cannot scan? Enter this key by hand, or paste the setup link into a password manager.
-            </p>
-            <CopyField label="Setup key" value={mfa.offer.secret} />
-            <CopyField label="Setup link" value={mfa.offer.otpauthUri} />
+            <p className="field-help">{t("signIn.cannotScan")}</p>
+            <CopyField label={t("signIn.setupKey")} copyLabel={t("signIn.copySetupKey")} value={mfa.offer.secret} />
+            <CopyField label={t("signIn.setupLink")} copyLabel={t("signIn.copySetupLink")} value={mfa.offer.otpauthUri} />
           </div>
         )}
         <OneTimeCodeInput
-          label={mfa.offer ? "Code from your authenticator" : "Six-digit code"}
+          label={mfa.offer ? t("signIn.authenticatorCode") : t("common.sixDigitCode")}
           autoFocus
           id="sign-in-code"
           error={fieldErrors.code}
         />
         {!mfa.offer && (
-          <p className="field-help">
-            Lost your authenticator? Enter one of your recovery codes instead.
-          </p>
+          <p className="field-help">{t("signIn.lostAuthenticator")}</p>
         )}
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && <p className="form-error" role="alert">{serverText(error)}</p>}
         <button className="primary-button full-button" type="submit" disabled={busy}>
-          <ShieldCheck aria-hidden="true" size={17} /> {busy ? "Checking…" : "Verify and sign in"}
+          <ShieldCheck aria-hidden="true" size={17} /> {busy ? t("common.checking") : t("signIn.verifyAndSignIn")}
         </button>
         <button
           className="auth-back-link"
           type="button"
           onClick={() => { setMfa(null); setError(""); }}
         >
-          Start over
+          {t("signIn.startOver")}
         </button>
       </form>
     );
@@ -331,20 +323,20 @@ export function LoginForm({
 
   return (
     <form className="auth-form" noValidate onChange={fieldChanged} onSubmit={submit}>
-      {summaryItems.length > 0 && <FormErrorSummary action="signing in" items={summaryItems} ref={summaryRef} />}
-      <label>Email address<EmailInput autoComplete="username" error={fieldErrors.email} errorId="sign-in-email_error" id="sign-in-email" label="Email address" maxLength={254} name="email" onValueChange={setEmail} required value={email} /></label>
-      <label>Password<span className="password-field"><input id="sign-in-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required {...fieldErrorProps("sign-in-password_error", fieldErrors.password)} /><button type="button" aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></span><FieldError id="sign-in-password_error">{fieldErrors.password}</FieldError></label>
-      <div className="auth-form-row"><label className="checkbox-label"><input type="checkbox" name="remember" /> Keep email on this device</label><Link href="/account/forgot-password">Forgot password?</Link></div>
-      <p className="field-help">Team member who cannot sign in? <Link className="inline-text-link" href="/forgot-password">Reset a team password</Link>.</p>
-      <SecurityCheck config={securityCheck} action="staff-sign-in" handleRef={check} emailCode={{ getEmail: () => email }} />
-      {error && <p className="form-error" role="alert">{error}</p>}
-      <button className="primary-button full-button" type="submit" disabled={busy}><LogIn aria-hidden="true" size={17} /> {busy ? "Signing in…" : "Sign in"}</button>
+      {summaryItems.length > 0 && <FormErrorSummary heading={t("signIn.errorSummary", { count: summaryItems.length })} items={summaryItems} ref={summaryRef} />}
+      <label>{t("common.email")}<EmailInput invalidMessage={t("common.invalidEmail")} autoComplete="username" error={fieldErrors.email} errorId="sign-in-email_error" id="sign-in-email" label={t("common.email")} maxLength={254} name="email" onValueChange={setEmail} required value={email} /></label>
+      <label>{t("common.password")}<span className="password-field"><input id="sign-in-password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password" required {...fieldErrorProps("sign-in-password_error", fieldErrors.password)} /><button type="button" aria-label={showPassword ? t("common.hidePassword") : t("common.showPassword")} onClick={() => setShowPassword((value) => !value)}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></span><FieldError id="sign-in-password_error">{fieldErrors.password}</FieldError></label>
+      <div className="auth-form-row"><label className="checkbox-label"><input type="checkbox" name="remember" /> {t("signIn.keepEmail")}</label><Link href="/account/forgot-password">{t("signIn.forgotPassword")}</Link></div>
+      <p className="field-help">{t("signIn.teamMember")} <Link className="inline-text-link" href="/forgot-password">{t("signIn.resetTeamPassword")}</Link>.</p>
+      <EnglishContent language={language}><SecurityCheck config={securityCheck} action="staff-sign-in" handleRef={check} emailCode={{ getEmail: () => email }} /></EnglishContent>
+      {error && <p className="form-error" role="alert">{serverText(error)}</p>}
+      <button className="primary-button full-button" type="submit" disabled={busy}><LogIn aria-hidden="true" size={17} /> {busy ? t("common.signingIn") : t("common.signIn")}</button>
       <div className="auth-alternate">
-        <strong>New to {productName}?</strong>
-        <span>Want one place to manage future registrations? Create an optional account. Registration itself never requires one.</span>
+        <strong>{t("signIn.newTo", { productName })}</strong>
+        <span>{t("signIn.newToHelp")}</span>
         <AccountComingSoonNotice />
-        <Link className="secondary-button full-button" href="/account/sign-up">Create an account</Link>
-        <p className="field-help"><Link href="/recover-registration">Manage my registration without an account.</Link></p>
+        <Link className="secondary-button full-button" href="/account/sign-up">{t("signIn.createAccount")}</Link>
+        <p className="field-help"><Link href="/recover-registration">{t("signIn.manageWithoutAccount")}</Link></p>
       </div>
     </form>
   );

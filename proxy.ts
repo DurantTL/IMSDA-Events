@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { isTranslatedPath, TRANSLATED_PAGE_HEADER } from "@/modules/i18n/paths";
 import { REQUEST_TARGET_HEADER } from "@/modules/access/login-routing";
 import { wantsRequestTarget } from "@/modules/access/request-target";
 import {
@@ -67,6 +68,10 @@ export function proxy(request: NextRequest) {
   } else {
     requestHeaders.delete(REQUEST_TARGET_HEADER);
   }
+
+  // The root layout sets `<html lang>` for a translated page (#2057); a client-sent value never counts.
+  if (!site && isTranslatedPath(pathname)) requestHeaders.set(TRANSLATED_PAGE_HEADER, "1");
+  else requestHeaders.delete(TRANSLATED_PAGE_HEADER);
 
   let response: NextResponse;
   if (site && route?.kind === "page") {

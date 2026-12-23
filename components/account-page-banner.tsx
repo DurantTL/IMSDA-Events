@@ -11,12 +11,15 @@ export function AccountPageBanner({
   context,
   children,
   label,
+  tabsLang,
 }: {
   title: ReactNode;
   context?: ReactNode;
   children?: ReactNode;
   /** The band's accessible name; defaults to the page's role as a region of the account. */
   label?: string;
+  /** Set to "en" on a page shown in another language: the tabs stay English (#2057). */
+  tabsLang?: string;
 }) {
   return (
     <>
@@ -29,7 +32,7 @@ export function AccountPageBanner({
         </div>
       </div>
     </section>
-    <AccountPortalTabs />
+    {tabsLang ? <div lang={tabsLang} style={{ display: "contents" }}><AccountPortalTabs /></div> : <AccountPortalTabs />}
     </>
   );
 }

@@ -16,6 +16,7 @@ export function AttendeeSignOutButton({
   label = "Sign out",
   endStaffSession = false,
   labelClassName,
+  busyLabel = "Signing out…",
 }: {
   className?: string;
   label?: string;
@@ -23,6 +24,7 @@ export function AttendeeSignOutButton({
   endStaffSession?: boolean;
   /** Wraps the words in a span with this class (and names the button with aria-label), so a phone header can show the icon alone (#1894). */
   labelClassName?: string;
+  busyLabel?: string;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -39,7 +41,7 @@ export function AttendeeSignOutButton({
     }
   }
 
-  const text = busy ? "Signing out…" : label;
+  const text = busy ? busyLabel : label;
   return (
     <button aria-label={labelClassName ? text : undefined} className={className} data-sign-out={endStaffSession ? "both" : "attendee"} type="button" onClick={signOut} disabled={busy}>
       <LogOut aria-hidden="true" size={16} /> {labelClassName ? <span className={labelClassName}>{text}</span> : text}

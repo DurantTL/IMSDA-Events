@@ -213,8 +213,9 @@ describe("L9: the attendee account uses the club portal's shared pieces (#1555)"
 
   it("titles the Overview sections with the shared eyebrow-and-heading markup", () => {
     const overview = read("app/(public)/account/(portal)/page.tsx");
-    expect(overview).toContain('<PortalSectionHeading eyebrow="Your events"');
-    expect(overview).toContain('title="Your other roles"');
+    // The words come from the message files (#2057).
+    expect(overview).toContain('<PortalSectionHeading eyebrow={t("home.eventsEyebrow")}');
+    expect(overview).toContain('title={t("home.otherRoles")}');
     expect(overview).toContain('className="attendee-ov-layout"');
     expect(read("components/portal-section-heading.tsx")).toContain("public-manage-card-heading");
     expect(read("components/coordinator-section-heading.tsx")).toContain("PortalSectionHeading");

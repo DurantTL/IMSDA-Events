@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
 import { Fingerprint } from "lucide-react";
+import { useTranslation } from "@/components/i18n/page-language";
 import { passkeyPromptMessage, postPasskeyJson } from "@/components/passkey-unlock-button";
 import { takeAttendeeAuthReturnPath } from "@/modules/attendee-accounts/sign-up-prefill";
 
@@ -14,7 +15,8 @@ const DEFAULT_DESTINATION = "/overview";
  * any of this site's passkeys; which kind it was is decided on the server and
  * never shown here, so the page can't hint whether someone is on the team.
  */
-export function CombinedPasskeySignInButton({ next, label = "Sign in with a passkey" }: { next?: string; label?: string }) {
+export function CombinedPasskeySignInButton({ next, label }: { next?: string; label?: string }) {
+  const { t, serverText } = useTranslation();
   const router = useRouter();
   const [supported, setSupported] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -38,7 +40,7 @@ export function CombinedPasskeySignInButton({ next, label = "Sign in with a pass
       router.replace(result.attendee === true ? takeAttendeeAuthReturnPath() ?? redirectTo : redirectTo);
       router.refresh();
     } catch (caught) {
-      setError(passkeyPromptMessage(caught, "That passkey didn't sign you in."));
+      setError(passkeyPromptMessage(caught, t("common.passkey.failed")));
       setBusy(false);
     }
   }
@@ -47,9 +49,9 @@ export function CombinedPasskeySignInButton({ next, label = "Sign in with a pass
   return (
     <div className="passkey-sign-in">
       <button className="secondary-button passkey-sign-in-button" disabled={busy} onClick={signIn} type="button">
-        <Fingerprint aria-hidden="true" size={17} /> {busy ? "Waiting for your passkey…" : label}
+        <Fingerprint aria-hidden="true" size={17} /> {busy ? t("common.passkey.waiting") : label ?? t("common.passkey.signIn")}
       </button>
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && <p className="form-error" role="alert">{serverText(error)}</p>}
     </div>
   );
 }

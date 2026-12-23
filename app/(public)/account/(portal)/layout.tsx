@@ -1,3 +1,5 @@
+import { EnglishContent } from "@/components/i18n/page-language";
+import { getPageLanguage } from "@/modules/i18n/server";
 import { AccountContent } from "@/components/account-content";
 import { AccountWorkspaceMenuProvider } from "@/components/account-workspace-menu-context";
 import { redirect } from "next/navigation";
@@ -119,6 +121,9 @@ export default async function AccountPortalLayout({ children }: { children: Reac
   });
   const workspaceMenuItems = workspaceMenuNavItems(items, acting?.role ?? null);
 
+  // Chrome around the pages is English; on a Spanish page it says so (#2057).
+  const { language } = await getPageLanguage();
+
   return (
     <main className="public-registration-page public-manage-page account-portal">
       <AttendeeAuthReturn />
@@ -127,6 +132,7 @@ export default async function AccountPortalLayout({ children }: { children: Reac
       <AccountInstallPromptCapture />
       <AccountPortalTabsProvider items={items}>
         <AccountWorkspaceMenuProvider items={workspaceMenuItems}>
+          <EnglishContent language={language}>
           <AccountShellBar
             identity={acting ? undefined : chromeAccount?.displayName}
             acting={acting ? { role: acting.role ?? null } : null}
@@ -139,9 +145,10 @@ export default async function AccountPortalLayout({ children }: { children: Reac
             signOut={accountSignOutMode({ hasAttendeeAccount: Boolean(account), hasStaffSession: Boolean(staffSession.user), actingAsClubRole: Boolean(acting) })}
             help={<PublicBarHelp />}
           />
-          <ActAsBanner acting={acting} inAccount />
+          </EnglishContent>
+          <EnglishContent language={language}><ActAsBanner acting={acting} inAccount /></EnglishContent>
           {/* Published event announcements, a thin dismissible strip under the bar on every account page (family, club, coordinator). */}
-          {chromeAccount && <AccountAnnouncementBanner accountId={chromeAccount.id} announcements={bannerAnnouncements} className={shellStyles.strip} />}
+          {chromeAccount && <EnglishContent language={language}><AccountAnnouncementBanner accountId={chromeAccount.id} announcements={bannerAnnouncements} className={shellStyles.strip} /></EnglishContent>}
           <AccountContent>{children}</AccountContent>
         </AccountWorkspaceMenuProvider>
       </AccountPortalTabsProvider>
