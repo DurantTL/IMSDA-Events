@@ -72,8 +72,11 @@ describe("the four Adventurer templates (#1222)", () => {
     const fields = informationFormFields(byKey("adventurer_monthly_report").definition);
     expect(fields.find((field) => field.key === "total_points")).toMatchObject({ type: "NUMBER", required: true });
     expect(fields.find((field) => field.key === "events_held_or_attended")?.options).toEqual([
-      "Induction Blessing Service", "Investiture", "Fun Day", "Adventurer Family Campout at Sunnydale", "Adventurer Sabbath", "Leadership Summit at Camp Heritage", "Awards Day",
+      "Induction", "Investiture", "Fun Day", "Blessing Service", "Adventurer Sabbath", "Awards Day", "Adventurer Family Campout at Sunnydale", "Leadership Summit at Camp Heritage",
     ]);
+    expect(fields.find((field) => field.key === "reporting_month")?.options).toHaveLength(12);
+    expect(fields.find((field) => field.key === "hours_in_meetings")?.ageBounds).toEqual({ minimumAge: 0, maximumAge: 4 });
+    for (const key of ["awards_list", "family_network_topics"]) expect(fields.find((field) => field.key === key)?.required).toBe(true);
     for (const level of ADVENTURER_LEVELS) expect(fields.some((field) => field.label === level && field.type === "NUMBER")).toBe(true);
   });
 
