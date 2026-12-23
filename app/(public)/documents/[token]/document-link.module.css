@@ -1,0 +1,3 @@
+/* The download block of an emailed private document link (#178). */
+.ready { display: grid; gap: 12px; justify-items: start; }
+.ready p { margin: 0; overflow-wrap: anywhere; }

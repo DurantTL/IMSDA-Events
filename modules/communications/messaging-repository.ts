@@ -435,7 +435,7 @@ function serializeMessage(message: {
   createdAt: Date;
   registration: { id: string; confirmationCode: string; clubRegistration?: { id: string } | null } | null;
   templateVersion: { id: string; versionNumber: number } | null;
-  files?: Array<{ disposition: "ATTACHMENT" | "INLINE"; file: { id: string; filename: string; sizeBytes: number } }>;
+  files?: Array<{ disposition: "ATTACHMENT" | "INLINE" | "LINK"; file: { id: string; filename: string; sizeBytes: number } }>;
   registrationThemeVersionId?: string | null;
   attempts: Array<{
     id: string;
@@ -1752,7 +1752,7 @@ export async function sendTestMessage(
         metadata: {
           // File names and sizes only (#824).
           attachments: (await tx.messageOutboxFile.findMany({
-            where: { messageOutboxId: created.id, disposition: "ATTACHMENT" },
+            where: { messageOutboxId: created.id, disposition: { in: ["ATTACHMENT", "LINK"] } },
             orderBy: { position: "asc" },
             select: { file: { select: { filename: true, sizeBytes: true } } },
           })).map((link) => link.file),

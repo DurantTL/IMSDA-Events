@@ -1,3 +1,8 @@
+import { ClearFiltersLink } from "@/components/clear-filters-link";
+import { CommunicationFilterFields } from "@/components/communication-filter-fields";
+import { ExportLink } from "@/components/export-link";
+import { GetFilterForm } from "@/components/get-filter-form";
+import { NO_TIMELINE_FILTERS, timelineFilterQuery, type TimelineFilters } from "@/modules/communications/timeline-domain";
 import type { PersonCommunications } from "@/modules/system-admin/person-communications";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import styles from "@/components/person-communications.module.css";
@@ -14,11 +19,22 @@ export function PersonCommunicationsSection({
   openHref,
   closeHref,
   communications,
+  path,
+  exportPath,
+  from = "",
+  filters = NO_TIMELINE_FILTERS,
 }: {
   openHref: string;
   closeHref: string;
   communications: PersonCommunications | null;
+  /** The person page's own path, which the filter form returns to. */
+  path: string;
+  exportPath: string;
+  /** The people search this page was opened from, kept through filtering. */
+  from?: string;
+  filters?: TimelineFilters;
 }) {
+  const query = timelineFilterQuery(filters);
   return (
     <section aria-labelledby="person-communications-heading" className={styles.section}>
       <h2 id="person-communications-heading">Communication history</h2>
@@ -30,7 +46,19 @@ export function PersonCommunicationsSection({
       ) : (
         <>
           <p className={styles.note}>Across all events. This view was recorded in the audit log. Only details are shown, never message text.</p>
-          {communications.rows.length === 0 ? <p>No messages are recorded for this person.</p> : (
+          {communications.types.length > 0 || query !== "" ? (
+            <GetFilterForm action={`${path}#person-communications-heading`} className={styles.filters}>
+              <input type="hidden" name="communications" value="1" />
+              {from ? <input type="hidden" name="from" value={from} /> : null}
+              <CommunicationFilterFields types={communications.types} values={filters} />
+              <div className={styles.actions}>
+                <button className="secondary-button" id="person-communications-apply" type="submit">Apply filters</button>
+                {query !== "" ? <ClearFiltersLink className={styles.open} focusId="person-communications-apply" href={openHref}>Clear filters</ClearFiltersLink> : null}
+                <ExportLink className={styles.open} href={`${exportPath}${query ? `?${query}` : ""}`} />
+              </div>
+            </GetFilterForm>
+          ) : null}
+          {communications.rows.length === 0 ? <p>{query === "" ? "No messages are recorded for this person." : "No messages match these filters."}</p> : (
             <ul className={styles.list}>
               {communications.rows.map((row) => (
                 <li className={styles.row} key={row.id}>

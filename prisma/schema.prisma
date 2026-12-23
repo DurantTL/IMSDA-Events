@@ -2078,6 +2078,7 @@ model FormUpload {
 
   @@index([expiresAt])
   @@index([eventId, createdAt])
+  @@index([checksum])
 }
 
 /// A header image kept in the shared library (#1913). The library holds its own copy of the file (own `storageKey`), so
@@ -7017,6 +7018,8 @@ model MessageAttachment {
 enum MessageFileDisposition {
   ATTACHMENT
   INLINE
+  /// Sent as a private link that expires (#178), not as an attachment.
+  LINK
 }
 
 /// A file staff uploaded for email (#824): a template or announcement attachment, or an image inserted in a body.
@@ -7033,6 +7036,10 @@ model MessageFile {
   storageKey       String   @unique
   /// True for an image uploaded to be embedded in a body; false for a downloadable attachment.
   isInlineImage    Boolean  @default(false)
+  /// Null: attached to the email. A number: sent as a private link that expires after that many days (#178).
+  linkExpiryDays   Int?
+  /// Counts uploads of the same file name in one event. A message keeps the exact file row it was queued with.
+  versionNumber    Int      @default(1)
   uploadedByUserId String?
   createdAt        DateTime @default(now())
 
@@ -7113,6 +7120,9 @@ model MessageOutboxFile {
   fileId          String
   disposition     MessageFileDisposition
   position        Int                    @default(0)
+  /// LINK rows only (#178): the id the signed link is derived from. The link itself is never stored.
+  linkId          String?                @unique
+  linkExpiresAt   DateTime?
   createdAt       DateTime               @default(now())
 
   message MessageOutbox @relation(fields: [messageOutboxId], references: [id], onDelete: Cascade)

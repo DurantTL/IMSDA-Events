@@ -6,6 +6,7 @@ import {
   attachmentSetIssue,
   BACKGROUND_MAILER_FILE_BYTES_THRESHOLD,
   formatFileSize,
+  DOCUMENT_LINK_EXPIRY_DAYS,
   MAX_MESSAGE_ATTACHMENT_COUNT,
   MAX_MESSAGE_ATTACHMENTS_TOTAL_BYTES,
   MAX_MESSAGE_FILE_BYTES,
@@ -14,6 +15,7 @@ import {
   messageFileUrl,
   type MessageFileRecord,
 } from "@/modules/communications/message-file-rules";
+import styles from "@/components/message-attachments-field.module.css";
 
 type MessageAttachmentsFieldProps = {
   eventId: string;
@@ -46,6 +48,7 @@ export function MessageAttachmentsField({ eventId, files, onChange, help, disabl
   const inputId = useId();
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [linkExpiryDays, setLinkExpiryDays] = useState("");
   // A late upload must not write into an editor that has since closed (#1104).
   const mountedRef = useRef(true);
   const uploadingChangeRef = useRef(onUploadingChange);
@@ -79,6 +82,7 @@ export function MessageAttachmentsField({ eventId, files, onChange, help, disabl
         const form = new FormData();
         form.set("file", file);
         form.set("purpose", "attachment");
+        form.set("linkExpiryDays", linkExpiryDays);
         const response = await fetch(`/api/events/${encodeURIComponent(eventId)}/message-files`, {
           method: "POST",
           body: form,
@@ -109,7 +113,11 @@ export function MessageAttachmentsField({ eventId, files, onChange, help, disabl
           {files.map((file) => (
             <li key={file.id}>
               <a href={messageFileUrl(eventId, file.id)} target="_blank" rel="noopener noreferrer">{file.filename}</a>
-              <small>{typeLabel(file.contentType)} · {formatFileSize(file.sizeBytes)}</small>
+              <small>
+                {typeLabel(file.contentType)} · {formatFileSize(file.sizeBytes)}
+                {(file.versionNumber ?? 1) > 1 ? ` · version ${file.versionNumber}` : ""}
+                {file.linkExpiryDays ? ` · private link for ${file.linkExpiryDays} days` : ""}
+              </small>
               <button
                 type="button"
                 className="icon-button"
@@ -125,6 +133,13 @@ export function MessageAttachmentsField({ eventId, files, onChange, help, disabl
       ) : (
         <p className="quiet-copy">No files attached.</p>
       )}
+      <label className={styles.delivery} htmlFor={`${inputId}-delivery`}>
+        <span>Send new files as</span>
+        <select id={`${inputId}-delivery`} value={linkExpiryDays} disabled={disabled || uploading} onChange={(event) => setLinkExpiryDays(event.currentTarget.value)}>
+          <option value="">An attachment</option>
+          {DOCUMENT_LINK_EXPIRY_DAYS.map((days) => <option key={days} value={String(days)}>Private link, {days} days</option>)}
+        </select>
+      </label>
       <label className="secondary-button file-button" htmlFor={inputId}>
         <FileUp aria-hidden="true" size={16} /> {uploading ? "Uploading…" : "Choose files to attach"}
         <input
@@ -144,7 +159,7 @@ export function MessageAttachmentsField({ eventId, files, onChange, help, disabl
         />
       </label>
       <small id={`${inputId}-help`}>
-        PDF, PNG, JPEG, WebP, Word, Excel or PowerPoint. Each file up to {formatFileSize(MAX_MESSAGE_FILE_BYTES)}. Messages whose files total over {formatFileSize(BACKGROUND_MAILER_FILE_BYTES_THRESHOLD)} are sent by the background mailer, within a few minutes. {help}
+        PDF, PNG, JPEG, WebP, Word, Excel or PowerPoint. Each file up to {formatFileSize(MAX_MESSAGE_FILE_BYTES)}. Messages whose files total over {formatFileSize(BACKGROUND_MAILER_FILE_BYTES_THRESHOLD)} are sent by the background mailer, within a few minutes. Do not upload medical, signed consent, insurance, Sterling Volunteers or incident records. {help}
       </small>
       {uploading ? <p role="status">Uploading…</p> : null}
       {error ? <p className="form-error" role="alert">{error}</p> : null}
