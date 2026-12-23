@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   tokens: [] as Array<Record<string, unknown>>,
   deleted: [] as string[],
   firstApprovedAt: null as Date | null,
+  firstDeclinedAt: null as Date | null,
   declinedAt: null as Date | null,
   session: vi.fn(async () => ({ token: "session", expiresAt: new Date() })),
 }));
@@ -22,9 +23,10 @@ vi.mock("@/lib/prisma", () => {
     youthAccount: {
       findUnique: async () => ({
         id: "youth-1", accountId: "acct-1", personId: "person-1", sealedBirthDate: "sealed", parentEmail: "parent@example.test",
-        approvedAt: null, firstApprovedAt: state.firstApprovedAt, declinedAt: state.declinedAt, switchedOffAt: null, person: null, account: { displayName: "Sample Teen" },
+        approvedAt: null, firstApprovedAt: state.firstApprovedAt, firstDeclinedAt: state.firstDeclinedAt, declinedAt: state.declinedAt, switchedOffAt: null,
+        person: null, account: { displayName: "Sample Teen", status: state.account.status },
       }),
-      deleteMany: async () => ({ count: state.firstApprovedAt || state.declinedAt ? 0 : 1 }),
+      deleteMany: async () => ({ count: state.declinedAt || state.firstDeclinedAt || (state.firstApprovedAt && state.account.status === "ACTIVE") ? 0 : 1 }),
     },
     clubRosterMember: { findFirst: async () => ({ organization: { name: "Sample Club" } }) },
     attendeeAccountToken: {
@@ -69,6 +71,7 @@ beforeEach(() => {
   state.account = { status: "PENDING_VERIFICATION" };
   state.deleted = [];
   state.firstApprovedAt = null;
+  state.firstDeclinedAt = null;
   state.declinedAt = null;
   state.tokens = [{
     id: "token-1", accountId: "acct-1", tokenHash: hashOpaqueToken("pending"), codeHash: hashOneTimeCode("123456"), sealedCode: "sealed",
@@ -90,12 +93,19 @@ describe("removing a youth sign-up", () => {
   });
 
   it.each([
-    ["was ever approved", () => { state.firstApprovedAt = NOW; }],
+    ["was approved and confirmed", () => { state.firstApprovedAt = NOW; state.account.status = "ACTIVE"; }],
     ["was declined", () => { state.declinedAt = NOW; }],
+    ["was declined before the parent was asked again", () => { state.firstDeclinedAt = NOW; }],
   ])("is refused when the account %s", async (_label, arrange) => {
     arrange();
     await expect(remove()).rejects.toMatchObject({ code: "NOT_POSSIBLE" });
     expect(state.deleted).toEqual([]);
     expect(state.tokens[0].usedAt).toBeNull();
+  });
+
+  it("removes an approved sign-up whose email was never confirmed", async () => {
+    state.firstApprovedAt = NOW;
+    await remove();
+    expect(state.deleted).toContain("password");
   });
 });

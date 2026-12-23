@@ -36,6 +36,7 @@ CREATE TABLE "YouthAccount" (
   "linkExpiresAt" TIMESTAMP(3),
   "approvedAt" TIMESTAMP(3),
   "firstApprovedAt" TIMESTAMP(3),
+  "firstDeclinedAt" TIMESTAMP(3),
   "declinedAt" TIMESTAMP(3),
   "switchedOffAt" TIMESTAMP(3),
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

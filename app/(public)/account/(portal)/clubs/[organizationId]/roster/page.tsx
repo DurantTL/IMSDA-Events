@@ -27,6 +27,7 @@ import { HealthRecordError } from "@/modules/health-records/errors";
 import { healthEntryStatusesForMembers, healthRecordFlagsForRoster, healthSummariesForMembers } from "@/modules/health-records/repository";
 import { clubTltDetailsVisible, listClubTltDetails } from "@/modules/tlt-directory/club-view";
 import { YouthAccountPanel } from "@/components/youth-account-panel";
+import { siteBaseUrl } from "@/modules/calendar/subscribe";
 import { getYouthAccountPanel } from "@/modules/youth-accounts/director";
 import { clubAccessClosed } from "@/components/club-access-closed";
 import { clubMemberPhotosEnabled } from "@/modules/profile-photos/member-photos";
@@ -182,7 +183,7 @@ export default async function ClubRosterPage({
         tltDetails={tltDetails}
         units={units ?? undefined}
       />
-      {youthAccounts && youthAccounts.length > 0 && <YouthAccountPanel organizationId={organizationId} rows={youthAccounts} />}
+      {youthAccounts && youthAccounts.length > 0 && <YouthAccountPanel organizationId={organizationId} rows={youthAccounts} signUpAddress={`${siteBaseUrl()}/account/youth-join`} />}
       {canTransfer && <ClubTransfersPanel organizationId={organizationId} />}
     </>
   );

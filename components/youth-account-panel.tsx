@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
@@ -27,7 +26,7 @@ const savedText: Record<PanelAction, string> = {
 };
 
 /** A director or deputy's view of their TLTs' own accounts: codes, and each account's state. */
-export function YouthAccountPanel({ organizationId, rows }: { organizationId: string; rows: YouthPanelRow[] }) {
+export function YouthAccountPanel({ organizationId, rows, signUpAddress }: { organizationId: string; rows: YouthPanelRow[]; signUpAddress: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState<{ tone: "success" | "error"; message: string } | null>(null);
@@ -64,10 +63,10 @@ export function YouthAccountPanel({ organizationId, rows }: { organizationId: st
         <h2 id="youth-accounts-heading">TLT accounts</h2>
       </div>
       <p className={styles.note}>
-        A TLT aged 13 to 17 can have their own account. Give them a code to use on the page below. A parent approves the account.
+        A TLT aged 13 to 17 can have their own account. Give them a code and send them to the sign-up page below, on their own device. A parent approves the account.
       </p>
       <p className={styles.note}>
-        <Link className="empty-state-link" href="/account/youth-join">Create your TLT account</Link>
+        Sign-up page: <strong>{signUpAddress}</strong>
       </p>
       <ul className={styles.list}>
         {rows.map((row) => {
@@ -115,7 +114,7 @@ export function YouthAccountPanel({ organizationId, rows }: { organizationId: st
                 })}
                 {account?.state === "OFF" && account.parentEmail && row.ageProblem !== "UNDER_13"
                   && button("restart", key, "Ask the parent again", () => void send("restart", key, { youthAccountId: account.id }))}
-                {account && !account.everApproved && !account.declined && button("remove", key, "Remove sign-up", async () => {
+                {account?.removable && button("remove", key, "Remove sign-up", async () => {
                   if (!(await confirm({ title: `Remove the sign-up of ${row.name}`, body: <p>Their password is deleted and they have to sign up again with a new code.</p>, confirmLabel: "Remove the sign-up", destructive: true }))) return;
                   await send("remove", key, { youthAccountId: account.id });
                 })}

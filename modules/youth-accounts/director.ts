@@ -127,10 +127,11 @@ async function findOwnYouthAccount(tx: Prisma.TransactionClient, organizationId:
       parentEmail: true,
       approvedAt: true,
       firstApprovedAt: true,
+      firstDeclinedAt: true,
       declinedAt: true,
       switchedOffAt: true,
       person: { select: { firstName: true, lastName: true } },
-      account: { select: { displayName: true } },
+      account: { select: { displayName: true, status: true } },
     },
   });
   // An adult's account is their own; a club can't act on it.
@@ -193,17 +194,27 @@ export async function restartYouthApproval(organizationId: string, actor: YouthA
   });
 }
 
+/** A wrong address can be taken off while the parent has never declined, and nobody has both approved and used it. */
+function canRemove(row: { firstApprovedAt: Date | null; firstDeclinedAt: Date | null; declinedAt: Date | null }, emailConfirmed: boolean) {
+  return !row.declinedAt && !row.firstDeclinedAt && (!row.firstApprovedAt || !emailConfirmed);
+}
+
 /**
- * Takes a sign-up that no parent has approved or declined off the TLT, for an address that turned out to be wrong. The
+ * Takes such a sign-up off the TLT, for an address that turned out to be wrong. The
  * account is left unverified, with nothing to sign in with, so the address has to be signed up and verified again.
  */
 export async function removeUnapprovedYouthAccount(organizationId: string, actor: YouthActor, youthAccountId: string, now = new Date()) {
   if (!(await youthAccountsEnabled())) throw youthNotAvailable();
   await getPrisma().$transaction(async (tx) => {
     const row = await findOwnYouthAccount(tx, organizationId, youthAccountId, now);
-    if (row.declinedAt) throw new YouthAccountError("NOT_POSSIBLE", "The parent declined this account. Use Ask the parent again.");
-    const removed = await tx.youthAccount.deleteMany({ where: { id: row.id, firstApprovedAt: null, declinedAt: null } });
-    if (removed.count !== 1) throw new YouthAccountError("NOT_POSSIBLE", "An account a parent has decided on can't be removed. Switch it off instead.");
+    const refused = () => new YouthAccountError("NOT_POSSIBLE", "This account can't be removed: a parent declined it, or approved it and it was confirmed. Switch it off instead.");
+    const emailConfirmed = row.account.status === "ACTIVE";
+    if (!canRemove(row, emailConfirmed)) throw refused();
+    // The same conditions again, so a decision made a moment ago still counts.
+    const removed = await tx.youthAccount.deleteMany({
+      where: { id: row.id, declinedAt: null, firstDeclinedAt: null, OR: [{ firstApprovedAt: null }, { account: { status: { not: "ACTIVE" } } }] },
+    });
+    if (removed.count !== 1) throw refused();
     const accountId = row.accountId;
     await tx.attendeeAccountToken.updateMany({ where: { accountId, usedAt: null }, data: { usedAt: now, codeHash: null, sealedCode: null } });
     await tx.attendeeStepUpCode.updateMany({ where: { accountId, consumedAt: null }, data: { consumedAt: now, codeHash: null, sealedCode: null } });
@@ -230,8 +241,7 @@ export type YouthPanelRow = {
     /** The roster has parent or guardian addresses and none is this one. */
     parentEmailMismatch: boolean;
     emailConfirmed: boolean;
-    everApproved: boolean;
-    declined: boolean;
+    removable: boolean;
   } | null;
 };
 
@@ -270,6 +280,7 @@ export async function getYouthAccountPanel(organizationId: string, now = new Dat
       parentEmail: true,
       approvedAt: true,
       firstApprovedAt: true,
+      firstDeclinedAt: true,
       declinedAt: true,
       switchedOffAt: true,
       account: { select: { status: true } },
@@ -301,8 +312,7 @@ export async function getYouthAccountPanel(organizationId: string, now = new Dat
           parentEmail: account.parentEmail,
           parentEmailMismatch: Boolean(account.parentEmail) && onRoster.length > 0 && !onRoster.includes(canonicalEmail(account.parentEmail!)),
           emailConfirmed: account.account.status === "ACTIVE",
-          everApproved: Boolean(account.firstApprovedAt),
-          declined: Boolean(account.declinedAt),
+          removable: canRemove(account, account.account.status === "ACTIVE"),
         },
       });
     }

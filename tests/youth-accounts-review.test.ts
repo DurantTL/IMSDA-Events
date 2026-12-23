@@ -256,7 +256,9 @@ describe("what a director may do", () => {
     ownAccount();
     db("youthAccount.deleteMany").mockResolvedValue({ count: 1 });
     await removeUnapprovedYouthAccount("club-1", director, "youth-1");
-    expect(db("youthAccount.deleteMany")).toHaveBeenCalledWith({ where: { id: "youth-1", firstApprovedAt: null, declinedAt: null } });
+    expect(db("youthAccount.deleteMany")).toHaveBeenCalledWith({
+      where: { id: "youth-1", declinedAt: null, firstDeclinedAt: null, OR: [{ firstApprovedAt: null }, { account: { status: { not: "ACTIVE" } } }] },
+    });
     expect(db("attendeeCredential.deleteMany")).toHaveBeenCalledWith({ where: { accountId: "acct-1" } });
     expect(db("attendeeSession.deleteMany")).toHaveBeenCalled();
     expect(db("attendeeAccount.update").mock.calls[0][0].data).toEqual({ status: "PENDING_VERIFICATION", emailVerifiedAt: null });

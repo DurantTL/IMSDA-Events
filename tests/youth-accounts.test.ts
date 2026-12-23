@@ -232,6 +232,12 @@ describe("the parent's link", () => {
 });
 
 describe("declining and asking a parent again", () => {
+  it("keeps a record of the first decline that asking again does not clear", async () => {
+    waiting();
+    await decideAsParent("t", "decline");
+    expect(mocks.youthUpdateMany.mock.calls[1][0]).toEqual({ where: { id: "youth-1", firstDeclinedAt: null }, data: { firstDeclinedAt: NOW } });
+  });
+
   function waiting(overrides: Record<string, unknown> = {}) {
     mocks.youthFind.mockResolvedValue({
       id: "youth-1", organizationId: "club-1", ...youthRow(), linkExpiresAt: new Date("2027-03-10T00:00:00Z"), parentEmail: "parent@example.test",

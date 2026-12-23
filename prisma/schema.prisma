@@ -15635,6 +15635,8 @@ model YouthAccount {
   approvedAt      DateTime?
   /// The first approval ever; never cleared.
   firstApprovedAt DateTime?
+  /// The first decline ever; never cleared.
+  firstDeclinedAt DateTime?
   declinedAt      DateTime?
   switchedOffAt   DateTime?
   createdAt       DateTime  @default(now())
