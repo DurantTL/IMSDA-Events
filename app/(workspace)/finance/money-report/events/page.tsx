@@ -8,16 +8,18 @@ import { loadMoneyAcrossEvents } from "@/modules/payments/money-across-events-re
 
 export const metadata: Metadata = { title: staffPageTitles.moneyAcrossEvents };
 
-type Search = { event?: string; chosen?: string | string[]; from?: string; to?: string };
+type Search = { event?: string; chosen?: string | string[]; picked?: string; all?: string; from?: string; to?: string };
 
 export default async function MoneyAcrossEventsPage({ searchParams }: { searchParams: Promise<Search> }) {
-  const { event: requested, chosen, from, to } = await searchParams;
+  const { event: requested, chosen, picked, all, from, to } = await searchParams;
   const { event, permissions, user } = await resolveEventContext(requested);
-  if (!permissions.includes("MANAGE_FINANCE") && !permissions.includes("VIEW_REPORTS")) {
-    return <AccessRestricted title="Finance is restricted" detail="Only event administrators, finance managers and people who can view reports can open money reports." whoToAsk="your event administrator" />;
+  if (!permissions.includes("MANAGE_FINANCE")) {
+    return <AccessRestricted title="Finance is restricted" detail="Only event administrators and finance managers can open money across events." whoToAsk="your event administrator" />;
   }
-  const ids = chosen === undefined ? null : [chosen].flat();
+  // A first visit shows this event; "all" is every event; a submitted form shows exactly what was ticked, even nothing.
+  const ids = all === "1" ? null : chosen !== undefined ? [chosen].flat() : picked ? [] : [event.id];
   const range = parseDateRange(from, to);
   const { choices, data } = await loadMoneyAcrossEvents(user, ids, range);
-  return <MoneyAcrossEventsView backHref={withCurrentEvent("/finance/money-report", event.id)} eventId={event.id} choices={choices} data={data} />;
+  const allSelected = all === "1";
+  return <MoneyAcrossEventsView allSelected={allSelected} backHref={withCurrentEvent("/finance/money-report", event.id)} eventId={event.id} choices={choices} data={data} />;
 }

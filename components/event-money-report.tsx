@@ -45,10 +45,10 @@ export function EventMoneyReportView({ eventId, data, canManageFinance, unmatche
             {eventName}: what was charged, discounted, paid and refunded, and what is still owed. Built from the payment, refund, discount and invoice
             records the site already keeps. It only reads: it never charges, refunds or changes a balance.
           </p>
+          {canManageFinance ? <p><a className={styles.open} href={withCurrentEvent("/finance/money-report/events", eventId)}>Money across events</a></p> : null}
         </div>
         <div className="page-intro-actions button-pair">
           {canManageFinance ? <a className="secondary-button" href={withCurrentEvent("/finance", eventId)}><WalletCards aria-hidden="true" size={17} /> Payments</a> : null}
-          <a className="secondary-button" href={withCurrentEvent("/finance/money-report/events", eventId)}>Several events</a>
           <ExportLink className="secondary-button" href={`/api/events/${encodeURIComponent(eventId)}/exports/money-report`}><Download aria-hidden="true" size={17} /> Download CSV</ExportLink>
         </div>
       </div>

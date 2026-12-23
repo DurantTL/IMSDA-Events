@@ -2,7 +2,7 @@ import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
 import { findActiveMembership, listEventsForUser } from "@/modules/events/repository";
-import { AccessDeniedError, requireAnyPermission } from "@/modules/access/authorization";
+import { AccessDeniedError, requirePermission } from "@/modules/access/authorization";
 import type { AuthenticatedUser } from "@/modules/access/authorization";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { calendarDateIn } from "@/modules/calendar/domain";
@@ -11,6 +11,7 @@ import { loadEventMoneyReport } from "@/modules/payments/event-money-report-repo
 import { moneyMethodLabels } from "@/modules/payments/event-money-report-domain";
 import {
   buildMoneyAcrossEvents,
+  safeReference,
   type DateRange,
   type EventControlFigures,
   type MoneyAcrossEvents,
@@ -19,7 +20,7 @@ import {
 
 /**
  * Money across several events. Reads only. The caller passes the signed-in user; events are limited to those where
- * that user has MANAGE_FINANCE or VIEW_REPORTS, whatever ids were asked for.
+ * that user has MANAGE_FINANCE (scholarship gifts and deposits are finance-only), whatever ids were asked for.
  */
 
 type Actor = AuthenticatedUser;
@@ -30,7 +31,7 @@ export async function listMoneyReportEvents(user: Actor): Promise<MoneyEventChoi
   const allowed = await Promise.all(events.map(async (event) => {
     // The same check every event money route makes.
     try {
-      await requireAnyPermission({ user }, event.id, ["MANAGE_FINANCE", "VIEW_REPORTS"], findActiveMembership);
+      await requirePermission({ user }, event.id, "MANAGE_FINANCE", findActiveMembership);
       return true;
     } catch (error) {
       if (error instanceof AccessDeniedError) return false;
@@ -82,25 +83,25 @@ async function loadMoneyEntries(eventIds: string[]): Promise<MoneyEntry[]> {
     ...payments.flatMap((payment): MoneyEntry[] => {
       const base = { eventId: payment.eventId, source: "REGISTRATION" as const, method: moneyMethodLabels[payment.method], reference: payment.registration.confirmationCode };
       return [
-        { ...base, date: centralDate(payment.receivedAt ?? payment.createdAt), type: "Payment", cents: cents(payment.amount), externalReference: payment.externalReference ?? "" },
-        ...payment.refunds.map((refund): MoneyEntry => ({ ...base, date: centralDate(refund.createdAt), type: "Refund", cents: -cents(refund.amount), externalReference: refund.externalReference ?? "" })),
+        { ...base, date: centralDate(payment.receivedAt ?? payment.createdAt), type: "Payment", cents: cents(payment.amount), externalReference: safeReference(payment.externalReference, payment.method) },
+        ...payment.refunds.map((refund): MoneyEntry => ({ ...base, date: centralDate(refund.createdAt), type: "Refund", cents: -cents(refund.amount), externalReference: safeReference(refund.externalReference, payment.method) })),
       ];
     }),
     ...invoicePayments.map((payment): MoneyEntry => ({
       eventId: payment.eventId, date: dateOnly(payment.receivedOn), source: "CHURCH_INVOICE",
       type: payment.kind === "REVERSAL" ? "Voided payment" : "Payment", method: payment.checkNumber ? "Check" : "Church payment",
       cents: payment.kind === "REVERSAL" ? -payment.amountCents : payment.amountCents,
-      reference: payment.invoice.baseNumber ?? "", externalReference: payment.checkNumber ?? "",
+      reference: payment.invoice.baseNumber ?? "", externalReference: safeReference(payment.checkNumber, "CHECK"),
     })),
     ...dayPasses.map((order): MoneyEntry => ({
       eventId: order.eventId, date: centralDate(order.paidAt ?? order.createdAt), source: "DAY_PASS", type: "Payment",
       method: order.paymentMethod ? moneyMethodLabels[order.paymentMethod] : "Not recorded", cents: order.totalCents,
-      reference: order.confirmationCode, externalReference: order.paymentReference ?? "",
+      reference: order.confirmationCode, externalReference: safeReference(order.paymentReference, order.paymentMethod),
     })),
     ...merchandise.map((order): MoneyEntry => ({
       eventId: order.eventId, date: centralDate(order.paidAt ?? order.createdAt), source: "MERCHANDISE", type: "Payment",
       method: order.paymentMethod ? moneyMethodLabels[order.paymentMethod] : "Not recorded", cents: order.totalCents,
-      reference: order.receiptNumber ?? "", externalReference: order.paymentReference ?? "",
+      reference: order.receiptNumber ?? "", externalReference: safeReference(order.paymentReference, order.paymentMethod),
     })),
     ...contributions.map((gift): MoneyEntry => ({
       eventId: gift.eventId, date: dateOnly(gift.receivedOn), source: "SCHOLARSHIP",
@@ -121,7 +122,19 @@ export async function loadMoneyAcrossEvents(user: Actor, eventIds: string[] | nu
   const choices = await listMoneyReportEvents(user);
   const wanted = eventIds ? new Set(eventIds) : null;
   const chosen = choices.filter((event) => !wanted || wanted.has(event.id));
+  const ids = chosen.map((event) => event.id);
+  // A payment saved between reading the reports and reading the rows would look like a mismatch, so read once more.
+  let data = await readOnce(chosen, ids, range);
+  if (data.events.some((line) => line.problems.length > 0)) data = await readOnce(chosen, ids, range);
+  return { choices, data };
+}
+
+async function readOnce(chosen: MoneyEventChoice[], ids: string[], range: DateRange) {
   const controls: EventControlFigures[] = [];
+  const disputes = await getPrisma().paymentDispute.findMany({
+    where: { eventId: { in: ids }, state: { notIn: ["WON", "LOST", "ACCEPTED", "INQUIRY_CLOSED"] } },
+    select: { eventId: true, amountCents: true },
+  });
   // One event at a time: each report reads several tables, and many at once would use up the database connections.
   for (const event of chosen) {
     const { report } = await loadEventMoneyReport(event.id);
@@ -133,13 +146,16 @@ export async function loadMoneyAcrossEvents(user: Actor, eventIds: string[] | nu
         outstandingCents: report.outstandingCents,
         churchStillOwedCents: report.churchBilled.invoices.stillOwedCents,
       },
+      notCounted: {
+        pendingCents: report.uncountedPayments.PENDING.cents,
+        openDisputeCents: disputes.filter((dispute) => dispute.eventId === event.id).reduce((total, dispute) => total + dispute.amountCents, 0),
+      },
       reportAddsUp: report.check.ok,
       registrationNetPaidCents: report.paid.totalCents - report.refundsCents,
       churchReceivedCents: report.churchBilled.invoices.receivedCents,
     });
   }
-  const entries = await loadMoneyEntries(chosen.map((event) => event.id));
-  return { choices, data: buildMoneyAcrossEvents(controls, entries, range) };
+  return buildMoneyAcrossEvents(controls, await loadMoneyEntries(ids), range);
 }
 
 /** The download's data, with one audit line per event in it (counts only). */

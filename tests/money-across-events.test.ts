@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     merchandiseOrder: { findMany: vi.fn() },
     scholarshipContribution: { findMany: vi.fn() },
     assetLedgerEntry: { findMany: vi.fn() },
+    paymentDispute: { findMany: vi.fn() },
   },
 }));
 
@@ -24,7 +25,7 @@ vi.mock("@/modules/payments/event-money-report-repository", () => ({ loadEventMo
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 
 import { GET } from "@/app/api/admin/money-report/export/route";
-import { parseDateRange, summaryCsvRows, transactionCsvRows } from "@/modules/payments/money-across-events-domain";
+import { parseDateRange, safeReference, summaryCsvRows, transactionCsvRows } from "@/modules/payments/money-across-events-domain";
 import { loadMoneyAcrossEvents } from "@/modules/payments/money-across-events-repository";
 
 const user = { id: "user_one", email: "staff@example.test", displayName: "Staff", globalRole: null };
@@ -35,6 +36,7 @@ const report = (net: number, invoiced = 0, ok = true) => ({
     outstandingCents: 2_500,
     paid: { totalCents: net },
     refundsCents: 0,
+    uncountedPayments: { PENDING: { count: 1, cents: 300 } },
     churchBilled: { invoices: { stillOwedCents: 700, receivedCents: invoiced } },
     check: { ok },
   },
@@ -79,7 +81,7 @@ describe("money across events", () => {
     const { data } = await loadMoneyAcrossEvents(user, null, parseDateRange(undefined, undefined));
     expect(data.events.flatMap((line) => line.problems)).toEqual([]);
     expect(data.combined.totals).toMatchObject({ receivedCents: 10_010 + 5_000 + 1_500, returnedCents: 2_010 + 5_000, netCents: 9_500 });
-    const rows = transactionCsvRows(data).slice(1);
+    const rows = transactionCsvRows(data).slice(4);
     expect(rows.reduce((sum, row) => sum + Math.round(Number(row[7]) * 100), 0)).toBe(data.combined.totals.netCents);
     expect(data.events.reduce((sum, line) => sum + line.totals.netCents, 0)).toBe(data.combined.totals.netCents);
     expect(data.combined.balances).toEqual({ netDueCents: 20_000, outstandingCents: 5_000, churchStillOwedCents: 1_400 });
@@ -99,6 +101,31 @@ describe("money across events", () => {
     expect(summaryCsvRows(data).at(-1)).toContain("DOES NOT ADD UP: see the events above");
   });
 
+  it("adds merchandise, scholarship gifts and deposits with their signs, and lists what is not counted", async () => {
+    mocks.prisma.merchandiseOrder.findMany.mockResolvedValue([{ eventId: "event_a", totalCents: 1_200, paymentMethod: "CASH", paymentReference: null, paidAt: at("2027-03-05T18:00:00Z"), createdAt: at("2027-03-05T18:00:00Z"), receiptNumber: "M-0001" }]);
+    mocks.prisma.scholarshipContribution.findMany.mockResolvedValue([
+      { eventId: "event_a", amountCents: 4_000, method: "CHECK", receivedOn: at("2027-03-06T00:00:00Z") },
+      { eventId: "event_a", amountCents: -4_000, method: "CHECK", receivedOn: at("2027-03-07T00:00:00Z") },
+    ]);
+    mocks.prisma.assetLedgerEntry.findMany.mockResolvedValue([
+      { eventId: "event_a", kind: "DEPOSIT_RECEIVED", amountCents: 1_000, createdAt: at("2027-03-08T18:00:00Z"), registration: null },
+      { eventId: "event_a", kind: "DEPOSIT_RETURNED", amountCents: 500, createdAt: at("2027-03-09T18:00:00Z"), registration: null },
+    ]);
+    mocks.prisma.paymentDispute.findMany.mockResolvedValue([{ eventId: "event_a", amountCents: 900 }]);
+    const { data } = await loadMoneyAcrossEvents(user, ["event_a"], parseDateRange(undefined, undefined));
+    expect(data.combined.totals.bySource).toMatchObject({ MERCHANDISE: 1_200, SCHOLARSHIP: 0, CASH_DEPOSIT: 500 });
+    expect(data.combined.notCounted).toEqual({ pendingCents: 300, openDisputeCents: 900 });
+  });
+
+  it("never puts a staff note in a file", () => {
+    expect(safeReference("1042", "CHECK")).toBe("1042");
+    expect(safeReference("sq_payment_AbC123", "CARD_REFERENCE")).toBe("sq_payment_AbC123");
+    expect(safeReference("Cash from Sample Person, call 515-555-0100", "CASH")).toBe("Note on file");
+    expect(safeReference("515-555-0100", "CARD_REFERENCE")).toBe("Note on file");
+    expect(safeReference("Sample Person", "CHECK")).toBe("Note on file");
+    expect(safeReference(null, "CHECK")).toBe("");
+  });
+
   it("reads a reversed date pair in order and ignores a bad date", () => {
     expect(parseDateRange("2027-05-01", "2027-01-01")).toEqual({ from: "2027-01-01", to: "2027-05-01" });
     expect(parseDateRange("soon", "2027-13-99")).toEqual({ from: null, to: null });
@@ -112,7 +139,13 @@ describe("money across events", () => {
     expect(await response.text()).toContain("REG-A");
     expect(mocks.writeAuditLog).toHaveBeenCalledTimes(1);
 
-    mocks.findActiveMembership.mockResolvedValue(null);
+    const status = async (query: string) => (await GET(new Request(`https://events.imsda.test/api/admin/money-report/export?${query}`))).status;
+    expect(await status("kind=summary")).toBe(400);
+    expect(await status("chosen=event_a&chosen=event_c")).toBe(403);
+    expect(await status("all=1")).toBe(200);
+    mocks.findActiveMembership.mockResolvedValue({ role: "REGISTRATION_MANAGER", status: "ACTIVE", permissions: [] });
+    expect((await get()).status).toBe(403);
+    mocks.findActiveMembership.mockResolvedValue({ role: "FINANCE_MANAGER", status: "INACTIVE", permissions: [] });
     expect((await get()).status).toBe(403);
     mocks.getCurrentSession.mockResolvedValue({ user: null });
     expect((await get()).status).toBe(401);

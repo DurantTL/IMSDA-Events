@@ -74,6 +74,18 @@ export function totalEntries(entries: readonly MoneyEntry[]): MoneyTotals {
   return { bySource, receivedCents, returnedCents, netCents: receivedCents - returnedCents };
 }
 
+/**
+ * A reference typed by staff can be a note with a name or phone number in it, so only something shaped like a check
+ * number or a Square identifier is put in a file. Anything else is reported as a note on file.
+ */
+export function safeReference(value: string | null | undefined, method: "CARD_REFERENCE" | "CASH" | "CHECK" | "MANUAL" | null) {
+  const text = value?.trim();
+  if (!text) return "";
+  if (method === "CHECK" && /^#?\d{1,10}$/.test(text)) return text;
+  if (method === "CARD_REFERENCE" && /^(?=(?:.*[A-Za-z]){2})[A-Za-z0-9_:-]{8,80}$/.test(text)) return text;
+  return "Note on file";
+}
+
 /** Balances as they stand today, from the single-event money report. They are not limited by the date range. */
 export type EventBalances = { netDueCents: number; outstandingCents: number; churchStillOwedCents: number };
 
@@ -82,6 +94,7 @@ export type EventMoneyLine = {
   eventName: string;
   totals: MoneyTotals;
   balances: EventBalances;
+  notCounted: NotCounted;
   /** What did not tie out, in words. Empty means every check passed. */
   problems: string[];
 };
@@ -91,14 +104,18 @@ export type MoneyAcrossEvents = {
   events: EventMoneyLine[];
   /** The rows behind `combined`, in date order. */
   entries: MoneyEntry[];
-  combined: { totals: MoneyTotals; balances: EventBalances };
+  combined: { totals: MoneyTotals; balances: EventBalances; notCounted: NotCounted };
 };
+
+/** Recorded on the site and left out of every total: payments not confirmed, and card disputes still open. */
+export type NotCounted = { pendingCents: number; openDisputeCents: number };
 
 /** What the single-event report says for the same records, all dates. */
 export type EventControlFigures = {
   eventId: string;
   eventName: string;
   balances: EventBalances;
+  notCounted: NotCounted;
   reportAddsUp: boolean;
   registrationNetPaidCents: number;
   churchReceivedCents: number;
@@ -120,6 +137,7 @@ export function buildMoneyAcrossEvents(events: readonly EventControlFigures[], e
       eventName: event.eventName,
       totals: totalEntries(selected.filter((entry) => entry.eventId === event.eventId)),
       balances: event.balances,
+      notCounted: event.notCounted,
       problems,
     };
   });
@@ -135,6 +153,10 @@ export function buildMoneyAcrossEvents(events: readonly EventControlFigures[], e
         outstandingCents: sum((line) => line.balances.outstandingCents),
         churchStillOwedCents: sum((line) => line.balances.churchStillOwedCents),
       },
+      notCounted: {
+        pendingCents: sum((line) => line.notCounted.pendingCents),
+        openDisputeCents: sum((line) => line.notCounted.openDisputeCents),
+      },
     },
   };
 }
@@ -144,33 +166,44 @@ export const moneyNotes = [
   "Club dues and club card payments belong to each club and are not included.",
   "A voided registration payment is left out. A refund is dated the day it was recorded.",
   "Balances are as of today, whatever dates are chosen.",
+  "Pending payments (including possible duplicate charges) and open card disputes are shown apart and are not in any total.",
+  "Square payments not yet matched to a registration are not included: see Unmatched Square payments for each event.",
+  "Meals charged at the counter are not included, because no receipt is recorded for them.",
+  "The check compares registration and church invoice payments with each event's own records. Day passes, merchandise, scholarship gifts and cash deposits have no second record to compare.",
 ];
 
 const dollars = (cents: number) => cents / 100;
 
 export function summaryCsvRows(data: MoneyAcrossEvents): Array<Array<string | number>> {
-  const row = (name: string, totals: MoneyTotals, balances: EventBalances, check: string): Array<string | number> => [
+  const row = (name: string, totals: MoneyTotals, balances: EventBalances, notCounted: NotCounted, check: string): Array<string | number> => [
     name,
     ...moneySources.map((source) => dollars(totals.bySource[source])),
     dollars(totals.receivedCents), dollars(totals.returnedCents), dollars(totals.netCents),
     dollars(balances.netDueCents), dollars(balances.outstandingCents), dollars(balances.churchStillOwedCents),
+    dollars(notCounted.pendingCents), dollars(notCounted.openDisputeCents),
     check,
   ];
+  const passed = "Registration and church payments match";
   const problems = data.events.filter((line) => line.problems.length > 0);
   return [
     ["Money across events", describeRange(data.range)],
     ...moneyNotes.map((note) => ["Note", note]),
     [],
     ["Event", ...moneySources.map((source) => `${moneySourceLabels[source]} (net)`), "Money received", "Refunded or voided", "Net money",
-      "Registration charges (today)", "Owed by registrants (today)", "Owed on church invoices (today)", "Check"],
-    ...data.events.map((line) => row(line.eventName, line.totals, line.balances, line.problems.length ? line.problems.join(" ") : "Adds up")),
-    row("All chosen events", data.combined.totals, data.combined.balances, problems.length ? "DOES NOT ADD UP: see the events above" : "Adds up"),
+      "Registration charges (today)", "Owed by registrants (today)", "Owed on church invoices (today)",
+      "Pending payments, not counted (today)", "Open card disputes (today)", "Payments check"],
+    ...data.events.map((line) => row(line.eventName, line.totals, line.balances, line.notCounted, line.problems.length ? line.problems.join(" ") : passed)),
+    row("All chosen events", data.combined.totals, data.combined.balances, data.combined.notCounted, problems.length ? "DOES NOT ADD UP: see the events above" : passed),
   ];
 }
 
 export function transactionCsvRows(data: MoneyAcrossEvents): Array<Array<string | number>> {
   const names = new Map(data.events.map((line) => [line.eventId, line.eventName]));
+  const failing = data.events.filter((line) => line.problems.length > 0);
   return [
+    ["Money across events: every payment", describeRange(data.range)],
+    ["Check", failing.length ? `DOES NOT ADD UP: ${failing.map((line) => line.eventName).join("; ")}` : "Registration and church payments match"],
+    [],
     ["Date", "Event", "Source", "Type", "Method", "Reference", "Square or check reference", "Amount"],
     ...data.entries.map((entry): Array<string | number> => [
       entry.date, names.get(entry.eventId) ?? "", moneySourceLabels[entry.source], entry.type, entry.method, entry.reference, entry.externalReference, dollars(entry.cents),

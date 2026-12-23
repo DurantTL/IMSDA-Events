@@ -27,7 +27,7 @@
 
 .field input { min-height: 44px; }
 
-.events { margin: 0; padding: 0; border: 0; min-width: 0; }
+.events { margin: 0; padding: 0; border: 0; min-width: 0; max-height: 280px; overflow-y: auto; }
 
 .legend { font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
 
