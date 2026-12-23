@@ -212,7 +212,7 @@ export const SEALED_COLUMNS: readonly SealedColumn[] = [
     schemaModel: "YouthAccount",
     preserve: ["updatedAt"],
     column: "sealedBirthDate",
-    nullable: false,
+    nullable: true,
     purposeColumns: [],
     purpose: () => "club-roster:birth-date",
     sourceFiles: ["modules/club-rosters/birth-dates.ts"],

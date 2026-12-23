@@ -60,6 +60,14 @@ export function YouthAccountPanel({ organizationId, rows }: { organizationId: st
                     : row.ageProblem ? youthAgeProblemText[row.ageProblem]
                     : row.codeExpiresAt ? "Code not used yet" : "No account"}
                 </span>
+                {row.account?.parentEmail && (
+                  <span className={styles.note}>Parent email: <span translate="no">{row.account.parentEmail}</span></span>
+                )}
+                {row.account?.parentEmailMismatch && (
+                  <span className="inline-notice error">This is not a parent or guardian email on your roster. Check it with the family.</span>
+                )}
+                {row.account && !row.account.emailConfirmed && <span className={styles.note}>Their own email is not confirmed yet.</span>}
+                {row.account && row.ageProblem === "UNDER_13" && <span className={styles.note}>Under 13: the account is held.</span>}
                 {made && made.memberId === row.rosterMemberId && (
                   <span role="status">
                     <span className={styles.code} translate="no">{made.code}</span>
@@ -88,6 +96,21 @@ export function YouthAccountPanel({ organizationId, rows }: { organizationId: st
                     type="button"
                   >
                     {confirming === key ? "Confirm: switch off" : "Switch account off"}
+                  </button>
+                )}
+                {row.account?.state === "OFF" && row.account.parentEmail && row.ageProblem !== "UNDER_13" && (
+                  <button className="secondary-button" disabled={busy} onClick={() => void send({ action: "restart", youthAccountId: row.account!.id })} type="button">
+                    Ask the parent again
+                  </button>
+                )}
+                {row.account && !row.account.everApproved && (
+                  <button
+                    className="secondary-button"
+                    disabled={busy}
+                    onClick={() => (confirming === `remove:${key}` ? void send({ action: "remove", youthAccountId: row.account!.id }) : setConfirming(`remove:${key}`))}
+                    type="button"
+                  >
+                    {confirming === `remove:${key}` ? "Confirm: remove, their password is deleted" : "Remove sign-up"}
                   </button>
                 )}
               </div>

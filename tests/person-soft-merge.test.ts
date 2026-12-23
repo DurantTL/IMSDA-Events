@@ -68,6 +68,8 @@ function buildFake(fixture: { people?: string[]; merges?: MergeRow[]; candidates
   const anonymizations: unknown[] = [];
   let next = 1;
   const tx = {
+    // No youth account in these fixtures.
+    youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     $executeRaw: vi.fn(async () => 1),
     person: {
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] }; anonymizedAt?: { not: null } } }) => people.filter((p) => where.id.in.includes(p.id) && (!where.anonymizedAt || p.anonymizedAt !== null))),

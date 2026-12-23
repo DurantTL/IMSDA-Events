@@ -15611,10 +15611,10 @@ model YouthAccountCode {
 model YouthAccount {
   id              String    @id @default(cuid())
   accountId       String    @unique
-  organizationId  String
+  organizationId  String?
   personId        String?
-  sealedBirthDate String
-  parentEmail     String
+  sealedBirthDate String?
+  parentEmail     String?
   parentMessageId String?   @unique
   tokenHash       String?   @unique
   linkExpiresAt   DateTime?
@@ -15625,7 +15625,7 @@ model YouthAccount {
   updatedAt       DateTime  @updatedAt
 
   account      AttendeeAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization?   @relation(fields: [organizationId], references: [id], onDelete: SetNull)
   person       Person?         @relation(fields: [personId], references: [id], onDelete: SetNull)
 
   @@index([organizationId])

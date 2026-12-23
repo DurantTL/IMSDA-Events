@@ -10,6 +10,7 @@ import { listInstructorClasses, listInstructorEmailPreferences, listInstructorIn
 import { InstructorClassEmailChoice } from "@/components/instructor-class-email-choice";
 import { AccountPageBanner } from "@/components/account-page-banner";
 import styles from "./instructor.module.css";
+import { YOUTH_SOCIAL_MESSAGE } from "@/modules/youth-accounts/social";
 
 export const metadata: Metadata = { title: "Your classes", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
@@ -25,6 +26,16 @@ export default async function InstructorClassesPage() {
   const { account, via } = await getCurrentAttendee();
   if (!account) redirect("/account/sign-in");
   if (via !== "attendee") redirect("/account");
+  if (account.minorYouth) {
+    return (
+      <>
+        <AccountPageBanner title="Your classes" context="Teaching" />
+        <div className="account-page-body">
+          <section className="public-manage-card"><p>{YOUTH_SOCIAL_MESSAGE}</p></section>
+        </div>
+      </>
+    );
+  }
   const [invites, { classes, tracks, sterlingCurrent }, emailPreferences] = await Promise.all([
     listInstructorInvitesForAccount(account.verifiedEmail),
     listInstructorClasses(account.id),

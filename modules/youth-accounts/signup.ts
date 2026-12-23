@@ -7,7 +7,7 @@ import { hashOpaqueToken } from "@/modules/access/tokens";
 import { beginAttendeeSignUp, normalizeAttendeeEmail } from "@/modules/attendee-accounts/account-service";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { openBirthDateOrNull } from "@/modules/club-rosters/birth-dates";
-import { normalizeYouthCode, youthAgeProblem } from "@/modules/youth-accounts/domain";
+import { canonicalEmail, normalizeYouthCode, youthAgeProblem } from "@/modules/youth-accounts/domain";
 import { eligibleTltWhere, verifiedYouthAccountWhere } from "@/modules/youth-accounts/director";
 import { queueYouthParentEmail } from "@/modules/youth-accounts/email";
 import { YouthAccountError, invalidYouthCode } from "@/modules/youth-accounts/errors";
@@ -21,7 +21,7 @@ export const youthSignUpSchema = z.object({
 });
 
 export function assertParentEmailDiffers(email: string, parentEmail: string) {
-  if (normalizeAttendeeEmail(email) === normalizeAttendeeEmail(parentEmail)) {
+  if (canonicalEmail(email) === canonicalEmail(parentEmail)) {
     throw new YouthAccountError("PARENT_EMAIL_SAME", "Your parent's email has to be different from yours.");
   }
 }
@@ -65,34 +65,40 @@ export async function beginYouthSignUp(input: z.infer<typeof youthSignUpSchema>,
   });
   if (spent.count !== 1) throw invalidYouthCode();
 
-  const signUp = await beginAttendeeSignUp({ email: input.email, displayName: input.displayName, password: input.password, now });
-  if (signUp.outcome === "existing") return { signUp, parentMessageId: null };
+  try {
+    const signUp = await beginAttendeeSignUp({ email: input.email, displayName: input.displayName, password: input.password, now });
+    if (signUp.outcome === "existing") return { signUp, parentMessageId: null };
 
-  const parentEmail = normalizeAttendeeEmail(input.parentEmail);
-  const values = {
-    organizationId: code.organizationId,
-    personId: code.personId,
-    sealedBirthDate: code.sealedBirthDate,
-    parentEmail,
-    approvedAt: null,
-    declinedAt: null,
-    switchedOffAt: null,
-  };
-  const parentMessageId = await prisma.$transaction(async (tx) => {
-    const row = await tx.youthAccount.upsert({
-      where: { accountId: signUp.accountId },
-      create: { accountId: signUp.accountId, ...values },
-      update: values,
-      select: { id: true },
+    const parentEmail = normalizeAttendeeEmail(input.parentEmail);
+    const values = {
+      organizationId: code.organizationId,
+      personId: code.personId,
+      sealedBirthDate: code.sealedBirthDate,
+      parentEmail,
+      approvedAt: null,
+      declinedAt: null,
+      switchedOffAt: null,
+    };
+    const parentMessageId = await prisma.$transaction(async (tx) => {
+      const row = await tx.youthAccount.upsert({
+        where: { accountId: signUp.accountId },
+        create: { accountId: signUp.accountId, ...values },
+        update: values,
+        select: { id: true },
+      });
+      await writeAuditLog({
+        action: "YOUTH_ACCOUNT_CREATED",
+        entityType: "YouthAccount",
+        entityId: row.id,
+        summary: "A youth account was started with a club code.",
+        metadata: { organizationId: code.organizationId, actorAttendeeAccountId: signUp.accountId },
+      }, tx);
+      return queueYouthParentEmail(tx, { youthAccountId: row.id, parentEmail, youthName: code.youthName, clubName: code.clubName });
     });
-    await writeAuditLog({
-      action: "YOUTH_ACCOUNT_CREATED",
-      entityType: "YouthAccount",
-      entityId: row.id,
-      summary: "A youth account was started with a club code.",
-      metadata: { organizationId: code.organizationId, actorAttendeeAccountId: signUp.accountId },
-    }, tx);
-    return queueYouthParentEmail(tx, { youthAccountId: row.id, parentEmail, youthName: code.youthName, clubName: code.clubName });
-  });
-  return { signUp, parentMessageId };
+    return { signUp, parentMessageId };
+  } catch (error) {
+    // Nothing was made, so the code can be used again. An address that already has an account does spend it.
+    await prisma.youthAccountCode.updateMany({ where: { id: code.id, usedAt: now }, data: { usedAt: null } });
+    throw error;
+  }
 }

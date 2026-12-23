@@ -26,7 +26,7 @@ export default async function YouthWaitingPage() {
             <p>
               {hold.state === "WAITING"
                 ? "We emailed your parent a link. Your account works as soon as they approve it."
-                : "You can't use this account right now. Ask your parent or club director."}
+                : "You can't use this account right now. Your club director can ask your parent to approve it again."}
             </p>
           </div>
           {hold.state === "WAITING" && <YouthWaitingActions parentEmail={hold.parentEmail} />}

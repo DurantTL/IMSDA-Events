@@ -1996,10 +1996,11 @@ async function prepareAccountEmailBody(
       now: input.now,
     });
   }
-  // A parent sign-up's private status link (#485): the token is minted here, at delivery.
+  // A youth account's parent approval link: the token is minted here, at delivery.
   if (input.templateKey === YOUTH_PARENT_APPROVAL_TEMPLATE_KEY) {
     return prepareYouthParentLinkBodyForDelivery({ messageId: input.messageId, bodyText: input.bodyText });
   }
+  // A parent sign-up's private status link (#485): the token is minted here, at delivery.
   if (input.templateKey === PARENT_SIGNUP_RECEIVED_TEMPLATE_KEY) {
     return prepareParentStatusLinkBodyForDelivery({ messageId: input.messageId, bodyText: input.bodyText });
   }

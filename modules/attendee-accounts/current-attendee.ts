@@ -64,7 +64,7 @@ type SwitchableRow = {
   status: string;
   emailVerifiedAt: Date | null;
   disabledAt: Date | null;
-  youthAccount?: { sealedBirthDate: string } | null;
+  youthAccount?: { sealedBirthDate: string | null } | null;
 };
 
 function switchableFrom(account: SwitchableRow | null): SwitchableAttendeeAccount | null {

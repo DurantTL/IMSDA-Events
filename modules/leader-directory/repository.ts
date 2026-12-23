@@ -14,6 +14,7 @@ import {
   type LeaderFilters,
   type LeaderGrantRow,
 } from "@/modules/leader-directory/domain";
+import { isMinorYouth } from "@/modules/youth-accounts/gate";
 
 const SETTINGS_ID = "platform";
 
@@ -46,6 +47,9 @@ export const leaderDirectorySelect = {
 
 /** Every listed leader with an active, unrevoked, in-date grant on an active club. The caller has already checked access. */
 export async function readLeaderDirectory(filters: LeaderFilters, now = new Date()): Promise<{ entries: LeaderEntry[]; total: number }> {
+  // Youth accounts under 18 are never listed. Birth dates are sealed, so they are read and left out here.
+  const youth = await getPrisma().youthAccount.findMany({ select: { accountId: true, sealedBirthDate: true } });
+  const minorIds = youth.filter((row) => isMinorYouth(row, now)).map((row) => row.accountId);
   const rows = await getPrisma().clubDirectorGrant.findMany({
     where: {
       revokedAt: null,
@@ -54,6 +58,7 @@ export async function readLeaderDirectory(filters: LeaderFilters, now = new Date
       organization: conferenceClubWhere(),
       attendeeAccount: {
         disabledAt: null,
+        ...(minorIds.length ? { id: { notIn: minorIds } } : {}),
         OR: [{ leaderDirectoryPreference: { is: null } }, { leaderDirectoryPreference: { is: { listed: true } } }],
       },
     },

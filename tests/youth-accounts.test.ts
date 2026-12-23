@@ -258,7 +258,7 @@ describe("declining and asking a parent again", () => {
   it("resends to the same address", async () => {
     waiting();
     await expect(resendParentEmail("youth-1", undefined)).resolves.toBe("message-2");
-    expect(mocks.youthUpdate).not.toHaveBeenCalled();
+    expect(mocks.youthUpdateMany.mock.calls[0][0]).toMatchObject({ data: { parentEmail: "parent@example.test" } });
     expect(mocks.queueParent.mock.calls[0][1]).toMatchObject({ youthAccountId: "youth-1", parentEmail: "parent@example.test" });
     expect(mocks.audit.mock.calls[0][0]).toMatchObject({ action: "YOUTH_ACCOUNT_PARENT_EMAIL_RESENT" });
   });
@@ -266,7 +266,10 @@ describe("declining and asking a parent again", () => {
   it("resends to a corrected address", async () => {
     waiting();
     await resendParentEmail("youth-1", "Other@example.test");
-    expect(mocks.youthUpdate).toHaveBeenCalledWith({ where: { id: "youth-1" }, data: { parentEmail: "other@example.test" } });
+    expect(mocks.youthUpdateMany).toHaveBeenCalledWith({
+      where: { id: "youth-1", approvedAt: null, declinedAt: null, switchedOffAt: null },
+      data: { parentEmail: "other@example.test" },
+    });
     expect(mocks.queueParent.mock.calls[0][1]).toMatchObject({ parentEmail: "other@example.test" });
   });
 

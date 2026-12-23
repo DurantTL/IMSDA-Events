@@ -5,8 +5,9 @@ import { readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { deliverClubFormSubmittedEmails } from "@/modules/club-forms/submission-alert";
 import { applyRateLimitHeaders } from "@/modules/rate-limit/domain";
-import { checkYouthResendRateLimit } from "@/modules/rate-limit/service";
+import { checkYouthParentEmailRateLimit, checkYouthResendRateLimit } from "@/modules/rate-limit/service";
 import { youthApiError, youthJson } from "@/modules/youth-accounts/api-errors";
+import { canonicalEmail } from "@/modules/youth-accounts/domain";
 import { getYouthHold } from "@/modules/youth-accounts/hold";
 import { resendParentEmail } from "@/modules/youth-accounts/parent";
 
@@ -24,6 +25,10 @@ async function postHandler(request: Request) {
       return applyRateLimitHeaders(youthJson({ error: "RATE_LIMITED", message: "You've asked a few times already. Try again in an hour." }, { status: 429 }), rateLimit);
     }
     const input = schema.parse(await readJsonWithLimit(request, 4 * 1024));
+    const recipient = input.parentEmail || hold.parentEmail;
+    if (recipient && !(await checkYouthParentEmailRateLimit(canonicalEmail(recipient))).allowed) {
+      return youthJson({ error: "RATE_LIMITED", message: "That address has had several emails today. Try again tomorrow." }, { status: 429 });
+    }
     const messageId = await resendParentEmail(hold.youthAccountId, input.parentEmail || undefined);
     if (messageId) after(() => deliverClubFormSubmittedEmails([messageId]));
     return applyRateLimitHeaders(youthJson({ ok: true }), rateLimit);

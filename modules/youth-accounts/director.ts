@@ -1,6 +1,7 @@
 import "server-only";
 
 import { randomInt } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
 import { hashOpaqueToken } from "@/modules/access/tokens";
@@ -11,6 +12,7 @@ import {
   YOUTH_CODE_ALPHABET,
   YOUTH_CODE_LENGTH,
   YOUTH_CODE_LIFETIME_DAYS,
+  canonicalEmail,
   formatYouthCode,
   isYouthMinor,
   youthAgeProblem,
@@ -18,6 +20,7 @@ import {
   type YouthAgeProblem,
   type YouthState,
 } from "@/modules/youth-accounts/domain";
+import { queueYouthParentEmail } from "@/modules/youth-accounts/email";
 import { YouthAccountError, youthNotAvailable } from "@/modules/youth-accounts/errors";
 import { youthAccountsEnabled } from "@/modules/youth-accounts/gate";
 
@@ -34,6 +37,11 @@ const actorMetadata = (actor: YouthActor) => ("accountId" in actor ? { actorAtte
 /** A roster member who may have a youth account: an active youth TLT of this club's current year. */
 export function eligibleTltWhere(organizationId: string, now: Date) {
   return { organizationId, clubYear: clubYearFor(now), status: "ACTIVE", attendeeType: "YOUTH", isTlt: true } as const;
+}
+
+/** Everyone active on this club's current roster: what a director may see and act on. */
+export function currentRosterWhere(organizationId: string, now: Date) {
+  return { organizationId, clubYear: clubYearFor(now), status: "ACTIVE" } as const;
 }
 
 /** An account whose email was verified. An abandoned sign-up doesn't count against the one account a person may have. */
@@ -106,72 +114,188 @@ export async function revokeYouthCode(organizationId: string, actor: YouthActor,
   });
 }
 
+/** A minor's youth account whose person is active on this club's current roster; anything else is "not found". */
+async function findOwnYouthAccount(tx: Prisma.TransactionClient, organizationId: string, youthAccountId: string, now: Date) {
+  const notFound = () => new YouthAccountError("NOT_FOUND", "That account could not be found.");
+  const row = await tx.youthAccount.findUnique({
+    where: { id: youthAccountId },
+    select: {
+      id: true,
+      accountId: true,
+      personId: true,
+      sealedBirthDate: true,
+      parentEmail: true,
+      approvedAt: true,
+      declinedAt: true,
+      switchedOffAt: true,
+      person: { select: { firstName: true, lastName: true } },
+      account: { select: { displayName: true } },
+    },
+  });
+  // An adult's account is their own; a club can't act on it.
+  if (!row?.personId || !isYouthMinor(openBirthDateOrNull(row.sealedBirthDate), now)) throw notFound();
+  const member = await tx.clubRosterMember.findFirst({
+    where: { personId: row.personId, ...currentRosterWhere(organizationId, now) },
+    select: { organization: { select: { name: true } } },
+  });
+  if (!member) throw notFound();
+  return { ...row, clubName: member.organization.name };
+}
+
+async function auditDirector(tx: Prisma.TransactionClient, actor: YouthActor, organizationId: string, youthAccountId: string, action: string, summary: string) {
+  await writeAuditLog({
+    ...auditActor(actor),
+    action,
+    entityType: "YouthAccount",
+    entityId: youthAccountId,
+    summary,
+    metadata: { organizationId, by: "DIRECTOR", ...actorMetadata(actor) },
+  }, tx);
+}
+
 export async function switchOffYouthAccountAsDirector(organizationId: string, actor: YouthActor, youthAccountId: string, now = new Date()) {
   if (!(await youthAccountsEnabled())) throw youthNotAvailable();
   await getPrisma().$transaction(async (tx) => {
-    const row = await tx.youthAccount.findFirst({ where: { id: youthAccountId, organizationId }, select: { sealedBirthDate: true } });
-    // An adult's account is their own; a club can't switch it off.
-    if (!row || !isYouthMinor(openBirthDateOrNull(row.sealedBirthDate), now)) {
-      throw new YouthAccountError("NOT_FOUND", "That account could not be found.");
-    }
-    const result = await tx.youthAccount.updateMany({ where: { id: youthAccountId, organizationId, switchedOffAt: null }, data: { switchedOffAt: now } });
+    await findOwnYouthAccount(tx, organizationId, youthAccountId, now);
+    const result = await tx.youthAccount.updateMany({ where: { id: youthAccountId, switchedOffAt: null }, data: { switchedOffAt: now } });
     if (result.count !== 1) throw new YouthAccountError("NOT_POSSIBLE", "That account is already off.");
-    await writeAuditLog({
-      ...auditActor(actor),
-      action: "YOUTH_ACCOUNT_SWITCHED_OFF",
-      entityType: "YouthAccount",
-      entityId: youthAccountId,
-      summary: "A club director switched a youth account off.",
-      metadata: { organizationId, by: "DIRECTOR", ...actorMetadata(actor) },
-    }, tx);
+    await auditDirector(tx, actor, organizationId, youthAccountId, "YOUTH_ACCOUNT_SWITCHED_OFF", "A club director switched a youth account off.");
+  });
+}
+
+/** The parent address of an account that was declined or switched off, for the restart's sending limit. */
+export async function getRestartParentEmail(organizationId: string, youthAccountId: string, now = new Date()) {
+  if (!(await youthAccountsEnabled())) throw youthNotAvailable();
+  return (await findOwnYouthAccount(getPrisma(), organizationId, youthAccountId, now)).parentEmail;
+}
+
+/** Asks the parent afresh after a decline or a switch-off. Only the parent's new approval makes the account work again. */
+export async function restartYouthApproval(organizationId: string, actor: YouthActor, youthAccountId: string, now = new Date()) {
+  if (!(await youthAccountsEnabled())) throw youthNotAvailable();
+  return getPrisma().$transaction(async (tx) => {
+    const row = await findOwnYouthAccount(tx, organizationId, youthAccountId, now);
+    if (youthState(row) !== "OFF" || !row.parentEmail || youthAgeProblem(openBirthDateOrNull(row.sealedBirthDate), now)) {
+      throw new YouthAccountError("NOT_POSSIBLE", "The parent can't be asked again for this account.");
+    }
+    const result = await tx.youthAccount.updateMany({
+      where: { id: row.id, OR: [{ declinedAt: { not: null } }, { switchedOffAt: { not: null } }] },
+      data: { organizationId, approvedAt: null, declinedAt: null, switchedOffAt: null },
+    });
+    if (result.count !== 1) throw new YouthAccountError("NOT_POSSIBLE", "The parent can't be asked again for this account.");
+    await auditDirector(tx, actor, organizationId, row.id, "YOUTH_ACCOUNT_APPROVAL_RESTARTED", "A club director asked the parent to approve a youth account again.");
+    return queueYouthParentEmail(tx, {
+      youthAccountId: row.id,
+      parentEmail: row.parentEmail,
+      youthName: row.person ? formatPersonName(row.person) : row.account.displayName,
+      clubName: row.clubName,
+    });
+  });
+}
+
+/**
+ * Takes a never-approved sign-in off the TLT, for an address that turned out to be wrong. The approval requirement goes,
+ * and so does the way in: the password and sessions are removed and the address has to be signed up and verified again.
+ */
+export async function removeUnapprovedYouthAccount(organizationId: string, actor: YouthActor, youthAccountId: string, now = new Date()) {
+  if (!(await youthAccountsEnabled())) throw youthNotAvailable();
+  await getPrisma().$transaction(async (tx) => {
+    const row = await findOwnYouthAccount(tx, organizationId, youthAccountId, now);
+    const removed = await tx.youthAccount.deleteMany({ where: { id: row.id, approvedAt: null } });
+    if (removed.count !== 1) throw new YouthAccountError("NOT_POSSIBLE", "An approved account can't be removed. Switch it off instead.");
+    await tx.attendeeCredential.deleteMany({ where: { accountId: row.accountId } });
+    await tx.attendeeSession.updateMany({ where: { accountId: row.accountId, revokedAt: null }, data: { revokedAt: now } });
+    await tx.attendeeAccount.update({ where: { id: row.accountId }, data: { status: "PENDING_VERIFICATION", emailVerifiedAt: null } });
+    await auditDirector(tx, actor, organizationId, row.id, "YOUTH_ACCOUNT_REMOVED", "A club director removed a youth account that was never approved.");
   });
 }
 
 export type YouthPanelRow = {
-  /** Null for an account whose TLT is no longer listed as one on this year's roster. */
+  /** Null for an account whose person is on the roster but not listed as a youth TLT. */
   rosterMemberId: string | null;
   name: string;
   ageProblem: YouthAgeProblem | null;
   codeExpiresAt: string | null;
-  account: { id: string; state: YouthState } | null;
+  account: {
+    id: string;
+    state: YouthState;
+    parentEmail: string | null;
+    /** The roster has parent or guardian addresses and none is this one. */
+    parentEmailMismatch: boolean;
+    emailConfirmed: boolean;
+    everApproved: boolean;
+  } | null;
 };
 
 /** The club's TLTs and their accounts, for its director or deputy. Null while the feature is off. */
 export async function getYouthAccountPanel(organizationId: string, now = new Date()): Promise<YouthPanelRow[] | null> {
   if (!(await youthAccountsEnabled())) return null;
   const prisma = getPrisma();
-  const person = { select: { firstName: true, lastName: true } } as const;
-  const [members, accounts, codes] = await Promise.all([
-    prisma.clubRosterMember.findMany({ where: eligibleTltWhere(organizationId, now), select: { id: true, personId: true, sealedBirthDate: true, person } }),
-    prisma.youthAccount.findMany({
-      where: { organizationId, account: { status: "ACTIVE" } },
-      orderBy: { createdAt: "asc" },
-      select: { id: true, personId: true, sealedBirthDate: true, approvedAt: true, declinedAt: true, switchedOffAt: true, person },
+  const contactEmails = { select: { email: true } } as const;
+  const [members, codes] = await Promise.all([
+    prisma.clubRosterMember.findMany({
+      where: currentRosterWhere(organizationId, now),
+      select: {
+        id: true,
+        personId: true,
+        sealedBirthDate: true,
+        attendeeType: true,
+        isTlt: true,
+        person: { select: { firstName: true, lastName: true } },
+        parents: contactEmails,
+        guardians: contactEmails,
+      },
     }),
     prisma.youthAccountCode.findMany({
       where: { organizationId, usedAt: null, revokedAt: null, expiresAt: { gt: now } },
       select: { rosterMemberId: true, expiresAt: true },
     }),
   ]);
-  const minors = accounts.filter((row) => isYouthMinor(openBirthDateOrNull(row.sealedBirthDate), now));
-  const byPerson = new Map(minors.map((row) => [row.personId, row]));
+  const personIds = members.flatMap((member) => (member.personId ? [member.personId] : []));
+  const accounts = await prisma.youthAccount.findMany({
+    where: { personId: { in: personIds } },
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      personId: true,
+      sealedBirthDate: true,
+      parentEmail: true,
+      approvedAt: true,
+      declinedAt: true,
+      switchedOffAt: true,
+      account: { select: { status: true } },
+    },
+  });
   const codeFor = new Map(codes.map((row) => [row.rosterMemberId, row.expiresAt.toISOString()]));
-  const name = (value: { firstName: string; lastName: string } | null) => (value ? formatPersonName(value) : "Name not available");
-  const listed = new Set<string>();
-  const rows: YouthPanelRow[] = members.map((member) => {
-    const account = member.personId ? byPerson.get(member.personId) : undefined;
-    if (account) listed.add(account.id);
-    return {
-      rosterMemberId: member.id,
-      name: name(member.person),
+  const rows: YouthPanelRow[] = [];
+  for (const member of members) {
+    const tlt = member.attendeeType === "YOUTH" && member.isTlt;
+    const all = accounts.filter((account) => account.personId === member.personId);
+    const minors = all.filter((account) => isYouthMinor(openBirthDateOrNull(account.sealedBirthDate), now));
+    // Someone whose account is an adult's needs nothing here.
+    if (minors.length === 0 && (!tlt || all.some((account) => account.account.status === "ACTIVE"))) continue;
+    const name = member.person ? formatPersonName(member.person) : "Name not available";
+    const onRoster = [...member.parents, ...member.guardians].flatMap((contact) => (contact.email ? [canonicalEmail(contact.email)] : []));
+    const base = {
+      rosterMemberId: tlt ? member.id : null,
+      name,
       ageProblem: youthAgeProblem(openBirthDateOrNull(member.sealedBirthDate), now),
       codeExpiresAt: codeFor.get(member.id) ?? null,
-      account: account ? { id: account.id, state: youthState(account) } : null,
     };
-  });
-  for (const account of minors) {
-    if (listed.has(account.id)) continue;
-    rows.push({ rosterMemberId: null, name: name(account.person), ageProblem: null, codeExpiresAt: null, account: { id: account.id, state: youthState(account) } });
+    // An unconfirmed sign-up is listed so it can be removed; a code can still be made beside it.
+    for (const account of minors) {
+      rows.push({
+        ...base,
+        account: {
+          id: account.id,
+          state: youthState(account),
+          parentEmail: account.parentEmail,
+          parentEmailMismatch: Boolean(account.parentEmail) && onRoster.length > 0 && !onRoster.includes(canonicalEmail(account.parentEmail!)),
+          emailConfirmed: account.account.status === "ACTIVE",
+          everApproved: Boolean(account.approvedAt),
+        },
+      });
+    }
+    if (tlt && !all.some((account) => account.account.status === "ACTIVE")) rows.push({ ...base, account: null });
   }
   return rows.sort((a, b) => a.name.localeCompare(b.name));
 }

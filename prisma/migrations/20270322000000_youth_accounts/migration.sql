@@ -27,10 +27,10 @@ ALTER TABLE "YouthAccountCode" ADD CONSTRAINT "YouthAccountCode_rosterMemberId_f
 CREATE TABLE "YouthAccount" (
   "id" TEXT NOT NULL,
   "accountId" TEXT NOT NULL,
-  "organizationId" TEXT NOT NULL,
+  "organizationId" TEXT,
   "personId" TEXT,
-  "sealedBirthDate" TEXT NOT NULL,
-  "parentEmail" TEXT NOT NULL,
+  "sealedBirthDate" TEXT,
+  "parentEmail" TEXT,
   "parentMessageId" TEXT,
   "tokenHash" TEXT,
   "linkExpiresAt" TIMESTAMP(3),
@@ -47,5 +47,5 @@ CREATE UNIQUE INDEX "YouthAccount_tokenHash_key" ON "YouthAccount"("tokenHash");
 CREATE INDEX "YouthAccount_organizationId_idx" ON "YouthAccount"("organizationId");
 CREATE INDEX "YouthAccount_personId_idx" ON "YouthAccount"("personId");
 ALTER TABLE "YouthAccount" ADD CONSTRAINT "YouthAccount_accountId_fkey" FOREIGN KEY ("accountId") REFERENCES "AttendeeAccount"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-ALTER TABLE "YouthAccount" ADD CONSTRAINT "YouthAccount_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "YouthAccount" ADD CONSTRAINT "YouthAccount_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "Organization"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE "YouthAccount" ADD CONSTRAINT "YouthAccount_personId_fkey" FOREIGN KEY ("personId") REFERENCES "Person"("id") ON DELETE SET NULL ON UPDATE CASCADE;

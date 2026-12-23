@@ -2265,5 +2265,15 @@ export async function checkYouthResendRateLimit(request: Request, accountId: str
   return evaluate([
     { policy: "youth-approval.resend.client", limit: 10, windowSeconds: oneHour, identifierHashes: [client] },
     { policy: "youth-approval.resend.account", limit: 3, windowSeconds: oneHour, identifierHashes: [account] },
+    { policy: "youth-approval.resend.account-day", limit: 6, windowSeconds: oneDay, identifierHashes: [account] },
+  ], configuration);
+}
+
+/** Approval emails to one parent mailbox in a day, whoever asks. The caller passes the canonical address. */
+export async function checkYouthParentEmailRateLimit(recipient: string) {
+  const configuration = getRateLimitConfiguration();
+  const mailbox = hashRateLimitIdentifier("youth-parent-mailbox", recipient, configuration);
+  return evaluate([
+    { policy: "youth-approval.email.recipient", limit: 5, windowSeconds: oneDay, identifierHashes: [mailbox] },
   ], configuration);
 }

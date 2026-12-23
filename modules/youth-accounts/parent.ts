@@ -41,7 +41,7 @@ export async function resolveParentLink(token: string, now = new Date()) {
   const { row, state } = await usableLink(token, now);
   return {
     youthName: row.person ? formatPersonName(row.person) : row.account.displayName,
-    clubName: row.organization.name,
+    clubName: row.organization?.name ?? "their club",
     state,
   };
 }
@@ -88,14 +88,20 @@ export async function resendParentEmail(youthAccountId: string, newParentEmail: 
     where: { id: youthAccountId },
     select: { ...parentSelect, parentEmail: true, account: { select: { id: true, email: true, displayName: true } } },
   });
-  if (!row || youthState(row) !== "WAITING" || !isYouthMinor(openBirthDateOrNull(row.sealedBirthDate), now)) {
+  if (!row?.parentEmail || youthState(row) !== "WAITING" || !isYouthMinor(openBirthDateOrNull(row.sealedBirthDate), now)) {
     throw new YouthAccountError("NOT_POSSIBLE", "There is nothing waiting for a parent.");
   }
-  const parentEmail = newParentEmail?.trim().toLowerCase() || row.parentEmail;
+  const previous = row.parentEmail;
+  const parentEmail = newParentEmail?.trim().toLowerCase() || previous;
   assertParentEmailDiffers(row.account.email, parentEmail);
   return prisma.$transaction(async (tx) => {
-    const changed = parentEmail !== row.parentEmail;
-    if (changed) await tx.youthAccount.update({ where: { id: row.id }, data: { parentEmail } });
+    const changed = parentEmail !== previous;
+    // The state read above must still hold: a decision made meanwhile is left alone.
+    const kept = await tx.youthAccount.updateMany({
+      where: { id: row.id, approvedAt: null, declinedAt: null, switchedOffAt: null },
+      data: { parentEmail },
+    });
+    if (kept.count !== 1) throw new YouthAccountError("NOT_POSSIBLE", "There is nothing waiting for a parent.");
     await writeAuditLog({
       action: changed ? "YOUTH_ACCOUNT_PARENT_EMAIL_CHANGED" : "YOUTH_ACCOUNT_PARENT_EMAIL_RESENT",
       entityType: "YouthAccount",
@@ -107,7 +113,7 @@ export async function resendParentEmail(youthAccountId: string, newParentEmail: 
       youthAccountId: row.id,
       parentEmail,
       youthName: row.person ? formatPersonName(row.person) : row.account.displayName,
-      clubName: row.organization.name,
+      clubName: row.organization?.name ?? "their club",
     });
   });
 }

@@ -40,6 +40,22 @@ export function youthAgeProblem(birthDate: string | null, now: Date): YouthAgePr
   return age >= YOUTH_ADULT_AGE ? "ADULT" : null;
 }
 
+/** One mailbox, one value: case, a "+tag" and, for Gmail, dots and the googlemail name make no difference. */
+export function canonicalEmail(email: string) {
+  const value = email.trim().toLowerCase();
+  const at = value.lastIndexOf("@");
+  if (at < 1) return value;
+  const domain = value.slice(at + 1) === "googlemail.com" ? "gmail.com" : value.slice(at + 1);
+  const local = value.slice(0, at).split("+")[0];
+  return `${domain === "gmail.com" ? local.replaceAll(".", "") : local}@${domain}`;
+}
+
+/** A birth date showing an age under 13. An unreadable date is not one. */
+export function isUnderYouthAge(birthDate: string | null, now: Date) {
+  const age = birthDate ? ageOn(birthDate, calendarDateIn(now)) : null;
+  return age !== null && age < YOUTH_MIN_AGE;
+}
+
 /** A birth date that can't be read counts as under 18. */
 export function isYouthMinor(birthDate: string | null, now: Date) {
   const age = birthDate ? ageOn(birthDate, calendarDateIn(now)) : null;

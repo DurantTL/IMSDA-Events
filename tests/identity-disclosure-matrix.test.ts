@@ -162,6 +162,8 @@ describe("enforcement: the code decides through the matrix", () => {
   it("ANONYMIZATION_RECORD EDIT is who may approve an anonymization", async () => {
     for (const [globalRole, audience] of [["SYSTEM_ADMIN", "SYSTEM_ADMIN"], [null, "EVENT_STAFF"]] as const) {
       const tx = {
+        // No youth account in these fixtures.
+        youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
         $executeRaw: vi.fn(async () => 1),
         user: { findUnique: vi.fn(async () => ({ globalRole })) },
         person: { findUnique: vi.fn(async () => ({ id: "per_a", anonymizedAt: new Date() })) },

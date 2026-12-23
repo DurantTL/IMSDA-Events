@@ -1425,3 +1425,16 @@ own reason; the audit rows keep who, which form and which club, never the answer
 a name. Open applications and the TLT forms are the conference's and are never
 deleted from the club. This is not a retention schedule: no keep-until period applies
 to club forms yet (the retention work is on hold).
+
+## Addendum: youth account birth date (December 23, 2026)
+
+A TLT's own account (13 to 17, approved by a parent) keeps a second sealed copy of
+the roster birth date, in `YouthAccount.sealedBirthDate`.
+
+- **Purpose.** Only to decide, on the server, whether the account is under 13, under
+  18 or an adult. It is never shown, exported or logged.
+- **Kept current.** A roster birth-date correction for the same person updates the copy
+  in the same transaction, with an audit entry that holds ids only.
+- **Retention.** Kept as long as the account. It is deleted with the account, when a
+  director removes a never-approved sign-up, and when the person is anonymized (the
+  parent address is cleared then too, and the account stays held).

@@ -13,9 +13,10 @@ import { ATTENDEE_PENDING_REQUEST_LIFETIME_HOURS } from "@/modules/attendee-acco
 import { ATTENDEE_PENDING_COOKIE_NAME } from "@/modules/attendee-accounts/session-store";
 import { deliverClubFormSubmittedEmails } from "@/modules/club-forms/submission-alert";
 import { applyRateLimitHeaders, type RateLimitOutcome } from "@/modules/rate-limit/domain";
-import { checkAttendeeSignUpRateLimit } from "@/modules/rate-limit/service";
+import { checkAttendeeSignUpRateLimit, checkYouthParentEmailRateLimit } from "@/modules/rate-limit/service";
 import { requireTurnstile, TURNSTILE_ACTIONS } from "@/modules/security/turnstile";
 import { youthApiError, youthJson } from "@/modules/youth-accounts/api-errors";
+import { canonicalEmail } from "@/modules/youth-accounts/domain";
 import { youthNotAvailable } from "@/modules/youth-accounts/errors";
 import { youthAccountsEnabled } from "@/modules/youth-accounts/gate";
 import { beginYouthSignUp, youthSignUpSchema } from "@/modules/youth-accounts/signup";
@@ -52,6 +53,10 @@ async function postHandler(request: Request) {
 
     const passwordError = await validateChosenPassword(input.password, { email: input.email, displayName: input.displayName });
     if (passwordError) return limited(youthJson({ error: "WEAK_PASSWORD", message: passwordError }, { status: 400 }));
+
+    if (!(await checkYouthParentEmailRateLimit(canonicalEmail(input.parentEmail))).allowed) {
+      return limited(youthJson({ error: "RATE_LIMITED", message: "Too many sign-up attempts. Try again later." }, { status: 429 }));
+    }
 
     const { signUp, parentMessageId } = await beginYouthSignUp(input);
     const dispatch = await queueAttendeeVerificationEmail({

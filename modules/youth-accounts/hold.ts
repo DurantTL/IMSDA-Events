@@ -47,7 +47,7 @@ export async function getYouthHold(now = new Date()) {
     email: account.email,
     youthAccountId: account.youthAccount.id,
     organizationId: account.youthAccount.organizationId,
-    parentEmail: account.youthAccount.parentEmail,
+    parentEmail: account.youthAccount.parentEmail ?? "",
     /** "UNAVAILABLE" while the feature is off. */
     state: enabled ? youthState(account.youthAccount) : ("UNAVAILABLE" as const),
   };

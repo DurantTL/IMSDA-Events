@@ -52,6 +52,8 @@ let users: FakeUser[] = [];
 let accounts: FakeAccount[] = [];
 
 const client = {
+  // No youth account in these fixtures.
+  youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
   user: {
     findUnique: async ({ where }: { where: { id?: string; email?: string } }) => users.find((user) => (where.id ? user.id === where.id : user.email === where.email)) ?? null,
     create: mocks.userCreate,
