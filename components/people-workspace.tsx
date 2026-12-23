@@ -356,6 +356,21 @@ export function PeopleWorkspace({
     }
     // The helpers only call state setters, so they are deliberately not dependencies.
   }, [initialRegistrationId]);
+  // Back or forward can land on an address that names a registration while the detail is closed (a history filter adds
+  // an entry to a detail opened by a click), with no new page data to follow. Open it; an open detail is left alone.
+  const openIdRef = useRef<string | null>(null);
+  useEffect(() => { openIdRef.current = modal ? selected?.id ?? null : null; }, [modal, selected]);
+  useEffect(() => {
+    function followHistory() {
+      const id = new URLSearchParams(window.location.search).get("registration");
+      if (!id || openIdRef.current) return;
+      const record = findRegistrationToOpen(registrationsRef.current, openOnlyRef.current, id);
+      if (record) openDetail(record);
+    }
+    window.addEventListener("popstate", followHistory);
+    return () => window.removeEventListener("popstate", followHistory);
+    // As above, openDetail only calls state setters.
+  }, []);
   // Bring a newly opened detail to the top; focus is handled by useAccessibleDialog.
   useEffect(() => {
     if (modal !== "detail") return;

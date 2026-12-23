@@ -225,7 +225,7 @@ async function assertNotProtectedDocument(client: PrismaClient, filename: string
   if (await client.formUpload.findFirst({ where: { checksum, purpose: { in: SENSITIVE_UPLOAD_PURPOSES } }, select: { id: true } })) {
     throw new MessageFileError(
       "FILE_PROTECTED",
-      "This is the very file a registrant submitted as their signed or health paperwork, so it cannot be sent by email. Upload the blank form instead.",
+      "This is the very file a registrant submitted as their signed or health paperwork, so it cannot be sent by email. If this is meant to be the blank form, export a fresh copy from the original document and upload that.",
     );
   }
 }

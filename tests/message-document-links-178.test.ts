@@ -52,10 +52,10 @@ function uploadClient({ latestVersion, submitted }: { latestVersion?: number; su
 
 describe("protected documents and versions (#178)", () => {
   it("names protected records but not the blank forms or maps staff hand out", () => {
-    for (const name of ["Camper medical record.pdf", "CamperMedicalRecord.pdf", "health-history_2027.pdf", "medicalHistories2027.pdf", "Signed consent (Sam).pdf", "ConsentFormSigned.pdf", "medical_release_SIGNED.pdf", "Signed parent release.pdf", "Insurance card - Sam.pdf", "CertificateOfInsurance.pdf", "Background check results.pdf", "BackgroundCheck.pdf", "incident_report.pdf", "Restricted notes.pdf"]) {
+    for (const name of ["Camper medical record.pdf", "CamperMedicalRecord.pdf", "health-history_2027.pdf", "medicalHistories2027.pdf", "Signed consent (Sam).pdf", "ConsentFormSigned.pdf", "medical_release_SIGNED.pdf", "Signed parent release.pdf", "Insurance card - Sam.pdf", "CertificateOfInsurance.pdf", "Background check results.pdf", "BackgroundCheck.pdf", "incident_report.pdf", "Restricted notes.pdf", "Master Guide medical records.pdf", "MasterGuide_insurance_cards.pdf", "Master Guide signed consent forms.pdf", "Master Guide background checks.pdf", "Sam Blank medical record.pdf", "Signed medical release instructions.pdf", "How to Sam signed consent.pdf", "Insurance guide for Sam.pdf"]) {
       expect(isProtectedDocumentName(name), name).toBe(true);
     }
-    for (const name of ["Medical release form.pdf", "Parent consent form.pdf", "Health fair map.pdf", "Weekend schedule.pdf", "How to file an insurance claim.pdf", "Blank medical history form.pdf", "Incident report template.pdf", "Unsigned release form.pdf"]) {
+    for (const name of ["Medical release form.pdf", "Parent consent form.pdf", "Health fair map.pdf", "Weekend schedule.pdf", "How to file an insurance claim.pdf", "Blank medical history form.pdf", "Incident report template.pdf", "Unsigned release form.pdf", "Master Guide schedule.pdf", "Insurance guide.pdf", "Medical history guidelines 2027.pdf", "Health record instructions v2.docx", "Master Guide insurance instructions.pdf", "Blank insurance form.pdf"]) {
       expect(isProtectedDocumentName(name), name).toBe(false);
     }
   });

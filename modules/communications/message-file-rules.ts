@@ -74,8 +74,14 @@ export function safeMessageFileName(rawName: string, type: MessageFileType) {
 /** The expiry choices for a file sent as a private link (#178). */
 export const DOCUMENT_LINK_EXPIRY_DAYS = [7, 30, 90] as const;
 
-/** A name that plainly says it is a blank or instructions, not somebody's record. */
-const HOW_TO_DOCUMENT_NAME = /\b(?:how to|instructions?|guide|guidelines|blank|template)\b/;
+/**
+ * A name that plainly says it is a blank or instructions, not somebody's record: it starts "how to" or "blank", or ends
+ * "template", "instructions", "guide" or "guidelines" (a year, version or "final" may follow). The word elsewhere in a
+ * name does not count, so a surname or a title does not clear the whole name.
+ */
+const HOW_TO_DOCUMENT_NAME = /^(?:how to|blank)\b|\b(?:template|instructions?|guide|guidelines)(?: (?:\d+|v ?\d+|final|updated|revised|copy))*$/;
+/** "Master Guide" is a club class, not a guide. */
+const MASTER_GUIDE = /\bmaster ?guides?\b/g;
 
 const PROTECTED_DOCUMENT_NAMES = [
   /\b(?:medical|health|immunization|vaccination) (?:record|history|histories|report)s?\b/,
@@ -92,15 +98,20 @@ const SIGNED_SUBJECT = /\b(?:consent|medical|release)s?\b/;
 /**
  * A file name that says it is a protected record (#178): medical or health records, signed consent, Sterling Volunteers
  * results, insurance, incident reports and restricted notes are never sent by email. Names only: a file's contents are
- * not read. A blank form or a how-to ("Medical release form", "How to file an insurance claim") is not one of these.
+ * not read. A blank form or a how-to ("Blank medical history form", "How to file an insurance claim") is not one of
+ * these, but a name that says "signed" is never treated as a blank.
  */
 export function isProtectedDocumentName(name: string) {
-  const words = splitIntoWords(name)
+  const words = splitIntoWords(name.replace(/\.[A-Za-z0-9]{1,5}$/, ""))
     .replace(/([a-z])([0-9])|([0-9])([a-z])/gi, "$1$3 $2$4")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ");
-  if (HOW_TO_DOCUMENT_NAME.test(words)) return false;
-  return PROTECTED_DOCUMENT_NAMES.some((pattern) => pattern.test(words)) || (SIGNED.test(words) && SIGNED_SUBJECT.test(words));
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(MASTER_GUIDE, " ")
+    .replace(/ {2,}/g, " ")
+    .trim();
+  const signed = SIGNED.test(words);
+  if (!signed && HOW_TO_DOCUMENT_NAME.test(words)) return false;
+  return PROTECTED_DOCUMENT_NAMES.some((pattern) => pattern.test(words)) || (signed && SIGNED_SUBJECT.test(words));
 }
 
 export type MessageFileRecord = {
