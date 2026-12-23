@@ -1,0 +1,159 @@
+import "server-only";
+
+import { getPrisma } from "@/lib/prisma";
+import { findActiveMembership, listEventsForUser } from "@/modules/events/repository";
+import { AccessDeniedError, requireAnyPermission } from "@/modules/access/authorization";
+import type { AuthenticatedUser } from "@/modules/access/authorization";
+import { writeAuditLog } from "@/modules/audit/audit-service";
+import { calendarDateIn } from "@/modules/calendar/domain";
+import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
+import { loadEventMoneyReport } from "@/modules/payments/event-money-report-repository";
+import { moneyMethodLabels } from "@/modules/payments/event-money-report-domain";
+import {
+  buildMoneyAcrossEvents,
+  type DateRange,
+  type EventControlFigures,
+  type MoneyAcrossEvents,
+  type MoneyEntry,
+} from "@/modules/payments/money-across-events-domain";
+
+/**
+ * Money across several events. Reads only. The caller passes the signed-in user; events are limited to those where
+ * that user has MANAGE_FINANCE or VIEW_REPORTS, whatever ids were asked for.
+ */
+
+type Actor = AuthenticatedUser;
+export type MoneyEventChoice = { id: string; name: string; archived: boolean };
+
+export async function listMoneyReportEvents(user: Actor): Promise<MoneyEventChoice[]> {
+  const events = await listEventsForUser(user.id, user.globalRole === "SYSTEM_ADMIN", { archived: "include" });
+  const allowed = await Promise.all(events.map(async (event) => {
+    // The same check every event money route makes.
+    try {
+      await requireAnyPermission({ user }, event.id, ["MANAGE_FINANCE", "VIEW_REPORTS"], findActiveMembership);
+      return true;
+    } catch (error) {
+      if (error instanceof AccessDeniedError) return false;
+      throw error;
+    }
+  }));
+  return events.filter((_, index) => allowed[index]).map((event) => ({ id: event.id, name: event.name, archived: Boolean(event.archivedAt) }));
+}
+
+const cents = (value: { toString(): string }) => Math.round(Number(value) * 100);
+const centralDate = (value: Date) => calendarDateIn(value, CONFERENCE_TIME_ZONE);
+/** A date-only column is stored at UTC midnight. */
+const dateOnly = (value: Date) => value.toISOString().slice(0, 10);
+
+const contributionMethods: Record<string, string> = { CASH: "Cash", CHECK: "Check", CARD: "Card", BANK_TRANSFER: "Bank transfer", OTHER: "Other" };
+
+async function loadMoneyEntries(eventIds: string[]): Promise<MoneyEntry[]> {
+  if (eventIds.length === 0) return [];
+  const prisma = getPrisma();
+  const where = { eventId: { in: eventIds } };
+  const [payments, invoicePayments, dayPasses, merchandise, contributions, deposits] = await Promise.all([
+    prisma.payment.findMany({
+      where: { ...where, status: "SUCCEEDED" },
+      select: {
+        eventId: true, amount: true, method: true, externalReference: true, receivedAt: true, createdAt: true,
+        registration: { select: { confirmationCode: true } },
+        refunds: { where: { status: "SUCCEEDED" }, select: { amount: true, externalReference: true, createdAt: true } },
+      },
+    }),
+    prisma.invoicePayment.findMany({
+      where,
+      select: { eventId: true, kind: true, amountCents: true, checkNumber: true, receivedOn: true, invoice: { select: { baseNumber: true } } },
+    }),
+    prisma.dayPassOrder.findMany({
+      where: { ...where, status: "PAID" },
+      select: { eventId: true, totalCents: true, paymentMethod: true, paymentReference: true, paidAt: true, createdAt: true, confirmationCode: true },
+    }),
+    prisma.merchandiseOrder.findMany({
+      where: { ...where, status: "PAID" },
+      select: { eventId: true, totalCents: true, paymentMethod: true, paymentReference: true, paidAt: true, createdAt: true, receiptNumber: true },
+    }),
+    prisma.scholarshipContribution.findMany({ where, select: { eventId: true, amountCents: true, method: true, receivedOn: true } }),
+    prisma.assetLedgerEntry.findMany({
+      where: { ...where, kind: { in: ["DEPOSIT_RECEIVED", "DEPOSIT_RETURNED", "DEPOSIT_HANDED_BACK_LATE"] } },
+      select: { eventId: true, kind: true, amountCents: true, createdAt: true, registration: { select: { confirmationCode: true } } },
+    }),
+  ]);
+  return [
+    ...payments.flatMap((payment): MoneyEntry[] => {
+      const base = { eventId: payment.eventId, source: "REGISTRATION" as const, method: moneyMethodLabels[payment.method], reference: payment.registration.confirmationCode };
+      return [
+        { ...base, date: centralDate(payment.receivedAt ?? payment.createdAt), type: "Payment", cents: cents(payment.amount), externalReference: payment.externalReference ?? "" },
+        ...payment.refunds.map((refund): MoneyEntry => ({ ...base, date: centralDate(refund.createdAt), type: "Refund", cents: -cents(refund.amount), externalReference: refund.externalReference ?? "" })),
+      ];
+    }),
+    ...invoicePayments.map((payment): MoneyEntry => ({
+      eventId: payment.eventId, date: dateOnly(payment.receivedOn), source: "CHURCH_INVOICE",
+      type: payment.kind === "REVERSAL" ? "Voided payment" : "Payment", method: payment.checkNumber ? "Check" : "Church payment",
+      cents: payment.kind === "REVERSAL" ? -payment.amountCents : payment.amountCents,
+      reference: payment.invoice.baseNumber ?? "", externalReference: payment.checkNumber ?? "",
+    })),
+    ...dayPasses.map((order): MoneyEntry => ({
+      eventId: order.eventId, date: centralDate(order.paidAt ?? order.createdAt), source: "DAY_PASS", type: "Payment",
+      method: order.paymentMethod ? moneyMethodLabels[order.paymentMethod] : "Not recorded", cents: order.totalCents,
+      reference: order.confirmationCode, externalReference: order.paymentReference ?? "",
+    })),
+    ...merchandise.map((order): MoneyEntry => ({
+      eventId: order.eventId, date: centralDate(order.paidAt ?? order.createdAt), source: "MERCHANDISE", type: "Payment",
+      method: order.paymentMethod ? moneyMethodLabels[order.paymentMethod] : "Not recorded", cents: order.totalCents,
+      reference: order.receiptNumber ?? "", externalReference: order.paymentReference ?? "",
+    })),
+    ...contributions.map((gift): MoneyEntry => ({
+      eventId: gift.eventId, date: dateOnly(gift.receivedOn), source: "SCHOLARSHIP",
+      type: gift.amountCents < 0 ? "Voided payment" : "Payment", method: contributionMethods[gift.method] ?? gift.method,
+      cents: gift.amountCents, reference: "Scholarship fund", externalReference: "",
+    })),
+    ...deposits.map((deposit): MoneyEntry => ({
+      eventId: deposit.eventId, date: centralDate(deposit.createdAt), source: "CASH_DEPOSIT",
+      type: deposit.kind === "DEPOSIT_RECEIVED" ? "Deposit" : "Deposit returned", method: "Cash",
+      cents: deposit.kind === "DEPOSIT_RECEIVED" ? deposit.amountCents : -deposit.amountCents,
+      reference: deposit.registration?.confirmationCode ?? "", externalReference: "",
+    })),
+  ];
+}
+
+/** `eventIds` null means every event this user may see. */
+export async function loadMoneyAcrossEvents(user: Actor, eventIds: string[] | null, range: DateRange): Promise<{ choices: MoneyEventChoice[]; data: MoneyAcrossEvents }> {
+  const choices = await listMoneyReportEvents(user);
+  const wanted = eventIds ? new Set(eventIds) : null;
+  const chosen = choices.filter((event) => !wanted || wanted.has(event.id));
+  const controls: EventControlFigures[] = [];
+  // One event at a time: each report reads several tables, and many at once would use up the database connections.
+  for (const event of chosen) {
+    const { report } = await loadEventMoneyReport(event.id);
+    controls.push({
+      eventId: event.id,
+      eventName: event.name,
+      balances: {
+        netDueCents: report.charges.netDueCents,
+        outstandingCents: report.outstandingCents,
+        churchStillOwedCents: report.churchBilled.invoices.stillOwedCents,
+      },
+      reportAddsUp: report.check.ok,
+      registrationNetPaidCents: report.paid.totalCents - report.refundsCents,
+      churchReceivedCents: report.churchBilled.invoices.receivedCents,
+    });
+  }
+  const entries = await loadMoneyEntries(chosen.map((event) => event.id));
+  return { choices, data: buildMoneyAcrossEvents(controls, entries, range) };
+}
+
+/** The download's data, with one audit line per event in it (counts only). */
+export async function exportMoneyAcrossEvents(user: Actor, eventIds: string[] | null, range: DateRange, kind: "summary" | "transactions") {
+  const { data } = await loadMoneyAcrossEvents(user, eventIds, range);
+  for (const line of data.events) {
+    await writeAuditLog({
+      eventId: line.eventId,
+      actorUserId: user.id,
+      action: "MONEY_ACROSS_EVENTS_EXPORTED",
+      entityType: "EventMoneyReport",
+      summary: "Exported money across events.",
+      metadata: { kind, events: data.events.length, from: range.from, to: range.to, checkOk: line.problems.length === 0 },
+    });
+  }
+  return data;
+}

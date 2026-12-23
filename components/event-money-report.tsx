@@ -48,6 +48,7 @@ export function EventMoneyReportView({ eventId, data, canManageFinance, unmatche
         </div>
         <div className="page-intro-actions button-pair">
           {canManageFinance ? <a className="secondary-button" href={withCurrentEvent("/finance", eventId)}><WalletCards aria-hidden="true" size={17} /> Payments</a> : null}
+          <a className="secondary-button" href={withCurrentEvent("/finance/money-report/events", eventId)}>Several events</a>
           <ExportLink className="secondary-button" href={`/api/events/${encodeURIComponent(eventId)}/exports/money-report`}><Download aria-hidden="true" size={17} /> Download CSV</ExportLink>
         </div>
       </div>
