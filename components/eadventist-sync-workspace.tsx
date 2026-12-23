@@ -36,8 +36,8 @@ export function EadventistSyncWorkspace({ lists, initialReview }: { lists: SyncL
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    const result = await response.json().catch(() => ({})) as T & { message?: string };
-    if (!response.ok) throw new Error(result.message ?? "That didn't work. Try again.");
+    const result = await response.json().catch(() => ({})) as T & { message?: string; error?: string };
+    if (!response.ok) throw Object.assign(new Error(result.message ?? "That didn't work. Try again."), { code: result.error });
     return result;
   }
 
@@ -86,6 +86,10 @@ export function EadventistSyncWorkspace({ lists, initialReview }: { lists: SyncL
       setOpen({ id: open.id, review });
       setSaved(true);
       setMessage(savedMessage());
+    } catch (caught) {
+      // The directory moved on: show the new changes under the message, ready to check and save.
+      if ((caught as { code?: string }).code === "CHANGED") await show(open.id, choices);
+      throw caught;
     } finally {
       setSaving(false);
     }
@@ -103,14 +107,13 @@ export function EadventistSyncWorkspace({ lists, initialReview }: { lists: SyncL
     });
   };
 
-  const askToDiscard = () => setConfirming({
+  const askToDiscard = (id: string) => setConfirming({
     title: "Discard this list?",
     body: "Nothing from it is saved. Getting it again uses one of this hour's requests.",
     label: "Discard list",
     act: () => void run(async () => {
-      if (!open) return;
-      await call({ action: "discard", id: open.id });
-      setOpen(null);
+      await call({ action: "discard", id });
+      setOpen((current) => (current?.id === id ? null : current));
       setMessage("Discarded. Nothing was saved.");
     }),
   });
@@ -137,6 +140,12 @@ export function EadventistSyncWorkspace({ lists, initialReview }: { lists: SyncL
             {entry.waiting && entry.waiting.id !== open?.id && (
               <button className="secondary-button" disabled={busy} onClick={() => void run(() => show(entry.waiting!.id, {}))} type="button">
                 Review the waiting {titles[entry.list].toLowerCase()} list
+              </button>
+            )}
+            {/* A list that can't be reviewed (a wrong conference code) can still be thrown away. */}
+            {entry.waiting && entry.waiting.id !== open?.id && (
+              <button className="secondary-button" disabled={busy} onClick={() => askToDiscard(entry.waiting!.id)} type="button">
+                Discard the waiting {titles[entry.list].toLowerCase()} list
               </button>
             )}
           </div>
@@ -188,7 +197,7 @@ export function EadventistSyncWorkspace({ lists, initialReview }: { lists: SyncL
               <button className="secondary-button" onClick={() => setOpen(null)} type="button">Close</button>
             ) : (
               <>
-                <button className="secondary-button" disabled={busy} onClick={askToDiscard} type="button">Discard</button>
+                <button className="secondary-button" disabled={busy} onClick={() => askToDiscard(open.id)} type="button">Discard</button>
                 <button className="primary-button" disabled={busy || changes === 0 || waitingChoices > 0} onClick={askToSave} type="button">
                   {saving ? "Saving…" : `Save ${changes} change${changes === 1 ? "" : "s"}`}
                 </button>

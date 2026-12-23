@@ -86,6 +86,27 @@ async function main() {
   await refused(sync.reviewEadventistList(foreign), "NO_MATCH");
   assert((await stored()).length === 1, "officers on file are untouched");
 
+  // An older request that finishes last never replaces a newer list.
+  const newest = await fetchList([officer("Clerk", "Sample Clerk")]);
+  await prisma.eadventistFetch.updateMany({ where: { id: { not: newest } }, data: { requestedAt: new Date(0) } });
+  const late = (await sync.fetchEadventistList("OFFICERS", user.id, { readers, now: new Date(clock - 60_000), fetchImpl: async () => new Response(JSON.stringify([officer("Elder", "Late Person")])) })).id;
+  assert((await prisma.eadventistFetch.findUniqueOrThrow({ where: { id: late } })).status === "DISCARDED", "the late list is dropped");
+  await sync.reviewEadventistList(newest);
+
+  // Churches: the same review-then-save rules, through the import's own writer.
+  const { parseEadventistCsv, EADVENTIST_HEADER } = await import("../modules/organizations/eadventist-import");
+  const row: Record<string, string> = { OrganizationID: "9100", OrgCode: "ZZ9100", OrgName: "Fetched Church", OrgType: "Church", IsActive: "Y", StreetCity: "Sample Town", StreetState: "IA" };
+  const csv = [EADVENTIST_HEADER.join(","), EADVENTIST_HEADER.map((column) => row[column] ?? "").join(",")].join("\n");
+  const churchReaders = { ORGANIZATIONS: () => parseEadventistCsv(csv), OFFICERS: null };
+  const churches = (await sync.fetchEadventistList("ORGANIZATIONS", user.id, { readers: churchReaders, fetchImpl: async () => new Response("{}") })).id;
+  const churchReview = await sync.reviewEadventistList(churches);
+  assert((await prisma.organization.count({ where: { eadventistId: "9100" } })) === 0, "church review writes nothing");
+  await refused(sync.saveEadventistList(churches, user.id, "0".repeat(64)), "CHANGED");
+  assert((await prisma.organization.count({ where: { eadventistId: "9100" } })) === 0, "a refused church save writes nothing");
+  await sync.saveEadventistList(churches, user.id, churchReview.version);
+  assert((await prisma.organization.count({ where: { eadventistId: "9100" } })) === 1, "the church is saved");
+  await refused(sync.saveEadventistList(churches, user.id, churchReview.version), "GONE");
+
   console.log("eAdventist sync checks passed.");
   await prisma.$disconnect();
 }
