@@ -5,9 +5,10 @@ import { getPrisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { eventRoles } from "@/modules/access/permissions";
-import { ALLOWED_ASSET_TYPES, bytesMatchType, deleteAsset, isAllowedAssetType, safeDisplayName, writeStoredFile, type AllowedAssetType } from "@/modules/events/asset-storage";
+import { ALLOWED_ASSET_TYPES, deleteAsset, safeDisplayName, writeStoredFile } from "@/modules/events/asset-storage";
 import { eventAssetResponse } from "@/modules/events/asset-response";
 import { createFormUploadAccessToken, verifyFormUploadAccessToken } from "@/modules/form-uploads/access-token";
+import { verifyFormUploadBytes } from "@/modules/form-uploads/verify";
 import { formUploadScanner, type FormUploadScanVerdict } from "@/modules/form-uploads/scan";
 import {
   FORM_UPLOAD_MAX_FILES_PER_FIELD,
@@ -16,7 +17,6 @@ import {
   PROTECTED_FORM_UPLOAD_PURPOSES,
   formFieldIsHealthField,
   formUploadRetention,
-  isFormUploadType,
   mayManageFormUploadHolds,
   mayOpenFormUploads,
   readsAsHealthDocument,
@@ -34,6 +34,9 @@ import {
  *
  * Nothing outside this module reads `FormUpload`: it is not in exports, reports, analytics, emails or public pages.
  */
+
+/** Kept exported from here for the callers that already import it; the check itself is in `verify.ts`. */
+export { verifyFormUploadBytes };
 
 const PARTITION = "form-uploads";
 
@@ -109,24 +112,6 @@ export async function publishedFileFields(registrationFormId: string) {
   return fieldsOfDefinition(version?.definition)
     .filter((entry) => entry.field.type === "FILE" && !formFieldIsHealthField(entry.field, entry.sectionTitle))
     .map((entry) => entry.field);
-}
-
-/** The verified type of the bytes, or why the file is refused. A claimed type that disagrees with the bytes is refused. */
-export function verifyFormUploadBytes(
-  bytes: Uint8Array,
-  claimedType: string,
-  rules: { allowedTypes: readonly string[]; maxBytes: number },
-): AllowedAssetType {
-  if (bytes.byteLength === 0) throw new FormUploadError("FILE_EMPTY");
-  if (bytes.byteLength > rules.maxBytes) throw new FormUploadError("FILE_TOO_LARGE");
-  const claimed = claimedType.trim().toLowerCase();
-  const aliases: Record<string, string> = { "image/jpg": "image/jpeg", "image/pjpeg": "image/jpeg", "application/x-pdf": "application/pdf" };
-  const normalized = aliases[claimed] ?? claimed;
-  if (normalized && normalized !== "application/octet-stream" && !isAllowedAssetType(normalized)) throw new FormUploadError("FILE_TYPE_NOT_ALLOWED");
-  const actual = (Object.keys(ALLOWED_ASSET_TYPES) as AllowedAssetType[]).find((type) => bytesMatchType(bytes, type));
-  if (!actual || !isFormUploadType(actual) || !rules.allowedTypes.includes(actual)) throw new FormUploadError("FILE_TYPE_NOT_ALLOWED");
-  if (isAllowedAssetType(normalized) && normalized !== actual) throw new FormUploadError("FILE_TYPE_NOT_ALLOWED");
-  return actual;
 }
 
 /** Saves a field's upload setting (a staff action; the route checks MANAGE_FORMS first). Health purposes are refused and nothing is stored. */

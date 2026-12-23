@@ -61,11 +61,17 @@ grep -q 'imsda-events:live' "$COMPOSE" || {
 }
 
 # GitHub publishes the image (and the backup image next to it) about 10
-# minutes after the build starts.
+# minutes after the build starts. The backup image is only for this script's own
+# database copy, so don't wait for it when no copy will be taken.
+NEEDED="$IMAGE $BACKUP_IMAGE"
+if [ "${IMSDA_PREDEPLOY_BACKUP:-}" = skip ] || [ -e "$HOST_BACKUP_MARKER" ]; then NEEDED="$IMAGE"; fi
+pull_needed() {
+  for needed in $NEEDED; do docker pull --quiet "$needed" || return 1; done
+}
 WAITED=0
-until docker pull --quiet "$IMAGE" && docker pull --quiet "$BACKUP_IMAGE"; do
+until pull_needed; do
   if [ "$WAITED" -ge "$WAIT_SECONDS" ]; then
-    echo "[deploy] $IMAGE or $BACKUP_IMAGE was not published; check the Docker image workflow on GitHub. Nothing was changed." >&2
+    echo "[deploy] $NEEDED was not published; check the Docker image workflow on GitHub. Nothing was changed." >&2
     exit 1
   fi
   echo "[deploy] Waiting for $IMAGE ..."

@@ -39,6 +39,9 @@ export function registrationMoneySummary(registration: CardRegistration): Regist
   const history = gross > 0 ? `${formatCents(gross)} paid${refunded > 0 ? ` · ${formatCents(refunded)} refunded` : ""}.` : null;
 
   if (registration.churchBilling) {
+    if (registration.churchBilling.billed && registration.churchBilling.billingNote) {
+      return { headline: "No payment due online", detail: registration.churchBilling.billingNote, tone: "calm" };
+    }
     return registration.churchBilling.billed
       ? { headline: registrationMoneyStatus({ totalCents: total, balanceCents: 0, deferredBilling: true, audience: "attendee" }), detail: "Nothing to pay online. Your church is billed after the event.", tone: "calm" }
       : { headline: sentence(registration.churchBilling.label), detail: null, tone: "calm" };

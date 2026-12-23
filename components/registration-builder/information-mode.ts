@@ -3,6 +3,7 @@
 // the adapter from the information-forms API to the builder's form view, the API addresses, the public and
 // responses paths, the refusal check applied to the palette, and the server's refusal shown beside the offending
 // section or question. The registration endpoints are never called in this mode.
+import { stripDirectoryOptions } from "@/modules/organizations/directory-form-options";
 import type { RegistrationFormDefinition, RegistrationFormField } from "@/modules/forms/definition";
 import { informationFormDefinitionIssues, parseStoredInformationFormDefinition } from "@/modules/information-forms/definition";
 import { sensitiveFieldPattern } from "@/modules/forms/sensitive-fields";
@@ -304,7 +305,7 @@ async function call(fetchImpl: typeof fetch, url: string, method: SubmitJsonMeth
 
 export function saveInformationDraftRequest(config: InformationBuilderConfig, formId: string, definition: RegistrationFormDefinition, expectedUpdatedAt: string, fetchImpl: typeof fetch = fetch) {
   // The registration builder marks health-type questions sensitive on save; an information form refuses those, so it saves the definition as written.
-  return call(fetchImpl, informationFormApiPath(config, formId), "PATCH", { definition, expectedUpdatedAt });
+  return call(fetchImpl, informationFormApiPath(config, formId), "PATCH", { definition: stripDirectoryOptions(definition), expectedUpdatedAt });
 }
 
 export function publishInformationDraftRequest(config: InformationBuilderConfig, formId: string, expectedUpdatedAt: string, fetchImpl: typeof fetch = fetch) {

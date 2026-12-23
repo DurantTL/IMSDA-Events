@@ -9,6 +9,7 @@ import { activeRegistrationStatuses } from "@/modules/events/lifecycle";
 import { formatMessageDateRange } from "@/modules/communications/templates";
 import { NO_TEAM_KEY } from "@/modules/club-teams/domain";
 import { currentPricingSnapshot, perPersonPriceFromSnapshot } from "@/modules/club-registrations/per-person-price";
+import { billingNoteOf, priceWithBillingNote } from "@/modules/club-registrations/billed-organization";
 import { getAttendeeRosterConfig, registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import {
   CARD_PROCESSING_LABEL,
@@ -44,7 +45,7 @@ const registrationSelect = {
   submittedAt: true,
   contactSnapshot: true,
   accountHolderPerson: { select: { firstName: true, lastName: true } },
-  event: { select: { name: true, startsAt: true, endsAt: true, timezone: true, location: true, billingMode: true } },
+  event: { select: { name: true, startsAt: true, endsAt: true, timezone: true, location: true, billingMode: true, attendeeTypes: { orderBy: { sortOrder: "asc" as const }, select: { code: true, label: true } } } },
   location: { select: { name: true, address: true } },
   publicFormSubmission: { select: { formVersionId: true, responses: true, pricingSnapshot: true, formVersion: { select: { definition: true } } } },
   operations: { where: { type: "AMENDMENT" as const }, orderBy: { createdAt: "desc" as const }, take: 1, select: { afterSnapshot: true } },
@@ -92,13 +93,15 @@ function feesFor(input: {
   totalCents: number;
   paidCents: number;
   churchBilled: boolean;
+  billingNote?: string | null;
   rosterEnabled: boolean;
   attendeeNames: string[];
   /** The latest payment choice's fee, which wins over the snapshot's. */
   choiceFeeCents?: number;
 }): RegistrationPdfFees {
   if (input.churchBilled) {
-    return churchBilledFees(perPersonPriceFromSnapshot(input.snapshot, input.rosterEnabled, input.attendeeNames));
+    const price = perPersonPriceFromSnapshot(input.snapshot, input.rosterEnabled, input.attendeeNames);
+    return churchBilledFees(input.billingNote ? priceWithBillingNote(price, input.billingNote) : price);
   }
   const items = Array.isArray(input.snapshot.lineItems) ? input.snapshot.lineItems : [];
   const lines: Array<{ label: string; amountCents: number }> = [];
@@ -135,7 +138,16 @@ export async function loadRegistrationPdfSource(
   // An older stored definition that no longer parses gets no PDF, never an error (the registration is unaffected).
   const parsedDefinition = registrationFormDefinitionSchema.safeParse(submission.formVersion.definition);
   if (!parsedDefinition.success) return null;
-  const definition = parsedDefinition.data;
+  // Attendee types are stored as codes, and the form keeps no choice names for them: take the names from the event, so
+  // the PDF prints what the registrant picked. A type turned off since then keeps its name.
+  const typeNames = Object.fromEntries((registration.event.attendeeTypes ?? []).map((type) => [type.code, type.label]));
+  const definition = {
+    ...parsedDefinition.data,
+    sections: parsedDefinition.data.sections.map((section) => ({
+      ...section,
+      fields: section.fields.map((field) => field.optionSource === "ATTENDEE_TYPES" ? { ...field, optionLabels: { ...field.optionLabels, ...typeNames } } : field),
+    })),
+  };
   const latestResponses = record(record(registration.operations[0]?.afterSnapshot).registrationResponses);
   const registrationResponses = overrides.registrationResponses
     ?? (Object.keys(latestResponses).length > 0 ? latestResponses : record(submission.responses));
@@ -174,6 +186,7 @@ export async function loadRegistrationPdfSource(
       totalCents,
       paidCents,
       churchBilled,
+      billingNote: billingNoteOf(definition),
       rosterEnabled: getAttendeeRosterConfig(definition).enabled,
       attendeeNames: attendees.map((attendee) => attendee.name),
       ...(typeof registration.paymentChoiceOperations[0]?.processingFeeCents === "number" ? { choiceFeeCents: registration.paymentChoiceOperations[0].processingFeeCents } : {}),

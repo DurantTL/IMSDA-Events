@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Vote,
+  Ticket,
   ClipboardCheck,
   ArrowRightLeft,
   Award,
@@ -151,7 +152,7 @@ export const staffPageTitles = {
   eventFeatures: "Event features",
   systemManagement: "System management",
   honorsRosters: "Honors Weekend rosters",
-  honorsInstructors: "Honors Weekend instructors",
+  honorsInstructors: "Instructors",
   honors: "Honors Weekend classes",
   honorsSchedule: "Honors Weekend schedule board",
   clubPacket: "Club packet",
@@ -178,6 +179,7 @@ export const staffPageTitles = {
   baptismFollowUp: "Baptism follow-up",
   recognitions: "Recognitions",
   walletPasses: "Wallet passes",
+  dayPasses: "Day passes",
   exhibitors: "Exhibitors",
   networking: "Networking",
   constituencySession: "Constituency session",
@@ -277,6 +279,7 @@ const subpageRules: readonly SubpageRule[] = [
   ["/more/event-staffing", "prefix", staffPageTitles.eventStaffing],
   ["/more/recognitions", "prefix", staffPageTitles.recognitions],
   ["/more/wallet-passes", "prefix", staffPageTitles.walletPasses],
+  ["/more/day-passes", "prefix", staffPageTitles.dayPasses],
   ["/more/exhibitors", "prefix", staffPageTitles.exhibitors],
   ["/more/networking", "prefix", staffPageTitles.networking],
   ["/more/online-sessions", "prefix", staffPageTitles.onlineSessions],
@@ -871,6 +874,7 @@ export function buildMoreDirectoryCards({
     // The constituency session delegate list (#2047): a system administrator only, on any event where the module is on.
     { key: "constituency-session", group: "people-access", allowed: isSystemAdmin, href: `/more/constituency-session${eventQuery}`, icon: Vote, title: "Constituency session", description: "The delegate list for the conference constituency session: import it, search and filter by church, area and type, and add, edit or remove a delegate.", cta: "Open delegates" },
     { key: "wallet-passes", group: "content-sales", allowed: has("CONFIGURE_EVENT"), href: `/more/wallet-passes${eventQuery}`, icon: WalletCards, title: "Wallet passes", description: "An optional Apple Wallet or Google Wallet button beside each ticket. See whether it is ready for this event.", cta: "Open wallet passes" },
+    { key: "day-passes", group: "content-sales", allowed: has("MANAGE_FINANCE"), href: `/more/day-passes${eventQuery}`, icon: Ticket, title: "Day passes", description: "Sell passes for single days without naming each person: set each pass's day, price and quantity, and record payments.", cta: "Open day passes" },
     { key: "event-budget", group: "reports", allowed: clubEvent && (clubOversight || has("MANAGE_FINANCE") || has("VIEW_REPORTS")), href: `/more/budget${eventQuery}`, icon: WalletCards, title: "Budget sheet", description: "A one-page planning budget: income and head counts fill in from registrations, add the costs, and compare with last year.", cta: "Open budget sheet" },
     { key: "event-staffing", group: "people-access", allowed: clubEvent && (clubOversight || has("VIEW_EVENT")), href: `/more/event-staffing${eventQuery}`, icon: UsersRound, title: "Event staffing", description: "List the event's activities, who leads each one, which adults help and how many lifeguards and TLTs each still needs, then print or download it.", cta: "Open event staffing" },
     { key: "event-patches", group: "setup", allowed: clubEvent && has("CONFIGURE_EVENT"), href: `/more/event-patches${eventQuery}`, icon: Trophy, title: "Event patches", description: "Link the patch or pin a club event gives, so directors are suggested it for every member who attended.", cta: "Link patches" },

@@ -67,12 +67,15 @@ export function restoreConfirmLabel({ versionNumber, draftVersionNumber, unsaved
   return `Discard edits and restore version ${versionNumber}`;
 }
 
-export type FocusRequest = { kind: "draft-chip" } | { kind: "restore-button"; versionId: string };
+export type FocusRequest = { kind: "draft-chip" } | { kind: "restore-button"; versionId: string } | { kind: "delete-form-button" };
+
+export const deleteFormButtonId = "fb-delete-form";
 
 export function restoreButtonId(versionId: string) {
   return `fb-restore-${versionId}`;
 }
 
 export function focusTargetId(request: FocusRequest) {
+  if (request.kind === "delete-form-button") return deleteFormButtonId;
   return request.kind === "draft-chip" ? "fb-version-chip-draft" : restoreButtonId(request.versionId);
 }

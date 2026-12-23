@@ -1,0 +1,47 @@
+name: Full checks after an urgent fix
+
+# The fast lane (docs/FAST-LANE.md) skips part of the gate, so a merge that skipped it starts the full CI run on main.
+# Its own workflow with no concurrency group: a later merge must never cancel it. Anything it can't find out means "run".
+on:
+  push:
+    branches: [main]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  after-urgent-merge:
+    name: Start the full run when needed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Decide, and start the full run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_full() { echo "Starting the full run: $1"; gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref main; exit 0; }
+          visual() { [ "$(node scripts/ci/fast-lane.mjs --visual-only)" = "true" ]; }
+          # Right after a merge GitHub may not have linked the commit to its pull request yet, so ask a few times.
+          pr=""
+          for attempt in 1 2 3; do
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0] // empty | [.head.sha, .title] | @tsv') || run_full "the pull request lookup failed"
+            if [ -n "$pr" ]; then break; fi
+            sleep 20
+          done
+          if [ -z "$pr" ]; then
+            if visual; then echo "No pull request found; screens and docs only."; exit 0; fi
+            run_full "no pull request was found for a code change"
+          fi
+          head=${pr%%$'\t'*}
+          title=${pr#*$'\t'}
+          if printf '%s\n' "$title" | grep -qiE '^[[:space:]]*\[urgent\]'; then run_full "an urgent fix was merged"; fi
+          # The title may have been edited before the merge: a code change whose database job never passed counts too.
+          db=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?check_name=Database%20scripts%20(1%20of%202)" --jq '[.check_runs[].conclusion] | join(" ")') || run_full "the check lookup failed"
+          case " $db " in *" success "*) echo "The database scripts passed before the merge."; exit 0 ;; esac
+          if ! visual; then run_full "the database scripts did not pass before the merge"; fi
+          echo "Screens and docs only."

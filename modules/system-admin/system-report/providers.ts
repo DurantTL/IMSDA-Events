@@ -26,6 +26,7 @@ import {
   EMAIL_REACHABILITY_JOB,
   GENERAL_LINK_EXPIRY_JOB,
   VISITING_CLUB_ACCESS_END_JOB,
+  DAY_PASS_RETENTION_JOB,
   GOOGLE_KEYS_REACHABILITY_JOB,
   HEALTH_SNAPSHOT_SWEEP_JOB,
   HONOR_WATCH_SUMMARIES_JOB,
@@ -33,6 +34,7 @@ import {
   LOCATION_WAITLIST_DIGEST_JOB,
   MESSAGE_FILE_CLEANUP_JOB,
   MONTHLY_RECORD_REMINDERS_JOB,
+  MONTHLY_REPORT_SUBMITTED_JOB,
   PARENT_SIGNUP_NOTICES_JOB,
   CLUB_DRAFT_REMINDERS_JOB,
   CLUB_CALENDAR_REMINDERS_JOB,
@@ -73,12 +75,14 @@ import {
   dockerCleanupFields,
   generalLinkExpiryFields,
   visitingClubAccessEndFields,
+  dayPassRetentionFields,
   healthSnapshotFields,
   honorWatchSummaryFields,
   instructorClassEmailFields,
   locationWaitlistDigestFields,
   messageFileCleanupFields,
   monthlyRecordReminderFields,
+  monthlyReportSubmittedFields,
   parentSignupNoticeFields,
   clubCalendarReminderFields,
   clubPaymentPlanEmailFields,
@@ -488,6 +492,7 @@ export const systemReportProviders: readonly SignalProvider[] = [
     m("instructor-class-emails", "Instructor class emails", "The emails telling instructors who joined or left their classes.", "/admin/email", "Open email settings"),
     m("honor-watch-summaries", "Honor watch summaries", "The daily watch summaries of who joined or left classes.", "/admin/email", "Open email settings"),
     m("monthly-record-reminders", "Monthly Record reminders", "The automatic reminders to clubs that have not submitted last month's Monthly Record, sent before the due date and again the day after it.", "/admin/clubs/reports#monthly-record-reminders", "Open Monthly Records", systemSetupFor("account-email")),
+    m("monthly-report-submitted", "Monthly Record submission summary", "The morning email listing the Monthly Records clubs submitted, sent to the addresses set on the Review monthly records page.", "/admin/clubs/reports#monthly-record-submission-notices", "Open Monthly Records", systemSetupFor("account-email")),
     m("club-draft-reminders", "Club registration reminders", "The reminders to club directors about a club registration that was started and not submitted, for events whose staff turned them on.", "/communications/scheduled", "Open scheduled emails"),
     m("club-calendar-reminders", "Club calendar reminders", "The reminder emails to club role holders (and, for clubs that choose it, parents and guardians) about meetings, outings and deadlines on a club calendar, for clubs that turned them on.", null, serverFix, systemSetupFor("account-email")),
     m("parent-signup-notices", "Held parent sign-up notices", "The one-time notice to system administrators about parent sign-ups still held after an event ended.", "/admin/notifications", "Open notifications"),
@@ -513,6 +518,7 @@ export const systemReportProviders: readonly SignalProvider[] = [
     await jobRow(ctx, INSTRUCTOR_CLASS_EMAILS_JOB, "instructor-class-emails", instructorClassEmailFields),
     await jobRow(ctx, HONOR_WATCH_SUMMARIES_JOB, "honor-watch-summaries", honorWatchSummaryFields),
     await jobRow(ctx, MONTHLY_RECORD_REMINDERS_JOB, "monthly-record-reminders", monthlyRecordReminderFields),
+    await jobRow(ctx, MONTHLY_REPORT_SUBMITTED_JOB, "monthly-report-submitted", monthlyReportSubmittedFields),
     await jobRow(ctx, CLUB_DRAFT_REMINDERS_JOB, "club-draft-reminders", clubDraftReminderFields),
     await jobRow(ctx, CLUB_CALENDAR_REMINDERS_JOB, "club-calendar-reminders", clubCalendarReminderFields),
     await jobRow(ctx, PARENT_SIGNUP_NOTICES_JOB, "parent-signup-notices", parentSignupNoticeFields),
@@ -725,6 +731,7 @@ export const systemReportProviders: readonly SignalProvider[] = [
     m("registrations-received", "Registrations received", "Public registration submissions in the last 24 hours for open events. A count only.", "/people", "Open registrations"),
     m("general-link-expiry", "Pending-team expiry", "The last sweep's expiry of general-link teams still waiting 30 days after their event ended.", "/admin/events", "Open events"),
     m("visiting-club-access-end", "Visiting club access end", "The last sweep's ending of visiting club roles, and marking the clubs inactive, 30 days after their event ended.", "/admin/events", "Open events"),
+    m("day-pass-buyer-retention", "Day pass buyer details deletion", "The last sweep's deletion of day pass buyer names and emails, 90 days after their event ended.", "/admin/events", "Open events"),
   ], async (ctx) => {
     let pricing: Awaited<ReturnType<Reader>>[number];
     try {
@@ -776,7 +783,7 @@ export const systemReportProviders: readonly SignalProvider[] = [
         : registrationsReceivedFields("registrations-received", { count: count.value, openCount: opened.value.length, readAt: iso(count.readAt) });
     }
 
-    return [pricing, holds, noForm, received, await jobRow(ctx, GENERAL_LINK_EXPIRY_JOB, "general-link-expiry", generalLinkExpiryFields), await jobRow(ctx, VISITING_CLUB_ACCESS_END_JOB, "visiting-club-access-end", visitingClubAccessEndFields)];
+    return [pricing, holds, noForm, received, await jobRow(ctx, GENERAL_LINK_EXPIRY_JOB, "general-link-expiry", generalLinkExpiryFields), await jobRow(ctx, VISITING_CLUB_ACCESS_END_JOB, "visiting-club-access-end", visitingClubAccessEndFields), await jobRow(ctx, DAY_PASS_RETENTION_JOB, "day-pass-buyer-retention", dayPassRetentionFields)];
   }),
   ...buildMoneyProviders({ defineProvider, reportEvents, perEvent, tried, iso, m, jobRow, couldNotReadNote, eventHref }),
   ...buildCommunicationsProviders({ defineProvider, tried, iso, m }),

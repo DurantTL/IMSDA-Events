@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   rejectCrossOriginRequest: vi.fn(),
   photoKeys: vi.fn(),
   deletePhotoFiles: vi.fn(),
+  documentKeys: vi.fn(),
+  deleteDocumentFiles: vi.fn(),
 }));
 
 const client = {
@@ -23,6 +25,7 @@ const client = {
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => client }));
 vi.mock("@/modules/profile-photos/member-photos", () => ({ rosterPhotoFileKeys: mocks.photoKeys, deleteMemberPhotoFilesQuietly: mocks.deletePhotoFiles }));
+vi.mock("@/modules/club-documents/files", () => ({ clubDocumentFileKeys: mocks.documentKeys, deleteClubDocumentFilesQuietly: mocks.deleteDocumentFiles }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/organizations/access", () => ({ requireSystemAdministrator: mocks.requireSystemAdministrator }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: mocks.rejectCrossOriginRequest }));
@@ -47,6 +50,7 @@ function counts(overrides: Record<string, number> = {}) {
     billingContacts: 0,
     contacts: 0,
     billingResponsibilities: 0,
+    clubDocuments: 0,
     ...overrides,
   };
 }
@@ -60,6 +64,7 @@ beforeEach(() => {
   mocks.orgFindUnique.mockResolvedValue(club());
   mocks.orgFindMany.mockResolvedValue([]);
   mocks.photoKeys.mockResolvedValue([]);
+  mocks.documentKeys.mockResolvedValue([]);
   mocks.orgDeleteMany.mockResolvedValue({ count: 1 });
   mocks.requireSystemAdministrator.mockResolvedValue({ id: "admin-1" });
   mocks.rejectCrossOriginRequest.mockReturnValue(null);
@@ -85,7 +90,22 @@ describe("deleting Clubs and churches (#386)", () => {
   it("reports what a club deletion removes", async () => {
     const check = await getOrganizationDeletionCheck("club-1");
     expect(check.blockers).toEqual([]);
-    expect(check.removes).toEqual({ rosterMembers: 12, clubRoles: 2, invites: 1, monthlyReports: 3, providerIdentifiers: 0 });
+    expect(check.removes).toEqual({ rosterMembers: 12, clubRoles: 2, invites: 1, monthlyReports: 3, providerIdentifiers: 0, documents: 0 });
+  });
+
+  it("counts a club's uploaded documents in what a deletion removes (#1708)", async () => {
+    mocks.orgFindUnique.mockResolvedValue(club({ clubDocuments: 4 }));
+    expect((await getOrganizationDeletionCheck("club-1")).removes.documents).toBe(4);
+  });
+
+  it("deletes the stored club document files after the club is deleted, and not when blocked (#1708)", async () => {
+    mocks.documentKeys.mockResolvedValue(["club-documents/club-1/a.pdf", "club-documents/club-1/b.png"]);
+    await deleteOrganization("club-1", "Test Pathfinders", "admin-1");
+    expect(mocks.deleteDocumentFiles).toHaveBeenCalledWith(["club-documents/club-1/a.pdf", "club-documents/club-1/b.png"]);
+    mocks.deleteDocumentFiles.mockClear();
+    mocks.orgFindUnique.mockResolvedValueOnce(club({ eventRegistrations: 1 }));
+    await expect(deleteOrganization("club-1", "Test Pathfinders", "admin-1")).rejects.toMatchObject({ code: "ORGANIZATION_DELETE_BLOCKED" });
+    expect(mocks.deleteDocumentFiles).not.toHaveBeenCalled();
   });
 
   it("deletes the stored photo files of director-added photos after the club is deleted (#1640), and not when blocked", async () => {

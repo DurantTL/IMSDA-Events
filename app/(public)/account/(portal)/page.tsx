@@ -111,7 +111,7 @@ export default async function AttendeeAccountOverviewPage() {
   const upcoming = upcomingRegistrations(registrations);
   const amountDue = accountAmountDue(registrations);
   const authenticatorOn = mfaStatus.status === "ACTIVE";
-  const hasWorkspaceCards = Boolean(areaCoordinator) || clubs.length > 0 || isInstructor;
+  const hasWorkspaceCards = Boolean(areaCoordinator) || clubs.length > 0 || Boolean(isInstructor);
   // Exactly one filled primary per screen, in this order: an invite's Accept (when one is showing), else the first
   // card with a View registration (any card when none has one), else Find events in the empty states, else (registrations failed to load) a club
   // director's authenticator prompt. The prompt's wording never changes; only its fill does.
@@ -242,9 +242,9 @@ export default async function AttendeeAccountOverviewPage() {
 
                 {isInstructor && (
                   <section className="public-manage-card account-overview-card">
-                    <p className="public-registration-eyebrow"><GraduationCap size={15} aria-hidden="true" /> Honors Weekend</p>
+                    <p className="public-registration-eyebrow"><GraduationCap size={15} aria-hidden="true" /> {isInstructor === "tracks" ? "Teaching" : "Honors Weekend"}</p>
                     <h3>Your classes</h3>
-                    <p className="field-help">Class rosters and marking attendance and completion for the classes you teach.</p>
+                    <p className="field-help">{isInstructor === "tracks" ? "Rosters for the training tracks you teach." : "Class rosters and marking attendance and completion for the classes you teach."}</p>
                     <Link className="secondary-button account-overview-link" href="/account/instructor">
                       Open your classes <ArrowRight size={14} aria-hidden="true" />
                     </Link>

@@ -67,7 +67,7 @@ export type EventModuleState = {
 
 type DataReader = Pick<
   Prisma.TransactionClient,
-  "merchandiseProduct" | "programAssignmentRun" | "honorSession" | "honorOffering" | "honorEnrollment" | "$queryRaw"
+  "merchandiseProduct" | "dayPassOrder" | "programAssignmentRun" | "honorSession" | "honorOffering" | "honorEnrollment" | "$queryRaw"
 >;
 
 /** Event ids (from `ids`) with at least one row in a table keyed by `eventId`: one grouped query, no rows loaded. */
@@ -89,7 +89,7 @@ function eventIdsWithRows(delegate: unknown, ids: string[]): Promise<Array<{ eve
 export async function dataPresentByEvent(
   client: DataReader,
   eventIds: readonly string[],
-  keys: readonly EventModuleKey[] = ["merchandise", "seminar-assignments", "honors"],
+  keys: readonly EventModuleKey[] = ["merchandise", "seminar-assignments", "honors", "day-passes"],
 ): Promise<Map<string, Set<EventModuleKey>>> {
   const result = new Map<string, Set<EventModuleKey>>(eventIds.map((id) => [id, new Set<EventModuleKey>()]));
   if (eventIds.length === 0) return result;
@@ -99,6 +99,9 @@ export async function dataPresentByEvent(
   };
   if (keys.includes("merchandise")) {
     mark(await eventIdsWithRows(client.merchandiseProduct, ids), "merchandise");
+  }
+  if (keys.includes("day-passes")) {
+    mark(await eventIdsWithRows(client.dayPassOrder, ids), "day-passes");
   }
   if (keys.includes("seminar-assignments")) {
     mark(await eventIdsWithRows(client.programAssignmentRun, ids), "seminar-assignments");
@@ -282,6 +285,9 @@ export async function disableModule(
   return getPrisma().$transaction(async (tx) => {
     const event = await tx.event.findUnique({ where: { id: eventId }, select: { id: true } });
     if (!event) throw new EventModuleError("That event does not exist.", "EVENT_NOT_FOUND");
+    // Lock the module's own row first, so an order being placed (which holds it FOR SHARE) either finishes before the data
+    // check below or finds the module off afterwards.
+    await tx.$queryRaw`SELECT "id" FROM "EventModule" WHERE "eventId" = ${eventId} AND "moduleKey" = ${key} FOR UPDATE`;
     if (dataForcedModuleKeys.includes(key) && (await dataPresentByEvent(tx, [eventId], [key])).get(eventId)?.has(key)) {
       throw new EventModuleError(`${eventModuleDefinition(key).title} stays on while this event has the data it works on.`, "DATA_KEEPS_ON");
     }

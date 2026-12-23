@@ -368,7 +368,7 @@ describe("field flags: the builder writes explicit defaults", () => {
     const actions = readFileSync(path.join(process.cwd(), "components/registration-builder/use-builder-actions.tsx"), "utf8");
     expect(builder).toContain("field.key !== paymentKey");
     expect(builder).toContain("Treated as sensitive because it is shown by, or controls, a sensitive question.");
-    expect(actions).toContain("withExplicitSensitiveFlags(definition)");
+    expect(actions).toContain("withExplicitSensitiveFlags(stripDirectoryOptions(definition))");
   });
 });
 

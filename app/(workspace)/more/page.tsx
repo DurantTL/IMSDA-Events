@@ -25,6 +25,7 @@ import { eventKindFromAudience, selectActivity } from "@/modules/events/settings
 import { resolveClubOversight } from "@/modules/club-rosters/event-oversight";
 import { canAccessOperationalHealth, operationalHealthAccessFor } from "@/modules/operations/access";
 import { getOperationalHealth } from "@/modules/operations/repository";
+import { eventHasTrainingTracks } from "@/modules/honors/instructor-tracks";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { WALLET_MODULE_KEY } from "@/modules/wallet/domain";
 import { readyWalletProviders } from "@/modules/wallet/settings";
@@ -90,6 +91,10 @@ export default async function MorePage({ searchParams }: { searchParams: Promise
     ? healthStripState((await getOperationalHealth(event.id, operationalHealthAccessFor(permissions))).summary)
     : null;
 
+  // Training tracks (Leadership Weekend): an event without the Honors module has no other way to its teachers. It
+  // stays while anyone holds a track, even after the form is taken down. A failed read only leaves the link out.
+  const hasTracks = permissions.includes("CONFIGURE_EVENT") && await eventHasTrainingTracks(event.id).catch(() => false);
+
   const setup = buildEventSetupView({ eventName: event.name, eventQuery, permissions, view });
   const featuresShown = setup.groups.some((group) => group.cards.some((card) => card.href.startsWith("/more/features")));
 
@@ -98,6 +103,14 @@ export default async function MorePage({ searchParams }: { searchParams: Promise
       <AdminHub view={setup} />
       {setup.groups.length === 0 && <p className="quiet-copy">{eventSetupEmptyCopy}</p>}
       {!view.canToggle && setup.groups.length > 0 && <p className="quiet-copy">Only a system administrator turns modules on or off.{featuresShown ? " Event features shows what this event uses." : ""}</p>}
+
+      {hasTracks && (
+        <section className="panel" aria-labelledby="track-teachers-heading">
+          <h2 id="track-teachers-heading">Training track teachers</h2>
+          <p className="quiet-copy">Invite teachers and give them their training tracks. Each sees the names and clubs of the people in their tracks.</p>
+          <p><Link className="secondary-button" href={`/more/honors/instructors${eventQuery}`}>Choose teachers</Link></p>
+        </section>
+      )}
 
       {health && (
         <section className="event-modules-health" data-state={health.state} aria-label="Event health">

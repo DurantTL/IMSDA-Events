@@ -103,6 +103,18 @@ export function visitingClubAccessEndFields(key: string, run: JobRun, readAt: Da
   return { key, state: "ok", checkedAt: run.lastSucceededAt, whenLabel: "Last success", resultText: `${ended} visiting club ${ended === 1 ? "role" : "roles"} ended across ${clubs} ${clubs === 1 ? "club" : "clubs"}.${marked}` };
 }
 
+/** Day pass buyer details deleted 90 days after their event (#1706). Counts only; a quiet run (0 deleted) is normal. */
+export function dayPassRetentionFields(key: string, run: JobRun, readAt: Date): Fields {
+  const problem = runProblem(key, run, readAt, "the day pass buyer details deletion");
+  if (problem) return problem;
+  const deleted = num(run.summary, "deleted");
+  const events = num(run.summary, "events");
+  if (deleted === null || events === null) {
+    return { key, state: "watch", checkedAt: run.lastSucceededAt, whenLabel: "Last success", resultText: "It ran, but its counts were not recorded." };
+  }
+  return { key, state: "ok", checkedAt: run.lastSucceededAt, whenLabel: "Last success", resultText: `Buyer details deleted from ${deleted} day pass ${deleted === 1 ? "order" : "orders"} across ${events} ${events === 1 ? "event" : "events"}.` };
+}
+
 /* ---------- The rest of the sweep's steps (#1377) ---------- */
 
 const COUNTS_MISSING = "It ran, but its counts were not recorded.";
@@ -232,6 +244,18 @@ export function monthlyRecordReminderFields(key: string, run: JobRun, readAt: Da
   if (status !== "RAN" || !c) return ranFields(key, run, "watch", COUNTS_MISSING);
   const text = `${c.reminded} clubs reminded, ${c.noRecipient} with nobody to email, ${c.summaries} coordinator summaries, ${c.delivered} delivered, ${c.failed} failed.`;
   return ranFields(key, run, c.failed > 0 ? "watch" : "ok", c.failed > 0 ? `${text} A club that failed is tried again on the next sweep.` : text);
+}
+
+export function monthlyReportSubmittedFields(key: string, run: JobRun, readAt: Date): Fields {
+  const problem = runProblem(key, run, readAt, "the Monthly Record submission summary");
+  if (problem) return problem;
+  const status = run.summary?.status;
+  if (status === "NO_RECIPIENTS") return ranFields(key, run, "info", "Off: no addresses are set on the Review monthly records page.");
+  if (status === "NOT_DUE") return ranFields(key, run, "ok", "Not due yet. The summary goes out from 6:00 AM Central.");
+  if (status === "EMAIL_NOT_CONFIGURED") return { ...ranFields(key, run, "attention", "Email isn't set up, so the summary can't go out. Ask a system administrator."), needsSetup: true };
+  const c = counts(run, ["records", "queued", "delivered"]);
+  if (status !== "RAN" || !c) return ranFields(key, run, "watch", COUNTS_MISSING);
+  return ranFields(key, run, "ok", `${c.records} records listed, ${c.queued} emails queued, ${c.delivered} delivered.`);
 }
 
 export function clubDraftReminderFields(key: string, run: JobRun, readAt: Date): Fields {

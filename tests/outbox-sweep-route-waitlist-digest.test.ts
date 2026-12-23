@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   runHealthAnswerRetentionDryRun: vi.fn(),
   expireStalePendingTeams: vi.fn(),
   endVisitingClubAccess: vi.fn(),
+  deleteExpiredDayPassBuyerDetails: vi.fn(),
   prunePublicMetrics: vi.fn(),
   sweepMessageFiles: vi.fn(),
   messageFileSweepDeletes: vi.fn(),
@@ -51,6 +52,7 @@ vi.mock("@/modules/operations/sweep-heartbeat-repository", () => ({ recordSweepH
 vi.mock("@/modules/payments/square-hosted-invalidation", () => ({ sweepHostedCheckouts: mocks.sweepHostedCheckouts }));
 vi.mock("@/modules/health-records/snapshot-hooks", () => ({ runHealthSnapshotSweep: mocks.runHealthSnapshotSweep, runHealthAnswerRetentionDryRun: mocks.runHealthAnswerRetentionDryRun, sealedCopiesEnabled: mocks.healthRecordsEnabled }));
 vi.mock("@/modules/general-link-registrations/repository", () => ({ expireStalePendingTeams: mocks.expireStalePendingTeams }));
+vi.mock("@/modules/day-passes/retention", () => ({ deleteExpiredDayPassBuyerDetails: mocks.deleteExpiredDayPassBuyerDetails }));
 vi.mock("@/modules/visiting-clubs/access-end", () => ({ endVisitingClubAccess: mocks.endVisitingClubAccess }));
 vi.mock("@/modules/public-metrics/repository", () => ({ prunePublicMetrics: mocks.prunePublicMetrics }));
 vi.mock("@/modules/calendar/feeds", () => ({ refreshDueCalendarFeeds: mocks.refreshDueCalendarFeeds }));
@@ -65,6 +67,7 @@ vi.mock("@/modules/honors/waitlist-repository", () => ({ sweepClassWaitlists: mo
 vi.mock("@/modules/honors/class-change-emails", () => ({ sendDueClassChangeEmails: mocks.sendDueClassChangeEmails }));
 vi.mock("@/modules/honors/watch-emails", () => ({ sendDueHonorWatchSummaries: mocks.sendDueHonorWatchSummaries }));
 vi.mock("@/modules/club-reports/monthly-reminders", () => ({ sendDueMonthlyRecordReminders: mocks.sendDueMonthlyRecordReminders }));
+vi.mock("@/modules/club-reports/submission-notices", () => ({ sendDueSubmissionSummary: async () => ({ status: "RAN", records: 2, queued: 1, delivered: 1 }) }));
 vi.mock("@/modules/club-registrations/draft-reminders", () => ({ sendDueClubDraftReminders: mocks.sendDueClubDraftReminders }));
 vi.mock("@/modules/club-ledger/receipts", () => ({ deleteExpiredClubLedgerReceipts: mocks.deleteExpiredClubLedgerReceipts }));
 vi.mock("@/modules/club-payments/plan-emails", () => ({ sendDueClubPaymentPlanEmails: mocks.sendDueClubPaymentPlanEmails }));
@@ -112,6 +115,7 @@ beforeEach(() => {
   mocks.runHealthAnswerRetentionDryRun.mockResolvedValue(null);
   mocks.expireStalePendingTeams.mockResolvedValue({ expired: 0, events: 0 });
   mocks.endVisitingClubAccess.mockResolvedValue({ ended: 0, clubs: 0, invitesCancelled: 0, clubsDeactivated: 0 });
+  mocks.deleteExpiredDayPassBuyerDetails.mockResolvedValue({ deleted: 0, events: 0 });
   mocks.prunePublicMetrics.mockResolvedValue(0);
   mocks.messageFileSweepDeletes.mockReturnValue(false);
   mocks.sweepMessageFiles.mockImplementation(async (options: { mode: string }) => ({
@@ -274,6 +278,19 @@ describe("the sweep records its steps for the System report (#1357)", () => {
     expect(mocks.recordJobRun).toHaveBeenCalledWith("general-link-expiry", "FAILED", undefined);
   });
 
+  it("records the day pass buyer details deletion with counts only, as FAILED when it throws, and never fails the sweep (#1706)", async () => {
+    mocks.deleteExpiredDayPassBuyerDetails.mockResolvedValueOnce({ deleted: 7, events: 2 });
+    const succeeded = await POST(request());
+    expect((await succeeded.json()).dayPassRetention).toEqual({ deleted: 7, events: 2 });
+    expect(mocks.recordJobRun).toHaveBeenCalledWith("day-pass-buyer-retention", "SUCCEEDED", { deleted: 7, events: 2 });
+
+    mocks.recordJobRun.mockClear();
+    mocks.deleteExpiredDayPassBuyerDetails.mockRejectedValueOnce(new Error("synthetic"));
+    const failed = await POST(request());
+    expect(failed.status).toBe(200);
+    expect(mocks.recordJobRun).toHaveBeenCalledWith("day-pass-buyer-retention", "FAILED", undefined);
+  });
+
   it("records the visiting club access end with counts only, as FAILED when it throws, and never fails the sweep (#835)", async () => {
     mocks.endVisitingClubAccess.mockResolvedValueOnce({ ended: 4, clubs: 2, invitesCancelled: 1, clubsDeactivated: 2 });
     await POST(request());
@@ -369,6 +386,7 @@ describe("the sweep records every remaining step for the System report (#1377)",
     expect(recorded()).toContainEqual(["instructor-class-emails", "SUCCEEDED", { status: "RAN", queued: 4, failed: 1, delivered: 3 }]);
     expect(recorded()).toContainEqual(["honor-watch-summaries", "SUCCEEDED", { status: "RAN", watches: 4, queued: 3, failed: 0, delivered: 3 }]);
     expect(recorded()).toContainEqual(["monthly-record-reminders", "SUCCEEDED", { status: "RAN", reminded: 3, noRecipient: 1, failed: 0, summaries: 2, delivered: 8 }]);
+    expect(recorded()).toContainEqual(["monthly-report-submitted-summary", "SUCCEEDED", { status: "RAN", records: 2, queued: 1, delivered: 1 }]);
     expect(recorded()).toContainEqual(["club-draft-reminders", "SUCCEEDED", { status: "RAN", events: 2, reminded: 4, noRecipient: 1, skippedEmailOff: 1, failed: 0, delivered: 7 }]);
     expect(recorded()).toContainEqual(["club-calendar-reminders", "SUCCEEDED", { status: "RAN", clubs: 2, reminded: 3, noRecipient: 1, failed: 0, delivered: 9 }]);
     expect(recorded()).toContainEqual(["health-snapshot-sweep", "SUCCEEDED", { enabled: true, taken: 6, sealFailed: 1, deleted: 4, heldSkipped: 2 }]);
