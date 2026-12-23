@@ -1,0 +1,63 @@
+.intro {
+  margin: 0 0 12px;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 16px;
+  align-items: center;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.tick {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+
+.tick input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.detail {
+  display: block;
+}
+
+.target select {
+  width: 100%;
+  min-height: 44px;
+}
+
+.refused {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--danger, #8f3a30);
+}
+
+@media (max-width: 720px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.action {
+  min-height: 44px;
+}
+
+.pairs {
+  max-height: 40vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}

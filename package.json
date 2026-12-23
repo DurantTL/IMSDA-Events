@@ -45,6 +45,7 @@
     "test:group-registration": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-group-registration.ts",
     "test:honor-sites": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-honor-sites.ts",
     "test:honor-class-requirements": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-honor-class-requirements.ts",
+    "test:honor-combine": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-honor-combine.ts",
     "test:honor-sync": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-honor-sync.ts",
     "test:honor-requirements": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-honor-requirements.ts",
     "test:honor-schedule-board": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-honor-schedule-board.ts",
