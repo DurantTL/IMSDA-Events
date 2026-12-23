@@ -7,6 +7,7 @@ import {
   translator,
   type Language,
 } from "@/modules/i18n/translate";
+import { SharedWordsContext } from "@/components/i18n/shared-words";
 
 const LanguageContext = createContext<Language>(DEFAULT_LANGUAGE);
 
@@ -21,7 +22,16 @@ export function PageLanguage({ language, children }: { language: Language; child
     document.documentElement.lang = language;
     return () => { document.documentElement.lang = DEFAULT_LANGUAGE; };
   }, [language]);
-  return <LanguageContext.Provider value={language}>{children}</LanguageContext.Provider>;
+  const words = useMemo(() => {
+    if (language === DEFAULT_LANGUAGE) return null;
+    const t = translator(language);
+    return { backToEvents: t("common.backToEvents"), comingSoon: t("common.comingSoon") };
+  }, [language]);
+  return (
+    <LanguageContext.Provider value={language}>
+      <SharedWordsContext.Provider value={words}>{children}</SharedWordsContext.Provider>
+    </LanguageContext.Provider>
+  );
 }
 
 export function useLanguage() {

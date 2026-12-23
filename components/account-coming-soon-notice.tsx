@@ -1,6 +1,7 @@
 "use client";
 
-import { useTranslation } from "@/components/i18n/page-language";
+import { useContext } from "react";
+import { SharedWordsContext } from "@/components/i18n/shared-words";
 
 /** One wording everywhere an account is offered: what an account does today, and that none is ever needed to register. */
 export const ACCOUNT_COMING_SOON_TEXT =
@@ -8,6 +9,6 @@ export const ACCOUNT_COMING_SOON_TEXT =
 
 /** English everywhere except a translated page (#2057). */
 export function AccountComingSoonNotice() {
-  const { language, t } = useTranslation();
-  return <p className="inline-notice account-coming-soon-notice">{language === "en" ? ACCOUNT_COMING_SOON_TEXT : t("common.comingSoon")}</p>;
+  const words = useContext(SharedWordsContext);
+  return <p className="inline-notice account-coming-soon-notice">{words?.comingSoon ?? ACCOUNT_COMING_SOON_TEXT}</p>;
 }

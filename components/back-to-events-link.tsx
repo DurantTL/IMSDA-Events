@@ -1,8 +1,9 @@
 "use client";
 
+import { useContext } from "react";
 import { ArrowLeft } from "lucide-react";
 import { BRAND_LINK_HREF } from "@/components/brand-link";
-import { useTranslation } from "@/components/i18n/page-language";
+import { SharedWordsContext } from "@/components/i18n/shared-words";
 import styles from "@/components/back-to-events-link.module.css";
 
 /**
@@ -10,10 +11,10 @@ import styles from "@/components/back-to-events-link.module.css";
  * `placement="card"` sits at the top of an `.auth-card`; `"page"` sits under a public header, aligned with its content.
  */
 export function BackToEventsLink({ placement = "card" }: { placement?: "card" | "page" }) {
-  const { t } = useTranslation();
+  const words = useContext(SharedWordsContext);
   const link = (
     <a className={`auth-back-link ${styles.link}`} href={BRAND_LINK_HREF}>
-      <ArrowLeft size={15} aria-hidden="true" /> {t("common.backToEvents")}
+      <ArrowLeft size={15} aria-hidden="true" /> {words?.backToEvents ?? "Back to events"}
     </a>
   );
   return placement === "page" ? <div className={styles.bar}>{link}</div> : link;

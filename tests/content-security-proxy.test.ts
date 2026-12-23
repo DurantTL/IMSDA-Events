@@ -3,6 +3,7 @@ import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { describe, expect, it } from "vitest";
 import { config, proxy } from "@/proxy";
 import { REQUEST_TARGET_HEADER } from "@/modules/access/login-routing";
+import { TRANSLATED_PAGE_HEADER } from "@/modules/i18n/paths";
 import { requestTargetExactPaths, requestTargetPrefixes } from "@/modules/access/request-target";
 
 function nonceOf(policy: string | null) {
@@ -37,6 +38,19 @@ describe("proxy nonce Content-Security-Policy (#1401)", () => {
       .toContain("https://tile.openstreetmap.org");
     expect(proxy(new NextRequest("http://localhost:3000/embed/calendar")).headers.get("Content-Security-Policy"))
       .toContain("frame-ancestors 'self'");
+  });
+
+  it("marks translated pages only, and never trusts a client value (#2057)", () => {
+    const send = (path: string, value?: string) => requestHeader(
+      proxy(new NextRequest(`http://localhost:3000${path}`, value ? { headers: { [TRANSLATED_PAGE_HEADER]: value } } : undefined)),
+      TRANSLATED_PAGE_HEADER,
+    );
+    expect(send("/sign-in")).toBe("1");
+    expect(send("/account")).toBe("1");
+    expect(send("/register/x")).toBeNull();
+    expect(send("/register/x", "1")).toBeNull();
+    expect(send("/account/registrations", "1")).toBeNull();
+    expect(send("/sign-in", "spoofed")).toBe("1");
   });
 
   it("records the request target on staff and account paths only, and never trusts a client value", () => {
