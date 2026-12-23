@@ -32,11 +32,11 @@ export function ClubFormSubmissionView({ submission }: { submission: SubmissionV
     && (restricted.has(key) ? !submission.hasSensitiveAnswers : submission.answers[key] === undefined);
 
   return (
-    <article className="club-form-sheet" lang={definition.language}>
+    <article className="club-form-sheet">
       <header className="club-form-sheet-header">
         <p className="public-registration-eyebrow">{`${submission.organization.name} · Club year ${submission.clubYear}`}</p>
-        <h2>{definition.title}</h2>
-        {definition.description && <p>{definition.description}</p>}
+        <h2 lang={definition.language}>{definition.title}</h2>
+        {definition.description && <p lang={definition.language}>{definition.description}</p>}
         <p className="club-form-sheet-meta">
           <span>{statusLabel[submission.status]}{submission.status === "SUBMITTED" ? ` on ${submittedOn(submission.submittedAt)}` : ""}</span>
           {submission.subjectName && <span>For <ExactValue>{submission.subjectName}</ExactValue></span>}
@@ -67,18 +67,20 @@ export function ClubFormSubmissionView({ submission }: { submission: SubmissionV
           if (fields.length === 0) return null;
           return (
             <section className="club-form-sheet-section" key={section.id}>
-              <h3>{section.title}</h3>
-              {(sectionNotes[section.id] ?? []).map((note, index) => <p className="club-form-note" key={index}>{note}</p>)}
+              <h3 lang={definition.language}>{section.title}</h3>
+              {(sectionNotes[section.id] ?? []).map((note, index) => <p className="club-form-note" key={index} lang={definition.language}>{note}</p>)}
               <dl className="club-form-answers">
                 {fields.map((field) => (
                   <div key={field.id}>
-                    <dt>{fieldDisplayLabel(field)}</dt>
+                    <dt lang={definition.language}>{fieldDisplayLabel(field)}</dt>
                     <dd translate="no">
                       {restricted.has(field.key)
                         ? <span className="club-form-restricted">{RESTRICTED_LABEL}</span>
                         : locked.has(field.key)
                           ? <span className="club-form-restricted">{LOCKED_LABEL}</span>
-                          : formatClubFormAnswer(field, submission.answers[field.key]) || <span className="club-form-blank">—</span>}
+                          : field.options.length > 0 && formatClubFormAnswer(field, submission.answers[field.key])
+                            ? <span lang={definition.language}>{formatClubFormAnswer(field, submission.answers[field.key])}</span>
+                            : formatClubFormAnswer(field, submission.answers[field.key]) || <span className="club-form-blank">—</span>}
                     </dd>
                   </div>
                 ))}

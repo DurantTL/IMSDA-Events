@@ -12,7 +12,7 @@ import { rosterMappingProblems } from "@/modules/club-forms/roster-mapping";
 import { fillBrandingDeep, remainingPlaceholders, youthDepartmentContactLineEs } from "@/modules/forms/branding-text";
 import { formTemplateDefinitionSchema, registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { adventurerInformationTemplates } from "@/modules/information-forms/adventurer-templates";
-import { informationFormDefinitionIssues, informationFormFields } from "@/modules/information-forms/definition";
+import { informationFormDefinitionIssues, informationFormDefinitionSchema, informationFormFields, parseStoredInformationFormDefinition } from "@/modules/information-forms/definition";
 import { resolveBranding } from "@/modules/system-admin/branding-domain";
 
 const BRANDING = resolveBranding({ organizationName: "Synthetic Conference of Churches", shortName: "Synthetic Conference", clubHelpEmail: "youth@example.test", emailHelpPhone: "(515) 555-0100" });
@@ -109,7 +109,7 @@ describe("Spanish wording is read like English (drafts and refusals)", () => {
   it.each([
     "Fecha de nacimiento", "Número de seguro médico", "Numero de seguro medico", "Condición de salud", "Enfermedades",
     "Nombre de la madre", "Teléfono del tutor", "Contacto de emergencia", "Lesión reciente", "Alergias", "Medicamentos",
-    "Póliza", "Restricciones alimentarias", "Silla de ruedas", "Discapacidad", "¿Cuándo nació?",
+    "Póliza", "Seguro", "Seguro:", "Tipo sanguíneo", "Presión arterial", "Apoderado", "Nombre del tutor", "Tutor legal", "Custodia del niño", "Restricciones alimentarias", "Silla de ruedas", "Discapacidad", "¿Cuándo nació?",
   ])("refuses %s added to a Spanish form, and names the word", (label) => {
     const definition = structuredClone(parse("adventurer_monthly_report_es"));
     definition.sections[0]!.fields[0]!.label = label;
@@ -118,8 +118,18 @@ describe("Spanish wording is read like English (drafts and refusals)", () => {
   });
 
   it("leaves ordinary Spanish words and English look-alikes alone", () => {
-    for (const text of ["¿Está seguro?", "Saludos", "Nombre del club", "Dirección del director", "Informe nacional", "Iglesia patrocinadora", "Seguridad del campamento", "Potato salad"]) {
+    for (const text of ["¿Está seguro?", "Saludos", "Nombre del club", "Dirección del director", "Informe nacional", "Iglesia patrocinadora", "Seguridad del campamento", "Potato salad", "Church custodian name", "Would you like to be a tutor?", "Tutoring subject", "Estoy seguro de asistir", "A sanguine outlook"]) {
       expect(isSensitiveFieldText(text), text).toBe(false);
     }
+  });
+});
+
+describe("the form's language mark survives saving and publishing", () => {
+  it("is kept by the schemas the builders save and publish through", () => {
+    const saved = informationFormDefinitionSchema.parse(byKey("adventurer_monthly_report_es").definition);
+    expect(saved.language).toBe("es");
+    expect(parseStoredInformationFormDefinition(JSON.parse(JSON.stringify(saved))).language).toBe("es");
+    const club = clubFormTemplateSeeds.find((seed) => seed.key === "adventurer_membership_application_es")!;
+    expect(registrationFormDefinitionSchema.parse(JSON.parse(JSON.stringify(registrationFormDefinitionSchema.parse(club.definition)))).language).toBe("es");
   });
 });

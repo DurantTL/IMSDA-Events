@@ -116,7 +116,7 @@ export function InformationFormFillIn({ definition, versionId, slug, eventSlug, 
   if (doneMessage) {
     return (
       <div className="inline-notice success information-form-done" role="status">
-        <strong>{doneMessage}</strong>
+        <strong lang={doneMessage === definition.confirmationMessage ? definition.language : undefined}>{doneMessage}</strong>
       </div>
     );
   }
@@ -130,9 +130,9 @@ export function InformationFormFillIn({ definition, versionId, slug, eventSlug, 
           if (blocks.length === 0) return null;
           return (
             <section className="public-manage-card form-stack" key={section.id}>
-              <ClubFormSectionTitle>{section.title}</ClubFormSectionTitle>
-              {section.description && <p className="field-help">{section.description}</p>}
-              {blocks.map((field) => <InformationBlock field={field} key={field.id} />)}
+              <ClubFormSectionTitle lang={definition.language}>{section.title}</ClubFormSectionTitle>
+              {section.description && <p className="field-help" lang={definition.language}>{section.description}</p>}
+              {blocks.map((field) => <div key={field.id} lang={definition.language}><InformationBlock field={field} /></div>)}
             </section>
           );
         })}
@@ -141,7 +141,7 @@ export function InformationFormFillIn({ definition, versionId, slug, eventSlug, 
   }
 
   return (
-    <form className="club-form-fill information-form-fill" lang={definition.language} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+    <form className="club-form-fill information-form-fill" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
       {answerDraft.notice && (
         <DraftRestoredNotice
           kind={answerDraft.notice}
@@ -154,16 +154,17 @@ export function InformationFormFillIn({ definition, versionId, slug, eventSlug, 
         if (fields.length === 0) return null;
         return (
           <fieldset className="public-manage-card form-stack" disabled={saving} key={section.id}>
-            <ClubFormSectionTitle>{section.title}</ClubFormSectionTitle>
-            {section.description && <p className="field-help">{section.description}</p>}
+            <ClubFormSectionTitle lang={definition.language}>{section.title}</ClubFormSectionTitle>
+            {section.description && <p className="field-help" lang={definition.language}>{section.description}</p>}
             {fieldRuns(fields).map((run, runIndex) => {
               const inputs = run.fields.map((field) => field.type === "INFORMATION" ? (
                 // Shown, never answered (#2185): the block spans the whole row.
-                <div className={styles.informationRow} key={field.id}><InformationBlock field={field} /></div>
+                <div className={styles.informationRow} key={field.id} lang={definition.language}><InformationBlock field={field} /></div>
               ) : field.type === "MEMBER_LIST" ? (
                 <InformationMemberListInput
                   field={field}
                   key={field.id}
+                  lang={definition.language}
                   onChange={(rows) => { setEdited(true); setAnswers((current) => ({ ...current, [field.key]: rows })); }}
                   problem={problemFor(field)}
                   value={answers[field.key]}
@@ -173,6 +174,7 @@ export function InformationFormFillIn({ definition, versionId, slug, eventSlug, 
                   answers={answers}
                   field={field}
                   isSensitive={false}
+                  lang={definition.language}
                   key={field.id}
                   lockedDate={false}
                   onBlur={() => setTouched((current) => ({ ...current, [field.key]: true }))}
@@ -189,7 +191,7 @@ export function InformationFormFillIn({ definition, versionId, slug, eventSlug, 
               return run.group
                 ? (
                   <div className="club-form-field-group" key={`${run.group}-${runIndex}`} role="group" aria-label={run.group}>
-                    <p aria-hidden="true" className="club-form-field-group-heading">{run.group}</p>
+                    <p aria-hidden="true" className="club-form-field-group-heading" lang={definition.language}>{run.group}</p>
                     <div className="form-grid club-form-group-row">{inputs}</div>
                   </div>
                 )

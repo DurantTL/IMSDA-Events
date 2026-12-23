@@ -305,7 +305,7 @@ export function ClubFormFillIn(props: Props) {
   if (doneMessage) {
     return (
       <div className="inline-notice success club-form-done" role="status">
-        <strong>{doneMessage}</strong>
+        <strong lang={doneMessage === definition.confirmationMessage ? definition.language : undefined}>{doneMessage}</strong>
         {props.mode === "link" && <span> This link has now been used and cannot be opened again.</span>}
         {payPath && <span> <a href={payPath}>Pay by card</a> (we are taking you there now).</span>}
       </div>
@@ -320,7 +320,6 @@ export function ClubFormFillIn(props: Props) {
         event.preventDefault();
         void send(true);
       }}
-      lang={definition.language}
     >
       {summaryItems.length > 0 && <FormErrorSummary action={summaryForSubmit ? "submitting" : "saving"} items={summaryItems} ref={summaryRef} />}
       {props.mode === "club" && (
@@ -376,9 +375,9 @@ export function ClubFormFillIn(props: Props) {
         if (fields.length === 0 && !outingDetails && !pinnedChild) return null;
         return (
           <fieldset className="public-manage-card form-stack" disabled={saving} key={section.id}>
-            <ClubFormSectionTitle>{section.title}</ClubFormSectionTitle>
-            {section.description && <p className="field-help">{section.description}</p>}
-            {(sectionNotes[section.id] ?? []).map((note, index) => <p className="club-form-note" key={index}>{note}</p>)}
+            <ClubFormSectionTitle lang={definition.language}>{section.title}</ClubFormSectionTitle>
+            {section.description && <p className="field-help" lang={definition.language}>{section.description}</p>}
+            {(sectionNotes[section.id] ?? []).map((note, index) => <p className="club-form-note" key={index} lang={definition.language}>{note}</p>)}
             {pinnedChild && (
               <>
                 <p className="field-help">This slip is for one child only. Each child in the club gets their own slip.</p>
@@ -409,6 +408,7 @@ export function ClubFormFillIn(props: Props) {
                   answers={answers}
                   field={field}
                   isSensitive={sensitive.has(field.key)}
+                  lang={definition.language}
                   key={field.id}
                   lockedDate={props.mode !== "club" && field.autoDate === "TODAY"}
                   onBlur={() => setTouched((current) => ({ ...current, [field.key]: true }))}
@@ -421,7 +421,7 @@ export function ClubFormFillIn(props: Props) {
               return run.group
                 ? (
                   <div className="club-form-field-group" key={`${run.group}-${runIndex}`} role="group" aria-label={run.group}>
-                    <p aria-hidden="true" className="club-form-field-group-heading">{run.group}</p>
+                    <p aria-hidden="true" className="club-form-field-group-heading" lang={definition.language}>{run.group}</p>
                     <div className="form-grid club-form-group-row">{inputs}</div>
                   </div>
                 )
@@ -475,6 +475,7 @@ export function FieldInput({
   onBlur,
   onChange,
   problem,
+  lang,
 }: {
   field: RegistrationFormField;
   value: unknown;
@@ -486,11 +487,13 @@ export function FieldInput({
   onChange: (value: unknown) => void;
   /** The inline message for a typed answer that fails its check, or "". */
   problem: string;
+  /** The language of the form's own words, when not English: marks them, not the app's. */
+  lang?: string;
 }) {
   const required = isFieldRequired(field, answers);
   const label = (
     <span>
-      {field.label}
+      {lang ? <span lang={lang}>{field.label}</span> : field.label}
       {required ? <span aria-hidden="true">{"\u00a0*"}</span> : null}
       {isSensitive && <small className="club-form-private"><LockKeyhole aria-hidden="true" size={11} /> Private</small>}
     </span>
@@ -500,7 +503,7 @@ export function FieldInput({
   const problemId = `${controlId}-problem`;
   const help = (
     <>
-      {field.helpText ? <small className="field-help">{field.helpText}</small> : null}
+      {field.helpText ? <small className="field-help" lang={lang}>{field.helpText}</small> : null}
       <FieldError id={problemId}>{problem}</FieldError>
     </>
   );
@@ -523,7 +526,7 @@ export function FieldInput({
         <label className={className}>{label}
           <select {...controlProps} required={required} value={textOf(value)} onChange={(event) => onChange(event.target.value)}>
             <option value="">Choose…</option>
-            {field.options.map((option) => <option key={option} value={option}>{field.optionLabels?.[option] ?? option}</option>)}
+            {field.options.map((option) => <option key={option} lang={lang} value={option}>{field.optionLabels?.[option] ?? option}</option>)}
           </select>
           {help}
         </label>
@@ -536,7 +539,7 @@ export function FieldInput({
             {field.options.map((option) => (
               <label className="checkbox-label" key={option}>
                 <input checked={value === option} name={field.key} onChange={() => onChange(option)} type="radio" />
-                {field.optionLabels?.[option] ?? option}
+                {lang ? <span lang={lang}>{field.optionLabels?.[option] ?? option}</span> : field.optionLabels?.[option] ?? option}
               </label>
             ))}
           </div>
@@ -565,7 +568,7 @@ export function FieldInput({
                   onClick={() => onChange(toggleRankedChoice(selected, option, maximum))}
                   type="button"
                 >
-                  <span>{field.optionLabels?.[option] ?? option}</span>
+                  <span lang={lang}>{field.optionLabels?.[option] ?? option}</span>
                   <b>{rankLabel(rank)}</b>
                 </button>
               );
@@ -588,7 +591,7 @@ export function FieldInput({
                   onChange={(event) => onChange(event.target.checked ? [...selected, option] : selected.filter((item) => item !== option))}
                   type="checkbox"
                 />
-                {field.optionLabels?.[option] ?? option}
+                {lang ? <span lang={lang}>{field.optionLabels?.[option] ?? option}</span> : field.optionLabels?.[option] ?? option}
               </label>
             ))}
           </div>
@@ -604,7 +607,7 @@ export function FieldInput({
         <fieldset className="club-form-choice club-form-field-wide">
           <legend>{label}</legend>
           <div aria-label={`Statement for ${field.label}`} className="public-registration-acknowledgment-text" id={statementId} role="region" tabIndex={0}>
-            <p>{field.signature?.text ?? ""}</p>
+            <p lang={lang}>{field.signature?.text ?? ""}</p>
           </div>
           <div className="public-registration-signature-name">
             <label htmlFor={controlId}>Type your full name to sign</label>
