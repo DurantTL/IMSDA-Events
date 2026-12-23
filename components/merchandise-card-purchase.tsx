@@ -59,13 +59,13 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
   const [unconfirmed, setUnconfirmed] = useState<Unconfirmed | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "error" | "pending"; message: string } | null>(null);
 
+  /** A refresh after paying. A failed one keeps what is already shown. */
   const load = useCallback(async () => {
     try {
       const response = await fetch(endpoint, { cache: "no-store" });
-      const body = await response.json() as MerchandiseCardView;
-      setView(response.ok ? body : { available: false });
+      if (response.ok) setView(await response.json() as MerchandiseCardView);
     } catch {
-      setView({ available: false });
+      // The view and its notice stay as they are.
     }
   }, [endpoint]);
 
@@ -207,6 +207,8 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
         setUnconfirmed(null);
         setNotice({ tone: "error", message: body.message ?? "The payment could not be completed. Try again." });
         if (response.status === 409) { setQuote(null); setSelection({}); }
+        // The first charge may have gone through: nothing is left selected to pay again at once.
+        if (body.error === "PAYMENT_NOT_CONFIRMED") setOrderId(null);
         await load();
         return;
       }
@@ -224,7 +226,9 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
     }
   }
 
-  if (!view?.available) return null;
+  const noticeBox = notice && <div className={`public-square-notice is-${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}><ShieldCheck size={18} aria-hidden="true" /><span>{notice.message}</span></div>;
+  // Card payment can close while a buyer is paying: what happened to their money stays on screen.
+  if (!view?.available) return noticeBox ? <div className={styles.panel} data-testid="merchandise-purchase">{noticeBox}</div> : null;
   const Heading = `h${headingLevel}` as const;
   return (
     <div className={styles.panel} data-testid="merchandise-purchase">
@@ -259,7 +263,7 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
         />
       )}
       {!unconfirmed && quoteError && <p className="form-error" role="alert">{quoteError}</p>}
-      {notice && <div className={`public-square-notice is-${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}><ShieldCheck size={18} aria-hidden="true" /><span>{notice.message}</span></div>}
+      {noticeBox}
       {unconfirmed && <div className="public-square-notice is-pending" role="status"><ShieldCheck size={18} aria-hidden="true" /><span>{unconfirmed.message}</span></div>}
       {target && (
         <>

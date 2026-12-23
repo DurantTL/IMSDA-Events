@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
+import { logError } from "@/lib/logger";
 import { getPrisma } from "@/lib/prisma";
 import { isPurchaseOrder, staleMerchandisePaymentMs } from "@/modules/merchandise/card-payment-domain";
 import { runSerializableTransaction } from "@/modules/payments/serializable";
@@ -49,11 +50,18 @@ export async function sweepStaleMerchandisePayments(now = new Date()) {
     select: { eventId: true },
   });
   let released = 0;
+  let failed = 0;
   for (const { eventId } of events) {
-    released += await runSerializableTransaction(
-      (tx) => releaseStaleMerchandisePayments(tx, eventId, now),
-      () => new Error("Another change happened at the same time."),
-    );
+    // One event that cannot be released must not leave the others holding their stock.
+    try {
+      released += await runSerializableTransaction(
+        (tx) => releaseStaleMerchandisePayments(tx, eventId, now),
+        () => new Error("Another change happened at the same time."),
+      );
+    } catch (error) {
+      failed += 1;
+      logError("Releasing unconfirmed merchandise payments failed for an event.", error);
+    }
   }
-  return { released };
+  return { released, failed };
 }

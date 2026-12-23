@@ -10,10 +10,12 @@ import { getMerchandiseCatalogForProjection } from "@/modules/merchandise/catalo
 import {
   isPurchaseOrder,
   merchandiseCardFeeCents,
+  merchandiseNotConfirmedMessage,
   merchandiseProviderIdempotencyKey,
   merchandiseRequestFingerprint,
   merchandiseReviewWords,
   purchaseOrderRequestPrefix,
+  staleMerchandisePaymentMs,
   type MerchandisePayInput,
   type MerchandiseReviewReason,
 } from "@/modules/merchandise/card-payment-domain";
@@ -29,7 +31,7 @@ import { dispatchAlerts, type Alert } from "@/modules/operations/alerting";
 import { createSquarePayment, type SquarePaymentResult } from "@/modules/payments/square-adapter";
 import { getSquareConfiguration, publicSquareConfiguration, type SquareRuntimeConfiguration } from "@/modules/payments/square-config";
 import { internalPaymentState } from "@/modules/payments/square-domain";
-import { SquareAdapterError } from "@/modules/payments/square-http";
+import { listSquarePayments, SquareAdapterError, type SquareListedPayment } from "@/modules/payments/square-http";
 import { runSerializableTransaction } from "@/modules/payments/serializable";
 import { authorizeRegistrationAccessToken } from "@/modules/public-access/repository";
 import { loadBranding } from "@/modules/system-admin/branding";
@@ -61,6 +63,7 @@ export type MerchandiseCardErrorCode =
   | "PAYMENT_IN_PROGRESS"
   | "PAYMENT_IDEMPOTENCY_CONFLICT"
   | "PAYMENT_ATTEMPT_FAILED"
+  | "PAYMENT_NOT_CONFIRMED"
   | "PAYMENT_DECLINED"
   | "PAYMENT_RESULT_UNCERTAIN"
   | "PAYMENT_OPERATION_CONFLICT"
@@ -241,7 +244,7 @@ export async function quoteMerchandisePurchase(authorization: MerchandiseCardAut
 
 const paymentSelect = {
   id: true, orderId: true, eventId: true, environment: true, requestFingerprint: true, providerIdempotencyKey: true,
-  amountCents: true, feeCents: true, status: true, providerPaymentId: true, failureMessage: true, createdAt: true,
+  amountCents: true, feeCents: true, status: true, providerPaymentId: true, failureCode: true, failureMessage: true, createdAt: true, lastRequestedAt: true,
   order: { select: { registrationId: true } },
 } satisfies Prisma.MerchandiseCardPaymentSelect;
 type PaymentRow = Prisma.MerchandiseCardPaymentGetPayload<{ select: typeof paymentSelect }>;
@@ -252,7 +255,7 @@ async function preparePayment(
   input: MerchandisePayInput,
   configuration: SquareRuntimeConfiguration,
   now: Date,
-): Promise<{ callProvider: boolean; held?: boolean; payment: PaymentRow }> {
+): Promise<{ callProvider: boolean; held?: boolean; givenUp?: boolean; payment: PaymentRow }> {
   const access = await resolveAccess(tx, authorization, now);
   const fingerprint = merchandiseRequestFingerprint(input);
   await releaseStaleMerchandisePayments(tx, access.eventId, now);
@@ -261,6 +264,8 @@ async function preparePayment(
     if (existing.order.registrationId !== access.registrationId || existing.environment !== configuration.environment || existing.requestFingerprint !== fingerprint) {
       throw new MerchandiseCardError("PAYMENT_IDEMPOTENCY_CONFLICT", "That payment request key belongs to a different operation. Reload the page.", 409);
     }
+    // Given up as unconfirmed: Square is asked about it (outside this transaction) before anything is said.
+    if (existing.status === "CANCELED" && existing.failureCode === "NOT_CONFIRMED") return { callProvider: false, givenUp: true, payment: existing };
     if (existing.status === "FAILED" || existing.status === "CANCELED") {
       throw new MerchandiseCardError("PAYMENT_ATTEMPT_FAILED", "That payment attempt has finished. Start a new payment.", 422);
     }
@@ -528,16 +533,62 @@ function paymentResult(status: string, amountCents: number) {
   };
 }
 
+const lookupMarginMs = 10 * 60 * 1000;
+const lookupPageLimit = 10;
+
+/** Square has no search by reference, so this reads the payments around the request and matches our row's id. */
+async function findSquarePaymentByReference(configuration: SquareRuntimeConfiguration, payment: PaymentRow, list: typeof listSquarePayments) {
+  const found: SquareListedPayment[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < lookupPageLimit; page += 1) {
+    const batch: Awaited<ReturnType<typeof listSquarePayments>> = await list(configuration, {
+      beginTime: new Date(payment.createdAt.getTime() - lookupMarginMs).toISOString(),
+      endTime: new Date(payment.lastRequestedAt.getTime() + staleMerchandisePaymentMs + lookupMarginMs).toISOString(),
+      cursor,
+    });
+    found.push(...batch.payments.filter((row) => row.referenceId === payment.id));
+    cursor = batch.cursor;
+    if (!cursor) break;
+  }
+  return found.find((row) => row.status === "COMPLETED") ?? found[0] ?? null;
+}
+
+/** A retry of a given-up request: records what Square holds for it, and never sends a charge. */
+async function resolveGivenUpPayment(configuration: SquareRuntimeConfiguration, payment: PaymentRow, list: typeof listSquarePayments, now: Date) {
+  const notConfirmed = () => new MerchandiseCardError("PAYMENT_NOT_CONFIRMED", merchandiseNotConfirmedMessage, 409);
+  let provider: SquareListedPayment | null;
+  try {
+    provider = await findSquarePaymentByReference(configuration, payment, list);
+  } catch (error) {
+    if (!(error instanceof SquareAdapterError)) throw error;
+    if (error.retryable) {
+      throw new MerchandiseCardError("PAYMENT_RESULT_UNCERTAIN", "Square could not be asked about the first payment. It is safe to try again; you will not be charged twice.", 503, true);
+    }
+    logError("Square payment lookup for a merchandise payment failed.", error);
+    throw notConfirmed();
+  }
+  if (!provider) throw notConfirmed();
+  // A given-up row is not reopened by a payment Square has not finished.
+  if (!internalPaymentState(provider.status).terminal) return paymentResult("PENDING", payment.amountCents);
+  const applied = await transaction((tx) => applyProvider(tx, payment.id, provider, now));
+  await dispatchReviewAlerts(applied.alerts);
+  const result = paymentResult(applied.status, payment.amountCents);
+  return applied.alerts.length > 0
+    ? { ...result, message: "Square confirmed the card payment, but the office needs to check this order. Do not pay again." }
+    : result;
+}
+
 export async function payForMerchandise(
   authorization: MerchandiseCardAuthorization,
   input: MerchandisePayInput,
-  options: { now?: Date; configuration?: SquareRuntimeConfiguration; createPayment?: typeof createSquarePayment } = {},
+  options: { now?: Date; configuration?: SquareRuntimeConfiguration; createPayment?: typeof createSquarePayment; listPayments?: typeof listSquarePayments } = {},
 ) {
   const now = options.now ?? new Date();
   const configuration = options.configuration ?? getSquareConfiguration();
   if (!configuration.paymentConfigured) throw notOpen();
   const prepared = await transaction((tx) => preparePayment(tx, authorization, input, configuration, now));
   const { payment } = prepared;
+  if (prepared.givenUp) return resolveGivenUpPayment(configuration, payment, options.listPayments ?? listSquarePayments, now);
   if (prepared.held) {
     return {
       ...paymentResult(payment.status, payment.amountCents),

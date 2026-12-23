@@ -190,7 +190,7 @@ export async function attachSquarePaymentToRegistration(
   if (merchandise) {
     throw new SquareMatchOperationError(
       "PAYMENT_ALREADY_RECORDED",
-      "That Square payment is for a merchandise order, so it cannot be attached to a registration. If the order does not show it, replay the payment's webhook from Square.",
+      "That Square payment is for a merchandise order, so it cannot be attached to a registration. Check the merchandise order and the payment in Square.",
     );
   }
 

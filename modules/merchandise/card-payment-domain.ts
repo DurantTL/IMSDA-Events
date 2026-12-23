@@ -8,6 +8,9 @@ import { registrationMerchandiseSchema } from "@/modules/merchandise/registratio
 /** How long an unanswered card request (Square never confirmed, no webhook) holds its place before it is given up. */
 export const staleMerchandisePaymentMs = 60 * 60 * 1000;
 
+/** Shown for a retry of a request that was given up and that Square does not (yet) show: never invites paying again at once. */
+export const merchandiseNotConfirmedMessage = "We could not confirm the first payment. Check your card statement or contact the office before paying again.";
+
 /** An order made by buying after registration exists only to be paid now, so a failed payment cancels it. */
 export const purchaseOrderRequestPrefix = "purchase:";
 export function isPurchaseOrder(clientRequestId: string) {

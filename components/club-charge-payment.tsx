@@ -271,7 +271,7 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
           id={`square-web-payments-club-${square.environment}`}
           nonce={nonce}
           onError={() => setSdkFailed(true)}
-          onReady={() => setSdkReady(true)}
+          onReady={() => { setSdkReady(true); setSdkFailed(false); }}
           src={square.scriptUrl}
         />
       )}

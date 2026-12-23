@@ -154,3 +154,51 @@ describe("choosing and paying", () => {
     expect(container.textContent).toContain("Paid.");
   });
 });
+
+describe("what happened to the money stays on screen", () => {
+  const notConfirmed = "We could not confirm the first payment. Check your card statement or contact the office before paying again.";
+  let refresh: () => Response;
+
+  /** Opens, pays once with an uncertain answer, then retries with `second` while the refresh answers `refresh`. */
+  async function retry(second: () => Response, panel = view as unknown) {
+    squareArrives();
+    let opened = false;
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if ((init?.method ?? "GET") !== "GET") return base(url, init);
+      if (!opened) { opened = true; return json(panel); }
+      return refresh();
+    });
+    const container = await open(merchandise());
+    await choose(select(container), "2");
+    await tick(1_000);
+    answer = () => json({ error: "PAYMENT_RESULT_UNCERTAIN", message: "Not confirmed." }, 503);
+    await click(panelButton(container));
+    await tick(100);
+    answer = second;
+    await click(buttonByText(container, "Try again $60.00"));
+    await tick(100);
+    return container;
+  }
+
+  it("says no new charge was sent after card payment has been turned off", async () => {
+    refresh = () => json({ available: false });
+    const container = await retry(() => json({ payment: { status: "PENDING", message: "No new charge was sent." } }, 202));
+    expect(container.textContent).toBe("No new charge was sent.");
+    expect(container.querySelector('[role="status"]')).not.toBeNull();
+  });
+
+  it("keeps the success message and the panel when the refresh fails", async () => {
+    refresh = () => json({ error: "MERCHANDISE_PAYMENT_FAILED" }, 500);
+    const container = await retry(() => json({ payment: { status: "SUCCEEDED", message: "Paid." } }));
+    expect(container.textContent).toContain("Paid.");
+    expect(container.querySelector("select")).not.toBeNull();
+  });
+
+  it("shows an unconfirmed first payment without offering to pay again", async () => {
+    refresh = () => json(view);
+    const container = await retry(() => json({ error: "PAYMENT_NOT_CONFIRMED", message: notConfirmed }, 409));
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe(notConfirmed);
+    expect(container.querySelector(".public-square-pay-button")).toBeNull();
+  });
+});

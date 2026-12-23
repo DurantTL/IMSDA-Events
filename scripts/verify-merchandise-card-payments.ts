@@ -275,9 +275,9 @@ async function verifyFollowUps() {
   // Square completed it, this site never heard: not "recorded", and replaying the webhook fixes it.
   await hold(lost, large, 3000);
   const lostPayment = { id: `${P}_lost`, referenceId: (await orderWith(lost.registrationId)).cardPayments[0]!.id, amountCents: 3000 };
-  assert((await reconcile([lostPayment])).get(lostPayment.id) === "APPLICABLE", "a lost webhook is actionable");
+  assert((await reconcile([lostPayment])).get(lostPayment.id) === "MERCHANDISE_APPLICABLE", "a lost webhook is actionable");
   await getMerchandiseCardView(lost, { configuration, now: later });
-  assert((await reconcile([lostPayment])).get(lostPayment.id) === "APPLICABLE", "still actionable after the local row was cancelled");
+  assert((await reconcile([lostPayment])).get(lostPayment.id) === "MERCHANDISE_APPLICABLE", "still actionable after the local row was cancelled");
   await webhook(lostPayment);
   assert((await reconcile([lostPayment])).get(lostPayment.id) === "RECORDED", "recorded once applied");
 
@@ -285,7 +285,7 @@ async function verifyFollowUps() {
   const extra = { ...lostPayment, id: `${P}_extra` };
   await webhook(extra, "FAILED");
   assert(!(await orderWith(lost.registrationId)).cardPayments[0]!.needsReviewReason, "a failed second payment is not flagged");
-  assert((await reconcile([extra])).get(extra.id) === "ALREADY_SETTLED", "a second payment is not reported as recorded");
+  assert((await reconcile([extra])).get(extra.id) === "MERCHANDISE_SECOND_PAYMENT", "a second payment is not reported as recorded");
   await webhook(extra, "COMPLETED");
   assert((await orderWith(lost.registrationId)).cardPayments[0]!.needsReviewReason === "SECOND_PAYMENT", "a successful second payment is flagged");
 
@@ -297,6 +297,9 @@ async function verifyFollowUps() {
   await webhook({ id: `${P}_dup`, referenceId: firstRow.id, amountCents: 3000 });
   const firstAfter = await prisma.merchandiseCardPayment.findUniqueOrThrow({ where: { id: firstRow.id } });
   assert(firstAfter.status === "SUCCEEDED" && firstAfter.needsReviewReason === "POSSIBLE_DUPLICATE", "the late success is flagged as a possible duplicate");
+  assert((await reconcile([{ id: `${P}_dup`, referenceId: firstRow.id, amountCents: 3000 }])).get(`${P}_dup`) === "MERCHANDISE_NEEDS_REVIEW", "a flagged payment is not reported as plain recorded");
+
+  await verifyGivenUpRetries(fixture);
 
   // Switched off, or cancelled, before the retry: no charge is sent and the row waits for the webhook.
   for (const [tag, change, undo] of [
@@ -326,6 +329,34 @@ async function verifyFollowUps() {
   await age(swept.registrationId);
   await sweepStaleMerchandisePayments();
   assert((await orderWith(swept.registrationId)).status === "CANCELLED", "the sweep releases an abandoned hold");
+}
+
+/** A retry after the hold asks Square about the first request before anything is said, and never charges. */
+async function verifyGivenUpRetries(fixture: Fixture) {
+  const large = [{ variantId: fixture.variants.large, quantity: 1 }];
+  const later = new Date(Date.now() + 2 * 60 * 60 * 1000);
+  const listing = (rows: (referenceId: string) => Array<Record<string, unknown>>, referenceId: string) => async () => ({
+    payments: rows(referenceId) as never, cursor: null,
+  });
+  for (const tag of ["absent", "unreachable", "taken"] as const) {
+    const buyer = await register(fixture, tag);
+    const key = randomUUID();
+    await refused(payForMerchandise(buyer, buy(large, 3000, key), { configuration, createPayment: uncertain }), "PAYMENT_RESULT_UNCERTAIN", "a timeout is uncertain");
+    const row = (await ordersOf(buyer.registrationId))[0]!.cardPayments[0]!;
+    const square = fakeSquare();
+    const retry = (listPayments: NonNullable<Parameters<typeof payForMerchandise>[2]>["listPayments"]) => payForMerchandise(buyer, buy(large, 3000, key), { ...options(square, later), listPayments });
+    if (tag === "absent") {
+      await refused(retry(listing(() => [], row.id)), "PAYMENT_NOT_CONFIRMED", "a payment Square does not show is not invited again");
+      assert((await ordersOf(buyer.registrationId))[0]!.status === "CANCELLED", "the release is kept");
+    } else if (tag === "unreachable") {
+      await refused(retry(async () => { throw new SquareAdapterError("SQUARE_REQUEST_UNCERTAIN", "Synthetic timeout.", true); }), "PAYMENT_RESULT_UNCERTAIN", "an unanswered lookup stays uncertain");
+    } else {
+      const result = await retry(listing((referenceId) => [{ id: `${P}_found`, referenceId, status: "COMPLETED", amountCents: 3000, currency: "USD" }], row.id));
+      assert(result.status === "SUCCEEDED", "a payment Square holds is reported");
+      assert((await ordersOf(buyer.registrationId))[0]!.status === "PAID", "and recorded on the order");
+    }
+    assert(square.calls.length === 0, `${tag}: no charge is sent`);
+  }
 }
 
 main()
