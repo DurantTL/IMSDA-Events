@@ -1,0 +1,28 @@
+/* Session schedule (#207). Controls are at least the touch target. */
+.stack { display: grid; gap: 16px; }
+.toolbar, .actions { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.toolbar > :is(button, a), .actions > :is(button, a) { min-height: var(--touch-target); min-width: var(--touch-target); }
+.muted { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.dialog { max-width: 560px; }
+.form { display: grid; gap: 12px; min-width: 0; }
+.field { display: grid; gap: 8px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; }
+.field :is(input, textarea) { min-height: var(--touch-target); max-width: 100%; min-width: 0; font: inherit; font-weight: 400; }
+.choices { display: grid; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.choices legend { padding: 0; font-weight: 600; }
+.check { display: flex; align-items: center; gap: 8px; min-height: var(--touch-target); overflow-wrap: anywhere; }
+.check input { flex: none; width: 20px; height: 20px; }
+.wrap { overflow-wrap: anywhere; }
+.printOnly { display: none; }
+.printOnly ul { margin: 8px 0 0; padding-left: 20px; }
+.printOnly li { margin-bottom: 8px; break-inside: avoid; white-space: pre-line; overflow-wrap: anywhere; }
+@media (min-width: 1181px) {
+  .rowActions { flex-wrap: nowrap; align-items: center; }
+  .rowActions button { white-space: nowrap; }
+}
+@media (max-width: 520px) {
+  .toolbar > :is(button, a), .actions > :is(button, a) { flex: 1 1 100%; }
+}
+@media print {
+  .noPrint { display: none !important; }
+  .printOnly { display: block; }
+}

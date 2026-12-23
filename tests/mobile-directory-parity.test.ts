@@ -178,6 +178,8 @@ const moreOnlyPages: Record<string, (scenario: Scenario) => boolean> = {
   "/more/camp-store": (scenario) => has(scenario, "CONFIGURE_EVENT"),
   // app/(workspace)/more/attendee-groups/page.tsx (MANAGE_REGISTRATION, then the module, #89)
   "/more/attendee-groups": (scenario) => has(scenario, "MANAGE_REGISTRATION"),
+  // app/(workspace)/more/sessions/page.tsx (MANAGE_REGISTRATION, then the module, #207)
+  "/more/sessions": (scenario) => has(scenario, "MANAGE_REGISTRATION"),
   // app/(workspace)/more/lodging/page.tsx
   "/more/lodging": (scenario) => has(scenario, "CONFIGURE_EVENT"),
   // app/(workspace)/more/issued-assets/page.tsx

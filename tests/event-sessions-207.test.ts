@@ -1,0 +1,128 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// The shared test setup stubs the archived-event classifier out; this file checks the real one.
+vi.unmock("@/modules/events/archived-read-only");
+
+/** Session schedule (#207): the gate every route passes, the time rules and the CSV. The database rules are proven by `npm run test:event-sessions`. */
+const mocks = vi.hoisted(() => ({ getCurrentSession: vi.fn(), findActiveMembership: vi.fn(), moduleOn: { value: true }, repository: {
+  loadSchedule: vi.fn(), createSession: vi.fn(), updateSession: vi.fn(), setSessionCancelled: vi.fn(),
+  createOccurrence: vi.fn(), updateOccurrence: vi.fn(), setOccurrenceCancelled: vi.fn(), recordScheduleExport: vi.fn(),
+} }));
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/request-context", () => ({ withRequestContext: (handler: unknown) => handler }));
+vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
+vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
+vi.mock("@/modules/events/repository", () => ({ findActiveMembership: mocks.findActiveMembership }));
+vi.mock("@/modules/event-modules/service", () => ({ isModuleEnabled: async () => mocks.moduleOn.value }));
+vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: vi.fn() }));
+vi.mock("@/modules/event-sessions/repository", async (importOriginal) => ({ ...await importOriginal<typeof import("@/modules/event-sessions/repository")>(), ...mocks.repository }));
+vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({}) }));
+
+import { GET as getState, POST as addSession } from "@/app/api/events/[eventId]/sessions/route";
+import { PATCH as editSession } from "@/app/api/events/[eventId]/sessions/[sessionId]/route";
+import { PUT as sessionStatus } from "@/app/api/events/[eventId]/sessions/[sessionId]/status/route";
+import { POST as addTime } from "@/app/api/events/[eventId]/sessions/[sessionId]/occurrences/route";
+import { PATCH as editTime } from "@/app/api/events/[eventId]/sessions/[sessionId]/occurrences/[occurrenceId]/route";
+import { PUT as timeStatus } from "@/app/api/events/[eventId]/sessions/[sessionId]/occurrences/[occurrenceId]/status/route";
+import { GET as exportCsv } from "@/app/api/events/[eventId]/sessions/export/route";
+import { defaultModuleKeys, eventModuleDefinition } from "@/modules/event-modules/catalog";
+import { occurrenceTimeProblem, scheduleCsv, whenText, type ScheduleState } from "@/modules/event-sessions/domain";
+import { archivedWriteTarget } from "@/modules/events/archived-read-only";
+
+const zone = "America/Chicago";
+const as = (role: string | null) => mocks.findActiveMembership.mockImplementation(async () => (role ? { eventId: "event-1", userId: "u1", role, status: "ACTIVE", permissions: [] } : null));
+const context = { params: Promise.resolve({ eventId: "event-1", sessionId: "s1", occurrenceId: "o1" }) };
+const get = () => new Request("https://events.imsda.test/x");
+const send = (body: unknown, method = "POST") => new Request("https://events.imsda.test/x", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const session = { title: "Workshop" };
+const time = { startsAt: "2027-06-05T09:00", endsAt: "2027-06-05T10:00" };
+
+const state: ScheduleState = {
+  timeZone: zone,
+  attendeeTypes: [{ id: "t1", label: "Adult", isActive: true }],
+  sessions: [{ id: "s1", title: "=Workshop", instructions: "+bring", isVisible: false, cancelled: true, attendeeTypeIds: ["t1"] }],
+  occurrences: [{ id: "o1", sessionId: "s1", ...time, locationText: "-Hall", leaderName: "@lead", capacity: null, cancelled: false }],
+};
+
+const everyRoute = () => [
+  getState(get(), context), exportCsv(get(), context), addSession(send(session), context), editSession(send(session, "PATCH"), context),
+  sessionStatus(send({ cancelled: true }, "PUT"), context), addTime(send(time), context), editTime(send(time, "PATCH"), context),
+  timeStatus(send({ cancelled: true }, "PUT"), context),
+];
+const changes = () => Object.entries(mocks.repository).filter(([name]) => !name.startsWith("load")).map(([, mock]) => mock);
+
+beforeEach(() => {
+  mocks.moduleOn.value = true;
+  for (const mock of Object.values(mocks.repository)) mock.mockReset().mockResolvedValue({ id: "new" });
+  mocks.repository.loadSchedule.mockResolvedValue(state);
+  mocks.getCurrentSession.mockResolvedValue({ user: { id: "u1", email: "u@example.org", displayName: "Staff Sample", globalRole: null } });
+  as("REGISTRATION_MANAGER");
+});
+
+describe("session schedule permissions and module switch (#207)", () => {
+  it("lets registration managers use every route", async () => {
+    expect((await Promise.all(everyRoute())).every((response) => response.status < 300)).toBe(true);
+  });
+
+  it("refuses read-only, check-in, finance and signed-out callers on every route and changes nothing", async () => {
+    for (const role of ["READ_ONLY_STAFF", "CHECK_IN_STAFF", "FINANCE_MANAGER", null]) {
+      as(role);
+      expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(8).fill(403));
+    }
+    mocks.getCurrentSession.mockResolvedValue({ user: null });
+    expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(8).fill(401));
+    for (const mock of changes()) expect(mock).not.toHaveBeenCalled();
+  });
+
+  it("refuses every route while the module is off", async () => {
+    mocks.moduleOn.value = false;
+    expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(8).fill(409));
+    for (const mock of changes()) expect(mock).not.toHaveBeenCalled();
+  });
+
+  it("refuses bad input before any change", async () => {
+    expect((await addSession(send({ title: " " }), context)).status).toBe(400);
+    expect((await addTime(send({ ...time, capacity: 0 }), context)).status).toBe(400);
+    expect((await addTime(send({ ...time, leaderUserId: "u1" }), context)).status).toBe(400);
+    for (const mock of changes()) expect(mock).not.toHaveBeenCalled();
+  });
+
+  it("is off for new events and every write is covered by the archived-event guard", () => {
+    expect(eventModuleDefinition("event-sessions").offByDefault).toBe(true);
+    expect(defaultModuleKeys("CLUB")).not.toContain("event-sessions");
+    expect(defaultModuleKeys("GENERAL")).not.toContain("event-sessions");
+    for (const [method, path] of [["POST", ""], ["PATCH", "/s"], ["PUT", "/s/status"], ["POST", "/s/occurrences"], ["PATCH", "/s/occurrences/o"], ["PUT", "/s/occurrences/o/status"]]) {
+      expect(archivedWriteTarget(method!, `/api/events/e1/sessions${path}`)).toEqual({ kind: "event", eventId: "e1" });
+    }
+  });
+});
+
+describe("session times and download (#207)", () => {
+  it("refuses times that don't happen and ends that aren't after the start", () => {
+    // Clocks go forward at 2:00 on March 14, 2027 in Chicago.
+    expect(occurrenceTimeProblem("2027-03-14T02:30", "2027-03-14T03:30", zone)?.field).toBe("startsAt");
+    expect(occurrenceTimeProblem("2027-03-14T01:30", "2027-03-14T02:15", zone)?.field).toBe("endsAt");
+    expect(occurrenceTimeProblem("2027-02-30T09:00", "2027-02-30T10:00", zone)?.field).toBe("startsAt");
+    expect(occurrenceTimeProblem(time.startsAt, time.startsAt, zone)?.field).toBe("endsAt");
+    expect(occurrenceTimeProblem("2027-03-14T01:30", "2027-03-14T03:00", zone)).toBeNull();
+    // The repeated autumn hour (November 7, 2027) is accepted.
+    expect(occurrenceTimeProblem("2027-11-07T01:00", "2027-11-07T01:30", zone)).toBeNull();
+  });
+
+  it("labels times with the event's zone on each side of a daylight-saving change", () => {
+    expect(whenText(time, zone)).toContain("9:00 AM – 10:00 AM CDT");
+    expect(whenText({ startsAt: "2027-01-05T09:00", endsAt: "2027-01-05T10:00" }, zone)).toContain("CST");
+    expect(whenText(time, "America/Denver")).toContain("MDT");
+  });
+
+  it("downloads a CSV with formula cells neutralized and audits the download", async () => {
+    const response = await exportCsv(get(), context);
+    const body = await response.text();
+    expect(response.headers.get("Content-Disposition")).toContain("event-1-session-schedule-");
+    for (const cell of ["'=Workshop", "'+bring", "'-Hall", "'@lead"]) expect(body).toContain(`"${cell}"`);
+    expect(body).toContain('"Cancelled"');
+    expect(mocks.repository.recordScheduleExport).toHaveBeenCalledWith("event-1", 1, "u1");
+    expect(scheduleCsv({ ...state, occurrences: [] }).split("\r\n")[0]).toContain("Time zone");
+  });
+});

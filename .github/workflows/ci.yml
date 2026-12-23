@@ -388,6 +388,8 @@ jobs:
       - run: npm run test:event-staffing
       # Real-database check of attendee groups (#89): simultaneous adds stop at a group's capacity, one current group per type per person, a lowered capacity never below the members, move and remove keep history with who did it, cancelled registrations leave the counts, other events refused, and rows go with the event.
       - run: npm run test:attendee-groups
+      # Real-database check of the session schedule (#207): time and capacity constraints, event-local daylight-saving rules, another event's session and attendee type refused, cancel keeps the rows, changes audited without names, and rows go with the event.
+      - run: npm run test:event-sessions
       # Real-database check of the TLT year move-up (#1686): ticked TLTs move up one year and Year 4, no year, finished, left and already-set TLTs do not, unticked TLTs are held for the club year, a double submit moves nobody twice, a stale club year is refused, the directory save refuses an out-of-date year, and the audit has ids and counts only.
       - run: npm run test:tlt-move-up
       - run: npm run test:honor-class-requirements
