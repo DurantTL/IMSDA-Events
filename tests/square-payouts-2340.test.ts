@@ -81,6 +81,38 @@ describe("what Square kept and what reached the bank", () => {
     expect(squareFigures([card(9_000, paymentId)], [line()])[0]!.amountDiffers).toBe(true);
   });
 
+  it("never reads a dispute or fee line alone as a payment with no fee", () => {
+    const dispute = line({ type: "OPEN_DISPUTE", grossCents: -10_000, feeCents: 0, netCents: -10_000 });
+    expect(squareFigures([card(10_000, paymentId)], [dispute])[0]).toMatchObject({ status: "Not reported by Square yet", feeCents: null, depositedCents: null });
+    expect(squareFigures([card(10_000, paymentId)], [line({ payoutStatus: "FAILED" }), dispute])[0]).toMatchObject({ status: "Deposit failed", feeCents: null });
+  });
+
+  it("counts a fee Square sends on its own line", () => {
+    const figure = squareFigures([card(10_000, paymentId)], [
+      line({ feeCents: 0, netCents: 10_000 }),
+      line({ type: "PROCESSING_FEE", grossCents: -320, feeCents: 0, netCents: -320 }),
+    ])[0]!;
+    expect(figure).toMatchObject({ feeCents: 320, depositedCents: 9_680 });
+  });
+
+  it("says why there is no amount instead of saying there was no card money", () => {
+    const words = (lines: SquareLine[], id: string) => {
+      const totals = totalSquare([{ cents: 700, square: squareFigures([card(700, id)], lines)[0] }]);
+      return squareAmount(totals, totals.feeCents);
+    };
+    expect(words([], "receipt 12")).toBe("Not matched to Square");
+    expect(words([line({ payoutStatus: "FAILED" })], paymentId)).toBe("Deposit failed");
+  });
+
+  it("warns in a download when Square's figures are behind", () => {
+    const data = buildMoneyAcrossEvents([], [], { from: null, to: null });
+    const state = { configured: true, lastReadAt: "2027-03-10T12:00:00.000Z", problem: "Square could not be read.", pendingPayouts: 3 };
+    for (const rows of [summaryCsvRows(data, state), transactionCsvRows(data, state)]) {
+      expect(rows).toContainEqual(["Square figures are NOT COMPLETE", "Bank deposits still to be read: 3"]);
+      expect(rows).toContainEqual(["Square problem", "Square could not be read."]);
+    }
+  });
+
   it("counts one Square payment once when two rows carry its reference", () => {
     const figures = squareFigures([card(10_000, paymentId), card(10_000, paymentId)], [line()]);
     expect(figures[1]).toMatchObject({ status: "Same Square payment as another row", feeCents: null });
@@ -155,7 +187,9 @@ describe("reading Square payouts", () => {
     const result = await syncSquarePayouts({ now, configuration, fetcher: fakeSquare({ fail: { path: "/v2/payouts/po_1/payout-entries", status: 404, code: "NOT_FOUND" } }).fetcher });
     expect(result.status).toBe("FAILED");
     expect(db.lines).toHaveLength(1);
-    expect(db.sync).toMatchObject({ pendingPayouts: 1 });
+    expect(db.sync).toMatchObject({ pendingPayouts: 1, lastSucceededAt: now });
+    // A refused payout waits the hour like any other read, instead of being asked for on every sweep.
+    expect(await syncSquarePayouts({ now: new Date(now.getTime() + 5 * 60_000), configuration, fetcher: fakeSquare().fetcher })).toEqual({ status: "TOO_SOON" });
   });
 
   it("does nothing when Square is not set up", async () => {

@@ -4,7 +4,7 @@
  * back or a voided church payment.
  */
 
-import { squareAmount, squareFigures, totalSquare, type SquareFigure, type SquareKey, type SquareLine, type SquareTotals } from "@/modules/payments/square-money-domain";
+import { squareAmount, squareFigures, totalSquare, type SquareFigure, type SquareKey, type SquareLine, type SquareReadState, type SquareTotals } from "@/modules/payments/square-money-domain";
 
 export const moneySources = ["REGISTRATION", "CHURCH_INVOICE", "DAY_PASS", "MERCHANDISE", "SCHOLARSHIP", "CASH_DEPOSIT"] as const;
 export type MoneySource = (typeof moneySources)[number];
@@ -196,6 +196,8 @@ export function buildMoneyAcrossEvents(
 export const moneyNotes = [
   "Money received is what was paid, before Square's fees.",
   "Square fees and bank deposits come from Square and cover only card payments matched to Square. A bank deposit can include several events, and sales not taken on this site.",
+  "Square figures go by the day the payment was made, not the day of the deposit, so they will not match one month's bank statement line for line.",
+  "Fees Square bills apart from a payment are not included. If a deposit failed, check Square: money it sends again is not tied back to the payment.",
   "Club dues and club card payments belong to each club and are not included.",
   "A voided registration payment is left out. A refund is dated the day it was recorded.",
   "Balances are as of today, whatever dates are chosen.",
@@ -214,6 +216,17 @@ const squareSummaryHeadings = [
   "Card money Square has not reported yet", "Card money not matched to Square", "Card money in a failed deposit", "Rows where Square shows a different amount",
 ];
 
+/** A file read while Square's figures are missing or behind has to say so itself. */
+function squareReadRows(state: SquareReadState | undefined): Array<Array<string>> {
+  if (!state) return [];
+  if (!state.configured) return [["Square", "Not set up on this site, so there are no fees or deposits."]];
+  return [
+    ["Square last read", state.lastReadAt ?? "Never, so there are no fees or deposits yet."],
+    ...(state.problem ? [["Square problem", state.problem]] : []),
+    ...(state.pendingPayouts > 0 ? [["Square figures are NOT COMPLETE", `Bank deposits still to be read: ${state.pendingPayouts}`]] : []),
+  ];
+}
+
 const squareSummaryCells = (square: SquareTotals) => [
   optionalDollars(squareAmount(square, square.reportedCents)),
   optionalDollars(squareAmount(square, square.feeCents)),
@@ -222,7 +235,7 @@ const squareSummaryCells = (square: SquareTotals) => [
   dollars(square.notReportedCents), dollars(square.notMatchedCents), dollars(square.failedCents), square.amountDiffersRows,
 ];
 
-export function summaryCsvRows(data: MoneyAcrossEvents): Array<Array<string | number>> {
+export function summaryCsvRows(data: MoneyAcrossEvents, squareState?: SquareReadState): Array<Array<string | number>> {
   const row = (name: string, totals: MoneyTotals, balances: EventBalances, notCounted: NotCounted, check: string, square: SquareTotals): Array<string | number> => [
     name,
     ...moneySources.map((source) => dollars(totals.bySource[source])),
@@ -237,6 +250,7 @@ export function summaryCsvRows(data: MoneyAcrossEvents): Array<Array<string | nu
   return [
     ["Money across events", describeRange(data.range)],
     ...moneyNotes.map((note) => ["Note", note]),
+    ...squareReadRows(squareState),
     [],
     ["Event", ...moneySources.map((source) => `${moneySourceLabels[source]} (net)`), "Money received", "Refunded or voided", "Net money",
       "Registration charges (today)", "Owed by registrants (today)", "Owed on church invoices (today)",
@@ -246,12 +260,13 @@ export function summaryCsvRows(data: MoneyAcrossEvents): Array<Array<string | nu
   ];
 }
 
-export function transactionCsvRows(data: MoneyAcrossEvents): Array<Array<string | number>> {
+export function transactionCsvRows(data: MoneyAcrossEvents, squareState?: SquareReadState): Array<Array<string | number>> {
   const names = new Map(data.events.map((line) => [line.eventId, line.eventName]));
   const failing = data.events.filter((line) => line.problems.length > 0);
   return [
     ["Money across events: every payment", describeRange(data.range)],
     ["Check", failing.length ? `DOES NOT ADD UP: ${failing.map((line) => line.eventName).join("; ")}` : "Registration and church payments match"],
+    ...squareReadRows(squareState),
     [],
     ["Date", "Event", "Source", "Type", "Method", "Reference", "Square or check reference", "Amount", "Square fee", "Reached the bank", "On the way to the bank", "Deposit date", "Square status"],
     ...data.entries.map((entry): Array<string | number> => [

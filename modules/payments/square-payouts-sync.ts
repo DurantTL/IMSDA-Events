@@ -19,8 +19,9 @@ export const MANUAL_SYNC_INTERVAL_MS = 60 * 1000;
 /** A payout can change status for a while after it is created, so the recent ones are listed again. */
 const relistMs = 45 * day;
 const historyYears = 2;
-/** Payouts whose lines are read in one run; the rest follow on the next. */
+/** Payouts whose lines are read in one run, and for how long; the rest follow on the next. */
 const linesPerRun = 60;
+const lineReadingBudgetMs = 40_000;
 
 export type SquarePayoutSyncResult =
   | { status: "NOT_CONFIGURED" | "TOO_SOON" }
@@ -54,9 +55,12 @@ function windows(start: Date, now: Date) {
 
 function failureMessage(error: unknown) {
   if (error instanceof SquareAdapterError && error.code === "SQUARE_REQUEST_REJECTED") {
-    return error.providerCode === "FORBIDDEN" || error.providerCode === "INSUFFICIENT_SCOPES"
-      ? "Square refused the request. The Square access token needs permission to read payouts (PAYOUTS_READ)."
-      : "Square refused the request. Check the Square access token in the site's settings.";
+    if (error.providerCode === "FORBIDDEN" || error.providerCode === "INSUFFICIENT_SCOPES") {
+      return "Square refused the request. Ask the system administrator to give the Square access token permission to read payouts (PAYOUTS_READ).";
+    }
+    if (error.providerCode === "UNAUTHORIZED" || error.providerCode?.startsWith("ACCESS_TOKEN")) {
+      return "Square refused the request. Ask the system administrator to check the Square access token.";
+    }
   }
   return "Square could not be read. It will be tried again.";
 }
@@ -71,6 +75,8 @@ async function storeLines(
   await prisma.$transaction([
     prisma.squarePayoutEntry.deleteMany({ where: { payoutId: payout.id } }),
     prisma.squarePayoutEntry.createMany({
+      // Two reads can overlap during a long first run.
+      skipDuplicates: true,
       data: lines.map((line) => ({
         payoutId: payout.id,
         providerEntryId: line.id,
@@ -95,13 +101,13 @@ export async function syncSquarePayouts(
   const environment = configuration.environment;
   const now = options.now ?? new Date();
   const state = await prisma.squarePayoutSync.findUnique({ where: { environment } });
-  // A backlog is worked off on every run rather than hourly.
-  const gap = options.manual || (state && state.pendingPayouts > 0) ? MANUAL_SYNC_INTERVAL_MS : AUTOMATIC_SYNC_INTERVAL_MS;
+  // A backlog is worked off sooner, but a read that failed waits the full hour.
+  const gap = options.manual || (state && state.pendingPayouts > 0 && !state.lastError) ? MANUAL_SYNC_INTERVAL_MS : AUTOMATIC_SYNC_INTERVAL_MS;
   if (!(await claim(environment, now, gap))) return { status: "TOO_SOON" };
 
   try {
     const newest = state?.lastSucceededAt
-      ? await prisma.squarePayout.findFirst({ where: { environment }, orderBy: { providerCreatedAt: "desc" }, select: { providerCreatedAt: true } })
+      ? await prisma.squarePayout.findFirst({ where: { environment, locationId: configuration.locationId }, orderBy: { providerCreatedAt: "desc" }, select: { providerCreatedAt: true } })
       : null;
     const start = newest ? new Date(newest.providerCreatedAt.getTime() - relistMs) : new Date(now.getTime() - historyYears * 365 * day);
     const headers: SquarePayoutHeader[] = [];
@@ -123,15 +129,17 @@ export async function syncSquarePayouts(
     }
 
     const stored = await prisma.squarePayout.findMany({
-      where: { environment },
+      where: { environment, locationId: configuration.locationId },
       orderBy: { providerCreatedAt: "desc" },
       select: { id: true, providerPayoutId: true, providerVersion: true, entriesVersion: true },
     });
     const stale = stored.filter((payout) => payout.entriesVersion !== payout.providerVersion);
     let read = 0;
     let firstError: unknown = null;
+    const startedAt = Date.now();
     // One unreadable payout must not hold back the ones after it.
     for (const payout of stale.slice(0, linesPerRun)) {
+      if (Date.now() - startedAt > lineReadingBudgetMs) break;
       try {
         await storeLines(configuration, payout, options.fetcher);
         read += 1;
@@ -141,11 +149,14 @@ export async function syncSquarePayouts(
         if (error instanceof SquareAdapterError && error.retryable) break;
       }
     }
-    if (firstError) {
-      await prisma.squarePayoutSync.update({ where: { environment }, data: { pendingPayouts: stale.length - read } });
-      throw firstError;
-    }
     const pending = stale.length - read;
+    if (firstError) {
+      logError("Reading lines of a Square payout failed", firstError);
+      const message = failureMessage(firstError);
+      // The list itself was read, so only the lines are marked as behind.
+      await prisma.squarePayoutSync.update({ where: { environment }, data: { lastSucceededAt: now, lastError: message, pendingPayouts: pending } });
+      return { status: "FAILED", message };
+    }
     await prisma.squarePayoutSync.update({ where: { environment }, data: { lastSucceededAt: now, lastError: null, pendingPayouts: pending } });
     return { status: "SUCCEEDED", payouts: headers.length, pending };
   } catch (error) {

@@ -17,7 +17,7 @@ import {
   type MoneyAcrossEvents,
   type RecordedMoneyEntry,
 } from "@/modules/payments/money-across-events-domain";
-import type { SquareKey, SquareLine } from "@/modules/payments/square-money-domain";
+import type { SquareKey, SquareLine, SquareReadState } from "@/modules/payments/square-money-domain";
 import { getSquareConfiguration } from "@/modules/payments/square-config";
 
 /**
@@ -140,8 +140,6 @@ async function loadSquareLines(entries: readonly RecordedMoneyEntry[]): Promise<
   });
   return lines.map(({ payout, ...line }) => ({ ...line, payoutStatus: payout.status, arrivalDate: payout.arrivalDate }));
 }
-
-export type SquareReadState = { configured: boolean; lastReadAt: string | null; problem: string | null; pendingPayouts: number };
 
 export async function loadSquareReadState(): Promise<SquareReadState> {
   const { environment, paymentConfigured } = getSquareConfiguration();

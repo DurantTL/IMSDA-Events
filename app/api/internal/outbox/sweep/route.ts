@@ -235,11 +235,6 @@ async function postHandler(request: Request) {
       hostedLinks !== null,
       hostedLinks ? { withdrawn: hostedLinks.withdrawn, deleted: hostedLinks.deleted, failed: hostedLinks.failed } : undefined,
     );
-    // Square payouts (#2340): a copy of what Square kept and sent to the bank, for the money reports. Read only, at most
-    // once an hour (sooner while there is a backlog). Failures are recorded on its own row and shown on the report.
-    await syncSquarePayouts().catch((error) => {
-      logError("Reading Square payouts failed after a successful outbox sweep", error);
-    });
     // Club card payment connections (#2093): renew the tokens that are close to expiring, a few per sweep. A failed
     // renewal is counted and tried again next time. The step records counts only; its failure must not make a
     // successful sweep look failed.
@@ -553,6 +548,11 @@ async function postHandler(request: Request) {
       heldSignupNotices !== null && heldSignupNotices.failed === 0,
       heldSignupNotices ? { events: heldSignupNotices.events, queued: heldSignupNotices.queued, failed: heldSignupNotices.failed } : undefined,
     );
+    // Square payouts (#2340): a copy of what Square kept and sent to the bank, for the money reports. Read only, at most
+    // once an hour (sooner while there is a backlog). Last, so it delays no other step. Failures are recorded on its own row and shown on the report.
+    await syncSquarePayouts().catch((error) => {
+      logError("Reading Square payouts failed after a successful outbox sweep", error);
+    });
     return Response.json({
       sweptEventCount: result.sweptEventIds.length,
       sweptAccountMessages: result.sweptAccountMessages,

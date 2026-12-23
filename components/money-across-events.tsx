@@ -5,10 +5,10 @@ import { Money } from "@/components/exact-value";
 import { withCurrentEvent } from "@/components/staff-navigation";
 import { moneyNotes, moneySourceLabels, moneySources, type MoneyAcrossEvents } from "@/modules/payments/money-across-events-domain";
 import { SquarePayoutRefresh } from "@/components/square-payout-refresh";
-import { squareAmount, type SquareTotals } from "@/modules/payments/square-money-domain";
+import { squareAmount, type SquareReadState, type SquareTotals } from "@/modules/payments/square-money-domain";
 import { dateTimeInZone } from "@/lib/format-date-time";
 import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
-import type { MoneyEventChoice, SquareReadState } from "@/modules/payments/money-across-events-repository";
+import type { MoneyEventChoice } from "@/modules/payments/money-across-events-repository";
 import styles from "@/components/money-across-events.module.css";
 
 type Props = { allSelected: boolean; backHref: string; eventId: string; choices: MoneyEventChoice[]; data: MoneyAcrossEvents; squareState: SquareReadState };
@@ -126,16 +126,16 @@ export function MoneyAcrossEventsView({ allSelected, backHref, eventId, choices,
 
       {events.length === 0 ? null : (
         <section className={styles.panel} aria-labelledby="money-across-square">
-          <h3 className={styles.heading} id="money-across-square">Square fees and bank deposits, {dates}</h3>
+          <h3 className={styles.heading} id="money-across-square">Square fees and deposits for card payments made {dates}</h3>
           <p className={styles.note}>
             {!squareState.configured
-              ? "Square is not set up on this site, so there are no fees or deposits to show."
+              ? "Square is not set up on this site, so there are no fees or deposits to show. Ask the system administrator to set it up."
               : squareState.lastReadAt
                 ? `Last read from Square ${dateTimeInZone(squareState.lastReadAt, CONFERENCE_TIME_ZONE)}. It is read again about every hour.`
                 : "Square has not been read yet."}
           </p>
           {squareState.problem ? <p className={styles.bad} role="alert">{squareState.problem}</p> : null}
-          {squareState.pendingPayouts > 0 ? <p className={styles.note} role="status">{squareState.pendingPayouts} bank deposits are still being read, so these figures are not complete yet.</p> : null}
+          {squareState.pendingPayouts > 0 ? <p className={styles.note} role="status">Bank deposits still being read: {squareState.pendingPayouts}. These figures are not complete yet.</p> : null}
           {combined.square.amountDiffersRows > 0 ? <p className={styles.bad} role="alert">{combined.square.amountDiffersRows === 1 ? "1 row has" : `${combined.square.amountDiffersRows} rows have`} a different amount in Square. The download names them.</p> : null}
           {squareState.configured ? <SquarePayoutRefresh /> : null}
           <dl className={styles.figures}>
@@ -150,7 +150,7 @@ export function MoneyAcrossEventsView({ allSelected, backHref, eventId, choices,
           <div className="report-table-wrap">
             <table className="report-table table-cards" role="table">
               <thead>
-                <tr><th scope="col">Event</th><th scope="col">Square fees</th><th scope="col">Reached the bank</th><th scope="col">On the way</th><th scope="col">Not reported yet</th></tr>
+                <tr><th scope="col">Event</th><th scope="col">Square fees</th><th scope="col">Reached the bank</th><th scope="col">On the way</th><th scope="col">Not reported yet</th><th scope="col">Not matched</th>{combined.square.failedRows > 0 ? <th scope="col">Failed deposit</th> : null}</tr>
               </thead>
               <tbody>
                 {events.map((line) => (
@@ -160,6 +160,8 @@ export function MoneyAcrossEventsView({ allSelected, backHref, eventId, choices,
                     <td data-label="Reached the bank"><SquareCell totals={line.square} cents={line.square.depositedCents} /></td>
                     <td data-label="On the way"><SquareCell totals={line.square} cents={line.square.onTheWayCents} /></td>
                     <td data-label="Not reported yet"><Money cents={line.square.notReportedCents} /></td>
+                    <td data-label="Not matched"><Money cents={line.square.notMatchedCents} /></td>
+                    {combined.square.failedRows > 0 ? <td data-label="Failed deposit"><Money cents={line.square.failedCents} /></td> : null}
                   </tr>
                 ))}
               </tbody>

@@ -23,6 +23,8 @@ export function SquarePayoutRefresh() {
   const [redrawing, startRedraw] = useTransition();
 
   async function read() {
+    // Not `disabled`: that would drop keyboard focus from the button.
+    if (busy || redrawing) return;
     setBusy(true);
     setMessage("Reading Square. This can take a minute.");
     try {
@@ -39,8 +41,8 @@ export function SquarePayoutRefresh() {
 
   return (
     <div className={styles.refresh}>
-      <button className="secondary-button" type="button" onClick={read} disabled={busy || redrawing}>
-        <RefreshCw aria-hidden="true" size={17} /> Get latest from Square
+      <button className="secondary-button" type="button" onClick={read} aria-disabled={busy || redrawing}>
+        <RefreshCw aria-hidden="true" size={17} /> {busy ? "Reading Square…" : "Get latest from Square"}
       </button>
       <p className={styles.note} role="status">{message}</p>
     </div>

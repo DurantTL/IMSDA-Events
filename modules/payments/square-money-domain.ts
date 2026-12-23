@@ -41,29 +41,35 @@ export type SquareFigure = {
 /** Square's identifiers are long and unbroken; a short typed receipt number or a name is not one. */
 const squareShaped = /^[A-Za-z0-9_-]{22,192}$/;
 
+/** Fees Square can report on their own line, with the amount in the net rather than in the fee. */
+const separateFeeTypes = new Set(["FEE", "PROCESSING_FEE", "TAX_ON_FEE", "FREE_PROCESSING", "THIRD_PARTY_FEE", "THIRD_PARTY_FEE_REFUND"]);
+
+export type SquareReadState = { configured: boolean; lastReadAt: string | null; problem: string | null; pendingPayouts: number };
+
 const empty = (status: SquareStatus): SquareFigure => ({ status, feeCents: null, depositedCents: null, onTheWayCents: null, depositDate: null, amountDiffers: false });
 
-function figureFor(cents: number, lines: readonly SquareLine[]): SquareFigure {
+function figureFor(cents: number, kind: SquareKey["kind"], lines: readonly SquareLine[]): SquareFigure {
+  const saleType = kind === "refund" ? "REFUND" : "CHARGE";
   const good = lines.filter((line) => line.payoutStatus !== "FAILED");
-  if (good.length === 0) return empty("Deposit failed");
+  // The sale or refund itself. Without it, a dispute or fee line alone would read as a payment with no fee.
+  const original = good.filter((line) => line.type === saleType);
+  if (original.length === 0) return empty(lines.some((line) => line.type === saleType) ? "Deposit failed" : "Not reported by Square yet");
   const sum = (rows: readonly SquareLine[], pick: (line: SquareLine) => number) => rows.reduce((total, line) => total + pick(line), 0);
   const paid = good.filter((line) => line.payoutStatus === "PAID");
   const onTheWay = good.filter((line) => line.payoutStatus !== "PAID");
-  // The sale or refund itself, not the disputes and adjustments that can follow it.
-  const original = good.filter((line) => line.type === "CHARGE" || line.type === "REFUND");
   return {
     status: onTheWay.length === 0 ? "Deposited" : paid.length === 0 ? "On the way to the bank" : "Partly deposited",
-    feeCents: sum(good, (line) => line.feeCents),
+    feeCents: sum(good, (line) => line.feeCents - (separateFeeTypes.has(line.type) && line.feeCents === 0 ? line.netCents : 0)),
     depositedCents: sum(paid, (line) => line.netCents),
     onTheWayCents: sum(onTheWay, (line) => line.netCents),
     depositDate: paid.map((line) => line.arrivalDate).filter((date): date is string => Boolean(date)).sort().at(-1) ?? null,
-    amountDiffers: original.length > 0 && sum(original, (line) => line.grossCents) !== cents,
+    amountDiffers: sum(original, (line) => line.grossCents) !== cents,
   };
 }
 
 /**
- * The Square figure for each row, in order. `card` is false for cash and checks, which get none. A payment or refund
- * is counted on one row only, so typing the same Square reference twice never counts its fee or deposit twice.
+ * The Square figure for each row, in order. `card` is false for cash and checks, which get none. Among the rows given
+ * (the chosen events), a payment or refund is counted once, so typing one reference twice never doubles its fee.
  */
 export function squareFigures(
   rows: ReadonlyArray<{ cents: number; card: boolean; key: SquareKey | null }>,
@@ -85,7 +91,7 @@ export function squareFigures(
     const claim = `${key.kind}:${key.id}`;
     if (used.has(claim)) return empty("Same Square payment as another row");
     used.add(claim);
-    return figureFor(cents, found);
+    return figureFor(cents, key.kind, found);
   });
 }
 
@@ -136,7 +142,9 @@ export function totalSquare(rows: ReadonlyArray<{ cents: number; square: SquareF
 }
 
 /** A total to show: a number once Square has reported something, words when it has not, blank with no card money. */
-export function squareAmount(totals: SquareTotals, cents: number): number | "Not reported yet" | null {
+export function squareAmount(totals: SquareTotals, cents: number): number | "Not reported yet" | "Deposit failed" | "Not matched to Square" | null {
   if (totals.reportedRows > 0) return cents;
-  return totals.notReportedRows + totals.failedRows > 0 ? "Not reported yet" : null;
+  if (totals.notReportedRows > 0) return "Not reported yet";
+  if (totals.failedRows > 0) return "Deposit failed";
+  return totals.notMatchedRows > 0 ? "Not matched to Square" : null;
 }

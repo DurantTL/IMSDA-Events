@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     assetLedgerEntry: { findMany: vi.fn() },
     paymentDispute: { findMany: vi.fn() },
     squarePayoutEntry: { findMany: vi.fn() },
+    squarePayoutSync: { findUnique: vi.fn(async () => null) },
   },
 }));
 
@@ -57,7 +58,7 @@ beforeEach(() => {
   mocks.findActiveMembership.mockImplementation(async (_user: string, eventId: string) => ({
     role: eventId === "event_c" ? "CHECK_IN_STAFF" : "FINANCE_MANAGER", status: "ACTIVE", permissions: [],
   }));
-  for (const model of Object.values(mocks.prisma)) model.findMany.mockResolvedValue([]);
+  for (const model of Object.values(mocks.prisma)) if ("findMany" in model) model.findMany.mockResolvedValue([]);
   // event_a: $100.10 by card on March 1, $20.10 of it refunded on April 2. A late-evening Central time.
   mocks.prisma.payment.findMany.mockResolvedValue([{
     eventId: "event_a", amount: "100.10", method: "CARD_REFERENCE", externalReference: "sq-1",
