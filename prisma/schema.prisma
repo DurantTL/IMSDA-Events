@@ -8622,7 +8622,9 @@ model ClubMessageDelivery {
 /// One certification or workshop a club's director or deputy recorded for an adult on its roster (#1697, optional
 /// feature `staff-training-records`). `kind` is "CERTIFICATION" or "WORKSHOP", validated in code, like the NAD
 /// certification keys (`modules/staff-training/domain.ts`). A certification names one of the five NAD levels in
-/// `certificationKey`; a workshop is a code and title the club typed. Holds no health, contact or identity data.
+/// `certificationKey`; a workshop is a code and title the club typed. "OUTSIDE" (#493) is a training completed
+/// elsewhere, recorded by conference staff only: its name is in `workshopTitle`, with an optional `provider` and
+/// `expiresOn`. It is a record only; no reminder or Sterling status reads it. Holds no health, contact or identity data.
 /// Exactly one of the two creator columns is set: the attendee account of a director or deputy, or the staff user
 /// acting as the club's director (#442).
 model ClubStaffTrainingRecord {
@@ -8635,6 +8637,8 @@ model ClubStaffTrainingRecord {
   workshopTitle      String?
   completedOn        DateTime @db.Date
   signedOffBy        String?
+  provider           String?
+  expiresOn          DateTime? @db.Date
   createdByAccountId String?
   createdByUserId    String?
   createdAt          DateTime @default(now())

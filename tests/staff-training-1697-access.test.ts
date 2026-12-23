@@ -170,6 +170,15 @@ describe("adding a record (POST)", () => {
     expect(mocks.addStaffTrainingRecord).not.toHaveBeenCalled();
   });
 
+  it("answers 403 to a director sending an outside training, through the real staff-only check (#493)", async () => {
+    signedInAs("DIRECTOR");
+    const actual = await vi.importActual<typeof import("@/modules/staff-training/repository")>("@/modules/staff-training/repository");
+    mocks.addStaffTrainingRecord.mockImplementation(actual.addStaffTrainingRecord);
+    const response = await POST(post({ personId: "person-1", kind: "OUTSIDE", trainingName: "Example safety course", completedOn: "2026-01-15" }), params);
+    expect(response.status).toBe(403);
+    expect((await response.json()).error).toBe("STAFF_ONLY");
+  });
+
   it("answers 429 when rate limited, before writing", async () => {
     signedInAs("DIRECTOR");
     mocks.rateLimit.mockResolvedValue({ allowed: false, decisions: [] });

@@ -26,6 +26,7 @@ import {
   staffTrainingAvailable,
 } from "@/modules/staff-training/repository";
 import { clubCapabilities } from "@/modules/organizations/director-grants-domain";
+import { parseStaffTrainingAdd } from "@/modules/staff-training/schemas";
 
 const now = new Date("2026-11-12T12:00:00.000Z");
 const director = clubCapabilities("DIRECTOR");
@@ -173,5 +174,57 @@ describe("removing", () => {
     mocks.prisma.clubOptionalFeature.findUnique.mockResolvedValue(null);
     await expect(removeStaffTrainingRecord("club-1", "record-1", { accountId: "account-1" })).rejects.toMatchObject({ code: "FEATURE_OFF" });
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+});
+
+describe("outside training (#493)", () => {
+  const body = { personId: "person-1", kind: "OUTSIDE", trainingName: "Example safety course", provider: "Example Provider", completedOn: "2026-01-15", expiresOn: "2028-01-15" };
+
+  it("is refused for a club's own account, with nothing written", async () => {
+    await expect(addStaffTrainingRecord("club-1", parseStaffTrainingAdd(body, now), { accountId: "account-1" }, now))
+      .rejects.toMatchObject({ code: "STAFF_ONLY" });
+    expect(mocks.prisma.clubStaffTrainingRecord.create).not.toHaveBeenCalled();
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("is recorded by staff with name, provider and expiry, and audited without the typed text", async () => {
+    mocks.prisma.clubStaffTrainingRecord.create.mockResolvedValue(createdRow({
+      kind: "OUTSIDE", certificationKey: null, workshopTitle: "Example safety course", provider: "Example Provider",
+      expiresOn: new Date("2028-01-15T00:00:00.000Z"),
+    }));
+    const record = await addStaffTrainingRecord("club-1", parseStaffTrainingAdd(body, now), { userId: "user-1", actAsId: "act-1" }, now);
+    expect(record).toMatchObject({ label: "Example safety course", provider: "Example Provider", expiresOn: "2028-01-15" });
+    expect(mocks.prisma.clubStaffTrainingRecord.create.mock.calls[0]![0].data).toMatchObject({
+      kind: "OUTSIDE", workshopCode: null, workshopTitle: "Example safety course", provider: "Example Provider",
+      expiresOn: new Date("2028-01-15T00:00:00.000Z"), createdByUserId: "user-1",
+    });
+    const audit = mocks.writeAuditLog.mock.calls[0]![0];
+    expect(audit).toMatchObject({ action: "CLUB_STAFF_TRAINING_ADDED", actorUserId: "user-1", summary: "Recorded outside training for a person on the club's roster." });
+    expect(JSON.stringify(audit)).not.toContain("Example safety course");
+  });
+
+  it("needs a name, allows no provider or expiry, and refuses an expiry before completion", () => {
+    expect(() => parseStaffTrainingAdd({ ...body, trainingName: " " }, now)).toThrow();
+    expect(parseStaffTrainingAdd({ ...body, provider: "", expiresOn: "" }, now)).toMatchObject({ trainingName: "Example safety course" });
+    expect(() => parseStaffTrainingAdd({ ...body, expiresOn: "2025-12-31" }, now)).toThrow(/before the completed date/);
+    expect(() => parseStaffTrainingAdd({ ...body, expiresOn: "2028-02-30" }, now)).toThrow();
+  });
+});
+
+describe("removing an outside training (#493)", () => {
+  const outsideRow = { id: "record-1", personId: "person-1", kind: "OUTSIDE", certificationKey: null, workshopCode: null };
+
+  it("is refused for a club's own account, with nothing removed or audited", async () => {
+    mocks.prisma.clubStaffTrainingRecord.findFirst.mockResolvedValue(outsideRow);
+    await expect(removeStaffTrainingRecord("club-1", "record-1", { accountId: "account-1" })).rejects.toMatchObject({ code: "STAFF_ONLY" });
+    expect(mocks.prisma.clubStaffTrainingRecord.deleteMany).not.toHaveBeenCalled();
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("is allowed for staff acting as the director", async () => {
+    mocks.prisma.clubStaffTrainingRecord.findFirst.mockResolvedValue(outsideRow);
+    await removeStaffTrainingRecord("club-1", "record-1", { userId: "user-1", actAsId: "act-1" });
+    expect(mocks.prisma.clubStaffTrainingRecord.deleteMany).toHaveBeenCalledTimes(1);
+    expect(mocks.writeAuditLog).toHaveBeenCalledTimes(1);
   });
 });

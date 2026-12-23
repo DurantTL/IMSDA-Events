@@ -1,10 +1,13 @@
 import { z } from "zod";
 import {
   NAD_CERTIFICATION_KEYS,
+  PROVIDER_MAX,
   SIGNED_OFF_BY_MAX,
+  TRAINING_NAME_MAX,
   WORKSHOP_CODE_MAX,
   WORKSHOP_TITLE_MAX,
   completedOnProblem,
+  expiresOnProblem,
 } from "@/modules/staff-training/domain";
 
 /** One line of plain text: no control characters, trimmed. */
@@ -37,8 +40,16 @@ const workshop = z.object({
   workshopTitle: line("a workshop title", WORKSHOP_TITLE_MAX),
 }).strict();
 
+const outside = z.object({
+  ...base,
+  kind: z.literal("OUTSIDE"),
+  trainingName: line("a training name", TRAINING_NAME_MAX),
+  provider: optionalLine("the training provider", PROVIDER_MAX),
+  expiresOn: z.preprocess((value) => (typeof value === "string" && value.trim() === "" ? undefined : value), z.string().trim().optional()),
+}).strict();
+
 /** An add: the kind decides which fields are required. The date is checked against the clock by `parseAddInput`. */
-export const staffTrainingAddSchema = z.discriminatedUnion("kind", [certification, workshop], { error: "Choose Certification or Workshop." });
+export const staffTrainingAddSchema = z.discriminatedUnion("kind", [certification, workshop, outside], { error: "Choose a type of record." });
 
 export type StaffTrainingAddInput = z.infer<typeof staffTrainingAddSchema>;
 
@@ -48,6 +59,10 @@ export function parseStaffTrainingAdd(body: unknown, now: Date): StaffTrainingAd
   const problem = completedOnProblem(input.completedOn, now);
   if (problem) {
     throw new z.ZodError([{ code: "custom", path: ["completedOn"], message: problem }]);
+  }
+  if (input.kind === "OUTSIDE" && input.expiresOn) {
+    const expiryProblem = expiresOnProblem(input.expiresOn, input.completedOn);
+    if (expiryProblem) throw new z.ZodError([{ code: "custom", path: ["expiresOn"], message: expiryProblem }]);
   }
   return input;
 }

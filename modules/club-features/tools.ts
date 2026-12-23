@@ -128,7 +128,7 @@ export function clubToolSearchPages(base: string, enabled: readonly ClubOptional
 /** The one-line description a tile shows. */
 export const clubToolSummaries: Record<ClubOptionalFeatureKey, string> = {
   "roster-health-flags": "Who on your roster has an old record or is missing something.",
-  "staff-training-records": "NAD certifications and workshops your adults have completed.",
+  "staff-training-records": "Certifications, workshops and outside training your adults have completed.",
   "master-guide-tracking": "Master Guide candidates and where each is in the approval chain.",
   "fill-in-letters": "Letter and certificate templates that fill in each name.",
   "completion-certificates": "Print certificates for completed honors and classes.",

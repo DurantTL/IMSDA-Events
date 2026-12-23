@@ -84,3 +84,47 @@ describe("the add form", () => {
     expect(container.querySelector('.form-error-summary[role="alert"]')?.textContent).toContain("Date completed:");
   });
 });
+
+describe("outside training (#493)", () => {
+  const options = () => [...mounted!.container.querySelectorAll("option")].map((option) => option.textContent);
+
+  it("is offered only when the viewer may record it", async () => {
+    mounted = await mount(createElement(ClubStaffTraining, { organizationId: "club-1", people }));
+    expect(options()).not.toContain("Outside training");
+    await mounted.unmount();
+    mounted = await mount(createElement(ClubStaffTraining, { organizationId: "club-1", people, canRecordOutside: true }));
+    expect(options()).toContain("Outside training");
+  });
+});
+
+describe("outside training rules on the page (#493)", () => {
+  const outside = [{ ...people[0]!, records: [{ id: "record-2", kind: "OUTSIDE" as const, label: "Example safety course", certificationKey: null, workshopCode: null, workshopTitle: "Example safety course", completedOn: "2026-01-15", signedOffBy: null }] }];
+  const removeButton = () => mounted!.container.querySelector('button[aria-label^="Remove Example safety course"]');
+
+  it("shows Remove to conference staff only, and tells the club who to ask", async () => {
+    mounted = await mount(createElement(ClubStaffTraining, { organizationId: "club-1", people: outside }));
+    expect(removeButton()).toBeNull();
+    expect(mounted.container.textContent).toContain("Ask the conference office");
+    await mounted.unmount();
+    mounted = await mount(createElement(ClubStaffTraining, { organizationId: "club-1", people: outside, canRecordOutside: true }));
+    expect(removeButton()).not.toBeNull();
+  });
+
+  it("does not save a half-typed expiry date", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    mounted = await mount(createElement(ClubStaffTraining, { organizationId: "club-1", people, canRecordOutside: true }));
+    const field = <T extends Element>(id: string) => mounted!.container.querySelector<T & HTMLElement>(`#staff-training-person-1-${id}`)!;
+    await choose(field<HTMLSelectElement>("kind"), "OUTSIDE");
+    await typeInto(field<HTMLInputElement>("trainingName"), "Example safety course");
+    await typeInto(field<HTMLInputElement>("completedOn"), "2026-01-15");
+    const expiry = field<HTMLInputElement>("expiresOn");
+    expect(expiry.getAttribute("aria-describedby")).toBe("staff-training-person-1-expiresOn-note");
+    // jsdom has no half-typed state, so report it the way a browser does.
+    Object.defineProperty(expiry, "validity", { configurable: true, value: { badInput: true } });
+    await submitForm(mounted.container.querySelector("form")!);
+    await flush();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mounted.container.textContent).toContain("Enter the full date or leave it blank.");
+  });
+});

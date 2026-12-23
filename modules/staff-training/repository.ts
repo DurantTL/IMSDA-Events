@@ -19,7 +19,7 @@ import {
 import type { StaffTrainingAddInput } from "@/modules/staff-training/schemas";
 
 /**
- * Staff training records (#1697): the certifications and workshops recorded for the adults on a club's roster. The
+ * Staff training records (#1697): the certifications, workshops and outside trainings recorded for the adults on a club's roster. The
  * callers (the page, the route handlers) have already checked the club role; every function here also needs the feature
  * switched on, and a person on this club's active roster for this club year. Every add and remove is audited.
  */
@@ -28,7 +28,7 @@ import type { StaffTrainingAddInput } from "@/modules/staff-training/schemas";
 export type StaffTrainingActor = { accountId: string } | { userId: string; actAsId?: string; viaClubsAdministrator?: true };
 
 export class StaffTrainingError extends Error {
-  constructor(public readonly code: "FEATURE_OFF" | "PERSON_NOT_ON_ROSTER" | "RECORD_NOT_FOUND", message: string) {
+  constructor(public readonly code: "FEATURE_OFF" | "PERSON_NOT_ON_ROSTER" | "RECORD_NOT_FOUND" | "STAFF_ONLY", message: string) {
     super(message);
     this.name = "StaffTrainingError";
   }
@@ -55,7 +55,7 @@ export async function staffTrainingAvailable(organizationId: string, capabilitie
 
 function toView(row: {
   id: string; kind: string; certificationKey: string | null; workshopCode: string | null; workshopTitle: string | null;
-  completedOn: Date; signedOffBy: string | null; createdAt: Date;
+  completedOn: Date; signedOffBy: string | null; provider?: string | null; expiresOn?: Date | null; createdAt: Date;
 }): StaffTrainingRecordView & { createdAt: string } {
   return {
     id: row.id,
@@ -66,6 +66,8 @@ function toView(row: {
     workshopTitle: row.workshopTitle,
     completedOn: row.completedOn.toISOString().slice(0, 10),
     signedOffBy: row.signedOffBy,
+    provider: row.provider ?? null,
+    expiresOn: row.expiresOn?.toISOString().slice(0, 10) ?? null,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -95,7 +97,7 @@ export async function loadStaffTraining(
   const records = personIds.length > 0
     ? await prisma.clubStaffTrainingRecord.findMany({
       where: { organizationId, personId: { in: personIds } },
-      select: { id: true, personId: true, kind: true, certificationKey: true, workshopCode: true, workshopTitle: true, completedOn: true, signedOffBy: true, createdAt: true },
+      select: { id: true, personId: true, kind: true, certificationKey: true, workshopCode: true, workshopTitle: true, completedOn: true, signedOffBy: true, provider: true, expiresOn: true, createdAt: true },
     })
     : [];
   const recordsByPerson = new Map<string, ReturnType<typeof toView>[]>();
@@ -130,6 +132,11 @@ function auditActor(actor: StaffTrainingActor) {
  * on. Writes an audit entry naming the club, the person, the kind and the certification or workshop code.
  */
 export async function addStaffTrainingRecord(organizationId: string, input: StaffTrainingAddInput, actor: StaffTrainingActor, now = new Date()) {
+  // Outside training (#493) is conference staff's to record; a club's own account can't, whatever it sends.
+  if (input.kind === "OUTSIDE" && !("userId" in actor)) {
+    throw new StaffTrainingError("STAFF_ONLY", "Only conference staff can record an outside training.");
+  }
+  const outside = input.kind === "OUTSIDE" ? input : null;
   const prisma = getPrisma();
   return prisma.$transaction(async (tx) => {
     if (!(await isClubFeatureEnabled(organizationId, STAFF_TRAINING_FEATURE_KEY))) {
@@ -147,12 +154,14 @@ export async function addStaffTrainingRecord(organizationId: string, input: Staf
         kind: input.kind,
         certificationKey: input.kind === "CERTIFICATION" ? input.certificationKey : null,
         workshopCode: input.kind === "WORKSHOP" ? input.workshopCode : null,
-        workshopTitle: input.kind === "WORKSHOP" ? input.workshopTitle : null,
+        workshopTitle: input.kind === "WORKSHOP" ? input.workshopTitle : outside?.trainingName ?? null,
+        provider: outside?.provider ?? null,
+        expiresOn: outside?.expiresOn ? new Date(`${outside.expiresOn}T00:00:00.000Z`) : null,
         completedOn: new Date(`${input.completedOn}T00:00:00.000Z`),
         signedOffBy: input.signedOffBy ?? null,
         ...actorFields(actor),
       },
-      select: { id: true, kind: true, certificationKey: true, workshopCode: true, workshopTitle: true, completedOn: true, signedOffBy: true, createdAt: true },
+      select: { id: true, kind: true, certificationKey: true, workshopCode: true, workshopTitle: true, completedOn: true, signedOffBy: true, provider: true, expiresOn: true, createdAt: true },
     });
     const who = auditActor(actor);
     await writeAuditLog({
@@ -185,6 +194,10 @@ export async function removeStaffTrainingRecord(organizationId: string, recordId
       select: { id: true, personId: true, kind: true, certificationKey: true, workshopCode: true },
     });
     if (!record) throw new StaffTrainingError("RECORD_NOT_FOUND", "That record could not be found.");
+    // Outside training (#493) is conference staff's record; a club account couldn't add it back.
+    if (record.kind === "OUTSIDE" && !("userId" in actor)) {
+      throw new StaffTrainingError("STAFF_ONLY", "Only conference staff can remove an outside training.");
+    }
     const removed = await tx.clubStaffTrainingRecord.deleteMany({ where: { id: record.id, organizationId } });
     if (removed.count === 0) throw new StaffTrainingError("RECORD_NOT_FOUND", "That record could not be found.");
     const who = auditActor(actor);

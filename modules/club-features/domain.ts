@@ -15,7 +15,7 @@ export type ClubOptionalFeatureKey = (typeof CLUB_OPTIONAL_FEATURE_KEYS)[number]
 /** One line for each switch on Club settings. The full explanation is `description`, shown on the Club tools tile. */
 export const clubSwitchLines: Record<ClubOptionalFeatureKey, string> = {
   "roster-health-flags": "Shows who on your roster has something missing or out of date.",
-  "staff-training-records": "NAD certifications and workshops for your adults.",
+  "staff-training-records": "Certifications, workshops and outside training for your adults.",
   "master-guide-tracking": "Candidates and where each is in the approval chain.",
   "fill-in-letters": "Letter templates that fill in each member's name.",
   "completion-certificates": "Print certificates for completed honors and classes.",
@@ -95,7 +95,7 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   },
   "staff-training-records": {
     title: "Staff training records",
-    description: "Lets your director and deputy record the NAD certifications (Basic Staff, Instructor, Counselor, Secretary/Treasurer, Director) and workshops each adult on your roster has completed, with the date and who signed off. It adds a Staff training page to your club. It is only a record: nothing is required, and other club roles and people outside your club can't see it.",
+    description: "Lets your director and deputy record the NAD certifications (Basic Staff, Instructor, Counselor, Secretary/Treasurer, Director) and workshops each adult on your roster has completed, with the date and who signed off. Conference staff can also record training completed somewhere else. It adds a Staff training page to your club. It is only a record: nothing is required, and other club roles and people outside your club can't see it.",
   },
 };
 
