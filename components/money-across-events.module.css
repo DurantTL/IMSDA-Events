@@ -73,3 +73,5 @@
 .ok { background: var(--green-soft); color: var(--green); }
 
 .bad { background: var(--coral-soft); color: var(--coral); }
+
+.refresh { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }

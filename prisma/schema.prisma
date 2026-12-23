@@ -15694,3 +15694,56 @@ model YouthAccount {
   @@index([organizationId])
   @@index([personId])
 }
+
+/// A copy of one Square payout (money Square sends to the bank), read from Square and never changed by the app (#2340).
+model SquarePayout {
+  id                String   @id @default(cuid())
+  environment       String
+  providerPayoutId  String
+  locationId        String
+  /// Square's own word: SENT, PAID or FAILED.
+  status            String
+  arrivalDate       String?
+  amountCents       Int
+  providerCreatedAt DateTime
+  providerVersion   Int
+  /// The version whose entries are stored; null until they have been read.
+  entriesVersion    Int?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  entries SquarePayoutEntry[]
+
+  @@unique([environment, providerPayoutId])
+  @@index([environment, providerCreatedAt])
+}
+
+/// One line of a Square payout: a charge, refund, dispute or fee, with what Square kept.
+model SquarePayoutEntry {
+  id                String   @id @default(cuid())
+  payoutId          String
+  providerEntryId   String
+  type              String
+  grossCents        Int
+  feeCents          Int
+  netCents          Int
+  providerPaymentId String?
+  providerRefundId  String?
+
+  payout SquarePayout @relation(fields: [payoutId], references: [id], onDelete: Cascade)
+
+  @@unique([payoutId, providerEntryId])
+  @@index([providerPaymentId])
+  @@index([providerRefundId])
+}
+
+/// When Square payouts were last read, one row per Square environment.
+model SquarePayoutSync {
+  environment     String    @id
+  lastAttemptAt   DateTime?
+  lastSucceededAt DateTime?
+  /// A short plain reason when the last read failed; null after a success.
+  lastError       String?
+  /// Payouts whose lines are still to be read.
+  pendingPayouts  Int       @default(0)
+}

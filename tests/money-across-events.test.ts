@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   findActiveMembership: vi.fn(),
   loadEventMoneyReport: vi.fn(),
   writeAuditLog: vi.fn(),
+  syncSquarePayouts: vi.fn(),
   prisma: {
     payment: { findMany: vi.fn() },
     invoicePayment: { findMany: vi.fn() },
@@ -14,6 +15,8 @@ const mocks = vi.hoisted(() => ({
     scholarshipContribution: { findMany: vi.fn() },
     assetLedgerEntry: { findMany: vi.fn() },
     paymentDispute: { findMany: vi.fn() },
+    squarePayoutEntry: { findMany: vi.fn() },
+    squarePayoutSync: { findUnique: vi.fn(async () => null) },
   },
 }));
 
@@ -23,8 +26,10 @@ vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.ge
 vi.mock("@/modules/events/repository", () => ({ listEventsForUser: mocks.listEventsForUser, findActiveMembership: mocks.findActiveMembership }));
 vi.mock("@/modules/payments/event-money-report-repository", () => ({ loadEventMoneyReport: mocks.loadEventMoneyReport }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
+vi.mock("@/modules/payments/square-payouts-sync", () => ({ syncSquarePayouts: mocks.syncSquarePayouts }));
 
 import { GET } from "@/app/api/admin/money-report/export/route";
+import { POST as readSquare } from "@/app/api/admin/money-report/square-sync/route";
 import { parseDateRange, safeReference, summaryCsvRows, transactionCsvRows } from "@/modules/payments/money-across-events-domain";
 import { loadMoneyAcrossEvents } from "@/modules/payments/money-across-events-repository";
 
@@ -53,7 +58,7 @@ beforeEach(() => {
   mocks.findActiveMembership.mockImplementation(async (_user: string, eventId: string) => ({
     role: eventId === "event_c" ? "CHECK_IN_STAFF" : "FINANCE_MANAGER", status: "ACTIVE", permissions: [],
   }));
-  for (const model of Object.values(mocks.prisma)) model.findMany.mockResolvedValue([]);
+  for (const model of Object.values(mocks.prisma)) if ("findMany" in model) model.findMany.mockResolvedValue([]);
   // event_a: $100.10 by card on March 1, $20.10 of it refunded on April 2. A late-evening Central time.
   mocks.prisma.payment.findMany.mockResolvedValue([{
     eventId: "event_a", amount: "100.10", method: "CARD_REFERENCE", externalReference: "sq-1",
@@ -156,5 +161,22 @@ describe("money across events", () => {
     expect((await get()).status).toBe(403);
     mocks.getCurrentSession.mockResolvedValue({ user: null });
     expect((await get()).status).toBe(401);
+  });
+});
+
+describe("reading Square on request", () => {
+  const press = (origin = "https://events.imsda.test") => readSquare(new Request("https://events.imsda.test/api/admin/money-report/square-sync", { method: "POST", headers: { origin, host: "events.imsda.test" } }));
+
+  it("is for signed-in finance users on this site only", async () => {
+    mocks.syncSquarePayouts.mockResolvedValue({ status: "SUCCEEDED", payouts: 1, pending: 0 });
+    expect((await press("https://elsewhere.test")).status).toBe(403);
+    mocks.getCurrentSession.mockResolvedValueOnce({ user: null });
+    expect((await press()).status).toBe(401);
+    mocks.listEventsForUser.mockResolvedValueOnce([{ id: "event_c", name: "Check-in only", archivedAt: null }]);
+    expect((await press()).status).toBe(403);
+    expect(mocks.syncSquarePayouts).not.toHaveBeenCalled();
+    const response = await press();
+    expect(response.status).toBe(200);
+    expect(mocks.syncSquarePayouts).toHaveBeenCalledWith({ manual: true });
   });
 });

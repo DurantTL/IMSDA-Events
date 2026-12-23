@@ -319,6 +319,10 @@ without them. Square is the only payment provider.
    and a production `SQUARE_API_URL` (the default points at the sandbox).
    Do it only after your sandbox test passes.
 
+The **Money across events** report also reads Square's payouts to show fees and
+bank deposits. It only reads, and the access token needs permission to read
+payouts (`PAYOUTS_READ`); a personal access token for your own account has it.
+
 Square's setup steps are also in the System report ("How to set this up").
 
 Optional extras, all off until you set their values: Cloudflare Turnstile on
