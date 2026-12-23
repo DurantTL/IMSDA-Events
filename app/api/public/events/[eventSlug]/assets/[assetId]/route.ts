@@ -1,5 +1,7 @@
 import { findPublishedEventAsset } from "@/modules/events/asset-repository";
 import { eventAssetVariantResponse } from "@/modules/events/asset-image-variants";
+import { eventSiteLabelFromHost } from "@/modules/events/event-site-host";
+import { isEventSiteAddressOf } from "@/modules/events/event-site-repository";
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
 
@@ -17,7 +19,9 @@ type RouteContext = { params: Promise<{ eventSlug: string; assetId: string }> };
 async function getHandler(request: Request, context: RouteContext) {
   try {
     const { eventSlug, assetId } = await context.params;
-    const asset = await findPublishedEventAsset(eventSlug, assetId);
+    // An event website's own address (#2330) serves its own event's files only.
+    const site = eventSiteLabelFromHost(request.headers.get("host"));
+    const asset = site && !(await isEventSiteAddressOf(site, eventSlug)) ? null : await findPublishedEventAsset(eventSlug, assetId);
     if (!asset) {
       // The same answer whether the id is wrong, the section is a draft, or the
       // event is unpublished. Distinguishing them would confirm what exists.
