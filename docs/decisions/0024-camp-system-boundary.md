@@ -1,8 +1,9 @@
 # 0024: The camp system is separate, joined by a sign-in system and by transfers
 
-Status: proposed. The owner set the direction on December 22, 2026, and it is the first section below. Everything under
-"What is proposed" is for the owner to accept, change or reject. Nothing here is built, and this record changes no other
-record.
+Status: accepted (owner decision, December 23, 2026). The owner set the direction on December 22, 2026, and on
+December 23 accepted the eight items under "What the owner accepted" as written. Nothing here is built, and this record
+changes no other record. The form a parent carries, in item 2, still needs an addendum to ADR 0005 before anything is
+built.
 
 ## What the owner decided (December 22, 2026)
 
@@ -12,7 +13,7 @@ record.
   camp to a club. Nothing is stored once for both.
 - **One sign-in, from a system of its own.** A small sign-in system serves IMSDA Events, the camp system and the phone app.
   The owner raised it and asked for it to be the plan if it helps tie everything together. It was recommended, and its
-  details are proposed below.
+  details are in item 3 below.
 - **Brand.** IMAdventist is the brand, with Camp, Events and Clubs as the areas under it. Camp Heritage keeps its own brand
   on the camp system's website, emails and notifications.
 
@@ -28,7 +29,7 @@ record.
 - **One account and one sign-in per person** (ADR 0013). The sign-in system has to keep that promise.
 - **UltraCamp work stays deferred** (ADR 0002, #71).
 
-## What is proposed
+## What the owner accepted (December 23, 2026)
 
 1. **Three rules for every transfer.** A person starts it. The receiving side reviews it before it joins the record, and
    nothing is overwritten. Each side keeps a dated line of what kind of thing moved and who sent it, with no health detail.
