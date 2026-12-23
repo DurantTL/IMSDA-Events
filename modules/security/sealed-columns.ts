@@ -19,6 +19,7 @@ export type SealedModel =
   | "attendeeStepUpCode"
   | "securityCheckCode"
   | "clubRosterMember"
+  | "youthAccount"
   | "clubParentIntake"
   | "clubParentSubmission"
   | "backgroundCheckEntry"
@@ -199,6 +200,19 @@ export const SEALED_COLUMNS: readonly SealedColumn[] = [
     preserve: ["updatedAt"],
     column: "sealedBirthDate",
     nullable: true,
+    purposeColumns: [],
+    purpose: () => "club-roster:birth-date",
+    sourceFiles: ["modules/club-rosters/birth-dates.ts"],
+  },
+  {
+    // A youth account's own copy of the roster birth date, sealed with the roster's helper.
+    label: "YouthAccount.sealedBirthDate",
+    keyring: "data",
+    model: "youthAccount",
+    schemaModel: "YouthAccount",
+    preserve: ["updatedAt"],
+    column: "sealedBirthDate",
+    nullable: false,
     purposeColumns: [],
     purpose: () => "club-roster:birth-date",
     sourceFiles: ["modules/club-rosters/birth-dates.ts"],

@@ -11,6 +11,7 @@ import {
   touchAttendeeSession,
 } from "@/modules/attendee-accounts/session-store";
 import { attendeeSessionCookie } from "@/modules/security/session-cookies";
+import { isMinorYouth, isYouthAccountHeld, youthGateSelect } from "@/modules/youth-accounts/gate";
 
 /**
  * Resolves the signed-in registrant, and only ever a registrant.
@@ -31,9 +32,13 @@ export type AttendeeSession = {
     id: string;
     verifiedEmail: string;
     displayName: string;
+    /** Set for an approved youth account under 18, which takes no club, coordinator or instructor invite. */
+    minorYouth?: true;
   } | null;
   via: "attendee" | "staff" | null;
   sessionId: string | null;
+  /** The browser's session is a youth account that can't be used yet: send it to the waiting page. */
+  youthHeld?: true;
 };
 
 export type SwitchableAttendeeAccount = {
@@ -49,6 +54,7 @@ const switchableAccountSelect = {
   status: true,
   emailVerifiedAt: true,
   disabledAt: true,
+  youthAccount: { select: youthGateSelect },
 } as const;
 
 type SwitchableRow = {
@@ -58,6 +64,7 @@ type SwitchableRow = {
   status: string;
   emailVerifiedAt: Date | null;
   disabledAt: Date | null;
+  youthAccount?: { sealedBirthDate: string } | null;
 };
 
 function switchableFrom(account: SwitchableRow | null): SwitchableAttendeeAccount | null {
@@ -66,6 +73,8 @@ function switchableFrom(account: SwitchableRow | null): SwitchableAttendeeAccoun
     || account.disabledAt
     || account.status !== "ACTIVE"
     || !account.emailVerifiedAt
+    // A staff identity never switches into the account of someone under 18.
+    || isMinorYouth(account.youthAccount)
   ) {
     return null;
   }
@@ -146,6 +155,7 @@ export const getCurrentAttendee = cache(async (): Promise<AttendeeSession> => {
           status: true,
           emailVerifiedAt: true,
           disabledAt: true,
+          youthAccount: { select: youthGateSelect },
         },
       },
     },
@@ -172,6 +182,10 @@ export const getCurrentAttendee = cache(async (): Promise<AttendeeSession> => {
 
   if (isAttendeeSessionIdle(session.lastSeenAt, now)) return attendeeAccountForStaff();
 
+  // A youth account waiting for, or switched off by, a parent or director resolves to nobody, so every page and
+  // route that asks who is signed in refuses it. Only the waiting page reads it, through `getYouthHold`.
+  if (await isYouthAccountHeld(session.account.youthAccount, now)) return { account: null, via: null, sessionId: null, youthHeld: true };
+
   if (shouldTouchAttendeeSession(session.lastSeenAt, now)) {
     await touchAttendeeSession(tokenHash, session.lastSeenAt, now);
   }
@@ -181,6 +195,7 @@ export const getCurrentAttendee = cache(async (): Promise<AttendeeSession> => {
       id: session.account.id,
       verifiedEmail: session.account.email,
       displayName: session.account.displayName,
+      ...(isMinorYouth(session.account.youthAccount, now) ? { minorYouth: true as const } : {}),
     },
     via: "attendee",
     sessionId: session.id,

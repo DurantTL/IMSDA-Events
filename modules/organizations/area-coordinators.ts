@@ -11,6 +11,7 @@ import { accountNeedsSecondStep } from "@/modules/attendee-accounts/sign-in-gate
 import { currentStaffActingContext } from "@/modules/organizations/staff-act-as";
 import type { ClubKindValue } from "@/modules/organizations/club-kind";
 import { ALL_CLUB_KINDS, areaClubWhere, grantMinistries, parseMinistriesInput } from "@/modules/organizations/area-coordinator-ministries-domain";
+import { isMinorYouth } from "@/modules/youth-accounts/gate";
 
 /**
  * Area Coordinators (#387): see the clubs of their ministry (#843: Pathfinder, Adventurer or both, named on the
@@ -37,9 +38,9 @@ export function areaGrantActive(grant: { revokedAt: Date | null; expiresAt: Date
 export async function isAreaCoordinator(attendeeAccountId: string, now = new Date()) {
   const grant = await getPrisma().areaCoordinatorGrant.findUnique({
     where: { attendeeAccountId },
-    select: { revokedAt: true, expiresAt: true },
+    select: { revokedAt: true, expiresAt: true, attendeeAccount: { select: { youthAccount: { select: { sealedBirthDate: true } } } } },
   });
-  return areaGrantActive(grant, now);
+  return areaGrantActive(grant, now) && !isMinorYouth(grant?.attendeeAccount?.youthAccount, now);
 }
 
 /**

@@ -46,12 +46,15 @@ import { systemRoleText } from "@/modules/access/role-descriptions";
  * act-as record instead.
  */
 export default async function AccountPortalLayout({ children }: { children: React.ReactNode }) {
-  const [{ account, via, sessionId }, staffSession, acting] = await Promise.all([
+  const [{ account, via, sessionId, youthHeld }, staffSession, acting] = await Promise.all([
     getCurrentAttendee(),
     getCurrentSession(),
     currentStaffActingContext(),
   ]);
-  if (!account && !acting) redirect(await attendeeSignInRedirectPath());
+  if (!account && !acting) {
+    if (youthHeld) redirect("/account/youth-waiting");
+    redirect(await attendeeSignInRedirectPath());
+  }
   // A club role without two-step sign-in enters its emailed code first; one with it confirms it (staff viewing an
   // account use their own). Their own pages open after that; club pages ask for a real second step themselves (#1410).
   const signInStep = account && via === "attendee" ? await accountNeedsSignInStep(account.id, sessionId) : "OK";

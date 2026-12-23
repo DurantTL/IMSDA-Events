@@ -5,6 +5,7 @@ import { shareWithinRender } from "@/lib/share-within-render";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import type { ClubKindValue } from "@/modules/organizations/club-kind";
 import type { ClubRole } from "@/modules/organizations/director-grants-domain";
+import { isMinorYouth } from "@/modules/youth-accounts/gate";
 
 /**
  * The one question every club screen asks (#354): which clubs does this
@@ -41,6 +42,7 @@ async function readDirectedClubs(attendeeAccountId: string, now: Date): Promise<
     orderBy: [{ organization: { name: "asc" } }, { role: "asc" }],
     select: {
       role: true,
+      attendeeAccount: { select: { youthAccount: { select: { sealedBirthDate: true } } } },
       organization: {
         select: {
           id: true,
@@ -57,6 +59,8 @@ async function readDirectedClubs(attendeeAccountId: string, now: Date): Promise<
   // first row per club is the broadest role.
   const clubs = new Map<string, DirectedClub>();
   for (const grant of grants) {
+    // A youth account under 18 holds no club role, whatever has been granted to it.
+    if (isMinorYouth(grant.attendeeAccount?.youthAccount, now)) continue;
     if (clubs.has(grant.organization.id)) continue;
     clubs.set(grant.organization.id, {
       organizationId: grant.organization.id,

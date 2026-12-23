@@ -1,0 +1,113 @@
+import "server-only";
+
+import { formatPersonName } from "@/lib/person-name";
+import { getPrisma } from "@/lib/prisma";
+import { hashOpaqueToken } from "@/modules/access/tokens";
+import { writeAuditLog } from "@/modules/audit/audit-service";
+import { openBirthDateOrNull } from "@/modules/club-rosters/birth-dates";
+import { assertParentEmailDiffers } from "@/modules/youth-accounts/signup";
+import { isYouthMinor, youthState } from "@/modules/youth-accounts/domain";
+import { queueYouthParentEmail } from "@/modules/youth-accounts/email";
+import { YouthAccountError, invalidParentLink, youthNotAvailable } from "@/modules/youth-accounts/errors";
+import { youthAccountsEnabled } from "@/modules/youth-accounts/gate";
+
+const parentSelect = {
+  id: true,
+  organizationId: true,
+  sealedBirthDate: true,
+  approvedAt: true,
+  declinedAt: true,
+  switchedOffAt: true,
+  linkExpiresAt: true,
+  person: { select: { firstName: true, lastName: true } },
+  organization: { select: { name: true } },
+  account: { select: { displayName: true } },
+} as const;
+
+/**
+ * What a parent's link may do now. Before a decision it expires; after approval it switches the account off until the
+ * youth turns 18. Every other case is the same refusal.
+ */
+async function usableLink(token: string, now: Date) {
+  if (!(await youthAccountsEnabled())) throw invalidParentLink();
+  const row = await getPrisma().youthAccount.findUnique({ where: { tokenHash: hashOpaqueToken(token) }, select: parentSelect });
+  if (!row || !isYouthMinor(openBirthDateOrNull(row.sealedBirthDate), now)) throw invalidParentLink();
+  const state = youthState(row);
+  if (state === "OFF" || (state === "WAITING" && (!row.linkExpiresAt || row.linkExpiresAt <= now))) throw invalidParentLink();
+  return { row, state };
+}
+
+export async function resolveParentLink(token: string, now = new Date()) {
+  const { row, state } = await usableLink(token, now);
+  return {
+    youthName: row.person ? formatPersonName(row.person) : row.account.displayName,
+    clubName: row.organization.name,
+    state,
+  };
+}
+
+export type ParentDecision = "approve" | "decline" | "switch-off";
+
+export async function decideAsParent(token: string, decision: ParentDecision, now = new Date()) {
+  const { row, state } = await usableLink(token, now);
+  if ((decision === "switch-off") !== (state === "ACTIVE")) throw invalidParentLink();
+  const change = {
+    approve: { data: { approvedAt: now }, action: "YOUTH_ACCOUNT_APPROVED", summary: "A parent approved a youth account." },
+    decline: { data: { declinedAt: now }, action: "YOUTH_ACCOUNT_DECLINED", summary: "A parent declined a youth account." },
+    "switch-off": { data: { switchedOffAt: now }, action: "YOUTH_ACCOUNT_SWITCHED_OFF", summary: "A parent switched a youth account off." },
+  }[decision];
+  await getPrisma().$transaction(async (tx) => {
+    const result = await tx.youthAccount.updateMany({
+      // The state read above must still hold, so a link acts once.
+      where: {
+        id: row.id,
+        tokenHash: hashOpaqueToken(token),
+        declinedAt: null,
+        switchedOffAt: null,
+        approvedAt: state === "ACTIVE" ? { not: null } : null,
+      },
+      data: change.data,
+    });
+    if (result.count !== 1) throw invalidParentLink();
+    await writeAuditLog({
+      action: change.action,
+      entityType: "YouthAccount",
+      entityId: row.id,
+      summary: change.summary,
+      metadata: { organizationId: row.organizationId, by: "PARENT" },
+    }, tx);
+  });
+  return { decision };
+}
+
+/** From the waiting page: sends the parent a new link, to a corrected address if one is given. */
+export async function resendParentEmail(youthAccountId: string, newParentEmail: string | undefined, now = new Date()) {
+  if (!(await youthAccountsEnabled())) throw youthNotAvailable();
+  const prisma = getPrisma();
+  const row = await prisma.youthAccount.findUnique({
+    where: { id: youthAccountId },
+    select: { ...parentSelect, parentEmail: true, account: { select: { id: true, email: true, displayName: true } } },
+  });
+  if (!row || youthState(row) !== "WAITING" || !isYouthMinor(openBirthDateOrNull(row.sealedBirthDate), now)) {
+    throw new YouthAccountError("NOT_POSSIBLE", "There is nothing waiting for a parent.");
+  }
+  const parentEmail = newParentEmail?.trim().toLowerCase() || row.parentEmail;
+  assertParentEmailDiffers(row.account.email, parentEmail);
+  return prisma.$transaction(async (tx) => {
+    const changed = parentEmail !== row.parentEmail;
+    if (changed) await tx.youthAccount.update({ where: { id: row.id }, data: { parentEmail } });
+    await writeAuditLog({
+      action: changed ? "YOUTH_ACCOUNT_PARENT_EMAIL_CHANGED" : "YOUTH_ACCOUNT_PARENT_EMAIL_RESENT",
+      entityType: "YouthAccount",
+      entityId: row.id,
+      summary: changed ? "Changed the parent address and asked again." : "Asked the parent again.",
+      metadata: { organizationId: row.organizationId, actorAttendeeAccountId: row.account.id },
+    }, tx);
+    return queueYouthParentEmail(tx, {
+      youthAccountId: row.id,
+      parentEmail,
+      youthName: row.person ? formatPersonName(row.person) : row.account.displayName,
+      clubName: row.organization.name,
+    });
+  });
+}

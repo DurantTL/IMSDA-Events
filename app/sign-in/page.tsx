@@ -53,7 +53,9 @@ export default async function SignInPage({
   const staffIntent = staff === "1" || isStaffLandingTarget(next);
   const staffTarget = isStaffSideTarget(next) && !attendeeReturnDestination(next, "");
   const wantsStaff = staffTarget || staffIntent;
-  if (!wantsStaff && (await getCurrentAttendee()).account) redirect(attendeeReturnDestination(next, "/account"));
+  const attendee = wantsStaff ? null : await getCurrentAttendee();
+  if (attendee?.account) redirect(attendeeReturnDestination(next, "/account"));
+  if (attendee?.youthHeld) redirect("/account/youth-waiting");
   // The notice reads only this browser's own attendee session and its link, never a typed email, so it reveals
   // nothing about any address; an anonymous visitor never sees it.
   const staffTimedOut = wantsStaff ? await isStaffSessionTimedOutForLinkedAttendee() : false;

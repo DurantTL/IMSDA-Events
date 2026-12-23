@@ -1,0 +1,56 @@
+import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { connection } from "next/server";
+import { PublicSiteBar } from "@/components/public-site-bar";
+import { YouthApprovalActions } from "@/components/youth-approval-actions";
+import { checkYouthApprovalRateLimit } from "@/modules/rate-limit/service";
+import { YouthAccountError } from "@/modules/youth-accounts/errors";
+import { resolveParentLink } from "@/modules/youth-accounts/parent";
+
+export const dynamic = "force-dynamic";
+
+// The token is in the path, so nothing about this page may be cached, indexed or leaked through a referrer.
+export const metadata: Metadata = {
+  title: "Your child's account",
+  robots: { index: false, follow: false, nocache: true },
+  referrer: "no-referrer",
+};
+
+/** Opening the page only reads; approving, declining and switching off each need a button press. */
+export default async function YouthApprovalPage({ params }: { params: Promise<{ token: string }> }) {
+  await connection();
+  const { token } = await params;
+  const requestLike = new Request("http://youth-approval.invalid/", { headers: await headers() });
+  const rateLimit = await checkYouthApprovalRateLimit(requestLike, token, "read");
+  const view = rateLimit.allowed
+    ? await resolveParentLink(token).catch((error: unknown) => {
+      if (error instanceof YouthAccountError) return null;
+      throw error;
+    })
+    : null;
+
+  return (
+    <>
+      <PublicSiteBar hideAccount />
+      <main className="auth-page">
+        <section className="auth-card">
+          <div className="auth-heading">
+            <p className="eyebrow">{view ? <span translate="no">{view.clubName}</span> : "Private link"}</p>
+            <h1>{view ? "Your child's account" : rateLimit.allowed ? "This link can't be used" : "Too many attempts"}</h1>
+            {view ? (
+              <p>
+                <strong translate="no">{view.youthName}</strong> of <span translate="no">{view.clubName}</span>{" "}
+                {view.state === "ACTIVE"
+                  ? "has an account you approved. You can switch it off."
+                  : "wants their own account, to sign up for events themselves. It can't be used unless you approve it."}
+              </p>
+            ) : (
+              <p>{rateLimit.allowed ? "It may have expired or already been used." : "Try this link again in a few minutes."}</p>
+            )}
+          </div>
+          {view && <YouthApprovalActions active={view.state === "ACTIVE"} token={token} />}
+        </section>
+      </main>
+    </>
+  );
+}

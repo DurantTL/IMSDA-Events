@@ -13,6 +13,9 @@ async function postHandler(request: Request, context: { params: Promise<{ invite
     if (!account || via !== "attendee") {
       return Response.json({ error: "SIGN_IN_REQUIRED", message: "Sign in with your own account to accept the invite." }, { status: 401 });
     }
+    if (account.minorYouth) {
+      return Response.json({ error: "NOT_AVAILABLE", message: "This isn't available on a youth account." }, { status: 403 });
+    }
     const { inviteId } = await context.params;
     const result = await acceptClubInvite(inviteId, { id: account.id, verifiedEmail: account.verifiedEmail });
     return Response.json({ ok: true, clubUrl: `/account/clubs/${encodeURIComponent(result.organizationId)}` });

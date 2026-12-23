@@ -71,6 +71,7 @@ describe("sealed column registry (#1516)", () => {
       "OnlineSession.sealedHostUrl",
       "OnlineSession.sealedJoinUrl",
       "OnlineSession.sealedRecordingUrl",
+      "YouthAccount.sealedBirthDate",
     ]);
     expect(SEALED_COLUMNS.filter((column) => column.keyring === "sign-in")).toHaveLength(SEALED_COLUMNS.length - data.length);
   });

@@ -37,11 +37,14 @@ export function AttendeeSignUpForm({
   initialEmail = "",
   invited = false,
   securityCheck = null,
+  youth = false,
 }: {
   initialEmail?: string;
   /** Arrived from a club or Area Coordinator invite: the email help speaks to that. */
   invited?: boolean;
   securityCheck?: SecurityCheckConfig;
+  /** A TLT under 18 with a club code: also asks for the code and a parent's email. */
+  youth?: boolean;
 }) {
   const check = useRef<SecurityCheckHandle>(null);
   const router = useRouter();
@@ -52,6 +55,7 @@ export function AttendeeSignUpForm({
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState(initialEmail);
+  const [parentAddress, setParentAddress] = useState("");
   const [attempted, setAttempted] = useState(false);
   const [siteUpdating, setSiteUpdating] = useState<string | false>(false);
   /** Only ever set by a development server with no account email configured. */
@@ -84,7 +88,7 @@ export function AttendeeSignUpForm({
     const email = String(body.email ?? "");
     try {
       const response = await submitJson(
-        kind === "details" ? "/api/attendee/sign-up" : "/api/attendee/verify-email",
+        kind === "details" ? (youth ? "/api/attendee/youth/sign-up" : "/api/attendee/sign-up") : "/api/attendee/verify-email",
         body,
         kind === "details" ? { init: { headers: check.current?.headers() } } : undefined,
       );
@@ -130,7 +134,13 @@ export function AttendeeSignUpForm({
       return;
     }
     if (emailBlockingMessage("Email address", email)) return;
-    void send("details", { email, displayName: form.get("displayName"), password: form.get("password") });
+    if (youth && emailBlockingMessage("Parent or guardian email", parentAddress)) return;
+    const extra = youth ? { code: String(form.get("code") ?? "").trim(), parentEmail: String(form.get("parentEmail") ?? "").trim() } : {};
+    if (youth && (!extra.code || !extra.parentEmail)) {
+      setError("Enter your club code and your parent's email address.");
+      return;
+    }
+    void send("details", { email, displayName: form.get("displayName"), password: form.get("password"), ...extra });
   }
 
   function submitCode(event: React.FormEvent<HTMLFormElement>) {
@@ -179,6 +189,12 @@ export function AttendeeSignUpForm({
 
   return (
     <form className="auth-form" noValidate onSubmit={submitDetails}>
+      {youth && (
+        <label>
+          Club code
+          <input name="code" type="text" autoCapitalize="characters" autoComplete="off" spellCheck={false} required maxLength={40} />
+        </label>
+      )}
       <label>
         Your name
         <input
@@ -204,7 +220,9 @@ export function AttendeeSignUpForm({
         />
       </label>
       <p className="field-help">
-        {invited
+        {youth
+          ? "Use your own email address. You will sign in with it."
+          : invited
           ? "Use the address your invite was sent to. That is what connects the invite to your account."
           : "Use the address your registrations were made with. That is what connects them to your account — nothing else does."}
       </p>
@@ -230,6 +248,15 @@ export function AttendeeSignUpForm({
         </span>
       </label>
       <PasswordRequirementsChecklist password={password} owner={{ email, displayName }} />
+      {youth && (
+        <>
+          <label>
+            Parent or guardian email
+            <EmailInput autoComplete="off" label="Parent or guardian email" maxLength={254} name="parentEmail" onValueChange={setParentAddress} required showNow={attempted} value={parentAddress} />
+          </label>
+          <p className="field-help">We email them a link. Your account works only after they approve it.</p>
+        </>
+      )}
       {retryNotice}
       <SecurityCheck config={securityCheck} action="attendee-sign-up" handleRef={check} emailCode={{ getEmail: () => email }} />
       {error && <p className="form-error" role="alert">{error}</p>}

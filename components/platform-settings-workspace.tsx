@@ -27,6 +27,7 @@ import { WalletSettingsPanel } from "@/components/wallet-settings-panel";
 import type { WalletSettingsView } from "@/modules/wallet/settings";
 import type { AiImageSettingsView } from "@/modules/image-generation/key-settings";
 import type { DiscordAlertSettingsView } from "@/modules/operations/discord-alert-settings";
+import { YouthAccountsSwitch, type YouthAccountsSwitchState } from "@/components/youth-accounts-switch";
 import { LeaderDirectorySwitch, type LeaderDirectorySwitchState } from "@/components/leader-directory-switch";
 import { ClubMemberPhotosSwitch, type ClubMemberPhotosSwitchState } from "@/components/club-member-photos-switch";
 import { consentTextIsPlaceholder } from "@/modules/profile-photos/member-photo-domain";
@@ -131,6 +132,7 @@ const errorId = (key: PlatformSettingsField) => `platform-setting-${key}-error`;
 export function PlatformSettingsWorkspace({
   initialSettings,
   initialLeaderDirectory,
+  initialYouthAccounts,
   initialClubMemberPhotos,
   initialDiscordAlerts,
   initialAiImages,
@@ -141,6 +143,7 @@ export function PlatformSettingsWorkspace({
 }: {
   initialSettings: PlatformSettingsRecord;
   initialLeaderDirectory: LeaderDirectorySwitchState;
+  initialYouthAccounts: YouthAccountsSwitchState;
   initialClubMemberPhotos: ClubMemberPhotosSwitchState;
   initialDiscordAlerts: DiscordAlertSettingsView;
   initialAiImages?: AiImageSettingsView;
@@ -405,7 +408,7 @@ export function PlatformSettingsWorkspace({
         }))}
       />
 
-      <div><LeaderDirectorySwitch initial={initialLeaderDirectory} /></div>
+      <div><LeaderDirectorySwitch initial={initialLeaderDirectory} /><YouthAccountsSwitch initial={initialYouthAccounts} /></div>
 
       <div><ClubMemberPhotosSwitch initial={initialClubMemberPhotos} consentIsPlaceholder={consentTextIsPlaceholder()} /></div>
 
