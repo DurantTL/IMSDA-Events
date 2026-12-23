@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { EditorDialog } from "@/components/editor-dialog";
 import { EmptyState } from "@/components/empty-state";
+import { ExportLink } from "@/components/export-link";
 import { FormErrorSummary } from "@/components/form-error-summary";
 import { FormMessage, savedMessage } from "@/components/form-message";
 import { ListPager } from "@/components/list-pager";
@@ -204,7 +205,7 @@ export function EventSessionsWorkspace({ eventId, eventName, initial }: { eventI
           {times.length > 0 && (
             <div className={styles.toolbar}>
               <button className="secondary-button" onClick={() => window.print()} type="button">Print schedule</button>
-              <a className="secondary-button" download href={`${base}/export`}>Download CSV</a>
+              <ExportLink className="secondary-button" href={`${base}/export`}>Download CSV</ExportLink>
             </div>
           )}
           {messageFor("times")}
