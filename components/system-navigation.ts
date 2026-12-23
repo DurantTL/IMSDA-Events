@@ -236,6 +236,7 @@ const systemTitleRules: readonly SystemTitleRule[] = [
   [/^\/admin\/organizations\/directory(\/|$)/, "Organization directory"],
   [/^\/admin\/organizations\/import(\/|$)/, "Import organizations"],
   [/^\/admin\/organizations\/map-locations(\/|$)/, "Find map locations"],
+  [/^\/admin\/organizations\/eadventist(\/|$)/, "Sync with eAdventist"],
   [/^\/admin\/organizations\/[^/]+\/billing(\/|$)/, "Billing contact"],
   [/^\/admin\/organizations\/[^/]+\/pastor(\/|$)/, "Pastor contact"],
   [/^\/admin\/organizations\/[^/]+\/church-clubs(\/|$)/, "Church club summary"],
