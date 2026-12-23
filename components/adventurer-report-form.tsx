@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FieldInput } from "@/components/club-form-fill-in";
+import { savedMessage } from "@/components/form-message";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary, type ErrorSummaryItem } from "@/components/form-error-summary";
 import { ClubFormSectionTitle } from "@/components/club-form-section-title";
 import { SubmitButton } from "@/components/submit-button";
@@ -84,7 +85,7 @@ export function AdventurerReportForm({ definition, endpoint, monthLabel, initial
       }
       setSaved(result.report);
       setDirty(false);
-      setNotice(!submitting ? "Draft saved. It is not submitted yet." : submitted ? "Your changes were saved." : "Your report was submitted.");
+      setNotice(!submitting ? savedMessage("This draft is not submitted yet.") : submitted ? savedMessage("Your changes are in the report.") : "Your report was submitted.");
       router.refresh();
     } catch {
       setError("The report could not be saved. Check your connection and try again.");
