@@ -65,7 +65,7 @@ const BEFORE: Record<string, string> = {
   "form:blank_form": "dcc576c5b0f6df01cbfc6c355ddfdd1637fa3ee64868a530206087f4f8b13820",
   "form:blank_club_form": "ed6b6e5a65c0c01f0d021c83b8bf62e8379d9907a0be6ca0decc630550a4fd00",
   "form:adventurer_club_application": "85106bd77e1e426eab8f33808efd43498ed61c87a5acc4fd6be7cf6ae4dca271",
-  "form:adventurer_monthly_report": "7e1ef254cbf550394fb923a1dcce6a3ef578f681eb070a664eb91135b71b46b4",
+  "form:adventurer_monthly_report": "c31df8306b0e30f497f8f79f4cd5f6a195b3cdb722ee11fa6c873bdd13d23264",
   "form:adventurer_photo_video_release": "f269f2618219f2d5cb9582d978405b13febbf49a4eb2eaf3cbcbb8366b5294d9",
   "form:adventurer_annual_registration": "7aab041a8d90a4190f10e504c969e8da86847813824e9c54bf4f6bb34209640f",
   "pbe": "032f76e3954f33bf8f24b2107601b14a974dd370b13c38535c37aa64280afe0b",

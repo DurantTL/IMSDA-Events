@@ -74,6 +74,7 @@ describe("the four Adventurer templates (#1222)", () => {
     expect(fields.find((field) => field.key === "events_held_or_attended")?.options).toEqual([
       "Induction", "Investiture", "Fun Day", "Blessing Service", "Adventurer Sabbath", "Awards Day", "Adventurer Family Campout at Sunnydale", "Leadership Summit at Camp Heritage",
     ]);
+    expect(fields.find((field) => field.key === "events_held_or_attended")?.helpText).toBe("10 points each.");
     expect(fields.find((field) => field.key === "reporting_month")?.options).toHaveLength(12);
     expect(fields.find((field) => field.key === "hours_in_meetings")?.ageBounds).toEqual({ minimumAge: 0, maximumAge: 4 });
     for (const key of ["awards_list", "family_network_topics"]) expect(fields.find((field) => field.key === key)?.required).toBe(true);

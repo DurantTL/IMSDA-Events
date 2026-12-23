@@ -105,6 +105,7 @@ const adventurerMonthlyReport: FormTemplate = {
       { id: "adv_rep_events", title: "Events and projects", description: "", fields: [
         field("rep_events", "events_held_or_attended", "Please mark if your club held or participated in any of the following this month", "MULTISELECT", false, {
           options: ["Induction", "Investiture", "Fun Day", "Blessing Service", "Adventurer Sabbath", "Awards Day", "Adventurer Family Campout at Sunnydale", "Leadership Summit at Camp Heritage"],
+          helpText: "10 points each.",
         }),
         field("rep_outreach", "outreach_projects", "Did your club do any evangelistic, outreach, or service projects this month?", "LONG_TEXT", false, { helpText: "Describe them. 3 bonus points." }),
         field("rep_total", "total_points", "Total points earned this month", "NUMBER", true, { helpText: "Please add your total points for this month.", ageBounds: { minimumAge: 0, maximumAge: 1000 } }),
