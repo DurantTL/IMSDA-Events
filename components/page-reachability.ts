@@ -75,7 +75,7 @@ export function linkedRoutesBySource(): Record<string, Set<string>> {
     ...clubReporterNavItems({ base: clubBase, capabilities: leader }),
     ...areaClubPortalNavItems({ organizationId: "[organizationId]" }),
     ...coordinatorNavItems({ showWaitlists: true, showTlt: true, showMasterGuide: true, showSharedForms: true, showMessages: true }),
-    ...accountPortalNavItems({ hasAccount: true, directedClubCount: 2, areaCoordinator: true, leaderDirectory: true, boothLeads: true, sharedContacts: true, networking: true, actingRole: null }),
+    ...accountPortalNavItems({ hasAccount: true, directedClubCount: 2, areaCoordinator: true, leaderDirectory: true, clubGroups: true, boothLeads: true, sharedContacts: true, networking: true, actingRole: null }),
   ];
   for (const item of items) portal.add(pathOf(item.href));
   return { "hub card or action": hubs, "rail or tab row": tabs, "menu registry or route mapping": menus, "club portal or coordinator menu": portal };
@@ -107,6 +107,7 @@ export function unreachablePages(
 
 /** The club portal and Area Coordinator pages with no menu entry. The staff dynamic pages are `unmappedDynamicPages` in the route mapping. */
 export const reviewedPages: Readonly<Record<string, ReviewedPage>> = {
+  "/account/groups/[groupId]": { kind: "linked", parent: "/account/groups", linkedIn: "components/club-chat-group-list.tsx", link: "`/account/groups/${encodeURIComponent(group.id)}`", why: "Members open one of their own groups; the page checks eligibility and membership." },
   "/account/area-clubs": { kind: "redirect", why: "Sends to Overview, the coordinator's first tab." },
   "/account/security": { kind: "redirect", why: "Old address; sends to Profile, where two-step sign-in is." },
   [`${club}/awards`]: { kind: "redirect", why: "Old address; sends to Class tracking." },

@@ -100,3 +100,8 @@ export function formatIssueDate(date: string) {
 export function isMarkedNonDriver(text: string | null | undefined) {
   return parseIssues(text).items.some((item) => item.kind === "NON_DRIVER");
 }
+
+/** Whether a `BGC` (screening) or `Training` item has lapsed as of `today`: undated, or dated before it. */
+export function hasLapsedScreeningItem(text: string | null | undefined, today: string) {
+  return parseIssues(text).items.some((item) => item.kind !== "NON_DRIVER" && (item.date === null || item.date < today));
+}

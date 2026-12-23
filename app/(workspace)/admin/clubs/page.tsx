@@ -6,6 +6,7 @@ import { ArrowRight, CalendarDays, ClipboardCheck, ClipboardList, ClipboardPen, 
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { hasClubsAdministration } from "@/modules/access/admin-roles";
+import { isClubChatEnabled } from "@/modules/club-chat/switch";
 import { getRequiredFormsStatus } from "@/modules/club-forms/required";
 import { countWaitingNewClubApplications, listNewClubApplications } from "@/modules/club-applications/repository";
 import { resolveAreaClubYear } from "@/modules/club-reports/area-export";
@@ -55,6 +56,7 @@ export default async function ClubsAdminPage({ searchParams }: { searchParams: P
   const viewer = user.globalRole === "SYSTEM_ADMIN" ? "SYSTEM_ADMIN" : "CLUBS_ADMIN";
 
   const hubViewer: HubViewer = { isSystemAdmin: viewer === "SYSTEM_ADMIN", clubsAdmin: true, siteContentEditor: false, healthImport: healthRecordsEnabled() };
+  const clubGroupsOn = await isClubChatEnabled();
   const [clubs, events, applications, waitingCount, requiredForms, waitingInvites] = await Promise.all([
     getAreaClubsSummary(clubYear, now, { backgroundChecks: false, kinds: ALL_CLUB_KINDS }),
     listAreaClubEvents(clubYear, { kinds: ALL_CLUB_KINDS }),
@@ -283,6 +285,7 @@ export default async function ClubsAdminPage({ searchParams }: { searchParams: P
           <li><Link href={href.reports}>Review monthly records</Link></li>
           <li><Link href={href.forms}>Manage forms</Link></li>
           <li><Link href={href.registeredClubs}>View a club roster</Link></li>
+          {clubGroupsOn && <li><Link href="/admin/clubs/groups">Club groups</Link></li>}
         </ul>
       </section>
     </section>

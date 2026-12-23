@@ -844,6 +844,18 @@ export async function checkAttendeeCommunityPostRateLimit(
   }], configuration);
 }
 
+/** Club group chat, per account: separate budgets for messages, reactions, reports and other changes. */
+export async function checkClubChatRateLimit(request: Request, accountId: string, kind: "message" | "reaction" | "report" | "change") {
+  const configuration = getRateLimitConfiguration();
+  const account = hashRateLimitIdentifier("club-chat-account", accountId, configuration);
+  return evaluate([{
+    policy: `attendee.club-chat.${kind}.account`,
+    limit: { message: 60, reaction: 120, report: 10, change: 300 }[kind],
+    windowSeconds: fifteenMinutes,
+    identifierHashes: [account],
+  }], configuration);
+}
+
 /** Event photo uploads and takedown requests (#314), per account and event. */
 export async function checkAttendeeEventPhotoRateLimit(
   request: Request,

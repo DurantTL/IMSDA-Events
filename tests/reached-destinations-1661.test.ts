@@ -69,6 +69,7 @@ describe("the registry", () => {
       "/help/glossary": `${notSearchable}: already in search`,
       "/search": `${notSearchable}: the header search's own full results page (#2109)`,
       "/admin/clubs/health-import": inClubsMenu,
+      "/admin/clubs/groups": `${notSearchable}: exists only while club groups are switched on`,
       "/admin/clubs/records-export": inClubsMenu,
       "/admin/clubs/roster-export": inClubsMenu,
       "/admin/clubs/import": inClubsMenu,

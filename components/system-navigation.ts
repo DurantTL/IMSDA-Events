@@ -263,6 +263,7 @@ const systemTitleRules: readonly SystemTitleRule[] = [
   [/^\/admin\/clubs\/adventurer-reports(\/|$)/, "Adventurer monthly report"],
   [/^\/admin\/clubs\/summary(\/|$)/, "Club summary"],
   [/^\/admin\/clubs\/transfers(\/|$)/, "Club member transfers"],
+  [/^\/admin\/clubs\/groups(\/|$)/, "Club groups"],
   [/^\/admin\/clubs\/awards(\/|$)/, "Club awards"],
   [/^\/admin\/clubs\/card-payments(\/|$)/, "Club card payments"],
   [/^\/admin\/clubs\/master-guide(\/|$)/, "Master Guide investiture"],

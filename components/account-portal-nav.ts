@@ -19,6 +19,8 @@ export type AccountPortalNavInput = {
   directedClubCount: number;
   /** An open club invite for this person, who has no club yet: "My club" shows and accepts it when opened. */
   openClubInvite?: boolean;
+  /** The account is in a club group and eligible to use it (docs/CLUB-GROUP-CHAT.md). */
+  clubGroups?: boolean;
   /** A real Area Coordinator grant. */
   areaCoordinator: boolean;
   /** A staff member's act-as role, if any. */
@@ -53,6 +55,7 @@ export function accountPortalNavItems(input: AccountPortalNavInput): AccountNavI
     ...(input.areaCoordinator || actingAsAreaCoordinator
       ? [{ href: "/account/area-clubs/overview", label: "Club coordination", alsoMatchPrefix: ["/account/area-clubs/", "/account/area/", "/account/area/health", "/account/waitlists"] }]
       : []),
+    ...(input.hasAccount && input.clubGroups && !input.actingRole ? [{ href: "/account/groups", label: "Groups", matchChildren: true }] : []),
     ...(input.hasAccount && input.leaderDirectory && !input.actingRole ? [{ href: "/account/leader-directory", label: "Leader directory" }] : []),
     ...(input.hasAccount && input.boothLeads && !input.actingRole ? [{ href: "/account/booth-leads", label: "Booth leads" }] : []),
     ...(input.hasAccount && input.sharedContacts && !input.actingRole ? [{ href: "/account/shared-contacts", label: "Shared contacts" }] : []),

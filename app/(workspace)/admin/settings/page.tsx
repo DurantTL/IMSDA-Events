@@ -8,6 +8,7 @@ import { getHomepageMinistriesForAdmin } from "@/modules/system-admin/homepage-m
 import { getEnvironmentStatusForViewer } from "@/modules/system-admin/environment-status";
 import { getLeaderDirectorySwitch } from "@/modules/leader-directory/repository";
 import { getYouthAccountsSwitch } from "@/modules/youth-accounts/switch";
+import { getClubChatSwitch } from "@/modules/club-chat/switch";
 import { getSpanishPagesSwitch } from "@/modules/i18n/switch";
 import { getClubMemberPhotosSwitch } from "@/modules/profile-photos/switch";
 import { getDiscordAlertSettingsView } from "@/modules/operations/discord-alert-settings";
@@ -37,6 +38,7 @@ export default async function PlatformSettingsPage({ searchParams }: { searchPar
         initialLeaderDirectory={await getLeaderDirectorySwitch()}
         initialYouthAccounts={await getYouthAccountsSwitch()}
         initialSpanishPages={await getSpanishPagesSwitch()}
+        initialClubChat={await getClubChatSwitch()}
         initialClubMemberPhotos={await getClubMemberPhotosSwitch()}
         initialDiscordAlerts={await getDiscordAlertSettingsView()}
         initialAiImages={await getAiImageSettingsView(await getMonthUsed())}

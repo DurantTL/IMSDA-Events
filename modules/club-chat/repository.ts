@@ -1,0 +1,311 @@
+import "server-only";
+
+import { getPrisma } from "@/lib/prisma";
+import { writeAuditLog } from "@/modules/audit/audit-service";
+import {
+  MESSAGE_PAGE,
+  PINNED_MAX,
+  chatReactionKeys,
+  type ChatReaction,
+  type MemberChatAction,
+} from "@/modules/club-chat/domain";
+import { clubChatEligibility } from "@/modules/club-chat/eligibility";
+import { chatNotFound, ClubChatError } from "@/modules/club-chat/errors";
+import { isClubChatEnabled } from "@/modules/club-chat/switch";
+
+/**
+ * The member side of club groups. Every read and write here starts from the signed-in account id and checks the switch,
+ * the account's eligibility and its membership itself, so no page or route can skip them.
+ */
+
+const activeMembership = { removedAt: null, leftAt: null } as const;
+
+async function requireChatAccount(accountId: string, now: Date) {
+  if (!(await isClubChatEnabled())) throw chatNotFound();
+  if (!(await clubChatEligibility(accountId, now)).eligible) throw chatNotFound();
+}
+
+async function requireMembership(accountId: string, groupId: string, now: Date) {
+  await requireChatAccount(accountId, now);
+  const membership = await getPrisma().clubChatMembership.findFirst({
+    where: { groupId, accountId, ...activeMembership },
+    select: { id: true, role: true, mutedAt: true, group: { select: { id: true, name: true, description: true, announcementsOnly: true, closedAt: true } } },
+  });
+  if (!membership) throw chatNotFound();
+  return membership;
+}
+
+export type ChatGroupSummary = {
+  id: string;
+  name: string;
+  closed: boolean;
+  muted: boolean;
+  unread: number;
+  preview: string;
+  lastAt: string | null;
+};
+
+export async function listChatGroups(accountId: string, now = new Date()): Promise<ChatGroupSummary[]> {
+  await requireChatAccount(accountId, now);
+  const prisma = getPrisma();
+  const memberships = await prisma.clubChatMembership.findMany({
+    where: { accountId, ...activeMembership },
+    select: {
+      mutedAt: true,
+      lastReadAt: true,
+      addedAt: true,
+      group: {
+        select: {
+          id: true,
+          name: true,
+          closedAt: true,
+          messages: {
+            where: { deletedAt: null, hiddenAt: null },
+            orderBy: { createdAt: "desc" },
+            take: 1,
+            select: { body: true, createdAt: true, author: { select: { displayName: true } } },
+          },
+        },
+      },
+    },
+  });
+  const rows = await Promise.all(memberships.map(async (membership) => {
+    const last = membership.group.messages[0];
+    const unread = await prisma.clubChatMessage.count({
+      where: {
+        groupId: membership.group.id,
+        authorAccountId: { not: accountId },
+        deletedAt: null,
+        hiddenAt: null,
+        createdAt: { gt: membership.lastReadAt ?? membership.addedAt },
+      },
+    });
+    return {
+      id: membership.group.id,
+      name: membership.group.name,
+      closed: Boolean(membership.group.closedAt),
+      muted: Boolean(membership.mutedAt),
+      unread,
+      preview: last ? `${last.author.displayName}: ${last.body.slice(0, 80)}` : "No messages yet",
+      lastAt: last?.createdAt.toISOString() ?? null,
+    };
+  }));
+  return rows.sort((a, b) => (b.lastAt ?? "").localeCompare(a.lastAt ?? "") || a.name.localeCompare(b.name));
+}
+
+function messageSelect(accountId: string) {
+  return {
+    id: true,
+    body: true,
+    createdAt: true,
+    deletedAt: true,
+    hiddenAt: true,
+    pinnedAt: true,
+    authorAccountId: true,
+    author: { select: { displayName: true } },
+    replyTo: { select: { id: true, body: true, deletedAt: true, hiddenAt: true, author: { select: { displayName: true } } } },
+    reactions: { select: { reaction: true, accountId: true } },
+    reports: { where: { reporterAccountId: accountId }, select: { id: true } },
+  } as const;
+}
+
+type MessageRow = {
+  id: string;
+  body: string;
+  createdAt: Date;
+  deletedAt: Date | null;
+  hiddenAt: Date | null;
+  pinnedAt: Date | null;
+  authorAccountId: string;
+  author: { displayName: string };
+  replyTo: { id: string; body: string; deletedAt: Date | null; hiddenAt: Date | null; author: { displayName: string } } | null;
+  reactions: { reaction: string; accountId: string }[];
+  reports: { id: string }[];
+};
+
+export type ChatMessageView = {
+  id: string;
+  authorName: string;
+  isOwn: boolean;
+  createdAt: string;
+  state: "shown" | "deleted" | "hidden";
+  body: string;
+  pinned: boolean;
+  reported: boolean;
+  replyTo: { id: string; authorName: string; snippet: string } | null;
+  reactions: { key: ChatReaction; count: number; mine: boolean }[];
+};
+
+/** Deleted and hidden messages leave the server as a placeholder, never with their words. */
+function messageView(row: MessageRow, accountId: string): ChatMessageView {
+  const state = row.deletedAt ? "deleted" : row.hiddenAt ? "hidden" : "shown";
+  const quoted = row.replyTo;
+  return {
+    id: row.id,
+    authorName: row.author.displayName,
+    isOwn: row.authorAccountId === accountId,
+    createdAt: row.createdAt.toISOString(),
+    state,
+    body: state === "shown" ? row.body : "",
+    pinned: state === "shown" && Boolean(row.pinnedAt),
+    reported: row.reports.length > 0,
+    replyTo: state === "shown" && quoted
+      ? {
+        id: quoted.id,
+        authorName: quoted.author.displayName,
+        snippet: quoted.deletedAt ? "Message deleted" : quoted.hiddenAt ? "Message removed" : quoted.body.slice(0, 140),
+      }
+      : null,
+    reactions: state === "shown"
+      ? chatReactionKeys.flatMap((key) => {
+        const rows = row.reactions.filter((reaction) => reaction.reaction === key);
+        return rows.length === 0 ? [] : [{ key, count: rows.length, mine: rows.some((reaction) => reaction.accountId === accountId) }];
+      })
+      : [],
+  };
+}
+
+export type ChatConversation = {
+  group: { id: string; name: string; description: string; announcementsOnly: boolean; closed: boolean };
+  me: { admin: boolean; muted: boolean; canSend: boolean };
+  memberCount: number;
+  pinned: ChatMessageView[];
+  messages: ChatMessageView[];
+  olderThan: string | null;
+};
+
+export async function getChatConversation(accountId: string, groupId: string, options: { before?: string | null } = {}, now = new Date()): Promise<ChatConversation> {
+  const membership = await requireMembership(accountId, groupId, now);
+  const prisma = getPrisma();
+  const before = options.before ? await prisma.clubChatMessage.findFirst({ where: { id: options.before, groupId }, select: { id: true, createdAt: true } }) : null;
+  const [rows, pinned, memberCount] = await Promise.all([
+    prisma.clubChatMessage.findMany({
+      where: { groupId, ...(before ? { OR: [{ createdAt: { lt: before.createdAt } }, { createdAt: before.createdAt, id: { lt: before.id } }] } : {}) },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: MESSAGE_PAGE + 1,
+      select: messageSelect(accountId),
+    }),
+    prisma.clubChatMessage.findMany({
+      where: { groupId, pinnedAt: { not: null }, deletedAt: null, hiddenAt: null },
+      orderBy: { pinnedAt: "desc" },
+      take: PINNED_MAX,
+      select: messageSelect(accountId),
+    }),
+    prisma.clubChatMembership.count({ where: { groupId, ...activeMembership } }),
+  ]);
+  const page = rows.slice(0, MESSAGE_PAGE).reverse();
+  const closed = Boolean(membership.group.closedAt);
+  const admin = membership.role === "ADMIN";
+  return {
+    group: { id: membership.group.id, name: membership.group.name, description: membership.group.description, announcementsOnly: membership.group.announcementsOnly, closed },
+    me: { admin, muted: Boolean(membership.mutedAt), canSend: !closed && (admin || !membership.group.announcementsOnly) },
+    memberCount,
+    pinned: pinned.map((row) => messageView(row, accountId)),
+    messages: page.map((row) => messageView(row, accountId)),
+    olderThan: rows.length > MESSAGE_PAGE ? page[0]!.id : null,
+  };
+}
+
+export async function performMemberChatAction(accountId: string, groupId: string, input: MemberChatAction, now = new Date()) {
+  const membership = await requireMembership(accountId, groupId, now);
+  const prisma = getPrisma();
+  const admin = membership.role === "ADMIN";
+  const open = () => {
+    if (membership.group.closedAt) throw new ClubChatError("CLOSED", "This group is closed.");
+  };
+  const groupAdmin = () => {
+    if (!admin) throw new ClubChatError("FORBIDDEN", "Only a group admin can do that.");
+  };
+  /** A message of this group that members can still read. */
+  const readable = async (messageId: string) => {
+    const message = await prisma.clubChatMessage.findFirst({
+      where: { id: messageId, groupId, deletedAt: null, hiddenAt: null },
+      select: { id: true, authorAccountId: true, pinnedAt: true },
+    });
+    if (!message) throw new ClubChatError("NOT_FOUND", "That message is no longer available.");
+    return message;
+  };
+
+  switch (input.action) {
+    case "SEND": {
+      open();
+      if (membership.group.announcementsOnly && !admin) throw new ClubChatError("FORBIDDEN", "Only group admins can post here.");
+      if (input.replyToId) await readable(input.replyToId);
+      await prisma.clubChatMessage.create({ data: { groupId, authorAccountId: accountId, body: input.body, replyToId: input.replyToId ?? null } });
+      await prisma.clubChatMembership.update({ where: { id: membership.id }, data: { lastReadAt: new Date() } });
+      return;
+    }
+    case "REACT": {
+      open();
+      await readable(input.messageId);
+      const key = { messageId: input.messageId, accountId, reaction: input.reaction };
+      if (input.on) await prisma.clubChatReaction.upsert({ where: { messageId_accountId_reaction: key }, update: {}, create: key });
+      else await prisma.clubChatReaction.deleteMany({ where: key });
+      return;
+    }
+    case "DELETE": {
+      // Erases the words; no copy is kept. Allowed in a closed group and after staff hid it.
+      await prisma.$transaction(async (tx) => {
+        const erased = await tx.clubChatMessage.updateMany({
+          where: { id: input.messageId, groupId, authorAccountId: accountId, deletedAt: null },
+          data: { body: "", deletedAt: now, pinnedAt: null },
+        });
+        if (erased.count === 0) throw new ClubChatError("NOT_FOUND", "That message is no longer available.");
+        await tx.clubChatReaction.deleteMany({ where: { messageId: input.messageId } });
+      });
+      return;
+    }
+    case "PIN": {
+      groupAdmin();
+      open();
+      await readable(input.messageId);
+      if (input.pinned && await prisma.clubChatMessage.count({ where: { groupId, pinnedAt: { not: null }, id: { not: input.messageId } } }) >= PINNED_MAX) {
+        throw new ClubChatError("CONFLICT", `Only ${PINNED_MAX} messages can be pinned. Unpin one first.`);
+      }
+      await prisma.clubChatMessage.update({ where: { id: input.messageId }, data: { pinnedAt: input.pinned ? now : null } });
+      return;
+    }
+    case "REPORT": {
+      const message = await readable(input.messageId);
+      if (message.authorAccountId === accountId) throw new ClubChatError("CONFLICT", "You can delete your own message instead.");
+      await prisma.clubChatReport.upsert({
+        where: { messageId_reporterAccountId: { messageId: message.id, reporterAccountId: accountId } },
+        update: {},
+        create: { messageId: message.id, reporterAccountId: accountId, reason: input.reason, detail: input.detail || null },
+      });
+      return;
+    }
+    case "ANNOUNCEMENTS_ONLY": {
+      groupAdmin();
+      open();
+      await prisma.$transaction(async (tx) => {
+        await tx.clubChatGroup.update({ where: { id: groupId }, data: { announcementsOnly: input.on } });
+        await writeAuditLog({
+          action: "CLUB_CHAT_ANNOUNCEMENTS_ONLY",
+          entityType: "ClubChatGroup",
+          entityId: groupId,
+          summary: `A group admin turned announcements only ${input.on ? "on" : "off"}.`,
+          metadata: { accountId, on: input.on },
+        }, tx);
+      });
+      return;
+    }
+    case "MUTE":
+      await prisma.clubChatMembership.update({ where: { id: membership.id }, data: { mutedAt: input.muted ? now : null } });
+      return;
+    case "READ":
+      await prisma.clubChatMembership.update({ where: { id: membership.id }, data: { lastReadAt: now } });
+      return;
+    case "LEAVE":
+      await prisma.$transaction(async (tx) => {
+        await tx.clubChatMembership.update({ where: { id: membership.id }, data: { leftAt: now, role: "MEMBER" } });
+        await writeAuditLog({
+          action: "CLUB_CHAT_MEMBER_LEFT",
+          entityType: "ClubChatGroup",
+          entityId: groupId,
+          summary: "A member left a club group.",
+          metadata: { accountId, membershipId: membership.id },
+        }, tx);
+      });
+  }
+}
