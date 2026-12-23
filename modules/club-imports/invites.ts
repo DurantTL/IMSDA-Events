@@ -23,7 +23,7 @@ import {
   clubRoleIsAssignableByClub,
   type ClubRole,
 } from "@/modules/organizations/director-grants-domain";
-import { isMinorYouthAccountId } from "@/modules/youth-accounts/gate";
+import { isYouthLimitedAccountId } from "@/modules/youth-accounts/roster-match";
 
 /** How long a SENT invite may still be accepted (#425). */
 export const CLUB_INVITE_LIFETIME_DAYS = 14;
@@ -737,7 +737,7 @@ export async function acceptClubInvite(inviteId: string, account: { id: string; 
       throw new ClubInviteError("INVITE_NOT_OPEN", "That invite is no longer open.");
     }
 
-    if (await isMinorYouthAccountId(tx, account.id, now)) {
+    if (await isYouthLimitedAccountId(tx, account.id, now)) {
       throw new ClubInviteError("INVITE_ROLE_NOT_ALLOWED", "Club roles are for adults.");
     }
 

@@ -18,7 +18,7 @@ import {
 import type { CreateClubTeamGrantInput, CreateDirectorGrantInput } from "@/modules/organizations/director-grants-schemas";
 import { OrganizationOperationError } from "@/modules/organizations/repository";
 import { VISITING_CLUB_PAST_WINDOW_MESSAGE, visitingClubPastWindow } from "@/modules/visiting-clubs/domain";
-import { isMinorYouthAccountId } from "@/modules/youth-accounts/gate";
+import { isYouthLimitedAccountId } from "@/modules/youth-accounts/roster-match";
 
 const grantInclude = {
   attendeeAccount: { select: { id: true, displayName: true, email: true } },
@@ -139,7 +139,7 @@ export async function createDirectorGrant(
       );
     }
 
-    if (await isMinorYouthAccountId(tx, account.id, now)) {
+    if (await isYouthLimitedAccountId(tx, account.id, now)) {
       throw new OrganizationOperationError("ATTENDEE_ACCOUNT_NOT_FOUND", "Club roles are for adults.");
     }
 
@@ -321,7 +321,7 @@ export async function grantClubTeamRole(
     if (visitingClubPastWindow(club, now)) {
       throw new OrganizationOperationError("VISITING_CLUB_PAST_WINDOW", VISITING_CLUB_PAST_WINDOW_MESSAGE);
     }
-    if (await isMinorYouthAccountId(tx, accountId, now)) {
+    if (await isYouthLimitedAccountId(tx, accountId, now)) {
       throw new OrganizationOperationError("ATTENDEE_ACCOUNT_NOT_FOUND", NO_TEAM_ACCOUNT_MESSAGE);
     }
     const existing = await tx.clubDirectorGrant.findMany({
