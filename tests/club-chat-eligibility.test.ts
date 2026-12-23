@@ -12,34 +12,41 @@ const mocks = vi.hoisted(() => ({
   openBirthDate: vi.fn(),
   people: [] as Array<Record<string, unknown>>,
   rows: [] as Array<Record<string, unknown>>,
+  merges: [] as Array<{ primaryPersonId: string; secondaryPersonId: string; state: string }>,
 }));
 
-type Match = { startsWith: string; endsWith: string };
-type Row = { personId: string; status: string; attendeeType: string; organization: { id: string }; contact: { email: string } | null };
-type RosterWhere = {
-  contact?: { is: { OR: Array<{ email: Match }> } };
-  personId?: { in: string[] };
-  organizationId?: { in: string[] };
-  attendeeType?: { in: string[] };
-};
-const hit = (value: unknown, filters: Match[]) => typeof value === "string"
-  && filters.some((filter) => value.toLowerCase().startsWith(filter.startsWith) && value.toLowerCase().endsWith(filter.endsWith));
+type Row = { id?: string; personId: string; status: string; attendeeType: string; organization: { id: string }; contact: { email: string } | null };
+type RosterWhere = { id?: { in: string[] }; personId?: { in: string[] }; organizationId?: { in: string[] }; attendeeType?: { in: string[] } };
+type MergeWhere = { primaryPersonId?: { in: string[] }; secondaryPersonId?: { in: string[] }; state: string };
+
+const rosterRows = () => (mocks.rows as Row[]).map((row, index) => ({
+  ...row,
+  id: `row-${index}`,
+  person: (mocks.people.find((person) => person.id === row.personId) ?? null) as Record<string, unknown> | null,
+}));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({
   getPrisma: () => ({
+    // The two mailbox lookups: the pattern is applied here as the database would.
+    $queryRaw: async (sql: TemplateStringsArray, pattern: string) => {
+      const found = (value: unknown) => typeof value === "string" && new RegExp(pattern).test(value.trim().toLowerCase());
+      return sql.join("").includes("ClubRosterMemberContact")
+        ? rosterRows().filter((row) => found(row.contact?.email)).map(({ id }) => ({ id }))
+        : mocks.people.filter((person) => found(person.normalizedEmail)).map(({ id }) => ({ id }));
+    },
     attendeeAccount: { findUnique: mocks.account },
     clubDirectorGrant: { findMany: mocks.grants },
     attendeeProfileChange: { findMany: mocks.history },
-    person: {
-      findMany: async ({ where }: { where: { id?: { in: string[] }; OR?: Array<{ normalizedEmail: Match }> } }) => (where.id
-        ? mocks.people.filter((person) => where.id!.in.includes(person.id as string))
-        : mocks.people.filter((person) => hit(person.normalizedEmail, where.OR!.map((entry) => entry.normalizedEmail)))),
+    person: { findMany: async ({ where }: { where: { id: { in: string[] } } }) => mocks.people.filter((person) => where.id.in.includes(person.id as string)) },
+    personMerge: {
+      findMany: async ({ where }: { where: MergeWhere }) => mocks.merges.filter((merge) => merge.state === where.state
+        && (where.primaryPersonId?.in.includes(merge.primaryPersonId) || where.secondaryPersonId?.in.includes(merge.secondaryPersonId))),
     },
     clubRosterMember: {
       findMany: async ({ where }: { where: RosterWhere }) => {
-        const named = (mocks.rows as Row[]).map((row) => ({ ...row, person: mocks.people.find((person) => person.id === row.personId) ?? null }));
-        if (where.contact) return named.filter((row) => hit(row.contact?.email, where.contact!.is.OR.map((entry: { email: Match }) => entry.email)));
+        const named = rosterRows();
+        if (where.id) return named.filter((row) => where.id!.in.includes(row.id));
         if (where.personId) return named.filter((row) => where.personId!.in.includes(row.personId));
         return named.filter((row) => where.organizationId!.in.includes(row.organization.id) && row.status === "ACTIVE" && where.attendeeType!.in.includes(row.attendeeType));
       },
@@ -87,6 +94,7 @@ beforeEach(() => {
   for (const mock of Object.values(mocks)) if (typeof mock === "function") mock.mockReset();
   mocks.people.length = 0;
   mocks.rows.length = 0;
+  mocks.merges.length = 0;
   mocks.people.push(person("p1", "Dana", "Reyes", "dana@example.test"));
   mocks.account.mockResolvedValue(account());
   mocks.grants.mockResolvedValue([{ organizationId: "club-1" }]);
@@ -98,9 +106,9 @@ beforeEach(() => {
   mocks.openBirthDate.mockImplementation((value: string) => (value === "locked" ? { locked: true } : { locked: false, birthDate: value }));
 });
 
-const check = (personId = "p1") => clubChatEligibility("a1", personId, NOW);
-const reason = async (personId = "p1") => {
-  const result = await check(personId);
+const check = (personId = "p1", accountEmail = "dana@example.test") => clubChatEligibility("a1", { personId, accountEmail }, NOW);
+const reason = async (personId = "p1", accountEmail?: string) => {
+  const result = await check(personId, accountEmail);
   return result.eligible ? "ELIGIBLE" : result.reason;
 };
 
@@ -208,13 +216,14 @@ describe("club groups eligibility", () => {
       expect(await reason("p2")).toBe("SCREENING");
     });
 
-    it("is refused once nothing ties it to the account, such as after an email change", async () => {
-      mocks.grants.mockResolvedValue([]);
+    it("is refused once the account's email is no longer the one approved, even for a club director", async () => {
       mocks.rows.push(row({ personId: "p2" }));
       expect(await reason("p2")).toBe("ELIGIBLE");
       mocks.account.mockResolvedValue(account({ email: "new@example.test" }));
-      mocks.history.mockResolvedValue([{ field: "email", oldValue: "dana@example.test" }]);
-      expect(await reason("p2")).toBe("RECORD");
+      expect(await reason("p2")).toBe("EMAIL");
+      expect(await reason("p2", "new@example.test")).toBe("ELIGIBLE");
+      mocks.grants.mockResolvedValue([]);
+      expect(await reason("p2", "new@example.test")).toBe("RECORD");
     });
 
     it("is not tied by a name alone, and a record that is gone or linked elsewhere does not count", async () => {
@@ -227,33 +236,73 @@ describe("club groups eligibility", () => {
       expect(await reason("p2")).toBe("RECORD");
     });
 
-    it("may be tied by the account link or by a current roster of a club the account leads", async () => {
-      mocks.account.mockResolvedValue(account({ email: "new@example.test", personLink: { personId: "p1" } }));
+    it("must be the linked person, or merged with them, when the account has a person link", async () => {
+      mocks.account.mockResolvedValue(account({ personLink: { personId: "p1" } }));
+      mocks.rows.push(row({ personId: "p2" }));
       screening({ p1: "PASS", p2: "PASS" });
       expect(await reason("p1")).toBe("ELIGIBLE");
-      mocks.rows.push(row({ personId: "p2", attendeeType: "ADULT" }));
+      expect(await reason("p2")).toBe("RECORD");
+      expect((await listChatMemberRecords("a1", NOW)).map((record) => record.personId)).toEqual(["p1"]);
+      mocks.merges.push({ primaryPersonId: "p1", secondaryPersonId: "p2", state: "ACTIVE" });
       expect(await reason("p2")).toBe("ELIGIBLE");
-      mocks.grants.mockResolvedValue([]);
+      mocks.merges[0]!.state = "REVERSED";
       expect(await reason("p2")).toBe("RECORD");
     });
   });
 
-  it("finds earlier evidence through +tag and Gmail dot forms of the address", async () => {
+  describe("merged person records", () => {
+    beforeEach(() => {
+      mocks.people.push(person("old", "D", "Ruiz"));
+      mocks.merges.push({ primaryPersonId: "p1", secondaryPersonId: "old", state: "ACTIVE" });
+    });
+
+    it("count for age and failed screening", async () => {
+      mocks.rows.push(row({ personId: "old", organization: { ...CLUB, id: "elsewhere" }, sealedBirthDate: "2012-01-01" }));
+      expect(await reason()).toBe("UNDER_18");
+      mocks.rows.length = 0;
+      screening({ p1: "PASS", old: "FAIL" });
+      expect(await reason()).toBe("SCREENING");
+      expect(mocks.registrationMinor.mock.lastCall![0]).toContain("old");
+    });
+
+    it("count for a link to another account", async () => {
+      mocks.people.splice(1, 1, person("old", "D", "Ruiz", null, ["other-account"]));
+      expect(await reason()).toBe("RECORD");
+      expect(await listChatMemberRecords("a1", NOW)).toEqual([]);
+    });
+
+    it("never lend a pass to the chosen record", async () => {
+      screening({ old: "PASS" });
+      expect(await reason()).toBe("SCREENING");
+    });
+  });
+
+  it.each([
+    ["a child row under a parent's address with the account's name", { contact: { email: "dana@example.test" }, parents: [{ email: "dana@example.test" }] }],
+    ["the same through a guardian entry", { contact: { email: "Dana+home@example.test" }, guardians: [{ email: "dana@example.test" }] }],
+  ])("refuses on %s", async (_label, extra) => {
+    mocks.people.push(person("p5", "Dana", "Reyes"));
+    mocks.rows.push(row({ personId: "p5", sealedBirthDate: "2013-01-01", organization: { ...CLUB, id: "elsewhere" }, ...extra }));
+    expect(await reason()).toBe("UNDER_18");
+  });
+
+  it("finds evidence through +tag and Gmail dot forms of the address, and no other mailbox", async () => {
     mocks.account.mockResolvedValue(account({ email: "dana.reyes+club@gmail.com" }));
     mocks.people.splice(0, 1, person("p1", "Dana", "Reyes", "danareyes@googlemail.com"), person("p9", "Dana", "Reyes", "d.anareyes@gmail.com"));
     screening({ p1: "PASS", p9: "FAIL" });
-    expect(await reason("p1")).toBe("SCREENING");
-    screening({ p1: "PASS" });
-    expect(await reason("p1")).toBe("ELIGIBLE");
+    expect(await reason("p1", "dana.reyes+club@gmail.com")).toBe("SCREENING");
+    mocks.people.splice(1, 1, person("p9", "Dana", "Reyes", "danareyesx@gmail.com"), person("p10", "Dana", "Reyes", "danareyes@gmail.org"));
+    screening({ p1: "PASS", p9: "FAIL", p10: "FAIL" });
+    expect(await reason("p1", "dana.reyes+club@gmail.com")).toBe("ELIGIBLE");
   });
 
   it("offers staff only the records tied to the account, saying how, with no screening details", async () => {
     mocks.people.push(person("p2", "Alex", "Reyes", "dana@example.test"), person("p3", "Dana", "Reyes"), person("p4", "Robin", "Okafor"));
     mocks.rows.push(row({ personId: "p4" }));
     expect(await listChatMemberRecords("a1", NOW)).toEqual([
-      { personId: "p2", name: "Alex Reyes", ties: ["Same email address"] },
-      { personId: "p1", name: "Dana Reyes", ties: ["Same email address"] },
-      { personId: "p4", name: "Robin Okafor", ties: ["On the roster of Cedar Club"] },
+      { personId: "p2", name: "Alex Reyes", ties: ["Same email address"], nameDiffers: true },
+      { personId: "p1", name: "Dana Reyes", ties: ["Same email address"], nameDiffers: false },
+      { personId: "p4", name: "Robin Okafor", ties: ["On the roster of Cedar Club"], nameDiffers: true },
     ]);
     expect(mocks.standing).not.toHaveBeenCalled();
   });

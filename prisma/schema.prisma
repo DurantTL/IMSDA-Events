@@ -16045,6 +16045,8 @@ model ClubChatMembership {
   accountId       String
   /// The person record staff chose for this member; age and screening are judged against it.
   personId        String
+  /// The account's email when staff approved it; a change ends access until they approve again.
+  accountEmail    String
   role            ClubChatMemberRole @default(MEMBER)
   addedByUserId   String
   addedAt         DateTime           @default(now())

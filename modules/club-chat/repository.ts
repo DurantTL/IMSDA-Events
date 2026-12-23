@@ -29,9 +29,9 @@ async function requireMembership(accountId: string, groupId: string, now: Date) 
   await requireSwitchOn();
   const membership = await getPrisma().clubChatMembership.findFirst({
     where: { groupId, accountId, ...activeMembership },
-    select: { id: true, personId: true, role: true, mutedAt: true, group: { select: { id: true, name: true, description: true, announcementsOnly: true, closedAt: true } } },
+    select: { id: true, personId: true, accountEmail: true, role: true, mutedAt: true, group: { select: { id: true, name: true, description: true, announcementsOnly: true, closedAt: true } } },
   });
-  if (!membership || !(await clubChatEligibility(accountId, membership.personId, now)).eligible) throw chatNotFound();
+  if (!membership || !(await clubChatEligibility(accountId, membership, now)).eligible) throw chatNotFound();
   return membership;
 }
 
@@ -52,6 +52,7 @@ export async function listChatGroups(accountId: string, now = new Date()): Promi
     where: { accountId, ...activeMembership },
     select: {
       personId: true,
+      accountEmail: true,
       mutedAt: true,
       lastReadAt: true,
       addedAt: true,
@@ -72,12 +73,14 @@ export async function listChatGroups(accountId: string, now = new Date()): Promi
   });
   // Each group is shown only while the account is eligible with the record chosen for that membership.
   if (memberships.length === 0 && await clubChatAccountRefusal(accountId, now)) throw chatNotFound();
-  const eligibleRecords = new Set<string>();
-  for (const personId of new Set(memberships.map((membership) => membership.personId))) {
-    if ((await clubChatEligibility(accountId, personId, now)).eligible) eligibleRecords.add(personId);
+  const checked = new Map<string, boolean>();
+  const allowed: typeof memberships = [];
+  for (const membership of memberships) {
+    const key = JSON.stringify([membership.personId, membership.accountEmail]);
+    if (!checked.has(key)) checked.set(key, (await clubChatEligibility(accountId, membership, now)).eligible);
+    if (checked.get(key)) allowed.push(membership);
   }
-  if (memberships.length > 0 && eligibleRecords.size === 0) throw chatNotFound();
-  const allowed = memberships.filter((membership) => eligibleRecords.has(membership.personId));
+  if (memberships.length > 0 && allowed.length === 0) throw chatNotFound();
   const rows = await Promise.all(allowed.map(async (membership) => {
     const last = membership.group.messages[0];
     const unread = await prisma.clubChatMessage.count({

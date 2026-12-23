@@ -5,7 +5,7 @@ import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { ineligibilityText, type StaffChatAction } from "@/modules/club-chat/domain";
-import { clubChatEligibility, listChatMemberRecords } from "@/modules/club-chat/eligibility";
+import { clubChatAccountRefusal, clubChatEligibility, listChatMemberRecords } from "@/modules/club-chat/eligibility";
 import { chatNotFound, ClubChatError } from "@/modules/club-chat/errors";
 
 /**
@@ -51,7 +51,7 @@ export async function getStaffChatGroup(groupId: string, now = new Date()) {
       memberships: {
         where: { removedAt: null, leftAt: null },
         orderBy: { account: { displayName: "asc" } },
-        select: { id: true, role: true, accountId: true, personId: true, account: { select: { displayName: true, email: true } } },
+        select: { id: true, role: true, accountId: true, personId: true, accountEmail: true, account: { select: { displayName: true, email: true } } },
       },
     },
   });
@@ -64,7 +64,7 @@ export async function getStaffChatGroup(groupId: string, now = new Date()) {
   const members = [];
   // One at a time: each check is several reads, and a large group must not take every connection.
   for (const membership of group.memberships) {
-    const eligibility = await clubChatEligibility(membership.accountId, membership.personId, now);
+    const eligibility = await clubChatEligibility(membership.accountId, membership, now);
     members.push({
       id: membership.id,
       name: membership.account.displayName,
@@ -129,7 +129,7 @@ export async function listOpenChatReports() {
 }
 
 async function accountByEmail(email: string) {
-  const account = await getPrisma().attendeeAccount.findUnique({ where: { email }, select: { id: true, displayName: true } });
+  const account = await getPrisma().attendeeAccount.findUnique({ where: { email }, select: { id: true, email: true, displayName: true } });
   if (!account) throw new ClubChatError("NOT_FOUND", "No account uses that email address. Ask them to create one first.");
   return account;
 }
@@ -141,16 +141,18 @@ export async function performStaffChatAction(groupId: string, input: StaffChatAc
 
   if (input.action === "FIND_RECORDS") {
     const account = await accountByEmail(input.email);
+    const refusal = await clubChatAccountRefusal(account.id, now);
+    if (refusal) throw new ClubChatError("NOT_ELIGIBLE", ineligibilityText[refusal]);
     return { accountName: account.displayName, records: await listChatMemberRecords(account.id, now) };
   }
 
   if (input.action === "ADD_MEMBER") {
     if (group.closedAt) throw new ClubChatError("CLOSED", "Reopen the group before adding members.");
     const account = await accountByEmail(input.email);
-    const eligibility = await clubChatEligibility(account.id, input.personId, now);
+    const eligibility = await clubChatEligibility(account.id, { personId: input.personId, accountEmail: account.email }, now);
     if (!eligibility.eligible) throw new ClubChatError("NOT_ELIGIBLE", `Not added. ${ineligibilityText[eligibility.reason]}`);
     await prisma.$transaction(async (tx) => {
-      const approval = { personId: input.personId, role: input.role, addedByUserId: actorUserId, addedAt: now, removedAt: null, removedByUserId: null, leftAt: null };
+      const approval = { personId: input.personId, accountEmail: account.email, role: input.role, addedByUserId: actorUserId, addedAt: now, removedAt: null, removedByUserId: null, leftAt: null };
       const membership = await tx.clubChatMembership.upsert({
         where: { groupId_accountId: { groupId, accountId: account.id } },
         update: approval,

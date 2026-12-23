@@ -20,16 +20,20 @@ Checked on the server on every read and write, never cached. All of these must h
   item. Pass or fail only; no dates or notes are shown. No record is a fail.
 - **Approval:** a Clubs Administrator or system administrator added the account to the group.
 
-**The person record.** When adding a member, staff choose which person record the account holder is. Age, role and
-screening are judged against that record on every request. It must still be tied to the account by the account's person
-link, its current email address (on the person or as the member's own roster contact), or a current roster of a club the
-account holds a role in; a record linked to another account never counts. If nothing ties it any more, access ends until
-staff add the member again. A matching name is never enough to pass, and a screening list row joined to a person by name
-alone does not count as a pass.
+**The person record.** When adding a member, staff choose which person record the account holder is, and the account's
+email at that moment is stored with the membership. All of this is judged again on every request:
 
-Under-18 and failed-screening evidence is read more widely: the chosen record, the linked record, people at the
-account's current or earlier email addresses (compared ignoring "+tag" and Gmail dots) under any name the account has
-had, and roster rows giving such an address as the member's own.
+- **The email is unchanged.** A different account email ends access until staff add the member again.
+- **The record is tied to the account.** With a person link, the record must be that person or one merged with them.
+  Without a link, it must have the current email address (on the person or as the member's own roster contact) or be on
+  a current roster of a club the account holds a role in. A matching name is never enough.
+- **No other account** is linked to the record or to anyone merged with it.
+- **Screening passes on that record.** A screening list row joined to a person by name alone does not count as a pass.
+
+Reasons to refuse are read more widely than reasons to allow: the chosen record, the linked record, people and roster
+rows at the current address (compared ignoring "+tag" and Gmail dots) under any name the account has had, even where the
+address is also a parent's, roster rows giving it as the member's own, and everyone merged with any of these. Earlier
+email addresses are not recorded, so records held only under one are not read.
 
 ## Who does what
 
@@ -48,7 +52,7 @@ Staff read a message only when a member has reported it.
 | Hidden messages | Hidden from members; the text stays until the author deletes it. |
 | Reactions | With the message; removed when the author deletes it. |
 | Reports | The reason and the reporter's note, with the message. |
-| Memberships | Kept after removal or leaving, for the record, with the id of the chosen person record. |
+| Memberships | Kept after removal or leaving, for the record, with the id of the chosen person record and the account email at approval. |
 | Audit log | Staff actions and leaving a group, by id. Never message text. |
 
 Deleting an attendee account removes its memberships, messages, reactions and reports. Backups hold messages as they

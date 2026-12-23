@@ -3,10 +3,12 @@ import "server-only";
 import { logError } from "@/lib/logger";
 import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
+import { nameWords } from "@/modules/background-checks/director-match";
 import { namesAgree, registrationShowsMinor, screeningStandingForPerson } from "@/modules/background-checks/repository";
 import type { ChatIneligibility } from "@/modules/club-chat/domain";
 import { openBirthDateOrLocked } from "@/modules/club-rosters/birth-dates";
 import { clubYearFor } from "@/modules/club-rosters/domain";
+import { loadPersonTrees } from "@/modules/people/person-tree";
 import { canonicalEmail, isYouthMinor } from "@/modules/youth-accounts/domain";
 import { accountNames, isYouthLimitedAccountId } from "@/modules/youth-accounts/roster-match";
 
@@ -81,18 +83,21 @@ export async function clubChatAccountRefusal(accountId: string, now = new Date()
 
 type Account = NonNullable<Awaited<ReturnType<typeof readAccount>>["account"]>;
 
-/** Narrows a query to addresses that could be the same mailbox; the exact comparison is made in code. */
-function mailboxFilters(addresses: Iterable<string>) {
-  return [...addresses].flatMap((address) => {
-    const [local = "", domain = ""] = address.split("@");
-    return (domain === "gmail.com" ? ["gmail.com", "googlemail.com"] : [domain])
-      .map((name) => ({ startsWith: local.slice(0, 1), endsWith: `@${name}`, mode: "insensitive" as const }));
-  });
+/** Matches exactly the spellings of one mailbox: any "+tag" and, for Gmail, dots and either Gmail name. */
+function mailboxPattern(address: string) {
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const at = address.lastIndexOf("@");
+  const local = address.slice(0, at);
+  const domain = address.slice(at + 1);
+  return domain === "gmail.com"
+    ? `^\\.*${[...local].map(escape).join("\\.*")}\\.*(\\+[^@]*)?@(gmail|googlemail)\\.com$`
+    : `^${escape(local)}(\\+[^@]*)?@${escape(domain)}$`;
 }
 
 /**
- * Every record on file that bears on this account: the ones that can tie a chosen person to it, and the wider set read
- * for under-18 and failed-screening evidence.
+ * Every record on file that bears on this account. Two sets, on purpose: the records that can tie a chosen person to the
+ * account are kept narrow, and the records read for a reason to refuse (under 18, failed screening, another account's
+ * link) are kept wide, including everyone merged with any of them.
  */
 async function gatherRecords(account: Account, chosenPersonId: string | null, now: Date) {
   const prisma = getPrisma();
@@ -108,23 +113,19 @@ async function gatherRecords(account: Account, chosenPersonId: string | null, no
       select: { organizationId: true },
     }),
     prisma.attendeeProfileChange.findMany({
-      where: { accountId: account.id, field: { in: ["firstName", "lastName", "displayName", "email"] } },
+      where: { accountId: account.id, field: { in: ["firstName", "lastName", "displayName"] } },
       select: { field: true, oldValue: true },
     }),
   ]);
-  const current = canonicalEmail(account.email);
-  const addresses = new Set([current, ...history.flatMap((change) => (change.field === "email" && change.oldValue ? [canonicalEmail(change.oldValue)] : []))]);
+  const address = canonicalEmail(account.email);
   const names = accountNames(account, history);
   const agrees = (person: { firstName: string; lastName: string }) => names.some((name) => namesAgree(name, person));
   const same = (value: string | null | undefined) => (value ? canonicalEmail(value) : "");
-  const filters = mailboxFilters(addresses);
+  const pattern = mailboxPattern(address);
 
-  const [emailPeople, contactRows, clubRows] = await Promise.all([
-    prisma.person.findMany({
-      where: { OR: filters.map((filter) => ({ normalizedEmail: filter })) },
-      select: { id: true, firstName: true, lastName: true, normalizedEmail: true },
-    }),
-    prisma.clubRosterMember.findMany({ where: { contact: { is: { OR: filters.map((filter) => ({ email: filter })) } } }, select: memberSelect }),
+  const [personHits, contactHits, clubRows] = await Promise.all([
+    prisma.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Person" WHERE lower(btrim("normalizedEmail")) ~ ${pattern}`,
+    prisma.$queryRaw<Array<{ id: string }>>`SELECT "rosterMemberId" AS "id" FROM "ClubRosterMemberContact" WHERE lower(btrim("email")) ~ ${pattern}`,
     grants.length === 0
       ? Promise.resolve([])
       : prisma.clubRosterMember.findMany({
@@ -132,13 +133,26 @@ async function gatherRecords(account: Account, chosenPersonId: string | null, no
         select: { ...memberSelect, person: { select: { firstName: true, lastName: true } } },
       }),
   ]);
-  const atAddress = emailPeople.filter((person) => addresses.has(same(person.normalizedEmail)));
+  const [atAddress, contactRows] = await Promise.all([
+    prisma.person.findMany({ where: { id: { in: personHits.map((hit) => hit.id) } }, select: { id: true, firstName: true, lastName: true, normalizedEmail: true } }),
+    prisma.clubRosterMember.findMany({
+      where: { id: { in: contactHits.map((hit) => hit.id) } },
+      select: { ...memberSelect, person: { select: { firstName: true, lastName: true } } },
+    }),
+  ]);
   // A roster row giving this address as the member's own, unless it is also a parent's address.
-  const ownRows = contactRows.filter((row) => addresses.has(same(row.contact?.email))
-    && ![...row.parents, ...row.guardians].some((contact) => addresses.has(same(contact.email))));
+  const ownRows = contactRows.filter((row) => same(row.contact?.email) === address
+    && ![...row.parents, ...row.guardians].some((contact) => same(contact.email) === address));
+  // For refusing, a shared family address still counts when the name is one the account has had.
+  const refusingRows = [...new Set([...ownRows, ...contactRows.filter((row) => row.person && agrees(row.person))])];
 
   const recentYears = [clubYearFor(now), clubYearFor(new Date(Date.UTC(now.getUTCFullYear() - 1, now.getUTCMonth(), 15)))];
   const linkedId = account.personLink?.personId ?? null;
+
+  const found = new Set<string>([chosenPersonId, linkedId].filter((id): id is string => Boolean(id)));
+  for (const person of atAddress) if (agrees(person)) found.add(person.id);
+  for (const row of refusingRows) if (row.personId) found.add(row.personId);
+  for (const row of clubRows) if (row.personId && row.person && agrees(row.person)) found.add(row.personId);
 
   // What ties a person to the account today. A name is not one of them.
   const ties = new Map<string, Set<string>>();
@@ -146,49 +160,63 @@ async function gatherRecords(account: Account, chosenPersonId: string | null, no
     if (!personId) return;
     ties.set(personId, (ties.get(personId) ?? new Set()).add(how));
   };
-  tie(linkedId, "Linked to this account");
-  for (const person of atAddress) if (same(person.normalizedEmail) === current) tie(person.id, "Same email address");
-  for (const row of ownRows) if (same(row.contact?.email) === current) tie(row.personId, "Own email on a club roster");
-  for (const row of clubRows) if (recentYears.includes(row.clubYear)) tie(row.personId, `On the roster of ${row.organization.name}`);
+  if (!linkedId) {
+    for (const person of atAddress) if (same(person.normalizedEmail) === address) tie(person.id, "Same email address");
+    for (const row of ownRows) tie(row.personId, "Own email on a club roster");
+    for (const row of clubRows) if (recentYears.includes(row.clubYear)) tie(row.personId, `On the roster of ${row.organization.name}`);
+  }
 
-  const evidence = new Set<string>(chosenPersonId ? [chosenPersonId] : []);
-  if (linkedId) evidence.add(linkedId);
-  for (const person of atAddress) if (agrees(person)) evidence.add(person.id);
-  for (const row of ownRows) if (row.personId) evidence.add(row.personId);
-  for (const row of clubRows) if (row.personId && row.person && agrees(row.person)) evidence.add(row.personId);
+  const trees = await loadPersonTrees(prisma, [...new Set([...found, ...ties.keys()])]);
+  // With a person link, only that person (and the records merged with them) can be chosen.
+  if (linkedId) for (const id of trees.get(linkedId)!) tie(id, "Linked to this account");
+  const evidence = [...new Set([...found].flatMap((id) => [...trees.get(id)!]))];
 
-  return { grants, ties, evidence: [...evidence], ownRows, recentYears };
+  return { grants, ties, trees, evidence, refusingRows, recentYears };
 }
 
-/** The tied person records that are not another account holder's own. */
-async function tiedPeople(accountId: string, ids: string[]) {
+/** Of these people, the ones with no record anywhere in their merge tree linked to another account. */
+async function ownPeople(accountId: string, ids: string[]) {
   if (ids.length === 0) return [];
-  const people = await getPrisma().person.findMany({
-    where: { id: { in: ids } },
+  const prisma = getPrisma();
+  const trees = await loadPersonTrees(prisma, ids);
+  const people = await prisma.person.findMany({
+    where: { id: { in: [...new Set([...trees.values()].flatMap((tree) => [...tree]))] } },
     select: { id: true, firstName: true, lastName: true, attendeeAccountLinks: { select: { accountId: true } } },
   });
-  return people.filter((person) => person.attendeeAccountLinks.every((link) => link.accountId === accountId));
+  const elsewhere = new Set(people.filter((person) => person.attendeeAccountLinks.some((link) => link.accountId !== accountId)).map((person) => person.id));
+  return people.filter((person) => ids.includes(person.id) && ![...trees.get(person.id)!].some((id) => elsewhere.has(id)));
 }
+
+const nameForm = (value: string) => nameWords(value).join(" ");
 
 /** The records staff may choose from when adding this account. Names and how each is tied, nothing else. */
 export async function listChatMemberRecords(accountId: string, now = new Date()) {
   const { account } = await readAccount(accountId, now);
   if (!account) return [];
   const records = await gatherRecords(account, null, now);
-  const people = await tiedPeople(accountId, [...records.ties.keys()]);
+  const people = await ownPeople(accountId, [...records.ties.keys()]);
+  const accountForms = new Set([account.displayName, formatPersonName({ firstName: account.firstName ?? "", lastName: account.lastName ?? "" })].map(nameForm));
   return people
-    .map((person) => ({ personId: person.id, name: formatPersonName(person), ties: [...records.ties.get(person.id)!] }))
+    .map((person) => {
+      const name = formatPersonName(person);
+      return { personId: person.id, name, ties: [...records.ties.get(person.id)!], nameDiffers: !accountForms.has(nameForm(name)) };
+    })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function clubChatEligibility(accountId: string, personId: string, now = new Date()): Promise<ChatEligibility> {
+/** What a membership records at approval. */
+export type ChatApproval = { personId: string; accountEmail: string };
+
+export async function clubChatEligibility(accountId: string, approval: ChatApproval, now = new Date()): Promise<ChatEligibility> {
   const prisma = getPrisma();
   const { account, refusal } = await readAccount(accountId, now);
   if (!account) return no(refusal);
-  const { grants, ties, evidence, ownRows, recentYears } = await gatherRecords(account, personId, now);
+  if (account.email.trim().toLowerCase() !== approval.accountEmail.trim().toLowerCase()) return no("EMAIL");
+  const { personId } = approval;
+  const { grants, ties, evidence, refusingRows, recentYears } = await gatherRecords(account, personId, now);
 
   const personRows = await prisma.clubRosterMember.findMany({ where: { personId: { in: evidence } }, select: memberSelect });
-  const rosterMinor = [...personRows, ...ownRows].some((row) => {
+  const rosterMinor = [...personRows, ...refusingRows].some((row) => {
     if (showsMinor(row.sealedBirthDate, now) || row.parentSignups.some((signup) => showsMinor(signup.sealedBirthDate, now))) return true;
     if (row.sealedBirthDate) return false;
     const elapsed = Math.max(0, Math.floor((now.getTime() - row.createdAt.getTime()) / (365.25 * 86_400_000)));
@@ -201,7 +229,7 @@ export async function clubChatEligibility(accountId: string, personId: string, n
   if (checkEntries.some((match) => showsMinor(match.entry.sealedBirthDate, now))) return no("UNDER_18");
   if (await registrationShowsMinor(evidence, now)) return no("UNDER_18");
 
-  if (!ties.has(personId) || (await tiedPeople(accountId, [personId])).length === 0) return no("RECORD");
+  if (!ties.has(personId) || (await ownPeople(accountId, [personId])).length === 0) return no("RECORD");
 
   const staffOnRoster = personRows.some((row) => row.personId === personId && row.clubYear === clubYearFor(now) && row.status === "ACTIVE"
     && row.attendeeType === "STAFF" && row.organization.type === "CLUB" && row.organization.isActive && !row.organization.guestEventId);

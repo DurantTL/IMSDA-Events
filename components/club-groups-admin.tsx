@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { EmailInput } from "@/components/email-input";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -13,7 +13,7 @@ import styles from "./club-groups-admin.module.css";
 type Groups = Awaited<ReturnType<typeof listStaffChatGroups>>;
 type Group = Awaited<ReturnType<typeof getStaffChatGroup>>;
 type Reports = Awaited<ReturnType<typeof listOpenChatReports>>;
-type FoundRecords = { accountName: string; records: { personId: string; name: string; ties: string[] }[] };
+type FoundRecords = { accountName: string; records: { personId: string; name: string; ties: string[]; nameDiffers: boolean }[] };
 
 const api = "/api/admin/club-groups";
 const message = (body: Record<string, unknown> | null, fallback: string) => typeof body?.message === "string" ? body.message : fallback;
@@ -146,6 +146,9 @@ function ManageGroup({ group, busy, act }: { group: Group; busy: boolean; act: (
   const [personId, setPersonId] = useState("");
   const [findError, setFindError] = useState("");
   const [finding, setFinding] = useState(false);
+  const results = useRef<HTMLDivElement>(null);
+  // Move to what was found, so it is not missed below the button.
+  useEffect(() => { results.current?.focus(); }, [found]);
   const { confirm, confirmDialog } = useConfirm();
   useUnsavedChangesGuard(name !== group.name || description !== group.description || announcementsOnly !== group.announcementsOnly || email !== "");
 
@@ -163,7 +166,7 @@ function ManageGroup({ group, busy, act }: { group: Group; busy: boolean; act: (
   async function addMember() {
     const record = found?.records.find((row) => row.personId === personId);
     if (!found || !record) return;
-    if (!(await confirm({ title: `Add ${found.accountName}`, body: `Age and screening will be checked against the record for ${record.name}. Add only if this is the same person.`, confirmLabel: "Approve and add" }))) return;
+    if (!(await confirm({ title: `Add ${found.accountName}`, body: `${record.nameDiffers ? `Warning: the names differ. The account is ${found.accountName} and the record is ${record.name}. ` : ""}Age and screening will be checked against the record for ${record.name}. Add only if this is the same person.`, confirmLabel: "Approve and add" }))) return;
     if (await act(group.id, { action: "ADD_MEMBER", email, personId, role: admin ? "ADMIN" : "MEMBER" }, "Member added.")) {
       setEmail("");
       setAdmin(false);
@@ -216,17 +219,24 @@ function ManageGroup({ group, busy, act }: { group: Group; busy: boolean; act: (
         <form className={styles.fields} noValidate onSubmit={(event) => { event.preventDefault(); void (found ? addMember() : findRecords()); }}>
           <label>Add a member by account email<EmailInput label="Email" value={email} onValueChange={(value) => { setEmail(value); setFound(null); setPersonId(""); }} autoComplete="off" /></label>
           {findError && <p className="form-error" role="alert">{findError}</p>}
-          {found && (found.records.length === 0 ? <p>{`No person record is tied to ${found.accountName}. Add them to a club roster or link their account first.`}</p> : (
-            <fieldset className={styles.records}>
-              <legend>{`Which record is ${found.accountName}?`}</legend>
-              {found.records.map((record) => (
-                <label key={record.personId} className={styles.check}>
-                  <input type="radio" name="record" checked={personId === record.personId} onChange={() => setPersonId(record.personId)} />
-                  <span><strong>{record.name}</strong>{` · ${record.ties.join(" · ")}`}</span>
-                </label>
-              ))}
-            </fieldset>
-          ))}
+          <p className="sr-only" role="status">
+            {finding ? "Looking for their record." : !found ? "" : found.records.length === 0 ? `No person record found for ${found.accountName}.` : `${found.records.length} person ${found.records.length === 1 ? "record" : "records"} found for ${found.accountName}. Choose one.`}
+          </p>
+          {found && (
+            <div ref={results} tabIndex={-1}>
+              {found.records.length === 0 ? <p>{`No person record is tied to ${found.accountName}. Add them to a club roster or link their account first.`}</p> : (
+                <fieldset className={styles.records}>
+                  <legend>{`Which record is ${found.accountName}?`}</legend>
+                  {found.records.map((record) => (
+                    <label key={record.personId} className={styles.check}>
+                      <input type="radio" name="record" checked={personId === record.personId} onChange={() => setPersonId(record.personId)} />
+                      <span><strong>{record.name}</strong>{` · ${record.ties.join(" · ")}${record.nameDiffers ? " · Name differs from the account" : ""}`}</span>
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+            </div>
+          )}
           {found && found.records.length > 0 && (
             <label className={styles.check}><input type="checkbox" checked={admin} onChange={(event) => setAdmin(event.target.checked)} />Group admin (can pin and post announcements)</label>
           )}
