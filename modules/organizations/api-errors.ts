@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { AccessDeniedError } from "@/modules/access/authorization";
 import { EadventistImportError } from "@/modules/organizations/eadventist-import";
+import { EadventistSyncError } from "@/modules/organizations/eadventist-sync-errors";
 import { OrganizationOperationError } from "@/modules/organizations/repository";
 import { logError } from "@/lib/logger";
 
@@ -25,6 +26,10 @@ export function organizationApiError(error: unknown, action: string) {
       { error: error.code, message: error.message },
       { status: error.code === "TOO_LARGE" ? 413 : 400 },
     );
+  }
+  if (error instanceof EadventistSyncError) {
+    const status = { NOT_AVAILABLE: 409, RATE_LIMITED: 429, FETCH_FAILED: 502, GONE: 409, CHANGED: 409, NO_MATCH: 409 }[error.code];
+    return Response.json({ error: error.code, message: error.message }, { status });
   }
   if (error instanceof OrganizationOperationError) {
     const status = error.code.endsWith("_NOT_FOUND")

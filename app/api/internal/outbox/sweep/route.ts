@@ -3,6 +3,7 @@ import {
   isAuthorizedSweepRequest,
   sweepOutbox,
 } from "@/modules/communications/outbox-sweep";
+import { expireEadventistLists } from "@/modules/organizations/eadventist-sync-repository";
 import { refreshDueCalendarFeeds } from "@/modules/calendar/feeds";
 import { reconcileDeadlineReminders } from "@/modules/calendar/deadline-reminders";
 import { sendDueLocationWaitlistDigests } from "@/modules/event-locations/waitlist-digest";
@@ -166,6 +167,10 @@ async function postHandler(request: Request) {
         ? { community: communityRetention.removedPosts, alertFeed: alertFeedRetention, analytics: publicMetricsRetention, formUploads: formUploadRetention.deleted, eventPhotos: eventPhotoRetention.deleted, ...eventToolRetention }
         : undefined,
     );
+    // Fetched eAdventist lists nobody saved (#246) hold officer contact details: cleared after a day.
+    await expireEadventistLists().catch((error) => {
+      logError("Clearing old eAdventist lists failed after a successful outbox sweep", error);
+    });
     // The daily location waitlist digest to Area Coordinators and event staff
     // (#599). It waits for its morning send time (Central) and sends at most one
     // email per person per date, so running it on every sweep is safe. Its

@@ -78,7 +78,7 @@ describe("destination registry per role", () => {
     const expected = [
       ...systemNavGroups.flatMap((group) => group.items.map((item) => item.label)),
       "Review monthly records",
-      "Import organizations", "Organization directory", "Find map locations", "Problem reports", "Event module requests", "Conference club orders",
+      "Import organizations", "Sync with eAdventist", "Organization directory", "Find map locations", "Problem reports", "Event module requests", "Conference club orders",
     ];
     expect(system.map((destination) => destination.label)).toEqual(expected);
     expect(system.filter((destination) => destination.href.startsWith("/admin/calendar")).map((destination) => destination.label))

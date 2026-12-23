@@ -43,6 +43,7 @@ vi.mock("@/modules/organizations/contacts-repository", () => ({
   getChurchPastorContactView: mocks.getChurchPastorContactView,
 }));
 vi.mock("@/modules/organizations/eadventist-import-repository", () => ({ listDirectoryOrganizations: mocks.listDirectoryOrganizations }));
+vi.mock("@/modules/organizations/eadventist-sync-repository", () => ({ listDirectoryOfficers: async () => new Map() }));
 vi.mock("@/modules/billing-responsibility/repository", () => ({ getOrganizationBillingContactAdminView: mocks.getBillingView }));
 vi.mock("@/modules/organizations/church-location-repository", () => ({ getChurchLocation: mocks.getChurchLocation }));
 vi.mock("@/modules/organizations/church-geocoding", () => ({

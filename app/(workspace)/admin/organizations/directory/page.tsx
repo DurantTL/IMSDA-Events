@@ -8,12 +8,14 @@ import { ListPage } from "@/components/page-templates/list-page";
 import { SortOrderNote } from "@/components/list-sort";
 import { OrganizationSearchControls } from "@/components/organization-search-controls";
 import { cardCell } from "@/components/table-card-labels";
+import styles from "@/components/organization-pages.module.css";
 import { OrganizationStatusButton } from "@/components/organization-status-button";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { clubKindLabel } from "@/modules/organizations/club-kind";
 import { listDirectoryContacts } from "@/modules/organizations/contacts-repository";
 import { disbandedNotice, organizationKindLabels, safeWebsiteHref } from "@/modules/organizations/eadventist-import";
 import { listDirectoryOrganizations, type DirectoryStatusFilter } from "@/modules/organizations/eadventist-import-repository";
+import { listDirectoryOfficers } from "@/modules/organizations/eadventist-sync-repository";
 import { cleanSearchQuery, listSearchParams } from "@/modules/organizations/search";
 import { AdminSectionHeaderFor } from "@/components/admin-section-header";
 import { serverSort, sortOrderText } from "@/lib/list-sort";
@@ -44,6 +46,7 @@ export default async function OrganizationDirectoryPage({ searchParams }: { sear
   const sorting = serverSort("/admin/organizations/directory", params, DIRECTORY_SORT_COLUMNS, DIRECTORY_DEFAULT_SORT);
   const { organizations, total, page, pageSize } = await listDirectoryOrganizations({ kind, status, query, page: parseLeadingPageParam(params.page), sort: sorting.order });
   const contacts = await listDirectoryContacts(organizations.map((organization) => organization.id), { id: user.id, globalRole: user.globalRole });
+  const officers = await listDirectoryOfficers(organizations.map((organization) => organization.id));
   const state = { q: query, kind: kind ?? "", status, sort: params.sort && sorting.order.key ? sorting.order.key : "", dir: params.sort && sorting.order.key ? sorting.order.dir : "" };
   const pageHref = (next: number) => {
     const urlParams = listSearchParams({ q: query, kind, status, page: next });
@@ -107,6 +110,7 @@ export default async function OrganizationDirectoryPage({ searchParams }: { sear
                   const notice = disbandedNotice(organization.disbandedOn, organization.isActive);
                   const href = safeWebsiteHref(organization.website);
                   const rowContacts = contacts.get(organization.id);
+                  const rowOfficers = officers.get(organization.id);
                   const place = [organization.city, organization.state].filter(Boolean).join(", ");
                   const kindLabel = organizationKindLabels[organization.type];
                   // A club's subtype is its kind (#1517); every other organization shows the eAdventist type text when it adds something.
@@ -138,7 +142,17 @@ export default async function OrganizationDirectoryPage({ searchParams }: { sear
                             <span className="org-cell-sub">Billing contact: {rowContacts?.billing ? `${rowContacts.billing.name} (${rowContacts.billing.roleLabel})` : "none on file"}</span>
                           </>
                         )}
-                        {!organization.officePhone && !href && organization.type !== "CHURCH" && <span className="org-cell-main">—</span>}
+                        {rowOfficers && (
+                          <details className={`org-cell-sub ${styles.officers}`}>
+                            <summary>Officers ({rowOfficers.length})</summary>
+                            <ul>
+                              {rowOfficers.map((officer) => (
+                                <li key={officer.id}>{[officer.position, officer.name, officer.email, officer.mobile].filter(Boolean).join(", ")}</li>
+                              ))}
+                            </ul>
+                          </details>
+                        )}
+                        {!organization.officePhone && !href && !rowOfficers && organization.type !== "CHURCH" && <span className="org-cell-main">—</span>}
                       </td>
                       <td {...cardCell(null)} className="org-cell-actions">
                         <OrganizationStatusButton isActive={organization.isActive} name={organization.name} organizationId={organization.id} />

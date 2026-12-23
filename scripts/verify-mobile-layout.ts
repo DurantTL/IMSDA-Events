@@ -720,6 +720,7 @@ const pages: PageSpec[] = [
   staff("year-end-reports", "/admin/clubs/reports/year-end", "system-admin"),
   staff("year-end-report-detail", `/admin/clubs/reports/year-end/${clubA}/2026-27`, "system-admin"),
   staff("church-import", "/admin/organizations/import", "system-admin"),
+  staff("church-eadventist-sync", "/admin/organizations/eadventist", "system-admin"),
   staff("club-import", "/admin/clubs/import", "system-admin"),
   // The club-list JSON preview (#1038): new and unmatched rows, a check note, every card opened.
   {
