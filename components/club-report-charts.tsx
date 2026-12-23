@@ -103,7 +103,8 @@ export function recordsChartDescription(props: Pick<RecordsByMonthChartProps, "c
     const series = props.variant === "staff" ? staffSeries(total as MonthlyStatusTotals) : coordinatorSeries(total as CoordinatorMonthTotals);
     return `${shortMonth(total.month)}: ${series.map((entry) => `${number(entry.value)} ${entry.label.toLowerCase()}`).join(", ")}`;
   });
-  const clubs = props.totals[0]?.clubs ?? 0;
+  // A month leaves out clubs on the Adventurer report, so the first month may count fewer clubs than the year has.
+  const clubs = Math.max(0, ...props.totals.map((total) => total.clubs));
   return `Stacked column chart of monthly records for ${plural(clubs, "club", "clubs")}, club year ${props.clubYear}, September to August. ${parts.join(". ")}. The same numbers are in the table.`;
 }
 

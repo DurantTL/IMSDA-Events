@@ -94,10 +94,11 @@ export function monthCell(
     return { month, status: report.onTimePoints > 0 ? "SUBMITTED" : "LATE", points: report.totalPoints, reviewed: Boolean(report.reviewedAt) };
   }
   if (report?.status === "DRAFT") return { month, status: "DRAFT", points: null };
+  // Before the club joined, with no report: nothing is owed, so it is "not yet due" like a future month (#1410).
+  if (monthNotDueForClub(month, joinedOn, false)) return { month, status: "FUTURE", points: null };
   // The club reports this month on the Adventurer report instead, so it is neither due nor missing.
   if (replacedFrom && month >= replacedFrom) return { month, status: "ADVENTURER", points: null };
-  // Before the club joined, with no report: nothing is owed, so it is "not yet due" like a future month (#1410).
-  if (month > calendarDateIn(now).slice(0, 7) || monthNotDueForClub(month, joinedOn, false)) return { month, status: "FUTURE", points: null };
+  if (month > calendarDateIn(now).slice(0, 7)) return { month, status: "FUTURE", points: null };
   return { month, status: isLockedForClub(month, now) ? "MISSING" : "DUE", points: null };
 }
 

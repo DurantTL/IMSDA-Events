@@ -52,6 +52,7 @@ export function AdventurerReportSettings({ initial, months }: {
         <input checked={enabled} onChange={(event) => setEnabled(event.target.checked)} type="checkbox" />
         Adventurer clubs use the Adventurer monthly report
       </label>
+      <p className="field-help">If you turn this off and a club then files a Monthly Record for a month, that record is used for the month when you turn it on again. The Adventurer report stays readable by staff.</p>
       <label>First month
         <select onChange={(event) => setStartMonth(event.target.value)} value={startMonth}>
           <option value="">Choose…</option>

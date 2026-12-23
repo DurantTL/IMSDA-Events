@@ -195,6 +195,7 @@ export type RecordsExportInput = {
 function resultText(cell: MonthCell) {
   if (cell.status === "LATE") return `${cell.points} (late)`;
   if (cell.points !== null) return String(cell.points);
+  if (cell.status === "ADVENTURER") return monthStatusLabels.ADVENTURER;
   return cell.status === "MISSING" || cell.status === "DRAFT" || cell.status === "DUE" ? monthStatusLabels[cell.status].toLowerCase() : "";
 }
 

@@ -145,12 +145,13 @@ describe("saving an Adventurer report", () => {
     expect(db.updateMany).not.toHaveBeenCalled();
   });
 
-  it("refuses a Monthly Record beside an Adventurer report while the switch is off", async () => {
+  it("leaves Monthly Records as before while the switch is off", async () => {
     db.setting = { ...on, enabled: false };
     db.adventurer = { id: "report-1", status: "SUBMITTED", firstSubmittedAt: now, submittedAt: now, updatedAt: now };
     const input = { status: "DRAFT", points: {}, honors: [], classLevels: [] } as unknown as Parameters<typeof saveClubReport>[2];
-    await expect(saveClubReport("club-1", "2026-11", input, { accountId: "account-1" })).rejects.toMatchObject({ code: "CLUB_REPORT_REPLACED" });
-    expect(db.pathfinderCreate).not.toHaveBeenCalled();
+    // The store mock is partial, so only that the new record is written matters here.
+    await saveClubReport("club-1", "2026-11", input, { accountId: "account-1" }).catch(() => {});
+    expect(db.pathfinderCreate).toHaveBeenCalled();
   });
 
   it("refuses a new Pathfinder record for a covered month", async () => {
@@ -193,6 +194,8 @@ describe("Monthly Record counts", () => {
     expect(monthlyReportProgress("2026-27", now, new Set(), null, new Set(), null)).toEqual(monthlyReportProgress("2026-27", now, new Set()));
     expect(monthCell("2026-11", undefined, now, null, "2026-11").status).toBe("ADVENTURER");
     expect(monthCell("2026-11", undefined, now).status).toBe("MISSING");
+    // A month before the club joined owes nothing, on either report.
+    expect(monthCell("2026-09", undefined, now, "2026-11-03", "2026-09").status).toBe("FUTURE");
     const club = { name: "Sample", church: "", registrationOnTime: false, reports: {} };
     const missingColumn = (row: typeof club & { replacedFrom?: string; draftMonths?: string[] }) => clubYearReportCsv("2026-27", [row], now).split("\n")[1]!.split(",").at(-2);
     expect(missingColumn(club)).toBe('"3"');

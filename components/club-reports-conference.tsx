@@ -122,7 +122,7 @@ export function ClubReportsConference({
                     if (report) {
                       return <td key={month} {...cardCell(shortMonth(month))}><Link className={styles.cellLink} href={href}>{report.totalPoints}</Link>{!report.onTime && <small> late</small>}{report.reviewed && <small> reviewed</small>}</td>;
                     }
-                    if (club.replacedFrom && month >= club.replacedFrom) return <td key={month} {...cardCell(shortMonth(month))} className="club-reports-future">Adventurer report</td>;
+                    if (club.replacedFrom && month >= club.replacedFrom && !monthNotDueForClub(month, club.joinedOn, false)) return <td key={month} {...cardCell(shortMonth(month))} className="club-reports-future">Adventurer report</td>;
                     if (future) return <td key={month} {...cardCell(shortMonth(month))} className="club-reports-future">—</td>;
                     if (viewOnly) {
                       return <td key={month} {...cardCell(shortMonth(month))} className={isLockedForClub(month, today) ? "club-reports-missing" : "club-reports-due"}>{isLockedForClub(month, today) ? "Missing" : "Due"}</td>;

@@ -23,7 +23,7 @@ export function clubYearReportCsv(clubYear: string, clubs: readonly ClubYearRow[
     const cells = months.map((month) => {
       const report = club.reports[month];
       if (report) return report.totalPoints;
-      if (club.replacedFrom && month >= club.replacedFrom && !club.draftMonths?.includes(month)) return "Adventurer report";
+      if (club.replacedFrom && month >= club.replacedFrom && !club.draftMonths?.includes(month) && !monthNotDueForClub(month, club.joinedOn, false)) return "Adventurer report";
       return isLockedForClub(month, now) && !monthNotDueForClub(month, club.joinedOn, club.draftMonths?.includes(month) ?? false, club.replacedFrom) ? "missing" : "";
     });
     rows.push([

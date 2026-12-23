@@ -196,11 +196,6 @@ export async function saveClubReport(
     if (!existing && (await monthlyReportKindFor(organizationId, club.clubKind, reportMonth, tx)) === "ADVENTURER") {
       throw new ClubReportError("CLUB_REPORT_REPLACED", "This club uses the Adventurer monthly report for that month.");
     }
-    // Also with the switch off: a record here would hide the Adventurer report once it is on again.
-    if (!existing && club.clubKind === "ADVENTURER"
-      && (await tx.adventurerMonthlyReport.findUnique({ where: { organizationId_reportMonth: { organizationId, reportMonth } }, select: { id: true } }))) {
-      throw new ClubReportError("CLUB_REPORT_REPLACED", "This month already has an Adventurer report, so it has no Monthly Record.");
-    }
     // A staff "act as" director (#442) gets exactly the club's rules — never
     // the conference office's power to change a report after its due date.
     const isClub = "accountId" in actor || Boolean(actor.actAsId);
