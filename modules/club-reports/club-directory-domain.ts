@@ -28,6 +28,7 @@ export function chooseReportMonth(clubYear: string, now: Date) {
 
 export function recordStatusLabel(cell: { status: MonthStatus; reviewed?: boolean } | null) {
   if (!cell) return "Record unavailable";
+  if (cell.status === "ADVENTURER") return "Adventurer report";
   return cell.status === "FUTURE" ? "Not yet due" : recordStateLabels[recordState(cell)];
 }
 
@@ -72,7 +73,7 @@ export function buildClubDirectory(input: {
   const query = parseClubQuery(input.query);
   const rows: ClubDirectoryRow[] = input.clubs.map((club) => {
     const cell = club.months.find((entry) => entry.month === month) ?? null;
-    const state = cell && cell.status !== "FUTURE" ? recordState(cell) : null;
+    const state = cell && cell.status !== "FUTURE" && cell.status !== "ADVENTURER" ? recordState(cell) : null;
     return {
       id: club.id, name: club.name, church: club.church, rosterSize: club.rosterSize,
       recordStatus: cell?.status ?? null, recordState: state, recordLabel: recordStatusLabel(cell),

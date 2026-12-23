@@ -44,7 +44,11 @@ import { loadReplacedFrom } from "@/modules/adventurer-reports/coverage";
 import { adventurerReportDefinition } from "@/modules/adventurer-reports/definition";
 import { adventurerStatusText, reportKindFor } from "@/modules/adventurer-reports/domain";
 import { monthlyReportKindFor, saveAdventurerReportSetting } from "@/modules/adventurer-reports/repository";
-import { monthCell } from "@/modules/club-reports/area-summary-domain";
+import { monthCell, monthlyStatusTotals, summarizeClub } from "@/modules/club-reports/area-summary-domain";
+import { clubRecordsCounts, recordsStatus } from "@/modules/club-reports/club-card-status-domain";
+import { buildCoordinatorOverview } from "@/modules/club-reports/coordinator-overview-domain";
+import { monthlyRecordSteps } from "@/modules/club-rosters/home-view";
+import { monthsNotSubmitted } from "@/modules/setup-help/club-checklist";
 import { clubYearReportCsv } from "@/modules/club-reports/csv";
 import { monthlyReportProgress, monthNotDueForClub, reportableMonths } from "@/modules/club-reports/domain";
 import { saveClubReport } from "@/modules/club-reports/repository";
@@ -141,6 +145,14 @@ describe("saving an Adventurer report", () => {
     expect(db.updateMany).not.toHaveBeenCalled();
   });
 
+  it("refuses a Monthly Record beside an Adventurer report while the switch is off", async () => {
+    db.setting = { ...on, enabled: false };
+    db.adventurer = { id: "report-1", status: "SUBMITTED", firstSubmittedAt: now, submittedAt: now, updatedAt: now };
+    const input = { status: "DRAFT", points: {}, honors: [], classLevels: [] } as unknown as Parameters<typeof saveClubReport>[2];
+    await expect(saveClubReport("club-1", "2026-11", input, { accountId: "account-1" })).rejects.toMatchObject({ code: "CLUB_REPORT_REPLACED" });
+    expect(db.pathfinderCreate).not.toHaveBeenCalled();
+  });
+
   it("refuses a new Pathfinder record for a covered month", async () => {
     const input = { status: "DRAFT", points: {}, honors: [], classLevels: [] } as unknown as Parameters<typeof saveClubReport>[2];
     await expect(saveClubReport("club-1", "2026-11", input, { accountId: "account-1" })).rejects.toMatchObject({ code: "CLUB_REPORT_REPLACED" });
@@ -154,6 +166,14 @@ describe("conference settings", () => {
     await expect(saveAdventurerReportSetting({ enabled: true, startMonth: null, dueDay: null }, "user-1")).rejects.toThrow("first month");
     await expect(saveAdventurerReportSetting({ enabled: true, startMonth: "2026-11", dueDay: null }, "user-1")).rejects.toThrow("this month or later");
     expect(db.upsert).not.toHaveBeenCalled();
+  });
+
+  it("won't clear the first month once a report exists", async () => {
+    db.earliest = { reportMonth: "2026-11" };
+    await expect(saveAdventurerReportSetting({ enabled: false, startMonth: null, dueDay: null }, "user-1")).rejects.toThrow("can't be cleared");
+    db.earliest = null;
+    await saveAdventurerReportSetting({ enabled: false, startMonth: null, dueDay: null }, "user-1");
+    expect(db.upsert).toHaveBeenCalledTimes(1);
   });
 
   it("keeps an unchanged past first month, and won't move it past a filed report", async () => {
@@ -171,11 +191,34 @@ describe("Monthly Record counts", () => {
     expect(monthNotDueForClub("2026-11", null, true, "2026-11")).toBe(false);
     expect(monthlyReportProgress("2026-27", now, new Set(), null, new Set(), "2026-11").missing).toBe(2);
     expect(monthlyReportProgress("2026-27", now, new Set(), null, new Set(), null)).toEqual(monthlyReportProgress("2026-27", now, new Set()));
-    expect(monthCell("2026-11", undefined, now, null, "2026-11").status).toBe("FUTURE");
+    expect(monthCell("2026-11", undefined, now, null, "2026-11").status).toBe("ADVENTURER");
     expect(monthCell("2026-11", undefined, now).status).toBe("MISSING");
     const club = { name: "Sample", church: "", registrationOnTime: false, reports: {} };
     const missingColumn = (row: typeof club & { replacedFrom?: string; draftMonths?: string[] }) => clubYearReportCsv("2026-27", [row], now).split("\n")[1]!.split(",").at(-2);
     expect(missingColumn(club)).toBe('"3"');
     expect(missingColumn({ ...club, replacedFrom: "2026-09", draftMonths: ["2026-10"] })).toBe('"1"');
+  });
+
+  const summary = (replacedFrom: string | null) => summarizeClub({ id: "club-1", name: "Sample", church: "", directors: [], rosterSize: 1, registrationOnTime: false, backgroundChecks: { missing: 0, notInCompliance: 0, expiringSoon: 0 }, replacedFrom, reports: [] }, "2026-27", now);
+
+  it("show covered months as the Adventurer report and leave a covered club out of the denominators", () => {
+    const covered = summary("2026-09");
+    expect(covered.months.every((cell) => cell.status === "ADVENTURER")).toBe(true);
+    expect(monthlyStatusTotals([covered], "2026-27").every((total) => total.clubs === 0)).toBe(true);
+    const overview = buildCoordinatorOverview([covered], "2026-27", now);
+    expect(overview).toMatchObject({ recordDenominator: 0, recordsText: "Adventurer report", followUp: [] });
+    expect(buildCoordinatorOverview([covered, summary(null)], "2026-27", now).recordsText).toBe("0 of 1 November records");
+    expect(recordsStatus(clubRecordsCounts({ clubYear: "2026-27", reports: [], joinedOn: null, replacedFrom: "2026-09", now })).text).toBe("Adventurer report");
+  });
+
+  it("make the checklist and home use the Adventurer report's own status", () => {
+    const coverage = { dueDay: 28, reports: [] };
+    expect(monthsNotSubmitted([], "2026-27", now, null, "2026-09", coverage)).toBe(3);
+    expect(monthsNotSubmitted([], "2026-27", now, null, "2026-12", { dueDay: null, reports: [] })).toBe(3);
+    const sent = { dueDay: null, reports: ["2026-09", "2026-10", "2026-11"].map((reportMonth) => ({ reportMonth, status: "SUBMITTED" as const, firstSubmittedAt: now })) };
+    expect(monthsNotSubmitted([], "2026-27", now, null, "2026-09", sent)).toBe(0);
+    expect(monthsNotSubmitted([], "2026-27", new Date("2026-09-15T18:00:00Z"), null, "2026-09", coverage)).toBeNull();
+    expect(monthlyRecordSteps([], "2026-27", "/c", now, null, "2026-09", coverage).steps.map((step) => step.key)).toEqual(["adventurer-report-2026-11"]);
+    expect(monthlyRecordSteps([], "2026-27", "/c", now, null, "2026-09", sent).steps).toEqual([]);
   });
 });

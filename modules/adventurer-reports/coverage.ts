@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
-import { ADVENTURER_REPORTS_OFF, replacedFromFor, type AdventurerReportSetting } from "@/modules/adventurer-reports/domain";
+import { ADVENTURER_REPORTS_OFF, replacedFromFor, type AdventurerCoverage, type AdventurerReportSetting } from "@/modules/adventurer-reports/domain";
 
 /**
  * Reading the switch, for the pages and counts that must not treat a covered Adventurer month as a missing Pathfinder
@@ -33,4 +33,13 @@ export async function loadReplacedFrom(clubs: ReadonlyArray<{ id: string; clubKi
     const from = replacedFromFor(setting, club.clubKind);
     return from ? [[club.id, from] as const] : [];
   }));
+}
+
+/** A covered club's own reports for one club year: month and status only, no answers. */
+export async function loadAdventurerCoverage(organizationId: string, clubYear: string, client: Client = getPrisma()): Promise<AdventurerCoverage> {
+  const [setting, reports] = await Promise.all([
+    getAdventurerReportSetting(client),
+    client.adventurerMonthlyReport.findMany({ where: { organizationId, clubYear }, select: { reportMonth: true, status: true, firstSubmittedAt: true } }),
+  ]);
+  return { dueDay: setting.dueDay, reports };
 }

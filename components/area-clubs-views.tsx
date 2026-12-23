@@ -150,6 +150,7 @@ export function AreaMonthlyReportsTable({ clubs, clubYear, links, query, sorting
               <th role="rowheader" scope="row" translate="no">{club.name}{club.church && <small>{club.church}</small>}</th>
               {club.months.map((cell) => {
                 if (cell.status === "FUTURE") return <td key={cell.month} {...cardCell(shortMonth(cell.month))} className="club-reports-future"><span aria-hidden="true">—</span><span className="sr-only">{monthStatusLabels.FUTURE}</span></td>;
+                if (cell.status === "ADVENTURER") return <td key={cell.month} {...cardCell(shortMonth(cell.month))} className="club-reports-future">{monthStatusLabels.ADVENTURER}</td>;
                 // Every month that has started opens that club's record, whatever its status (#1842); the record page says when nothing is filed.
                 const filed = cell.status === "SUBMITTED" || cell.status === "LATE";
                 return (

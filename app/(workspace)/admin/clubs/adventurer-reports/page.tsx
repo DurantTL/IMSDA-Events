@@ -37,14 +37,13 @@ export default async function AdventurerReportsAdminPage() {
       <div className="page-intro">
         <div>
           <p className="eyebrow">Clubs</p>
-          <h2>Adventurer monthly report</h2>
           <p>Adventurer clubs can file their own monthly report in place of the Monthly Record. It is off until you turn it on.</p>
         </div>
       </div>
       <AdventurerReportSettings initial={setting} months={months.map((value) => ({ value, label: reportMonthLabel(value) }))} />
       <section className="public-manage-card" aria-labelledby="adventurer-submitted-heading">
         <h2 id="adventurer-submitted-heading">Submitted reports</h2>
-        {reports.length === 0 ? <p className="public-manage-empty">No Adventurer reports have been submitted.</p> : (
+        {reports.length === 0 ? <p className="public-manage-empty">No Adventurer reports have been submitted yet. Turn the report on above; a report shows here after an Adventurer club director submits it.</p> : (
           <ul className="public-manage-club-list">
             {reports.map((report) => (
               <li key={report.id}>

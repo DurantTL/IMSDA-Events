@@ -1,5 +1,5 @@
 import { calendarDateIn } from "@/modules/calendar/domain";
-import { formatDueDate } from "@/modules/club-reports/domain";
+import { clubYearMonths, formatDueDate, monthNotDueForClub } from "@/modules/club-reports/domain";
 
 /**
  * The Adventurer clubs' own monthly report: the pure rules. Off unless conference staff turn it on, and then only for
@@ -63,4 +63,30 @@ export function adventurerStatusText(
   const due = adventurerDueDate(reportMonth, dueDay);
   const state = due === null ? "Not submitted" : isAdventurerLate(reportMonth, dueDay, now) ? `Late · was due ${formatDueDate(due)}` : `Due ${formatDueDate(due)}`;
   return report ? `Draft · ${state}` : state;
+}
+
+/** What a covered club's pages need to know about its own reports for one club year. */
+export type AdventurerCoverage = {
+  dueDay: number | null;
+  reports: ReadonlyArray<{ reportMonth: string; status: "DRAFT" | "SUBMITTED"; firstSubmittedAt: Date | string | null }>;
+};
+
+/**
+ * The club year's months through this one that are on the Adventurer report, oldest first. A month with a Monthly Record
+ * stays a Monthly Record month, and a month before the club joined is left out unless it has a report.
+ */
+export function adventurerMonths(input: {
+  clubYear: string;
+  now: Date;
+  replacedFrom: string | null;
+  joinedOn: string | null;
+  recordMonths: ReadonlySet<string>;
+  coverage: AdventurerCoverage;
+}): string[] {
+  const { replacedFrom } = input;
+  if (!replacedFrom) return [];
+  const current = calendarDateIn(input.now).slice(0, 7);
+  const filed = new Set(input.coverage.reports.map((report) => report.reportMonth));
+  return clubYearMonths(input.clubYear).filter((month) =>
+    month >= replacedFrom && month <= current && !input.recordMonths.has(month) && !monthNotDueForClub(month, input.joinedOn, filed.has(month)));
 }

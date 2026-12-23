@@ -99,4 +99,5 @@ export const churchClubMonthWords: Record<MonthStatus, string> = {
   MISSING: "Missing",
   DUE: "Due",
   FUTURE: "Not yet due",
+  ADVENTURER: "Adventurer report",
 };

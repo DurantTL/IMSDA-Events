@@ -163,6 +163,8 @@ export type RecordMonthRow = {
   /** Whole percent of submitted records that were on time, or null with none submitted. */
   onTimePercent: number | null;
   closed: boolean;
+  /** No record is owed because every club here files the Adventurer report that month. */
+  adventurer?: boolean;
 };
 
 /** Whether a submitted record was on time: from when it was first submitted, else from the on-time points it holds. */
@@ -194,6 +196,7 @@ export function recordsByMonth(clubYear: string, clubs: readonly AnalyticsClub[]
       notYetDue: closed ? null : unfiled,
       onTimePercent: submitted.length > 0 ? Math.round((onTime / submitted.length) * 100) : null,
       closed,
+      ...(due.length === 0 && clubs.length > 0 && clubs.every((club) => club.replacedFrom && month >= club.replacedFrom) ? { adventurer: true } : {}),
     };
   });
 }

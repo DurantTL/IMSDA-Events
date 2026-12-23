@@ -88,7 +88,7 @@ export function CoordinatorScrollRegion({ label, className = "", children }: { l
 }
 
 export type RecordsGridColumn = "club" | "submitted" | "notSubmitted" | `month-${string}`;
-const stateRank = { NOT_SUBMITTED: 0, NOT_DUE: 1, SUBMITTED: 2 } as const;
+const stateRank = { NOT_SUBMITTED: 0, NOT_DUE: 1, SUBMITTED: 2, ADVENTURER: 3 } as const;
 
 /**
  * Monthly Records: a club-by-month grid. Submitted opens that record read only,

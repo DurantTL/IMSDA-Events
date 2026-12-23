@@ -3,7 +3,7 @@ import "server-only";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
-import { loadReplacedFrom } from "@/modules/adventurer-reports/coverage";
+import { loadAdventurerCoverage, loadReplacedFrom } from "@/modules/adventurer-reports/coverage";
 import { monthlyReportKindFor } from "@/modules/adventurer-reports/repository";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { areaReturnAllowsChange, returnedItemKeys, supersedeCurrentReviews } from "@/modules/club-reports/area-review";
@@ -147,7 +147,7 @@ export async function getClubReportYear(organizationId: string, clubYear: string
   ]);
   const joinedOn = club ? clubJoinedOn(club) : null;
   const replacedFrom = club ? (await loadReplacedFrom([{ id: organizationId, clubKind: club.clubKind }])).get(organizationId) ?? null : null;
-  return { reports: reports.map(serializeReport), registrationOnTime: standing?.registrationOnTime ?? false, joinedOn, replacedFrom, eventPoints: eventPoints.get(organizationId) ?? noEventPoints };
+  return { reports: reports.map(serializeReport), registrationOnTime: standing?.registrationOnTime ?? false, joinedOn, replacedFrom, adventurer: replacedFrom ? await loadAdventurerCoverage(organizationId, clubYear) : null, eventPoints: eventPoints.get(organizationId) ?? noEventPoints };
 }
 
 /**
@@ -195,6 +195,11 @@ export async function saveClubReport(
     // A month an Adventurer club reports on its own report takes no new Pathfinder record.
     if (!existing && (await monthlyReportKindFor(organizationId, club.clubKind, reportMonth, tx)) === "ADVENTURER") {
       throw new ClubReportError("CLUB_REPORT_REPLACED", "This club uses the Adventurer monthly report for that month.");
+    }
+    // Also with the switch off: a record here would hide the Adventurer report once it is on again.
+    if (!existing && club.clubKind === "ADVENTURER"
+      && (await tx.adventurerMonthlyReport.findUnique({ where: { organizationId_reportMonth: { organizationId, reportMonth } }, select: { id: true } }))) {
+      throw new ClubReportError("CLUB_REPORT_REPLACED", "This month already has an Adventurer report, so it has no Monthly Record.");
     }
     // A staff "act as" director (#442) gets exactly the club's rules — never
     // the conference office's power to change a report after its due date.

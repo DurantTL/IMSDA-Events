@@ -214,6 +214,10 @@ export async function saveAdventurerReportSetting(input: AdventurerSettingInput,
     const current = await getAdventurerReportSetting(tx);
     const { enabled, startMonth, dueDay } = input;
     if (enabled && !startMonth) throw invalid("Choose the first month before turning the report on.");
+    // Once a report exists the first month stays, so the switch can always be turned back on.
+    if (!startMonth && current.startMonth && (await tx.adventurerMonthlyReport.findFirst({ select: { reportMonth: true } }))) {
+      throw invalid("A report already exists, so the first month can't be cleared. Turn the report off instead.");
+    }
     if (startMonth && startMonth !== current.startMonth) {
       if (startMonth < calendarDateIn(now).slice(0, 7)) throw invalid("The first month must be this month or later.");
       const earliest = await tx.adventurerMonthlyReport.findFirst({ orderBy: { reportMonth: "asc" }, select: { reportMonth: true } });

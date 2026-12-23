@@ -1,4 +1,5 @@
 import { monthHasEnded } from "@/modules/club-reports/coordinator-overview-domain";
+import { adventurerMonths, type AdventurerCoverage } from "@/modules/adventurer-reports/domain";
 import { reportableMonths } from "@/modules/club-reports/domain";
 import { isClubFormsRole } from "@/modules/club-forms/domain";
 import type { ClubCapabilities, ClubRole } from "@/modules/organizations/director-grants-domain";
@@ -29,6 +30,8 @@ export type ClubChecklistFacts = {
    * `null` when not read (no report access, or a failed read).
    */
   monthsNotSubmitted: number | null;
+  /** The club files the Adventurer report now, so the step speaks of that. */
+  adventurerReport?: boolean;
   /** Sterling Volunteers reminders waiting; `null` when not read. Only worded, never counted as done (honors cannot be derived). */
   sterlingReminders: number | null;
 };
@@ -117,8 +120,8 @@ export function buildClubChecklist(facts: ClubChecklistFacts): Checklist {
     id: "records",
     label: "Monthly Records",
     detail: facts.monthsNotSubmitted
-      ? `${facts.monthsNotSubmitted} ${facts.monthsNotSubmitted === 1 ? "month has" : "months have"} no submitted record. A draft is not submitted.`
-      : "File each month's record by the 10th of the next month.",
+      ? `${facts.monthsNotSubmitted} ${facts.monthsNotSubmitted === 1 ? "month has" : "months have"} no submitted ${facts.adventurerReport ? "report" : "record"}. A draft is not submitted.`
+      : facts.adventurerReport ? "File the Adventurer report for each month under Monthly Records." : "File each month's record by the 10th of the next month.",
     done: facts.monthsNotSubmitted !== null && facts.monthsNotSubmitted === 0,
     reference: facts.monthsNotSubmitted === null,
     href: `${base}/records`,
@@ -166,8 +169,16 @@ export function monthsNotSubmitted(
   now: Date,
   joinedOn: string | null,
   replacedFrom: string | null = null,
-): number {
+  adventurer: AdventurerCoverage | null = null,
+): number | null {
   const started = new Set(reports.map((report) => report.reportMonth));
   const submitted = new Set(reports.filter((report) => report.status === "SUBMITTED").map((report) => report.reportMonth));
-  return reportableMonths(clubYear, now, { joinedOn, keep: started, replacedFrom }).filter((month) => monthHasEnded(month, now) && !submitted.has(month)).length;
+  const records = reportableMonths(clubYear, now, { joinedOn, keep: started, replacedFrom }).filter((month) => monthHasEnded(month, now));
+  const missingRecords = records.filter((month) => !submitted.has(month)).length;
+  if (!adventurer) return missingRecords;
+  const own = adventurerMonths({ clubYear, now, replacedFrom, joinedOn, recordMonths: started, coverage: adventurer }).filter((month) => monthHasEnded(month, now));
+  // Nothing has ended yet: there is nothing to call done.
+  if (records.length + own.length === 0) return null;
+  const sent = new Set(adventurer.reports.filter((report) => report.status === "SUBMITTED").map((report) => report.reportMonth));
+  return missingRecords + own.filter((month) => !sent.has(month)).length;
 }

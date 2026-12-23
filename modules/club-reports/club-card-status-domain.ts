@@ -1,3 +1,4 @@
+import { calendarDateIn } from "@/modules/calendar/domain";
 import { monthCell } from "@/modules/club-reports/area-summary-domain";
 import { clubYearMonths } from "@/modules/club-reports/domain";
 import type { CardStatus } from "@/modules/system-admin/admin-hubs-model";
@@ -9,7 +10,7 @@ import type { CardStatus } from "@/modules/system-admin/admin-hubs-model";
 export type ClubCardCounts = {
   admins?: number | null;
   honors?: number | null;
-  records?: { missing: number; submitted: number } | null;
+  records?: { missing: number; submitted: number; adventurer?: boolean } | null;
 };
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
@@ -27,9 +28,10 @@ export function honorsStatus(count: number): CardStatus {
   return count > 0 ? { tone: "ok", text: plural(count, "honor", "honors") } : { tone: "draft", text: "None earned" };
 }
 
-export function recordsStatus(records: { missing: number; submitted: number }): CardStatus {
+export function recordsStatus(records: { missing: number; submitted: number; adventurer?: boolean }): CardStatus {
   if (records.missing > 0) return { tone: "warn", text: `${records.missing} missing` };
-  return records.submitted > 0 ? { tone: "ok", text: `${records.submitted} submitted` } : { tone: "draft", text: "None due yet" };
+  if (records.submitted > 0) return { tone: "ok", text: `${records.submitted} submitted` };
+  return { tone: "draft", text: records.adventurer ? "Adventurer report" : "None due yet" };
 }
 
 /**
@@ -48,6 +50,8 @@ export function clubRecordsCounts(input: {
   return {
     submitted: cells.filter((cell) => cell.status === "SUBMITTED" || cell.status === "LATE").length,
     missing: cells.filter((cell) => cell.status === "MISSING").length,
+    // Set once a month that has started is on the Adventurer report, so the card never reads "None due yet" for it.
+    ...(cells.some((cell) => cell.status === "ADVENTURER" && cell.month <= calendarDateIn(input.now).slice(0, 7)) ? { adventurer: true } : {}),
   };
 }
 

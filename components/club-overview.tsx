@@ -8,6 +8,7 @@ import { ClubRegisterByLines } from "@/components/club-register-by-lines";
 import { closesSuffix } from "@/modules/club-registrations/register-by";
 import { clubRegistrationWord } from "@/modules/registrations/status-words";
 import { listClubEvents } from "@/modules/club-registrations/repository";
+import { adventurerMonths, adventurerStatusText } from "@/modules/adventurer-reports/domain";
 import { monthlyReportProgress, reportMonthLabel, reportableMonths, yearToDate } from "@/modules/club-reports/domain";
 import { getClubReportYear } from "@/modules/club-reports/repository";
 import { clubYearChoices, clubYearFor, rosterYearSummary } from "@/modules/club-rosters/domain";
@@ -111,12 +112,18 @@ export async function ClubOverview({
   const submittedReports = reportYear.reports.filter((report) => report.status === "SUBMITTED");
   const reportsByMonth = new Map(submittedReports.map((report) => [report.reportMonth, report]));
   const dueMonths = reportableMonths(clubYear, now, { joinedOn: reportYear.joinedOn, replacedFrom: reportYear.replacedFrom, keep: new Set(reportYear.reports.map((report) => report.reportMonth)) });
-  const months = [...dueMonths].reverse();
+  const ownMonths = reportYear.adventurer
+    ? adventurerMonths({ clubYear, now, replacedFrom: reportYear.replacedFrom, joinedOn: reportYear.joinedOn, recordMonths: new Set(reportYear.reports.map((report) => report.reportMonth)), coverage: reportYear.adventurer })
+    : [];
+  const ownReports = new Map((reportYear.adventurer?.reports ?? []).map((report) => [report.reportMonth, report]));
+  const months = [...new Set([...dueMonths, ...ownMonths])].sort().reverse();
   const roster = rosterYearSummary(members);
   const complianceTile = compliance
     ? { missing: compliance.missing, notInCompliance: compliance.notInCompliance, expiringSoon: compliance.expiringSoon }
     : reminderCounts;
   const reportProgress = monthlyReportProgress(clubYear, now, new Set(submittedReports.map((report) => report.reportMonth)), reportYear.joinedOn, new Set(reportYear.reports.map((report) => report.reportMonth)), reportYear.replacedFrom);
+  // With no Monthly Record month at all, a "0 filed, none missing" tile would claim something that is not true.
+  const tileProgress = ownMonths.length > 0 && dueMonths.length === 0 ? null : reportProgress;
 
   return (
     <>
@@ -129,7 +136,7 @@ export async function ClubOverview({
           eventsHref="#open-club-events"
           honors={honors}
           honorsHref={honorsHref ?? staffHonorsHrefForYear}
-          reports={reportProgress}
+          reports={tileProgress}
           reportsHref="#open-club-reports"
           roster={roster}
           rosterHref="#open-club-roster"
@@ -143,7 +150,7 @@ export async function ClubOverview({
           eventsHref="#open-club-events"
           honors={honors}
           honorsHref={honorsHref ?? staffHonorsHrefForYear}
-          reports={reportProgress}
+          reports={tileProgress}
           reportsHref="#open-club-reports"
           roster={roster}
           rosterHref="#open-club-roster"
@@ -247,6 +254,20 @@ export async function ClubOverview({
           <ul className="public-manage-club-list">
             {months.map((month) => {
               const report = reportsByMonth.get(month);
+              if (ownMonths.includes(month)) {
+                return (
+                  <li key={month}>
+                    <FileText size={17} aria-hidden="true" />
+                    <span>
+                      <strong>{reportMonthLabel(month)}</strong>
+                      <small>Adventurer report: {adventurerStatusText(month, ownReports.get(month), reportYear.adventurer!.dueDay, now)}</small>
+                    </span>
+                    {portalView && reportsEditable && (
+                      <Link className="secondary-button club-event-action" href={reportHref(month)}>Open report</Link>
+                    )}
+                  </li>
+                );
+              }
               return (
                 <li key={month}>
                   <FileText size={17} aria-hidden="true" />

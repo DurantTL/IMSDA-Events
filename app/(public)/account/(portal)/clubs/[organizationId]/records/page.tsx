@@ -89,13 +89,13 @@ export default async function ClubRecordsPage({
   // A club made this month is not behind on earlier ones (#1410). A month the club did file anyway stays listed.
   // Any month with a report, a draft included, stays listed whatever the join day (the staff overview does the same).
   const joinedOn = reportYear.joinedOn;
-  const switcherMonths = reportableMonths(clubYear, now, { joinedOn, keep: new Set(reportsByMonth.keys()) });
   const submittedReports = reportYear.reports.filter((entry) => entry.status === "SUBMITTED");
   // An Adventurer club's own monthly report, only while the conference has it switched on.
   const adventurerClub = access.club.clubKind === "ADVENTURER";
   const adventurerSetting = adventurerClub ? await getAdventurerReportSetting() : ADVENTURER_REPORTS_OFF;
   const adventurerReports = adventurerSetting.enabled ? await listAdventurerReportsForClubYear(organizationId, clubYear) : [];
   const adventurerByMonth = new Map(adventurerReports.map((entry) => [entry.reportMonth, entry]));
+  const switcherMonths = reportableMonths(clubYear, now, { joinedOn, keep: new Set([...reportsByMonth.keys(), ...adventurerByMonth.keys()]) });
   const usesAdventurerReport = (candidate: string) => reportKindFor({
     setting: adventurerSetting,
     clubKind: access.club.clubKind,
@@ -154,7 +154,7 @@ export default async function ClubRecordsPage({
       <nav aria-label={`Months of the ${clubYear} club year`} className="public-manage-card">
         <div className="public-manage-card-heading">
           <p className="public-registration-eyebrow">
-            {!adventurerSetting.enabled ? "Reports are due the 10th of the next month"
+            {!adventurerMonth ? "Reports are due the 10th of the next month"
               : adventurerSetting.dueDay === null ? "Adventurer monthly report" : `Adventurer reports are due day ${adventurerSetting.dueDay} of the next month`}
           </p>
           <h2>Monthly Records</h2>

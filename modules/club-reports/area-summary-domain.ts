@@ -11,7 +11,7 @@ import { registrationStatusWords } from "@/modules/registrations/status-words";
  * Sterling Volunteers shows counts, never names or notes (#479).
  */
 
-export type MonthStatus = "SUBMITTED" | "LATE" | "DRAFT" | "MISSING" | "DUE" | "FUTURE";
+export type MonthStatus = "SUBMITTED" | "LATE" | "DRAFT" | "MISSING" | "DUE" | "FUTURE" | "ADVENTURER";
 
 export const monthStatusLabels: Record<MonthStatus, string> = {
   SUBMITTED: "Submitted",
@@ -20,6 +20,7 @@ export const monthStatusLabels: Record<MonthStatus, string> = {
   MISSING: "Missing",
   DUE: "Due",
   FUTURE: "Not yet due",
+  ADVENTURER: "Adventurer report",
 };
 
 /** `reviewed` (#1246) is true only for a submitted record a Clubs Administrator has marked Reviewed. */
@@ -93,8 +94,10 @@ export function monthCell(
     return { month, status: report.onTimePoints > 0 ? "SUBMITTED" : "LATE", points: report.totalPoints, reviewed: Boolean(report.reviewedAt) };
   }
   if (report?.status === "DRAFT") return { month, status: "DRAFT", points: null };
+  // The club reports this month on the Adventurer report instead, so it is neither due nor missing.
+  if (replacedFrom && month >= replacedFrom) return { month, status: "ADVENTURER", points: null };
   // Before the club joined, with no report: nothing is owed, so it is "not yet due" like a future month (#1410).
-  if (month > calendarDateIn(now).slice(0, 7) || monthNotDueForClub(month, joinedOn, false, replacedFrom)) return { month, status: "FUTURE", points: null };
+  if (month > calendarDateIn(now).slice(0, 7) || monthNotDueForClub(month, joinedOn, false)) return { month, status: "FUTURE", points: null };
   return { month, status: isLockedForClub(month, now) ? "MISSING" : "DUE", points: null };
 }
 
@@ -162,7 +165,8 @@ export function monthlyStatusTotals(clubs: readonly AreaClubSummary[], clubYear:
     return {
       month,
       label: reportMonthLabel(month),
-      clubs: clubs.length,
+      // A club on the Adventurer report that month is not one of the clubs a Monthly Record is expected from.
+      clubs: clubs.length - count((cell) => cell.status === "ADVENTURER"),
       submitted,
       late: count((cell) => cell.status === "LATE"),
       reviewed,

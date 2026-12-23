@@ -89,10 +89,12 @@ export function CoordinatorFollowUp({ overview, clubYear, query = "" }: { overvi
       <h3 id="coordinator-follow-up-title">Follow-up: {overview.monthLabel} records (due {overview.dueText})</h3>
       {overview.activeClubs === 0 ? (
         <p>There are no clubs to follow up on.</p>
+      ) : overview.recordDenominator === 0 ? (
+        <p>These clubs file the Adventurer report for {overview.monthLabel}, so there is no Monthly Record to follow up.</p>
       ) : overview.monthNotDue ? (
         <p>{overview.monthLabel} records are not due yet (due {overview.dueText}), so none are listed.</p>
       ) : overview.followUp.length === 0 ? (
-        <p>Every club has submitted its {overview.monthLabel} record.</p>
+        <p>Every club{overview.recordDenominator < overview.activeClubs ? " that files a Monthly Record" : ""} has submitted its {overview.monthLabel} record.</p>
       ) : (
         <>
           <p>{overview.followUp.length} of {overview.recordDenominator} clubs have no submitted {overview.monthLabel} record.</p>
@@ -256,6 +258,7 @@ export function CoordinatorOverviewBody({ data, query, now = new Date(), sorting
   const checklist = buildCoordinatorChecklist({
     clubYear: overview.clubYear,
     clubCount: clubs.length,
+    recordClubCount: overview.recordDenominator,
     clubsWithoutDirector: clubs.filter((club) => club.directors.length === 0).length,
     recordsMissing: overview.followUp.length,
     monthNotDue: overview.monthNotDue,

@@ -14,6 +14,8 @@ export type CoordinatorChecklistFacts = {
   /** The overview month's record: clubs without a submitted one, and whether the month is still under way. */
   recordsMissing: number;
   monthNotDue: boolean;
+  /** Clubs that owe a Monthly Record that month; fewer than `clubCount` while some use the Adventurer report. */
+  recordClubCount?: number;
   monthLabel: string;
   /** Clubs with anything on Who's missing what. */
   clubsBehind: number;
@@ -23,6 +25,7 @@ export const WHOS_MISSING_ANCHOR = "whos-missing-what";
 export const COORDINATOR_CHECKLIST_GUIDE_HREF = portalGuideHref("coordinator-getting-started");
 
 export function buildCoordinatorChecklist(facts: CoordinatorChecklistFacts): Checklist {
+  const adventurerOnly = facts.clubCount > 0 && facts.recordClubCount === 0;
   const steps: ChecklistStep[] = [
     {
       id: "clubs",
@@ -51,9 +54,9 @@ export function buildCoordinatorChecklist(facts: CoordinatorChecklistFacts): Che
     {
       id: "records",
       label: `${facts.monthLabel} Monthly Records`,
-      detail: facts.monthNotDue ? "Not due yet. Records are due the 10th of the next month." : `${facts.recordsMissing} ${facts.recordsMissing === 1 ? "club has" : "clubs have"} not filed.`,
-      done: !facts.monthNotDue && facts.clubCount > 0 && facts.recordsMissing === 0,
-      reference: facts.monthNotDue || facts.clubCount === 0,
+      detail: adventurerOnly ? "These clubs file the Adventurer report." : facts.monthNotDue ? "Not due yet. Records are due the 10th of the next month." : `${facts.recordsMissing} ${facts.recordsMissing === 1 ? "club has" : "clubs have"} not filed.`,
+      done: !adventurerOnly && !facts.monthNotDue && facts.clubCount > 0 && facts.recordsMissing === 0,
+      reference: adventurerOnly || facts.monthNotDue || facts.clubCount === 0,
       href: `/account/area-clubs/reports?year=${encodeURIComponent(facts.clubYear)}`,
       linkable: true,
       actionLabel: "Open Monthly Records",

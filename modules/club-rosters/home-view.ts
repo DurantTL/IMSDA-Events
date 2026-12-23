@@ -13,6 +13,7 @@ import type { ClubHomeStep } from "@/modules/club-rosters/home-next-task";
 import type { ClubEventSummary } from "@/modules/club-registrations/repository";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 import { calendarDateIn } from "@/modules/calendar/domain";
+import { adventurerDueDate, adventurerMonths, type AdventurerCoverage } from "@/modules/adventurer-reports/domain";
 import { formatDueDate, isLockedForClub, reportDueDate, reportMonthLabel, reportableMonths } from "@/modules/club-reports/domain";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { formatPersonName } from "@/lib/person-name";
@@ -214,6 +215,7 @@ export function monthlyRecordSteps(
   now: Date,
   joinedOn: string | null = null,
   replacedFrom: string | null = null,
+  adventurer: AdventurerCoverage | null = null,
 ): { steps: ClubHomeStep[]; deadlines: Record<string, string> } {
   const steps: ClubHomeStep[] = [];
   const deadlines: Record<string, string> = {};
@@ -229,6 +231,24 @@ export function monthlyRecordSteps(
     // A report locks for the club the day after it is due, so only a due-today report is listed; the passed-date wording is a guard.
     const due = reportDueDate(month);
     deadlines[`report-${month}`] = due < calendarDateIn(now) ? `Overdue since ${formatDueDate(due)}` : `Due ${formatDueDate(due)}`;
+  }
+  // The Adventurer report never locks: ask for last month's until it is submitted.
+  if (adventurer) {
+    const month = adventurerMonths({ clubYear, now, replacedFrom, joinedOn, recordMonths: started, coverage: adventurer })
+      .filter((candidate) => candidate < calendarDateIn(now).slice(0, 7)).at(-1);
+    if (month && !adventurer.reports.some((report) => report.reportMonth === month && report.status === "SUBMITTED")) {
+      const due = adventurerDueDate(month, adventurer.dueDay);
+      const overdue = due !== null && due < calendarDateIn(now);
+      steps.push({
+        key: `adventurer-report-${month}`,
+        text: due === null
+          ? `The ${reportMonthLabel(month)} Adventurer report has not been submitted.`
+          : `The ${reportMonthLabel(month)} Adventurer report ${overdue ? "was" : "is"} due ${formatDueDate(due)}.`,
+        href: `${base}/records?month=${month}`,
+        action: "Open report",
+      });
+      if (due) deadlines[`adventurer-report-${month}`] = overdue ? `Overdue since ${formatDueDate(due)}` : `Due ${formatDueDate(due)}`;
+    }
   }
   return { steps, deadlines };
 }
