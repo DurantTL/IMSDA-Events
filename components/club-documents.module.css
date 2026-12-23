@@ -1,0 +1,17 @@
+/* Club documents (#1708): file cards that read at 390px, and the upload form. */
+.section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 18px; }
+.sectionTitle { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1.05rem); }
+.sectionTitle:focus { outline: none; }
+.list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr)); }
+.card { display: grid; gap: 8px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); align-content: start; }
+.cardTitle { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; overflow-wrap: anywhere; }
+.meta { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.actions > :is(button, a) { min-height: 44px; }
+.form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.message { overflow-wrap: anywhere; }
+.field { display: grid; gap: 4px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
+.field input[type="file"] { width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
+.field input[type="file"][aria-invalid="true"] { border-color: var(--danger); }
+.usage { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.help { margin: 4px 0 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 400; }

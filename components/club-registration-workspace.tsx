@@ -108,9 +108,15 @@ export function ClubRegistrationWorkspace({
   backgroundStates,
   nonDriverMemberIds,
   organizationId,
+  onPreviewSubmit,
   staffActingAsDirector = false,
   workspace,
 }: {
+  /**
+   * Set for the staff test view of a draft form: the club and roster are made up, so nothing is saved or sent, links into
+   * the club's own pages are left out, and finishing calls this instead of registering.
+   */
+  onPreviewSubmit?: () => void;
   /** Staff are acting as the director (#442): they cannot give the director's acknowledgments (#150). */
   staffActingAsDirector?: boolean;
   /** Each staff or adult roster member's Sterling Volunteers state, by roster member id (#853). Only for someone allowed to see it. */
@@ -126,6 +132,7 @@ export function ClubRegistrationWorkspace({
   workspace: Workspace;
 }) {
   const router = useRouter();
+  const preview = Boolean(onPreviewSubmit);
   const ageKey = workspace.attendeeAgeKey;
   // The event's locations (#413): a location is required before continuing when there are any.
   // The choice is part of the draft (#659); the server locks it and counts its seats when the registration is saved.
@@ -182,13 +189,13 @@ export function ClubRegistrationWorkspace({
       setSaveState(state);
       if (state === "saved") setLeaveHref(null);
     },
-    send: (next) => sender.send(next),
+    send: (next) => preview ? Promise.resolve(true) : sender.send(next),
   }));
 
   // Leaving while a change is still waiting to save, saving, or failed to save would lose it (#1468). The roster links
   // below save first and only warn when that fails, so this covers every other way out (header, tab, Back).
   useUnsavedChangesGuard(
-    registrationDraftUnsaved({ hasPending: queue.hasPending(), saveState, conflict, submitted }),
+    !preview && registrationDraftUnsaved({ hasPending: queue.hasPending(), saveState, conflict, submitted }),
     "Your latest registration changes are not saved yet. Leave this page and lose them?",
   );
 
@@ -567,6 +574,7 @@ export function ClubRegistrationWorkspace({
     blockedReason: draftBlockedReason({ conflict, honorsProblem }),
     staffActingAsDirector,
     submitUrl: `${base}/registration`,
+    previewSubmit: onPreviewSubmit,
     onDraftChange,
     onSubmitted: (result?: { honors?: { error?: string } | null }) => {
       if (timer.current) clearTimeout(timer.current);
@@ -579,9 +587,11 @@ export function ClubRegistrationWorkspace({
       router.refresh();
     },
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [initialAttendees, workspace.roster, workspace.lockedAttendeeFieldKeys, workspace.directory.lockedFieldKeys, locationId, multipleTeams, draft.teamName, draft.draftKey, hasHonors, honorPicks, confirmedHonors, honorsProblem, conflict, honorAttendees, honorOfferings, classReadiness, backgroundStates, nonDriverMemberIds, base, onDraftChange, router, organizationId, workspace.event.id, queue]);
+  }), [initialAttendees, workspace.roster, workspace.lockedAttendeeFieldKeys, workspace.directory.lockedFieldKeys, locationId, multipleTeams, draft.teamName, draft.draftKey, hasHonors, honorPicks, confirmedHonors, honorsProblem, conflict, honorAttendees, honorOfferings, classReadiness, backgroundStates, nonDriverMemberIds, base, onDraftChange, router, organizationId, workspace.event.id, queue, onPreviewSubmit]);
 
-  const saveLabel = conflict
+  const saveLabel = preview
+    ? "Test only: nothing is saved."
+    : conflict
     ? DRAFT_CONFLICT_MESSAGE
     : saveState === "saving" ? settingsSaveStateLabels.saving : saveState === "saved" ? settingsSaveStateLabels.saved : saveState === "error" ? notSavedMessage("check your connection. Your answers are still here.") : "";
   const saveAction = conflict
@@ -707,6 +717,7 @@ export function ClubRegistrationWorkspace({
                     onAge={(raw) => changeRosterAge(person.memberId, raw)}
                     href={rosterHref}
                     onNavigate={(event) => followRosterLink(event, rosterHref)}
+                    testOnly={preview}
                     onSaveToRoster={(save) => changeSaveToRoster(person.memberId, save)}
                     dateText={workspace.event.ageAsOf ? ageDateText : undefined}
                     organizationId={organizationId}
@@ -787,9 +798,11 @@ export function ClubRegistrationWorkspace({
         <p className="inline-notice" role="status">This club will be waitlisted; pick classes after you&apos;re confirmed.</p>
       )}
       <div className={`club-registration-toolbar club-sticky-bar${barPinned ? " is-pinned" : ""}`}>
-        <Link className="secondary-button" data-saves-first="" href={rosterHref} onClick={(event) => followRosterLink(event, rosterHref)}>
-          <UserPlus aria-hidden="true" size={15} /> {leaving ? "Saving…" : "Add someone new to the roster"}
-        </Link>
+        {preview
+          ? <span className="field-help">Directors can also add someone new to their roster from here.</span>
+          : <Link className="secondary-button" data-saves-first="" href={rosterHref} onClick={(event) => followRosterLink(event, rosterHref)}>
+            <UserPlus aria-hidden="true" size={15} /> {leaving ? "Saving…" : "Add someone new to the roster"}
+          </Link>}
         <button
           className="primary-button"
           disabled={goingCount === 0 || needsLocation || teamNameMissing}

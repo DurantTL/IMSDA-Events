@@ -8,8 +8,9 @@ import {
   EventProseSection,
   EventResourcesSection,
   eventPageShape,
-  eventWebsiteMenuLinks,
+  eventWebsiteNavigation,
 } from "@/components/event-page-parts";
+import { EventWebsiteFooter } from "@/components/event-website-footer";
 import { EventWebsiteHeader } from "@/components/event-website-header";
 import { PublicSiteBar } from "@/components/public-site-bar";
 import { RegistrationBannerStrip } from "@/components/registration-branding";
@@ -57,6 +58,7 @@ export function PublicEventWebsitePageView({
   eventHref,
   pageHref,
   banner = null,
+  contact = null,
 }: {
   landing: PublicEventLanding;
   page: { id: string; title: string; sections: EventContentSectionRecord[] };
@@ -67,6 +69,8 @@ export function PublicEventWebsitePageView({
   eventHref: string;
   pageHref: (pageSlug: string) => string;
   banner?: ReactNode;
+  /** The "Contact <organization>" link from the stored branding (#2026); null hides it. */
+  contact?: { href: string; label: string } | null;
 }) {
   const website = landing.website;
   const branding = website ? resizedRegistrationBrandingImages(resolveRegistrationBranding(website.theme), assetUrl) : undefined;
@@ -74,6 +78,14 @@ export function PublicEventWebsitePageView({
   const heroShown = Boolean(hero && parseBlockData("HERO", hero.data));
   const { showPaths } = eventPageShape(landing, autoCards);
   const groups = groupInOrder(page.sections.filter((section) => section.kind !== "HERO"));
+  const navigation = eventWebsiteNavigation(landing, autoCards, { pageHref, base: eventHref, currentPageId: page.id });
+  // The page's title band, joined to the header photo when there is one (#2322).
+  const titleBand = (
+    <div className={styles.titleBand}>
+      <p>{landing.event.name}</p>
+      <h1 className={styles.pageTitle}>{page.title}</h1>
+    </div>
+  );
 
   const content = (
     <main className={`public-registration-page public-event-page ${homeStyles.page} ${styles.eventPage}${website ? ` ${styles.website}` : ""}`}>
@@ -83,7 +95,8 @@ export function PublicEventWebsitePageView({
             eventName={landing.event.name}
             homeHref={eventHref}
             logo={branding?.logo}
-            menu={eventWebsiteMenuLinks(landing, autoCards, { pageHref, base: eventHref, currentPageId: page.id })}
+            menu={navigation.links}
+            register={navigation.register}
           />
         )
         : <PublicSiteBar current="events" currentKind="location" />}
@@ -91,11 +104,17 @@ export function PublicEventWebsitePageView({
       <TranslateHint />
       {banner}
       <div className="public-event-container">
-        <Link className={styles.backLink} href={eventHref}>Back to {landing.event.name}</Link>
-        {branding?.hero && !heroShown && <div className={styles.websitePhoto}><RegistrationBannerStrip /></div>}
+        {!website && <Link className={styles.backLink} href={eventHref}>Back to {landing.event.name}</Link>}
         {hero && heroShown
           ? <EventHeroBanner section={hero} assetUrl={assetUrl} registerHref={`${eventHref}${showPaths ? "#registration-options" : "#event-status-title"}`} />
-          : <h1 className={styles.pageTitle}>{page.title}</h1>}
+          : website
+            ? (
+              <div className={styles.heroCard}>
+                {branding?.hero && <div className={styles.websitePhoto}><RegistrationBannerStrip /></div>}
+                {titleBand}
+              </div>
+            )
+            : <h1 className={styles.pageTitle}>{page.title}</h1>}
         {groups.length === 0 && !heroShown && <p>Nothing has been added to this page yet.</p>}
         <div className={styles.pageSections}>
           {groups.map((group) => {
@@ -122,8 +141,9 @@ export function PublicEventWebsitePageView({
           })}
         </div>
         {page.sections.some((section) => section.kind === "EMBED") && <EventEmbedFullLoad />}
-        <EventPageFooter hubContent={hubContent} />
+        {!website && <EventPageFooter hubContent={hubContent} />}
       </div>
+      {website && <EventWebsiteFooter event={landing.event} detailsUrl={landing.links.detailsUrl} links={navigation.links} register={navigation.register} contact={contact} hubContent={hubContent} />}
     </main>
   );
   return (

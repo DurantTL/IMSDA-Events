@@ -2,12 +2,13 @@
 // Run test submission button.
 import { Money } from "@/components/exact-value";
 import { pluralAttendeeLabel } from "@/modules/forms/attendee-label";
-import { useEffect, useRef } from "react";
-import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ClipboardCheck, Plus, Settings2, ShieldCheck, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef } from "react";
+import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ClipboardCheck, Plus, Settings2, ShieldCheck, Trash2, UsersRound } from "lucide-react";
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { SearchableSelect } from "@/components/searchable-select";
 import type { AddressValue } from "@/modules/forms/address";
 import { getAvailabilityMode, isFieldVisible, resolveFieldPrices, fieldPriceWindows, type RegistrationFormField } from "@/modules/forms/definition";
+import { withDirectoryOptions } from "@/modules/organizations/directory-form-options";
 import { type PreviewValue, localId } from "./builder-types";
 import { useLoadedBuilder } from "./builder-context";
 import { fieldlessIssues, lastFailedTestReasons, nextContinueBlock, previewStepIssues } from "./preview-continue";
@@ -16,7 +17,9 @@ import { RegistrationBannerStrip, RegistrationBrandingProvider, RegistrationLogo
 import { registrationThemePreviewClassName } from "@/components/registration-theme-scope";
 
 export function BuilderPreview() {
-  const { selectedVersion, definition, responses, setResponses, previewAttendees, setPreviewAttendees, dirty, busy, testIssues, setTestIssues, setTestIssuesRaw, continueBlock, setContinueBlock, pricingPreviewDate, setPreviewStepId, previewRef, policyVersions, roster, calculation, previewSteps, previewStepIndex, previewStep, isHistorical, hasValidTest, testRequired, runTest, eventName, information, registrationThemeStyle, registrationThemeImages } = useLoadedBuilder();
+  const { selectedVersion, definition: draft, directory, responses, setResponses, previewAttendees, setPreviewAttendees, dirty, busy, testIssues, setTestIssues, setTestIssuesRaw, continueBlock, setContinueBlock, pricingPreviewDate, setPreviewStepId, previewRef, policyVersions, roster, calculation, previewSteps, previewStepIndex, previewStep, isHistorical, hasValidTest, testRequired, runTest, eventName, information, registrationThemeStyle, registrationThemeImages, eventId, eventAudience, eventBillingMode, selectedForm } = useLoadedBuilder();
+  // The preview offers the live directory names, as the public form will.
+  const definition = useMemo(() => (directory ? withDirectoryOptions(draft, directory) : draft), [draft, directory]);
   const stepIssues = (step: NonNullable<typeof previewStep>) => previewStepIssues({ definition, roster, responses, attendees: previewAttendees, choiceUsage: selectedVersion.choiceUsage ?? {}, step });
   const currentStepId = previewStep?.id ?? null;
   const blockedRef = useRef(continueBlock);
@@ -220,6 +223,14 @@ export function BuilderPreview() {
   return (
 <aside className="panel builder-preview" data-testid="live-form-preview" id="live-form-preview" ref={previewRef} tabIndex={-1}>
           <div className="section-heading"><div><p className="eyebrow">Live preview</p><h2>{information ? "Preview" : "Preview & test"}</h2></div><span className="count-badge live-preview-badge"><span /> Live</span></div>
+          {!information && eventAudience === "CLUB" && eventBillingMode === "DEFERRED_ORGANIZATION_INVOICE" && selectedForm && (
+            <p className="fb-hint">
+              The preview below is the form on its own. Club directors register from their roster.{" "}
+              {dirty
+                ? "Save your changes as a draft to test them as a club."
+                : <a className="secondary-button" href={`/registration-builder/club-test?${new URLSearchParams({ event: eventId, form: selectedForm.id, version: selectedVersion.id })}`} rel="noreferrer" target="_blank"><UsersRound size={14} aria-hidden="true" /> Test as a club director</a>}
+            </p>
+          )}
           <div className="preview-device">
             <div className="preview-browser-bar"><span /><span /><span /></div>
             <div className={registrationThemeStyle ? `preview-form ${registrationThemePreviewClassName}` : "preview-form"} style={registrationThemeStyle}>

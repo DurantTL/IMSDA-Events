@@ -54,7 +54,15 @@ Then `npm run dev`.
   `NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit -p .`. Typecheck
   runs out of memory without the larger heap. Run `npx prisma generate` first
   if the client is missing.
-- **Before a PR:** run the full `npx vitest run` (about four minutes).
+- **Check once** (owner decision, December 22, 2026): CI runs the full set on every pull
+  request, so don't repeat it locally. Before a PR, run eslint, tsc and the tests
+  for what changed (`npx vitest related --run <changed files>` plus any guard
+  test named here).
+  - Run the whole `npx vitest run` locally only when the change touches shared
+    setup (`package.json`, the lockfile, `prisma/`, `lib/`, test setup or CI
+    workflows), or when CI cannot run.
+  - After a review fix or a CI failure, re-run only what failed or what the fix
+    touches. Merging `main` without a conflict needs no local re-run.
   `npm run verify` is the canonical full check (lint, route types, TypeScript,
   tests, production build).
 - Run heavy checks (full lint, TypeScript, full tests, production build) one
@@ -151,6 +159,12 @@ generated-by or co-author trailers.
 
 If requirements are unclear and the answer would materially change behavior,
 stop, apply the GitHub label `needs-decision`, and record the decision needed.
+
+## Urgent fixes
+
+When the owner calls a fix urgent, start its pull request title with
+`[urgent]` and keep it to that one fix. `docs/FAST-LANE.md` says which checks it
+skips, what is never allowed in, and how to deploy it right away.
 
 ## Data and human gates
 

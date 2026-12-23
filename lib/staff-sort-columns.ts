@@ -17,6 +17,9 @@ export const EVENT_CLUBS_SORT_COLUMNS = ["club", "going", "sterling", "registrat
 /** Merchandise orders on /more/merchandise. */
 export const MERCHANDISE_ORDERS_SORT_COLUMNS = ["date", "registration", "purchaser", "total", "status"] as const;
 
+/** Day pass orders on /more/day-passes (#1706). */
+export const DAY_PASS_ORDERS_SORT_COLUMNS = ["date", "code", "purchaser", "total", "status"] as const;
+
 /** Honors rosters: people in a class, totals by club, everyone on the site, one club's schedule. */
 export const HONOR_CLASS_SORT_COLUMNS = ["name", "club", "age", "type"] as const;
 export const HONOR_TOTALS_SORT_COLUMNS = ["club", "youth", "staff", "adults"] as const;
@@ -45,7 +48,7 @@ const SORT_WORDS: Record<string, string | { label: string; kind: SortKind }> = {
   tents: { label: "tents", kind: "number" }, trailers: { label: "trailers", kind: "number" }, canopy: { label: "kitchen canopy", kind: "number" }, sqft: { label: "total sq ft", kind: "number" },
   campNextTo: "camp next to", pf: { label: "Pathfinders", kind: "number" }, tlt: { label: "TLT", kind: "number" }, child: { label: "children", kind: "number" }, total: { label: "total", kind: "number" },
   dutyAreas: "duty areas", activities: "activities", campsite: "assigned campsite", duty: "assigned duty", activity: "assigned activity", baptism: "baptism interest", bible: "Bible read-through",
-  date: { label: "date", kind: "date" }, purchaser: "purchaser", status: "status",
+  date: { label: "date", kind: "date" }, purchaser: "purchaser", status: "status", code: "order code",
   role: "role", choice: "choice or quantity", count: { label: "count", kind: "number" }, option: "option", first: { label: "first choices", kind: "number" }, second: { label: "second choices", kind: "number" },
   attendee: "attendee", holder: "account holder", group: "group", volunteer: "volunteer", answer: "answer", phone: "phone",
 };

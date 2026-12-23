@@ -781,6 +781,12 @@ function resultsByLevel(rows: ReadonlyArray<{ level: TeamLevel; qualified: boole
  */
 export type ClubWorkspaceSelection = { teamKey?: string | null; draftKey?: string | null };
 
+/** Nothing on the form or in lodging costs money, which a team event then says as "No cost." (#809). */
+export async function eventAsksNoMoney(eventId: string, definition: Parameters<typeof formHasPrices>[0]) {
+  return !formHasPrices(definition)
+    && (await getPrisma().eventLodging.findUnique({ where: { eventId }, select: { eventId: true } })) === null;
+}
+
 /** Everything the director's page needs for one club event. */
 export async function getClubEventWorkspace(organizationId: string, eventId: string, now = new Date(), selection: ClubWorkspaceSelection = {}) {
   const event = await requireClubEventForClub(organizationId, eventId);
@@ -873,8 +879,7 @@ export async function getClubEventWorkspace(organizationId: string, eventId: str
   const editWindow = !baseEditWindow.open && betweenLevels.open ? { open: true as const } : baseEditWindow;
   // A team event with nothing to pay (#809): no priced form field, no lodging, and for a registered team no charge or
   // adjustment on it. Then the page says "No cost." instead of "billed to your church".
-  const noCost = teamSettings !== null && experience !== null && !formHasPrices(experience.form.definition)
-    && (await getPrisma().eventLodging.findUnique({ where: { eventId }, select: { eventId: true } })) === null
+  const noCost = teamSettings !== null && experience !== null && await eventAsksNoMoney(eventId, experience.form.definition)
     && (clubRegistration === null || (moneyToCents(clubRegistration.registration.totalAmount) === 0 && clubRegistration.registration._count.adjustments === 0));
   // Where the Area Coordinator's permission stands for each team member of 18 or older (#809).
   const permissions = clubRegistration ? await permissionsForRegistration(clubRegistration.id) : new Map<string, { status: PermissionStatus; decidedAt: string | null; decidedBy: string | null }>();

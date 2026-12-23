@@ -38,6 +38,7 @@ page that replaced them.
 | `/events/[eventSlug]` | Anyone (published events) | An event card on Events | An event's public page |
 | `/events/[eventSlug]/pages/[pageSlug]` | Anyone, while the event website is on and the page is published | The event website's header menu, or a link staff share | An extra page of an event website |
 | `/events/[eventSlug]/forms/[slug]` | Anyone (public events) | A link the conference shares, or an embed | An event information form |
+| `/events/[eventSlug]/day-passes` | Anyone (public events with Day passes switched on) | A link the conference shares | Buy day passes without naming each person; places an unpaid order held for a short time |
 | `/calendar` | Anyone | Header: Calendar | The conference calendar |
 | `/clubs` | Anyone | Header: Club ministry | The club ministry page |
 | `/clubs/forms` | Anyone | Club forms on Club ministry | Public list of club forms |
@@ -172,6 +173,11 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/units` | Director, deputy, when turned on | Open button on its tile on Club tools | Units for the club year: name, counselor, captain and scribe (labels), and who is in each |
 | `/account/clubs/[organizationId]/equipment` | Director, deputy, when turned on | Open button on its tile on Club tools | The club's equipment list, what is lent out and to whom with due dates, taking items back with their condition, and what is overdue (#1699) |
 | `/account/clubs/[organizationId]/unit-scoring` | Director, deputy, when turned on | Open button on its tile on Club tools | What the club's units are scored on, each meeting's scores per unit, and unit totals and rankings for the club year, inside the club only (#494) |
+| `/account/clubs/[organizationId]/documents` | Director, deputy, when turned on | Open button on its tile on Club tools | The club's own uploaded files (bylaws, budgets, plans): upload, download and delete, with the space used (#1708) |
+| `/account/clubs/[organizationId]/quizzes` | Director, deputy, when turned on | Open button on its tile on Club tools | The club's multiple-choice quizzes with Practice, Edit and Delete; practice only, nothing is saved per person (#1702) |
+| `/account/clubs/[organizationId]/quizzes/new` | Director, deputy, when turned on | "New quiz" on Quizzes | Write a quiz: title, optional time limit, questions with choices and the right answer |
+| `/account/clubs/[organizationId]/quizzes/[quizId]` | Director, deputy, when turned on | "Edit" on a quiz card on Quizzes | Change a quiz |
+| `/account/clubs/[organizationId]/quizzes/[quizId]/practice` | Director, deputy, when turned on | "Practice" on a quiz card on Quizzes | Take a quiz as practice: optional countdown, automatic score at the end, never saved |
 | `/account/clubs/[organizationId]/certificates` | Director, deputy, when turned on | Open button on its tile on Club tools | Class and honor certificates, and the printed certificates with a Void button |
 | `/account/clubs/[organizationId]/certificates/print` | Director, deputy, when turned on | "Print certificates" on Certificates | Preview of the certificates (records nothing), then "Record and print" gives each a verification number and QR code |
 | `/account/clubs/[organizationId]/charts` | Director, deputy, registrar (birthdays and age groups: director, deputy), when turned on | Roster; Club tools | Roster charts and birthdays; report download: director, deputy |

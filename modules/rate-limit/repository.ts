@@ -121,6 +121,52 @@ export async function consumeRateLimitRule(
   };
 }
 
+/** Gives back one earlier charge on a rule (never below zero), for a reserved slot that was not used. */
+export async function refundRateLimitRule(
+  rule: RateLimitRule,
+  options: { now?: Date; client?: RateLimitClient } = {},
+): Promise<void> {
+  assertRule(rule);
+  const now = options.now ?? new Date();
+  const client = options.client ?? getPrisma();
+  const windowMilliseconds = rule.windowSeconds * 1_000;
+  const windowStartedAt = new Date(Math.floor(now.getTime() / windowMilliseconds) * windowMilliseconds);
+  await client.$executeRaw(Prisma.sql`
+    UPDATE "RateLimitBucket" SET "count" = GREATEST("count" - 1, 0)
+    WHERE "policy" = ${rule.policy} AND "subjectHash" = ${rule.subjectHash} AND "windowStartedAt" = ${windowStartedAt}
+  `);
+}
+
+/**
+ * Reads a bucket's current count without charging it, for a limit that counts only some requests (day pass orders that
+ * were actually placed). `allowed` is whether one more would still fit.
+ */
+export async function peekRateLimitRule(
+  rule: RateLimitRule,
+  options: { now?: Date; client?: RateLimitClient } = {},
+): Promise<RateLimitDecision> {
+  assertRule(rule);
+  const now = options.now ?? new Date();
+  const client = options.client ?? getPrisma();
+  const windowMilliseconds = rule.windowSeconds * 1_000;
+  const windowStartedAt = new Date(Math.floor(now.getTime() / windowMilliseconds) * windowMilliseconds);
+  const windowEndsAt = new Date(windowStartedAt.getTime() + windowMilliseconds);
+  const bucket = await client.rateLimitBucket.findUnique({
+    where: { policy_subjectHash_windowStartedAt: { policy: rule.policy, subjectHash: rule.subjectHash, windowStartedAt } },
+    select: { count: true },
+  });
+  const count = bucket?.count ?? 0;
+  return {
+    policy: rule.policy,
+    allowed: count < rule.limit,
+    limit: rule.limit,
+    remaining: Math.max(rule.limit - count, 0),
+    count,
+    windowSeconds: rule.windowSeconds,
+    resetAfterSeconds: Math.max(1, Math.ceil((windowEndsAt.getTime() - now.getTime()) / 1_000)),
+  };
+}
+
 export async function enforceRateLimitRules(
   rules: readonly RateLimitRule[],
   options: { now?: Date; client?: RateLimitClient } = {},

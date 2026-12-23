@@ -1,6 +1,6 @@
 import type { ClubFormDraftSpec } from "@/modules/club-forms/builder-domain";
 import { mappingWithRenamedKey, mappingWithoutKey, type RosterMapping } from "@/modules/club-forms/roster-mapping";
-import { isChoiceFieldType, type RegistrationFormField } from "@/modules/forms/definition";
+import { isChoiceFieldType, isDirectoryOptionSource, type RegistrationFormField } from "@/modules/forms/definition";
 import { mapVisibilityConditions, visibilityControllerKeys } from "@/modules/forms/visibility-rule";
 
 /**
@@ -124,6 +124,10 @@ function normalizeField(field: RegistrationFormField): RegistrationFormField {
   const next: RegistrationFormField = { ...field };
   if (!isChoiceFieldType(next.type)) {
     next.options = [];
+    delete next.optionSource;
+  }
+  // Only a dropdown or single choice can come from a directory.
+  if (isDirectoryOptionSource(next.optionSource) && next.type !== "SELECT" && next.type !== "RADIO") {
     delete next.optionSource;
   }
   if (next.type !== "MULTISELECT" && next.type !== "RANKED_CHOICE") {

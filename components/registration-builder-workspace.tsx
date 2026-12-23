@@ -30,6 +30,7 @@ import { BuilderInformationSettings } from "@/components/registration-builder/bu
 import { BuilderSectionCard } from "@/components/registration-builder/builder-section-card";
 import { BuilderPreview } from "@/components/registration-builder/builder-preview";
 import { BuilderDialogs } from "@/components/registration-builder/builder-dialogs";
+import { BuilderDeleteZone } from "@/components/registration-builder/builder-delete-zone";
 import { BuilderWithdrawZone } from "@/components/registration-builder/builder-withdraw-zone";
 import { BuilderEditorShell } from "@/components/registration-builder/builder-editor-shell";
 import { BuilderContext } from "@/components/registration-builder/builder-context";
@@ -62,6 +63,7 @@ export function RegistrationBuilderWorkspace(props: BuilderWorkspaceProps) {
         {canEditNotifications && !information && selectedForm && <RegistrationFormNotificationsPanel key={selectedForm.id} eventId={eventId} formId={selectedForm.id} />}
         <BuilderConfirmationEditor billing={!information} />
         {!information && <BuilderWithdrawZone />}
+        <BuilderDeleteZone />
         </div>
         <BuilderPreview />
       </>}

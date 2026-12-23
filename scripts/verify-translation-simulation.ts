@@ -154,10 +154,19 @@ async function publicRegistration(context: J.BrowserContext) {
     await page.getByRole("button", { name: /Back/ }).click();
     await expectText(page, /STEP 1 OF 3|Step 1 of 3/, `${label}: back to step 1`);
     await page.getByRole("button", { name: /Continue/ }).click();
+    // Wait for step 2 to be on screen before the next Continue. Without this, WebKit sometimes never reached the
+    // review step: the second click went in while the page was still moving to step 2.
+    await expectText(page, /Step 2 of 3/i, `${label}: forward to step 2`);
+    await expectText(page, /Attendee roster/, `${label}: attendee step again`);
     await page.getByRole("button", { name: /Continue/ }).click();
   });
   await step(`${label}: review`, page, async () => {
     await expectText(page, /Review & submit/, `${label}: review step`);
+    if (!(await page.getByText(/Review & submit/).first().isVisible())) {
+      // Say what was on screen instead, so a repeat failure can be diagnosed from the log.
+      const screen = await page.locator("main").first().innerText().catch(() => "(no main element)");
+      console.error(`  On screen instead of the review step: ${screen.replace(/\s+/g, " ").slice(0, 1200)}`);
+    }
     await expectText(page, /Registration total/, `${label}: totals`);
     await expectExactValues(page, `${label}: review`, { amounts: 3, texts: ["$112.50", "pat@example.test"] });
   });
