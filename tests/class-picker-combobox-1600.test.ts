@@ -6,6 +6,7 @@ import { ClubClassPicker } from "@/components/club-class-picker";
 import { mount, typeInto, type Mounted } from "./helpers/dom-render";
 
 /** The shared search box with a listed-but-unavailable choice, and the class picker built on it (#1600). Synthetic data only. */
+vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/components/class-waitlist-panel", () => ({ ClassWaitlistPanel: () => null }));
 
 const OPTIONS: HonorComboboxOption[] = [

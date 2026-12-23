@@ -2,6 +2,7 @@
 
 import { HonorCombobox, type HonorComboboxOption } from "@/components/honor-combobox";
 import { ClubSetupHelp } from "@/components/role-setup-help";
+import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { usePinAfterScroll } from "@/components/use-pin-after-scroll";
 import { Award, Save } from "lucide-react";
@@ -10,6 +11,7 @@ import { NeedsAttention, StatusComplete } from "@/components/needs-attention";
 import { ClassStatus } from "@/components/class-status";
 import { ClassRequirementNotes } from "@/components/class-requirement-notes";
 import { ClassWaitlistPanel } from "@/components/class-waitlist-panel";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { classChoiceReadiness, readinessSummaryText } from "@/modules/honors/class-readiness";
 import { attendeeTypeLabel as typeLabel, seatsNote, unavailableReason } from "@/modules/honors/class-picker-view";
 import { honorsNoteKey } from "@/modules/honors/registration-picks";
@@ -23,6 +25,10 @@ type Attendee = ClassSelectionWorkspace["attendees"][number];
  * Choosing Honors Weekend classes for each person on a club registration.
  * These checks only guide the director; the server enforces every rule.
  */
+function picksKey(picks: Record<string, string[]>) {
+  return JSON.stringify(Object.entries(picks).filter(([, ids]) => ids.length > 0).map(([id, ids]) => [id, [...ids].sort()]).sort(([a], [b]) => String(a).localeCompare(String(b))));
+}
+
 export function ClubClassPicker({
   canOverrideRequirements = false,
   endpoint,
@@ -45,6 +51,7 @@ export function ClubClassPicker({
   setupBase?: string;
 }) {
   const saveUrl = endpoint ?? `/api/attendee/clubs/${encodeURIComponent(organizationId ?? "")}/events/${encodeURIComponent(eventId ?? "")}/classes`;
+  const router = useRouter();
   const [workspace, setWorkspace] = useState(initialWorkspace);
   const [selections, setSelections] = useState<Record<string, string[]>>(initialWorkspace.selections);
   // Confirmations of a missing class level or honor record, and staff's reasons for placing someone anyway (#832), by attendee id.
@@ -56,6 +63,9 @@ export function ClubClassPicker({
   const barPinned = usePinAfterScroll(introRef);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // Picks not yet saved: warn before leaving the page. Order and empty entries do not count.
+  const unsaved = picksKey(selections) !== picksKey(workspace.selections);
+  useUnsavedChangesGuard(unsaved);
 
   const bySession = useMemo(() => {
     const groups = new Map<string, Offering[]>();
@@ -124,6 +134,8 @@ export function ClubClassPicker({
       return merged;
     });
     setWorkspace(next);
+    // A waitlist accept or decline changes who still needs a class, so the page's own summary must follow.
+    router.refresh();
   }
 
   async function save() {
@@ -162,6 +174,8 @@ export function ClubClassPicker({
         try { sessionStorage.removeItem(honorsNoteKey(organizationId, eventId)); } catch { /* storage is optional */ }
       }
       setNotice(`Classes saved. Seats are held for your ${noun}.`);
+      // The page around the picker counts who still needs a class (#799 G3), so it reads the saved picks too.
+      router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Class choices could not be saved.");
     } finally {
