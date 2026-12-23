@@ -104,7 +104,13 @@ export async function setEventSiteAddress(
           if (!input.takeOver) {
             throw new EventSiteAddressError("ADDRESS_HELD_BY_ARCHIVED", `The archived event "${holder.event.name}" holds this name. Taking it over removes it from that event.`);
           }
-          await tx.eventWebsiteAddress.delete({ where: { eventId: holder.eventId } });
+          // Conditional, so a second take-over at the same moment is told the name is taken.
+          const removed = await tx.eventWebsiteAddress.deleteMany({
+            where: { eventId: holder.eventId, address, event: { archivedAt: { not: null } } },
+          });
+          if (removed.count === 0) {
+            throw new EventSiteAddressError("ADDRESS_TAKEN", "Another event already uses that address name.");
+          }
           await audit(holder.eventId, `Removed the event website address ${address}: another event took it over.`, { before: address, after: "", takenByEventId: eventId });
         }
       }

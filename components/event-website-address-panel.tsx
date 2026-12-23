@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Save } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
@@ -32,6 +32,13 @@ export function EventWebsiteAddressPanel({ eventId, initial, baseDomain, mainOri
   /** The question being asked before a save: changing a saved name, or taking one from an archived event. */
   const [asking, setAsking] = useState<null | { kind: "change" } | { kind: "takeOver"; message: string }>(null);
   const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary } = useFormErrorSummary();
+  /** Counts the times focus must return to the name, because the button that had it is now disabled. */
+  const [focusRequest, setFocusRequest] = useState(0);
+  const focusName = () => setFocusRequest((count) => count + 1);
+  // An effect, so it runs after a closing dialog has given focus back to that button.
+  useEffect(() => {
+    if (focusRequest) document.getElementById("website-address")?.focus();
+  }, [focusRequest]);
   const name = value.address.trim().toLowerCase();
   const nameChanged = name !== saved.address;
   const dirty = nameChanged || value.useForLinks !== saved.useForLinks;
@@ -75,6 +82,7 @@ export function EventWebsiteAddressPanel({ eventId, initial, baseDomain, mainOri
       setSaved(next);
       setValue(next);
       setNotice(savedMessage());
+      focusName();
     } finally {
       setSaving(false);
     }
@@ -130,6 +138,7 @@ export function EventWebsiteAddressPanel({ eventId, initial, baseDomain, mainOri
               id="website-address"
               maxLength={EVENT_SITE_ADDRESS_MAX}
               onChange={(event) => change({ ...value, address: event.target.value })}
+              readOnly={saving}
               spellCheck={false}
               value={value.address}
             />
@@ -140,7 +149,7 @@ export function EventWebsiteAddressPanel({ eventId, initial, baseDomain, mainOri
             <input
               type="checkbox"
               checked={!nameChanged && value.useForLinks}
-              disabled={!saved.address || nameChanged}
+              disabled={saving || !saved.address || nameChanged}
               onChange={(event) => change({ ...value, useForLinks: event.target.checked })}
             />
             <span>
@@ -159,7 +168,7 @@ export function EventWebsiteAddressPanel({ eventId, initial, baseDomain, mainOri
       <ConfirmDialog
         confirmLabel={asking?.kind === "takeOver" ? "Take over the name" : name ? "Change the address" : "Remove the address"}
         destructive
-        onCancel={() => setAsking(null)}
+        onCancel={() => { setAsking(null); focusName(); }}
         onConfirm={() => void save(asking?.kind === "takeOver")}
         open={asking !== null}
         title={asking?.kind === "takeOver" ? "Take over this name?" : name ? "Change the website address?" : "Remove the website address?"}

@@ -245,11 +245,13 @@ describe("setting an event website's address (#2330)", () => {
   const audit = vi.fn();
   const upsert = vi.fn();
   const remove = vi.fn();
+  const removeHeld = vi.fn();
   let rows: Record<string, { eventId: string; address: string; useForLinks: boolean; archivedAt: Date | null }>;
   beforeEach(() => {
     audit.mockReset();
     upsert.mockReset();
     remove.mockReset();
+    removeHeld.mockReset().mockResolvedValue({ count: 1 });
     rows = {};
     db.tx = {
       event: { findUnique: async ({ where }: { where: { id: string } }) => (where.id === "missing" ? null : { id: where.id }) },
@@ -260,6 +262,7 @@ describe("setting an event website's address (#2330)", () => {
         },
         upsert,
         delete: remove,
+        deleteMany: removeHeld,
       },
       auditLog: { create: audit },
     };
@@ -308,10 +311,20 @@ describe("setting an event website's address (#2330)", () => {
     expect((await taken.json()).message).toContain("Synthetic Camp");
     rows.e2.archivedAt = new Date("2026-01-01T00:00:00Z");
     expect((await (await put({ address: "camp" })).json()).error).toBe("ADDRESS_HELD_BY_ARCHIVED");
-    expect(remove).not.toHaveBeenCalled();
+    expect(removeHeld).not.toHaveBeenCalled();
     expect((await put({ address: "camp", takeOver: true })).status).toBe(200);
-    expect(remove).toHaveBeenCalledWith({ where: { eventId: "e2" } });
+    expect(removeHeld).toHaveBeenCalledWith({ where: { eventId: "e2", address: "camp", event: { archivedAt: { not: null } } } });
     expect(audit.mock.calls.map((call) => call[0].data.eventId)).toEqual(["e2", "e1"]);
+  });
+
+  it("says the name is taken when another take-over got there first", async () => {
+    rows.e2 = { eventId: "e2", address: "camp", useForLinks: true, archivedAt: new Date("2026-01-01T00:00:00Z") };
+    removeHeld.mockResolvedValue({ count: 0 });
+    const response = await put({ address: "camp", takeOver: true });
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe("ADDRESS_TAKEN");
+    expect(upsert).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
   });
 
   it("answers not found for an unknown event", async () => {
