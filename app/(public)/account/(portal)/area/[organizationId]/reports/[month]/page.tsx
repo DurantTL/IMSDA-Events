@@ -80,7 +80,7 @@ async function AreaAdventurerReport({ organizationId, month }: { organizationId:
       {review && <AdventurerReviewResult review={review} />}
       <AdventurerReportAnswers answers={report.answers} definition={report.definition} />
       {coordinator && (
-        <AdventurerReportReview current={review} key={report.updatedAt} month={month} organizationId={organizationId} version={report.updatedAt} />
+        <AdventurerReportReview current={review} key={report.updatedAt} month={month} organizationId={organizationId} reviewedAt={report.reviewedAt} version={report.updatedAt} />
       )}
     </div>
   );

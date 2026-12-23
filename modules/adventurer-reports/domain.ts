@@ -100,10 +100,10 @@ export type AdventurerReviewOutcome = "OK" | "RETURNED";
 
 export const ADVENTURER_REVIEW_NOTE_MAX_LENGTH = 500;
 
-/** The checked decision on a whole report: the note trimmed, required for a return, optional for OK. */
+/** The checked decision on a whole report. A note goes only with a return, where it is required; OK has none. */
 export function checkReportDecision(input: { outcome: string; note?: string | null }): { ok: true; outcome: AdventurerReviewOutcome; note: string } | { ok: false; message: string } {
   if (input.outcome !== "OK" && input.outcome !== "RETURNED") return { ok: false, message: "Choose OK or Return." };
-  const note = (input.note ?? "").trim();
+  const note = input.outcome === "RETURNED" ? (input.note ?? "").trim() : "";
   if (note.length > ADVENTURER_REVIEW_NOTE_MAX_LENGTH) return { ok: false, message: `Keep the note to ${ADVENTURER_REVIEW_NOTE_MAX_LENGTH} characters or fewer.` };
   if (input.outcome === "RETURNED" && note.length === 0) return { ok: false, message: "Add a note telling the club what to change." };
   return { ok: true, outcome: input.outcome, note };

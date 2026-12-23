@@ -1,0 +1,2 @@
+/* Checkbox and radio rows are a 44px target at every width (C2, L13); the global rule covers small screens only. */
+.rows label:global(.checkbox-label) { min-height: 44px; min-width: 44px; }

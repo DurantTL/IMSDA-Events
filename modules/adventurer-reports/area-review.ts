@@ -54,7 +54,7 @@ export async function returnedAdventurerMonths(organizationId: string, clubYear:
  * review never makes the director's open page stale. The audit entry holds ids and outcomes only, never the note.
  */
 export async function reviewAdventurerReport(
-  input: { organizationId: string; month: string; version: string; outcome: string; note?: string | null },
+  input: { organizationId: string; month: string; version: string; reviewedAt: string | null; outcome: string; note?: string | null },
   actor: { accountId: string },
   now = new Date(),
 ) {
@@ -73,9 +73,10 @@ export async function reviewAdventurerReport(
     if ((await monthlyReportKindFor(report.organizationId, "ADVENTURER", report.reportMonth, tx)) !== "ADVENTURER") throw notFound();
     // Lock the row, then read it again: a director's resubmission and this decision run one after the other.
     await tx.$queryRaw`SELECT "id" FROM "AdventurerMonthlyReport" WHERE "id" = ${report.id} FOR UPDATE`;
-    const locked = await tx.adventurerMonthlyReport.findUnique({ where: { id: report.id }, select: { status: true, updatedAt: true, reviewOutcome: true, reviewNote: true } });
+    const locked = await tx.adventurerMonthlyReport.findUnique({ where: { id: report.id }, select: { status: true, updatedAt: true, reviewedAt: true, reviewOutcome: true, reviewNote: true } });
     if (!locked || locked.status !== "SUBMITTED") throw new AreaReviewError("NOT_SUBMITTED", "Only a submitted report can be reviewed.");
     if (locked.updatedAt.toISOString() !== input.version) throw new AreaReviewError("CONFLICT", "This report changed. Reload to see the latest.");
+    if ((locked.reviewedAt?.toISOString() ?? null) !== input.reviewedAt) throw new AreaReviewError("CONFLICT", "Someone else just reviewed this report. Reload to see the latest.");
     if (!decision.ok) throw new AreaReviewError("INVALID_DECISION", decision.message);
     if (locked.reviewOutcome === decision.outcome && (locked.reviewNote ?? "") === decision.note) {
       return { changed: false, reportId: report.id, outcome: decision.outcome };

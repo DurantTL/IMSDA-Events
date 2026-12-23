@@ -12,15 +12,17 @@ const NOTE_ID = "adventurer-review-note";
 const NOTE_ERROR_ID = "adventurer-review-note-error";
 
 /** The Area Coordinator's OK / Return controls for a whole Adventurer report. The route checks everything again. */
-export function AdventurerReportReview({ organizationId, month, version, current }: {
+export function AdventurerReportReview({ organizationId, month, version, reviewedAt, current }: {
   organizationId: string;
   month: string;
   version: string;
+  reviewedAt: string | null;
   current: { outcome: AdventurerReviewOutcome; note: string } | null;
 }) {
   const router = useRouter();
-  const [note, setNote] = useState(current?.note ?? "");
-  const [savedNote, setSavedNote] = useState(current?.note ?? "");
+  const returnedNote = current?.outcome === "RETURNED" ? current.note : "";
+  const [note, setNote] = useState(returnedNote);
+  const [savedNote, setSavedNote] = useState(returnedNote);
   const [problem, setProblem] = useState("");
   const [saving, setSaving] = useState<AdventurerReviewOutcome | null>(null);
   const [error, setError] = useState("");
@@ -44,14 +46,17 @@ export function AdventurerReportReview({ organizationId, month, version, current
       const response = await fetch("/api/attendee/area-clubs/adventurer-reports/review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ organizationId, month, outcome, version, ...(check.note ? { note: check.note } : {}) }),
+        body: JSON.stringify({ organizationId, month, outcome, version, reviewedAt, ...(check.note ? { note: check.note } : {}) }),
       });
       if (!response.ok) {
         const result = await response.json().catch(() => ({})) as { message?: string };
         setError(notSavedMessage(result.message ?? "Try again."));
         return;
       }
-      setSavedNote(note);
+      // OK keeps no note, so the box is emptied with it.
+      const kept = outcome === "RETURNED" ? note : "";
+      setNote(kept);
+      setSavedNote(kept);
       setNotice(savedMessage(outcome === "OK" ? "The report is marked OK." : "The report is returned to the club."));
       router.refresh();
     } catch {

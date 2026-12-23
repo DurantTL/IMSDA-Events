@@ -21,7 +21,8 @@ export default async function AdventurerReportViewPage({ params }: { params: Pro
   if (!isReportMonth(month)) notFound();
   const report = await viewSubmittedAdventurerReport(organizationId, month, user.id);
   if (!report) notFound();
-  const [review, reviewOn] = await Promise.all([getAdventurerReview(organizationId, month, { includeReviewer: true }), isAdventurerAreaReviewOn()]);
+  const reviewOn = await isAdventurerAreaReviewOn();
+  const review = reviewOn ? await getAdventurerReview(organizationId, month, { includeReviewer: true }) : null;
   return (
     <section className="page-stack">
       <AdminPageHeader

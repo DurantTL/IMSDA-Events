@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import styles from "@/components/adventurer-report.module.css";
 
 /** The conference settings: off by default, a first month, and a due day or none. */
 export function AdventurerReportSettings({ initial, months }: {
@@ -47,7 +48,7 @@ export function AdventurerReportSettings({ initial, months }: {
   }
 
   return (
-    <form className="public-manage-card form-stack" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <form className={`public-manage-card form-stack ${styles.rows}`} onSubmit={(event) => { event.preventDefault(); void save(); }}>
       <h2>Settings</h2>
       <label className="checkbox-label">
         <input checked={enabled} onChange={(event) => setEnabled(event.target.checked)} type="checkbox" />

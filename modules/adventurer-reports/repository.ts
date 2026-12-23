@@ -33,7 +33,7 @@ type Client = Prisma.TransactionClient | ReturnType<typeof getPrisma>;
 
 const reportSelect = {
   id: true, organizationId: true, clubYear: true, reportMonth: true, status: true, answers: true, definition: true,
-  totalPoints: true, firstSubmittedAt: true, submittedAt: true, updatedAt: true,
+  totalPoints: true, firstSubmittedAt: true, submittedAt: true, updatedAt: true, reviewedAt: true,
 } satisfies Prisma.AdventurerMonthlyReportSelect;
 
 type Stored = Prisma.AdventurerMonthlyReportGetPayload<{ select: typeof reportSelect }>;
@@ -46,6 +46,7 @@ function serialize(report: Stored) {
     firstSubmittedAt: report.firstSubmittedAt ? report.firstSubmittedAt.toISOString() : null,
     submittedAt: report.submittedAt ? report.submittedAt.toISOString() : null,
     updatedAt: report.updatedAt.toISOString(),
+    reviewedAt: report.reviewedAt ? report.reviewedAt.toISOString() : null,
   };
 }
 
@@ -156,9 +157,10 @@ export async function saveAdventurerReport(
       }
       const existing = await tx.adventurerMonthlyReport.findUnique({
         where: { organizationId_reportMonth: { organizationId, reportMonth } },
-        select: { id: true, status: true, firstSubmittedAt: true, submittedAt: true, updatedAt: true },
+        select: { id: true, status: true, firstSubmittedAt: true, submittedAt: true, updatedAt: true, reviewedAt: true },
       });
-      if ((existing?.updatedAt.toISOString() ?? null) !== input.updatedAt) throw changed();
+      // A review keeps `updatedAt`, so the decision time is part of the version too.
+      if ((existing?.updatedAt.toISOString() ?? null) !== input.updatedAt || (existing?.reviewedAt?.toISOString() ?? null) !== input.reviewedAt) throw changed();
       if (existing?.status === "SUBMITTED" && input.status === "DRAFT") {
         throw new AdventurerReportError("ADVENTURER_REPORT_ANSWERS_INVALID", "This report is already submitted. Submit your changes instead.");
       }
@@ -182,7 +184,7 @@ export async function saveAdventurerReport(
       };
       let saved: Stored;
       if (existing) {
-        const claimed = await tx.adventurerMonthlyReport.updateMany({ where: { id: existing.id, updatedAt: existing.updatedAt }, data });
+        const claimed = await tx.adventurerMonthlyReport.updateMany({ where: { id: existing.id, updatedAt: existing.updatedAt, reviewedAt: existing.reviewedAt }, data });
         if (claimed.count !== 1) throw changed();
         saved = await tx.adventurerMonthlyReport.findUniqueOrThrow({ where: { id: existing.id }, select: reportSelect });
       } else {

@@ -5,6 +5,8 @@ export const adventurerReportInputSchema = z.object({
   answers: z.record(z.string().max(80), z.unknown()),
   /** The saved version the page was showing; null for a new report. */
   updatedAt: z.string().max(40).nullable(),
+  /** The Area Coordinator's decision time the page was showing, so a submit never wipes a decision it did not see. */
+  reviewedAt: z.string().max(40).nullable().default(null),
 });
 
 export type AdventurerReportInput = z.infer<typeof adventurerReportInputSchema>;
@@ -25,5 +27,7 @@ export const adventurerReviewInputSchema = z.object({
   outcome: z.enum(["OK", "RETURNED"]),
   /** The report's `updatedAt` as the coordinator saw it; a report that changed since is refused. */
   version: z.string().min(1).max(40),
+  /** The earlier decision the coordinator saw; null for none. A decision made since is refused. */
+  reviewedAt: z.string().max(40).nullable(),
   note: z.string().max(2000).optional(),
 }).strict();
