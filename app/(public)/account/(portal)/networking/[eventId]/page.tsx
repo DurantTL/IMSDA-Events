@@ -14,6 +14,7 @@ import { requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-se
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
 import { loadNetworking, type MeetingView } from "@/modules/networking/account-repository";
 import { meetingStatusLabels, meetingStatusTones, type MeetingStatus } from "@/modules/networking/domain";
+import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 
 export const metadata: Metadata = { title: "Networking", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
@@ -33,6 +34,7 @@ export default async function EventNetworkingPage({ params, searchParams }: {
 }) {
   const [{ eventId }, query, { account }] = await Promise.all([params, searchParams, getCurrentAttendee()]);
   if (!account) redirect(await attendeeSignInRedirectPath());
+  if (!mayUseSocialFeatures(account)) notFound();
   await requireAttendeeSignInStep();
   const q = (query.q ?? "").slice(0, 80);
   const view = await loadNetworking(account, eventId, { q, page: parsePageParam(query.page) });

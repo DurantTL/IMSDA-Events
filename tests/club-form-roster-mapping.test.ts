@@ -35,7 +35,7 @@ describe("the seeded mappings (#721)", () => {
     expect(staffForm.rosterMapping).toMatchObject({ enabled: false, rosterType: "STAFF" });
     const adventurer = clubFormTemplateSeeds.find((seed) => seed.key === "adventurer_membership_application")!;
     expect(adventurer.rosterMapping).toMatchObject({ enabled: false, rosterType: "YOUTH" });
-    const others = clubFormTemplateSeeds.filter((seed) => seed !== membership && seed !== staffForm && seed !== adventurer);
+    const others = clubFormTemplateSeeds.filter((seed) => seed !== membership && seed !== staffForm && seed !== adventurer && seed.key !== "adventurer_membership_application_es");
     expect(others.every((seed) => seed.rosterMapping === undefined)).toBe(true);
   });
 

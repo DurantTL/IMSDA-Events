@@ -8,6 +8,7 @@ import { visitingClubRequestInputSchema } from "@/modules/visiting-clubs/domain"
 import { visitingClubApiError } from "@/modules/visiting-clubs/api-errors";
 import { submitVisitingClubRequest } from "@/modules/visiting-clubs/repository";
 import { isSharedVisitingToken } from "@/modules/visiting-clubs/shared-link";
+import { youthSocialRefusal } from "@/modules/youth-accounts/social";
 
 /**
  * The visiting director's request (#835), from their own signed-in account. The link's token comes in the body; the
@@ -33,6 +34,8 @@ async function postHandler(request: Request) {
     if (!account || via !== "attendee") {
       return Response.json({ error: "SIGN_IN_REQUIRED", message: "Sign in with your own account to send this request." }, { status: 401, headers });
     }
+    const youthRefusal = youthSocialRefusal(account);
+    if (youthRefusal) return youthRefusal;
     // Which limit applies depends on the kind of link, so the body is read first; a bad body is still counted.
     const raw: unknown = await request.json().catch(() => undefined);
     const shared = isSharedVisitingToken(String((raw as { token?: unknown } | null | undefined)?.token ?? "").trim());

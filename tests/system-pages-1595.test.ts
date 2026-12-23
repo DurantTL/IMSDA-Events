@@ -28,6 +28,7 @@ vi.mock("@/modules/system-admin/area-pause", () => ({ listAreaPauses: mocks.list
 vi.mock("@/modules/system-admin/readiness-repository", () => ({ getSystemReadiness: mocks.getSystemReadiness }));
 vi.mock("@/modules/system-admin/platform-settings", () => ({ getPlatformSettings: mocks.getPlatformSettings }));
 vi.mock("@/modules/leader-directory/repository", () => ({ getLeaderDirectorySwitch: async () => ({ enabled: false, setAt: null }) }));
+vi.mock("@/modules/youth-accounts/switch", () => ({ getYouthAccountsSwitch: async () => ({ enabled: false, setAt: null }) }));
 vi.mock("@/modules/profile-photos/switch", () => ({ getClubMemberPhotosSwitch: async () => ({ enabled: false, setAt: null }) }));
 vi.mock("@/modules/system-admin/homepage-ministries", () => ({ getHomepageMinistriesForAdmin: async () => ({ ministries: [], updatedAt: null, updatedByName: null }) }));
 vi.mock("@/modules/system-admin/environment-status", () => ({ getEnvironmentStatusForViewer: () => null }));

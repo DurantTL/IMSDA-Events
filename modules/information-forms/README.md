@@ -25,7 +25,8 @@ switch (#1016), read before the response is written.
 ## The Adventurer templates and the member list (#1222)
 
 `adventurer-templates.ts` holds the four Adventurer club forms as information-audience code templates (synced by
-`npm run form-templates:sync`). The annual registration uses a `MEMBER_LIST` field: repeating rows of exactly name, age,
+`npm run form-templates:sync`), each with a Spanish twin (`_es` key, `language: "es"`, a fluent reader's check needed
+before use). The annual registration uses a `MEMBER_LIST` field: repeating rows of exactly name, age,
 level and what the member is working on. It is the single exception to the no-roster rule, and `memberListRefusals` in
 `definition.ts` allowlists that exact row shape: any other column or column type, a sensitive column label, a second
 member list, an attendee scope or an attendee roster is still refused. `GET .../responses/export?format=members` exports
@@ -34,6 +35,7 @@ one CSV row per member (club, name, age, level, working on).
 `MEMBER_LIST` is not in `formFieldTypes` (the club form builder, the question library and the registration builder never
 see it); `informationFormFieldTypes` adds it. `registrationFormDefinitionSchema` refuses it explicitly, and
 `formTemplateDefinitionSchema` (templates and information forms) accepts it. The allowlist pins each column's key, type and
-label (Name, Age, Adventurer level, Working on this year). `verbatim-texts.ts` holds the separate word-for-word allowlist
-(purpose statement, annual intro, photo release, three labels): a text skips the sensitive-text check only when it equals one
+label (Name, Age, Adventurer level, Working on this year, or all four in Spanish: Nombre de aventurero, Edad, Nivel de
+Aventurero, Trabajando en este año). `verbatim-texts.ts` holds the separate word-for-word allowlist
+(purpose statement, annual intro, photo release, three labels, in English and Spanish): a text skips the sensitive-text check only when it equals one
 exactly (whitespace normalized); keys and every other refusal are unchanged.

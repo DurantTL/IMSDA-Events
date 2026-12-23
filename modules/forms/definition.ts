@@ -649,6 +649,8 @@ export const formTemplateDefinitionSchema = z.object({
   title: z.string().trim().min(3, "Form title must be at least 3 characters.").max(120),
   description: z.string().trim().max(500).default(""),
   confirmationMessage: z.string().trim().min(3).max(500),
+  /** The language the form is written in, when not English: the pages that show it mark it with `lang`. */
+  language: z.enum(["es"]).optional(),
   /**
    * On an event billed after it ends, short plain text that replaces the built-in "The school/church will be billed"
    * sentences and invoice timing everywhere the registrant sees them. Unset, the built-in wording is used.

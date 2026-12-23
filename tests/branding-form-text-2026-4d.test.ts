@@ -70,6 +70,12 @@ const BEFORE: Record<string, string> = {
   "form:adventurer_monthly_report": "c31df8306b0e30f497f8f79f4cd5f6a195b3cdb722ee11fa6c873bdd13d23264",
   "form:adventurer_photo_video_release": "f269f2618219f2d5cb9582d978405b13febbf49a4eb2eaf3cbcbb8366b5294d9",
   "form:adventurer_annual_registration": "7aab041a8d90a4190f10e504c969e8da86847813824e9c54bf4f6bb34209640f",
+  // The Spanish Adventurer forms, frozen the same way.
+  "club:adventurer_membership_application_es": "ef47c19c49625fc1a728ba2a2dd4a06e6faad20395c53c009206bd60454f9b62",
+  "form:adventurer_club_application_es": "3fcbb2ac545e9fa075ae1122da39cf62a76cffe7464f85fca7cb8b3f0ca8a976",
+  "form:adventurer_monthly_report_es": "b8980ef8013bf95058463dabfc34eb63ba33b1d4d025da0c0aa0e1a58e713440",
+  "form:adventurer_photo_video_release_es": "57e7558d7493b380cc736817ac7d68034b2db367b4a5e950476a53521f9b73e5",
+  "form:adventurer_annual_registration_es": "9d124917894b63937e0761693dee54eb0e9ffb69f1ccd3c887cb1dcea77f2fbd",
   "pbe": "032f76e3954f33bf8f24b2107601b14a974dd370b13c38535c37aa64280afe0b",
   "advPhoto": "bc4b07cd2e9ee4d16138ff8a2ced4cd6d2faaa29a66e4ce004890aa988337c26",
   "advContact": "753b27410a58146c91a299438ff55dc75fe3ea35b197b8d34a1a3c7437da29fe",

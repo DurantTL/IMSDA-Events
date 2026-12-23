@@ -28,6 +28,7 @@ vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ clubRosterMember: { findMan
 vi.mock("@/modules/club-rosters/access", () => ({ getRosterAccessStateForPage: mocks.getRosterAccessStateForPage }));
 vi.mock("@/modules/background-checks/repository", () => ({ clubPortalComplianceStatuses: mocks.clubPortalComplianceStatuses }));
 vi.mock("@/modules/club-rosters/repository", () => ({ listRoster: mocks.listRoster }));
+vi.mock("@/modules/youth-accounts/director", () => ({ getYouthAccountPanel: async () => null }));
 vi.mock("@/modules/club-transfers/repository", () => ({ isGuestClub: async () => false, listTransferClubOptions: mocks.listTransferClubOptions }));
 vi.mock("@/modules/club-rosters/guardians-access", () => ({ rosterGuardiansForAccess: async () => ({}), rosterParentsForAccess: async () => ({}), rosterContactsForAccess: async () => ({}) }));
 vi.mock("@/modules/club-features/roster-health", () => ({ rosterHealthAvailable: async () => false }));

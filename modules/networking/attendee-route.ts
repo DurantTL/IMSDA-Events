@@ -5,6 +5,7 @@ import { attendeeSignInStepPending } from "@/modules/attendee-accounts/portal-se
 import { jsonNoStore } from "@/modules/networking/api-errors";
 import { rateLimitHeaders } from "@/modules/rate-limit/domain";
 import { checkNetworkingRateLimit } from "@/modules/rate-limit/service";
+import { youthSocialRefusal } from "@/modules/youth-accounts/social";
 
 /** The gate every attendee-side networking route shares (#87): signed in, sign-in step passed, then the rate limit. */
 type Gate =
@@ -14,6 +15,8 @@ type Gate =
 export async function requireNetworkingAccount(request: Request, operation: "request" | "respond" | "profile" | "withdraw" | "safety"): Promise<Gate> {
   const current = await getCurrentAttendee();
   if (!current.account) return { account: null, response: jsonNoStore({ message: "Sign in first." }, 401) };
+  const youthRefusal = youthSocialRefusal(current.account);
+  if (youthRefusal) return { account: null, response: youthRefusal };
   if (await attendeeSignInStepPending()) {
     return { account: null, response: jsonNoStore({ code: "SECOND_STEP_REQUIRED", message: "Finish signing in first." }, 403) };
   }

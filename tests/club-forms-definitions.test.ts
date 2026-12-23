@@ -43,6 +43,7 @@ describe("seeded club form templates", () => {
       "can_collecting_report",
       "pathfinder_photo_video_release",
       "adventurer_membership_application",
+      "adventurer_membership_application_es",
     ]);
     for (const template of clubFormTemplateSeeds) {
       expect(() => registrationFormDefinitionSchema.parse(template.definition), template.key).not.toThrow();
@@ -159,6 +160,7 @@ describe("seeded club form templates", () => {
       can_collecting_report: [],
       pathfinder_photo_video_release: ["release_date"],
       adventurer_membership_application: ["child_signature_date", "parent_signature_date"],
+      adventurer_membership_application_es: ["child_signature_date", "parent_signature_date"],
     });
     // Office-use dates, birth dates and the activity date stay as they were.
     for (const key of ["office_date_received", "office_date_approved", "birth_date", "activity_date"]) {

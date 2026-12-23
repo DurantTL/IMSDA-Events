@@ -57,7 +57,7 @@ export type AnonymizePersonInput = {
 /**
  * Anonymizes the declared personal fields of one person. Idempotent: a person
  * already anonymized is returned unchanged with `alreadyAnonymized: true` and
- * writes nothing to those. Changes only the `Person` row, plus the anonymization record and one audit entry; it never
+ * writes nothing to those. Changes only the `Person` row and clears a youth account's copy (parent address, birth date), plus the anonymization record and one audit entry; it never
  * reads or changes payments, the ledger, consent or acknowledgment evidence or audit rows. Event photos (#314) read the
  * person's registrations to find the photos and mark them for removal, on a repeat call too.
  *
@@ -83,6 +83,12 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
     if (!person) throw new PersonAnonymizationError("NOT_FOUND", "That person was not found.");
     // Before the email address is cleared. Marked here, deleted after the commit and retried by the scheduled sweep (#314).
     await markEventPhotosForRemoval(tx, person.id);
+    // A youth account loses the parent address and birth date and stays held: switched off, with an unreadable age.
+    await tx.youthAccount.updateMany({
+      where: { personId: person.id },
+      data: { parentEmail: null, sealedBirthDate: null, parentMessageId: null, tokenHash: null, linkExpiresAt: null },
+    });
+    await tx.youthAccount.updateMany({ where: { personId: person.id, switchedOffAt: null }, data: { switchedOffAt: new Date() } });
     if (person.anonymizedAt) return { personId: person.id, alreadyAnonymized: true as const };
 
     const anonymizedAt = new Date();

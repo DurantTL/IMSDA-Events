@@ -9,6 +9,9 @@ async function postHandler(request: Request, context: { params: Promise<{ instru
   if (originError) return originError;
   try {
     const account = await requireInstructorAccount();
+    if (account.minorYouth) {
+      return Response.json({ error: "NOT_AVAILABLE", message: "This isn't available on a youth account." }, { status: 403 });
+    }
     const { instructorId } = await context.params;
     await acceptInstructorInvite(instructorId, { id: account.id, verifiedEmail: account.verifiedEmail });
     return Response.json({ ok: true, classesUrl: "/account/instructor" });

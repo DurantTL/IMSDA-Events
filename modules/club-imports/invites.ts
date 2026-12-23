@@ -23,6 +23,7 @@ import {
   clubRoleIsAssignableByClub,
   type ClubRole,
 } from "@/modules/organizations/director-grants-domain";
+import { isMinorYouthAccountId } from "@/modules/youth-accounts/gate";
 
 /** How long a SENT invite may still be accepted (#425). */
 export const CLUB_INVITE_LIFETIME_DAYS = 14;
@@ -734,6 +735,10 @@ export async function acceptClubInvite(inviteId: string, account: { id: string; 
     // club's director must still be a system administrator or active Clubs Administrator.
     if (invite.source === "CLUB" && !(await clubSenderStillAllowed(tx, invite, now))) {
       throw new ClubInviteError("INVITE_NOT_OPEN", "That invite is no longer open.");
+    }
+
+    if (await isMinorYouthAccountId(tx, account.id, now)) {
+      throw new ClubInviteError("INVITE_ROLE_NOT_ALLOWED", "Club roles are for adults.");
     }
 
     // Guarded before the grant is created: two concurrent accepts of the same invite can't both succeed.

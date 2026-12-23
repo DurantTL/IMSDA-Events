@@ -19,6 +19,7 @@ import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
 import { applyRateLimitHeaders, type RateLimitOutcome } from "@/modules/rate-limit/domain";
 import { checkAttendeeCommunityPostRateLimit } from "@/modules/rate-limit/service";
+import { youthSocialRefusal } from "@/modules/youth-accounts/social";
 
 const privateHeaders = {
   "Cache-Control": "private, no-store, max-age=0",
@@ -63,6 +64,8 @@ async function postHandler(
     if (current.via !== "attendee" || !current.account) {
       return json({ message: "Sign in as an attendee to use the community." }, { status: 401 });
     }
+    const youthRefusal = youthSocialRefusal(current.account);
+    if (youthRefusal) return youthRefusal;
     // A club role that still owes its emailed sign-in code (#1410) has not finished signing in.
     if (await attendeeSignInStepPending()) return signInStepRequired();
     const input = attendeeCommunityActionSchema.parse(await request.json());
@@ -129,6 +132,8 @@ async function getHandler(
     if (current.via !== "attendee" || !current.account) {
       return json({ message: "Sign in as an attendee to search the community." }, { status: 401 });
     }
+    const youthRefusal = youthSocialRefusal(current.account);
+    if (youthRefusal) return youthRefusal;
     // A club role that still owes its emailed sign-in code (#1410) has not finished signing in.
     if (await attendeeSignInStepPending()) return signInStepRequired();
     const params = new URL(request.url).searchParams;
