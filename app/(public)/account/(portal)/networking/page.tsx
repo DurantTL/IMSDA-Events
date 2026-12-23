@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { AccountPageBanner } from "@/components/account-page-banner";
 import { EmptyState } from "@/components/empty-state";
 import { LeaveNetworkingButton } from "@/components/networking-profile";
@@ -9,6 +9,7 @@ import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee
 import { requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-second-step";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
 import { listNetworkingEvents } from "@/modules/networking/account-repository";
+import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 
 export const metadata: Metadata = { title: "Networking", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
@@ -17,6 +18,7 @@ export const dynamic = "force-dynamic";
 export default async function NetworkingEventsPage() {
   const { account } = await getCurrentAttendee();
   if (!account) redirect(await attendeeSignInRedirectPath());
+  if (!mayUseSocialFeatures(account)) notFound();
   await requireAttendeeSignInStep();
   const events = await listNetworkingEvents(account);
   return (

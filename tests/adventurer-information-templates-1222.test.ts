@@ -13,7 +13,8 @@ import { ADVENTURER_ANNUAL_INTRO, ADVENTURER_PARENT_GUARDIAN_NAME_LABEL, ADVENTU
 
 // The conference's names in the wording are placeholders filled from Platform settings (#2026): these tests read the wording the seeded settings give.
 const BRANDING = resolveBranding({ organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", clubHelpEmail: "youth@imsda.org", emailHelpPhone: "(515) 223-1197" });
-const adventurerInformationTemplates = rawAdventurerTemplates.map((template) => fillBrandingDeep(template, BRANDING));
+// The English forms; the Spanish twins are covered in adventurer-spanish-forms.test.ts.
+const adventurerInformationTemplates = rawAdventurerTemplates.filter((template) => !template.key.endsWith("_es")).map((template) => fillBrandingDeep(template, BRANDING));
 const ADVENTURER_PHOTO_RELEASE_TEXT = fillBrandingText(RAW_PHOTO_RELEASE_TEXT, BRANDING);
 
 const byKey = (key: string) => adventurerInformationTemplates.find((template) => template.key === key)!;

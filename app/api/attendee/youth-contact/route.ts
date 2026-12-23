@@ -5,6 +5,7 @@ import { attendeeSignInStepPending } from "@/modules/attendee-accounts/portal-se
 import { FamilyContactError, setFamilyDirectContact } from "@/modules/youth-directory/family-contact";
 import { familyContactChoiceSchema } from "@/modules/youth-directory/family-contact-domain";
 import { withRequestContext } from "@/lib/request-context";
+import { youthSocialRefusal } from "@/modules/youth-accounts/social";
 
 const privateHeaders = { "Cache-Control": "private, no-store, max-age=0", Pragma: "no-cache" };
 
@@ -24,6 +25,8 @@ async function patchHandler(request: Request) {
   if (current.via !== "attendee" || !current.account) {
     return json({ message: "Sign in to change this choice." }, { status: 401 });
   }
+  const youthRefusal = youthSocialRefusal(current.account);
+  if (youthRefusal) return youthRefusal;
   if (await attendeeSignInStepPending()) {
     return json({ code: "SECOND_STEP_REQUIRED", message: "Finish two-step sign-in to change this choice." }, { status: 403 });
   }

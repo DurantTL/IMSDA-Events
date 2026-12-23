@@ -82,8 +82,9 @@ export function BuilderPreview() {
       if (selectedValues.includes(option)) setValue(selectedValues.filter((value) => value !== option));
       else if (selectedValues.length < maximum) setValue([...selectedValues, option]);
     };
-    const fieldHeading = <span>{field.label}{field.required && <b> *</b>}</span>;
-    const supportingText = <>{field.helpText && <small>{field.helpText}</small>}{issue && <small className="field-error">{issue.message}</small>}</>;
+    const lang = definition?.language;
+    const fieldHeading = <span>{lang ? <span lang={lang}>{field.label}</span> : field.label}{field.required && <b> *</b>}</span>;
+    const supportingText = <>{field.helpText && <small lang={lang}>{field.helpText}</small>}{issue && <small className="field-error">{issue.message}</small>}</>;
     const choiceStatus = (option: string) => {
       const stats = selectedVersion?.choiceUsage?.[field.key]?.[option] ?? { total: 0, first: 0, second: 0 };
       const limit = field.choiceLimits?.[option];
@@ -104,9 +105,9 @@ export function BuilderPreview() {
     };
     const optionLabel = (option: string) => field.optionLabels?.[option] ?? option;
 
-    if (field.type === "RADIO") return <fieldset className={className} key={field.id}><legend>{fieldHeading}</legend><div className="preview-choice-list">{field.options.map((option) => { const { full } = choiceStatus(option); return <label className={full ? "preview-option full" : "preview-option"} key={option}><input name={inputId} type="radio" checked={valueResponses[field.key] === option} disabled={full && valueResponses[field.key] !== option} onChange={() => setValue(option)} /> <span><strong>{optionLabel(option)}</strong>{choiceDescription(option)}{choiceCount(option)}</span></label>; })}</div>{supportingText}</fieldset>;
-    if (field.type === "MULTISELECT") return <fieldset className={className} key={field.id}><legend>{fieldHeading}</legend><small>Choose {field.minSelections ? `at least ${field.minSelections} and ` : ""}up to {maximum}</small><div className="preview-choice-list">{field.options.map((option) => { const { full } = choiceStatus(option); return <label className={full ? "preview-option full" : "preview-option"} key={option}><input type="checkbox" checked={selectedValues.includes(option)} disabled={!selectedValues.includes(option) && (selectedValues.length >= maximum || full)} onChange={() => toggleChoice(option)} /> <span><strong>{option}</strong>{choiceDescription(option)}{choiceCount(option)}</span></label>; })}</div>{supportingText}</fieldset>;
-    if (field.type === "RANKED_CHOICE") return <fieldset className={className} key={field.id}><legend>{fieldHeading}</legend><small>Choose {field.minSelections ?? (field.required ? Math.min(2, maximum) : 1)} and rank up to {maximum}. The first selected is first choice; the second is second choice.</small><div className="preview-ranking-list">{field.options.map((option) => { const rank = selectedValues.indexOf(option); const { full } = choiceStatus(option); return <button aria-pressed={rank >= 0} className={`${rank >= 0 ? "selected" : ""}${full ? " full" : ""}`.trim()} type="button" key={option} disabled={rank < 0 && (selectedValues.length >= maximum || full)} onClick={() => toggleChoice(option)}><span><strong>{option}</strong>{choiceDescription(option)}{choiceCount(option, true)}</span><b>{rank >= 0 ? (rank === 0 ? "1st choice" : rank === 1 ? "2nd choice" : `#${rank + 1}`) : full ? "Full" : "Choose"}</b></button>; })}</div>{supportingText}</fieldset>;
+    if (field.type === "RADIO") return <fieldset className={className} key={field.id}><legend>{fieldHeading}</legend><div className="preview-choice-list">{field.options.map((option) => { const { full } = choiceStatus(option); return <label className={full ? "preview-option full" : "preview-option"} key={option}><input name={inputId} type="radio" checked={valueResponses[field.key] === option} disabled={full && valueResponses[field.key] !== option} onChange={() => setValue(option)} /> <span><strong lang={lang}>{optionLabel(option)}</strong>{choiceDescription(option)}{choiceCount(option)}</span></label>; })}</div>{supportingText}</fieldset>;
+    if (field.type === "MULTISELECT") return <fieldset className={className} key={field.id}><legend>{fieldHeading}</legend><small>Choose {field.minSelections ? `at least ${field.minSelections} and ` : ""}up to {maximum}</small><div className="preview-choice-list">{field.options.map((option) => { const { full } = choiceStatus(option); return <label className={full ? "preview-option full" : "preview-option"} key={option}><input type="checkbox" checked={selectedValues.includes(option)} disabled={!selectedValues.includes(option) && (selectedValues.length >= maximum || full)} onChange={() => toggleChoice(option)} /> <span><strong lang={lang}>{option}</strong>{choiceDescription(option)}{choiceCount(option)}</span></label>; })}</div>{supportingText}</fieldset>;
+    if (field.type === "RANKED_CHOICE") return <fieldset className={className} key={field.id}><legend>{fieldHeading}</legend><small>Choose {field.minSelections ?? (field.required ? Math.min(2, maximum) : 1)} and rank up to {maximum}. The first selected is first choice; the second is second choice.</small><div className="preview-ranking-list">{field.options.map((option) => { const rank = selectedValues.indexOf(option); const { full } = choiceStatus(option); return <button aria-pressed={rank >= 0} className={`${rank >= 0 ? "selected" : ""}${full ? " full" : ""}`.trim()} type="button" key={option} disabled={rank < 0 && (selectedValues.length >= maximum || full)} onClick={() => toggleChoice(option)}><span><strong lang={lang}>{option}</strong>{choiceDescription(option)}{choiceCount(option, true)}</span><b>{rank >= 0 ? (rank === 0 ? "1st choice" : rank === 1 ? "2nd choice" : `#${rank + 1}`) : full ? "Full" : "Choose"}</b></button>; })}</div>{supportingText}</fieldset>;
     if (field.type === "ACKNOWLEDGMENT") {
       const config = field.acknowledgment;
       const shown = config?.source === "POLICY_VERSION" ? policyVersions.versions.find((version) => version.id === config.policyVersionId) : undefined;
@@ -114,14 +115,14 @@ export function BuilderPreview() {
     }
     if (field.type === "SIGNATURE") {
       const nameValue = typeof valueResponses[field.key] === "string" ? valueResponses[field.key] as string : "";
-      return <fieldset className={className} key={field.id}><legend>{fieldHeading}</legend><div className="preview-acknowledgment-text"><p>{field.signature?.text || "Enter the statement people sign."}</p></div><label className="preview-field">Type your full name to sign<input id={inputId} type="text" autoComplete="name" value={nameValue} onChange={(event) => setValue(event.target.value)} /></label><small>Preview only: nothing is recorded.</small>{supportingText}</fieldset>;
+      return <fieldset className={className} key={field.id}><legend>{fieldHeading}</legend><div className="preview-acknowledgment-text"><p lang={field.signature?.text ? lang : undefined}>{field.signature?.text || "Enter the statement people sign."}</p></div><label className="preview-field">Type your full name to sign<input id={inputId} type="text" autoComplete="name" value={nameValue} onChange={(event) => setValue(event.target.value)} /></label><small>Preview only: nothing is recorded.</small>{supportingText}</fieldset>;
     }
     if (field.type === "CHECKBOX") return <fieldset className={className} key={field.id}><legend>{fieldHeading}</legend><label className="preview-check"><input id={inputId} type="checkbox" checked={valueResponses[field.key] === true} onChange={(event) => setValue(event.target.checked)} /> <span>{field.placeholder || "Yes, I agree"}</span></label>{supportingText}</fieldset>;
-    if (field.type === "INFORMATION") return <InformationBlock key={field.id} field={field} />;
+    if (field.type === "INFORMATION") return <div key={field.id} lang={lang}><InformationBlock field={field} /></div>;
     if (field.type === "FILE") return <div className="preview-field preview-calculated-field" key={field.id}><span>{field.label}</span><small>{field.helpText ? `${field.helpText} ` : ""}People add this file after they register, when uploads are turned on for it.</small></div>;
     if (field.type === "CALCULATED") return <div className="preview-field preview-calculated-field" key={field.id}><span>{field.label}</span><small>Automatically included in the order total.{fieldPriceWindows(field).map((window) => ` ${window.label} begins ${new Date(`${window.startsOn}T12:00:00`).toLocaleDateString()}.`).join("")}</small></div>;
     if (field.type === "ADDRESS") return <AddressFieldGroup key={field.id} className={className} legend={fieldHeading} idPrefix={inputId} required={field.required} invalid={Boolean(issue)} value={(valueResponses[field.key] as AddressValue | undefined) ?? {}} onChange={(next) => setValue(next)} helpText={field.helpText} supporting={issue && <small className="field-error">{issue.message}</small>} />;
-    if (field.type === "SELECT") return <div className={className} key={field.id}><label htmlFor={inputId}>{fieldHeading}</label><SearchableSelect id={inputId} sheet label={field.label} value={typeof valueResponses[field.key] === "string" ? valueResponses[field.key] as string : ""} required={field.required} invalid={Boolean(issue)} placeholder={`Search ${field.label.toLocaleLowerCase()}…`} options={field.options.map((option) => ({ value: option, label: optionLabel(option), disabled: choiceStatus(option).full && valueResponses[field.key] !== option }))} onChange={(value) => setValue(value)} />{supportingText}</div>;
+    if (field.type === "SELECT") return <div className={className} key={field.id} lang={lang}><label htmlFor={inputId}>{fieldHeading}</label><SearchableSelect id={inputId} sheet label={field.label} value={typeof valueResponses[field.key] === "string" ? valueResponses[field.key] as string : ""} required={field.required} invalid={Boolean(issue)} placeholder={`Search ${field.label.toLocaleLowerCase()}…`} options={field.options.map((option) => ({ value: option, label: optionLabel(option), disabled: choiceStatus(option).full && valueResponses[field.key] !== option }))} onChange={(value) => setValue(value)} />{supportingText}</div>;
 
     const common = { id: inputId, value: typeof valueResponses[field.key] === "string" ? valueResponses[field.key] as string : "", placeholder: field.placeholder ?? "", onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setValue(event.target.value) };
     return <label className={className} key={field.id}>{fieldHeading}{field.type === "LONG_TEXT" ? <textarea {...common} rows={4} /> : <input {...common} type={field.type === "EMAIL" ? "email" : field.type === "PHONE" ? "tel" : field.type === "DATE" ? "date" : field.type === "NUMBER" ? "number" : "text"} />}{supportingText}</label>;
@@ -239,8 +240,8 @@ export function BuilderPreview() {
                 <RegistrationLogoTile />
               </RegistrationBrandingProvider>
               <span className="preview-event">{information ? information.ownerLabel : eventName}</span>
-              <h3>{definition.title}</h3>
-              <p>{definition.description}</p>
+              <h3 lang={definition.language}>{definition.title}</h3>
+              <p lang={definition.language}>{definition.description}</p>
               {previewStep && <nav className="preview-step-progress" aria-label="Public form preview steps">
                 <span>Step {previewStepIndex + 1} of {previewSteps.length}</span>
                 <div role="list">
@@ -254,7 +255,7 @@ export function BuilderPreview() {
                       key={step.id}
                     >
                       <b>{index + 1}</b>
-                      <small>{step.shortLabel}</small>
+                      <small lang={definition.language}>{step.shortLabel}</small>
                     </button>
                   ))}
                 </div>
@@ -262,8 +263,8 @@ export function BuilderPreview() {
               {testIssues.length > 0 && <div className="preview-test-alert" role="alert" tabIndex={-1} key={continueBlock ? `block-${continueBlock.attempt}` : "test"}><AlertTriangle size={14} /><span><strong>{continueBlock ? continueBlock.message : `${testIssues.length} test issue${testIssues.length === 1 ? "" : "s"}`}</strong><small>{continueBlock ? `${testIssues.length} answer${testIssues.length === 1 ? "" : "s"} to fix. Fix the highlighted answers to continue.` : "Fix the highlighted answer, then run the test again."}</small>{continueBlock && fieldlessIssues(testIssues).map((issue, index) => <small key={index}>{issue.message}</small>)}</span></div>}
               {previewStep && <section className="preview-current-step" aria-labelledby="preview-current-step-title">
                 <span>Step {previewStepIndex + 1}</span>
-                <h4 id="preview-current-step-title">{previewStep.title}</h4>
-                <p>{previewStep.description}</p>
+                <h4 id="preview-current-step-title" lang={definition.language}>{previewStep.title}</h4>
+                <p lang={definition.language}>{previewStep.description}</p>
               </section>}
               {renderPreviewSections(previewAllowedFieldKeys)}
               {renderPreviewRoster(previewAllowedFieldKeys)}

@@ -128,8 +128,8 @@ export async function InformationFormPublicPage({ target }: { target: PublicInfo
       <section className="public-registration-hero public-manage-hero">
         <div>
           {view.eventName && <p className="public-registration-eyebrow">{view.eventName}</p>}
-          <h1>{form.definition.title || form.name}</h1>
-          {form.definition.description && <p>{form.definition.description}</p>}
+          <h1 lang={form.definition.language}>{form.definition.title || form.name}</h1>
+          {form.definition.description && <p lang={form.definition.language}>{form.definition.description}</p>}
           {form.closesAt && <p>{`Open until ${when(form.closesAt)}.`}</p>}
         </div>
       </section>

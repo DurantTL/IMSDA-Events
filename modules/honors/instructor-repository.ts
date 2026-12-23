@@ -42,6 +42,7 @@ import { offeringHonorsSelect, summarizeOfferingHonors } from "@/modules/honors/
 import { WRITE_BACK_TRANSACTION, writeBackInstructorCompletions, type HonorsWeekendWriteBackResult } from "@/modules/honors/weekend-completion-repository";
 import { formatPersonName } from "@/lib/person-name";
 import { loadBranding } from "@/modules/system-admin/branding";
+import { isMinorYouthAccountId } from "@/modules/youth-accounts/gate";
 
 /**
  * Honors Weekend class instructors (#833). Staff invite and assign; the
@@ -471,6 +472,9 @@ export async function acceptInstructorInvite(instructorId: string, account: { id
     }
     if (invite.revokedAt || invite.acceptedAt || !instructorMarksOpen(invite.event.endsAt, now)) {
       throw new HonorInstructorError("INVITE_NOT_OPEN", "That invite was already accepted or is no longer open.");
+    }
+    if (await isMinorYouthAccountId(tx, account.id, now)) {
+      throw new HonorInstructorError("INVITE_NOT_OPEN", "Instructors are adults.");
     }
     await tx.honorInstructor.update({ where: { id: invite.id }, data: { attendeeAccountId: account.id, acceptedAt: now } });
     await writeAuditLog({

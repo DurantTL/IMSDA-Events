@@ -28,6 +28,14 @@ export function youthDepartmentContactLine(branding: Partial<Pick<Branding, "gen
   return "";
 }
 
+/** The same line in Spanish, for the Spanish forms, in the words of the conference's Spanish application. */
+export function youthDepartmentContactLineEs(branding: Partial<Pick<Branding, "generalHelpPhone" | "clubHelpEmail">>): string {
+  const { generalHelpPhone: phone, clubHelpEmail: email } = branding;
+  const call = phone ? `Si tiene alguna pregunta, no dude en llamar al ${phone} para el Departamento de Juventud.` : "";
+  if (!email) return call;
+  return call ? `${call} Envíe un correo electrónico a: ${email}` : `Si tiene alguna pregunta, envíe un correo electrónico al Departamento de Juventud: ${email}`;
+}
+
 /** Every placeholder a built-in form's text may use, with the value each takes. */
 export function brandingTextValues(branding: TextBranding): Record<string, string> {
   return {
@@ -39,6 +47,7 @@ export function brandingTextValues(branding: TextBranding): Record<string, strin
     /** "IA/MO": an all-capitals abbreviation joined with hyphens, written with slashes where the paper form does. Any other name is left as it is. */
     abbreviationSlash: /^[A-Z0-9]+(?:-[A-Z0-9]+)+$/.test(branding.conferenceAbbreviation) ? branding.conferenceAbbreviation.replace(/-/g, "/") : branding.conferenceAbbreviation,
     youthDepartmentContactLine: youthDepartmentContactLine(branding),
+    youthDepartmentContactLineEs: youthDepartmentContactLineEs(branding),
   };
 }
 
@@ -93,7 +102,7 @@ export function remainingPlaceholders(value: unknown): string[] {
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The most a placeholder's value may hold: a name, or for the contact line a phone and an address too. Never line breaks, braces or tags. */
-const SLOT_LIMIT: Record<string, number> = { youthDepartmentContactLine: 400 };
+const SLOT_LIMIT: Record<string, number> = { youthDepartmentContactLine: 400, youthDepartmentContactLineEs: 400 };
 const DEFAULT_SLOT_LIMIT = 150;
 
 /**

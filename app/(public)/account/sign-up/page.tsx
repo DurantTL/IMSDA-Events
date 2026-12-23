@@ -12,6 +12,8 @@ import { AccountComingSoonNotice } from "@/components/account-coming-soon-notice
 import { securityCheckConfigForPage } from "@/modules/security/security-check-config";
 import { signUpInviteKind } from "@/modules/club-imports/invites";
 import { PublicSiteBar } from "@/components/public-site-bar";
+import Link from "next/link";
+import { youthAccountsEnabled } from "@/modules/youth-accounts/gate";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +31,9 @@ export default async function AttendeeSignUpPage({
     invite?: string | string[];
   }>;
 }) {
-  if ((await getCurrentAttendee()).account) redirect("/account");
+  const attendee = await getCurrentAttendee();
+  if (attendee.account) redirect("/account");
+  if (attendee.youthHeld) redirect("/account/youth-waiting");
 
   const parameters = await searchParams;
   const error = typeof parameters.error === "string"
@@ -79,6 +83,9 @@ export default async function AttendeeSignUpPage({
             </>
           )}
           <AttendeeSignUpForm invited={Boolean(invite)} securityCheck={await securityCheckConfigForPage()} />
+          {!invite && await youthAccountsEnabled() && (
+            <p><Link className="secondary-button full-button" href="/account/youth-join">I&apos;m a TLT with a club code</Link></p>
+          )}
         </section>
       </main>
     </>

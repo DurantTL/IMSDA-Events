@@ -32,6 +32,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 const client = {
+  // No youth account in these fixtures.
+  youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
   attendeeMfaEnrollment: { findUnique: mocks.findEnrollment },
   attendeeSession: { findUnique: mocks.findSession },
   attendeePasskey: { count: mocks.countPasskeys },

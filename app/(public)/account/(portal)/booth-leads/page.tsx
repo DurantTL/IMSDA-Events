@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { AccountPageBanner } from "@/components/account-page-banner";
 import { BoothLeadFollowUp } from "@/components/booth-lead-follow-up";
 import { EmptyState } from "@/components/empty-state";
@@ -10,6 +10,7 @@ import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee
 import { requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-second-step";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
 import { listExhibitorLeads } from "@/modules/exhibitor-leads/account-repository";
+import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 
 export const metadata: Metadata = { title: "Booth leads", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
@@ -21,6 +22,7 @@ export const dynamic = "force-dynamic";
 export default async function BoothLeadsPage() {
   const { account } = await getCurrentAttendee();
   if (!account) redirect(await attendeeSignInRedirectPath());
+  if (!mayUseSocialFeatures(account)) notFound();
   await requireAttendeeSignInStep();
   const exhibitors = await listExhibitorLeads(account);
   return (

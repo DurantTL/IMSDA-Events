@@ -6,7 +6,7 @@
 import { stripDirectoryOptions } from "@/modules/organizations/directory-form-options";
 import type { RegistrationFormDefinition, RegistrationFormField } from "@/modules/forms/definition";
 import { informationFormDefinitionIssues, parseStoredInformationFormDefinition } from "@/modules/information-forms/definition";
-import { sensitiveFieldPattern } from "@/modules/forms/sensitive-fields";
+import { foldAccents, sensitiveFieldPattern } from "@/modules/forms/sensitive-fields";
 import { submitJson, type SubmitJsonMethod } from "@/lib/submit-json";
 import type { FormVersionView, FormView } from "./builder-types";
 
@@ -227,9 +227,11 @@ const SENSITIVE_PATTERN = sensitiveFieldPattern();
 
 /** The whole word the shared sensitive-wording list matched in `text`, or null. */
 export function matchedSensitiveWord(text: string): string | null {
-  const match = SENSITIVE_PATTERN.exec(text.replaceAll("_", " "));
+  // Matched without accents; the word is read from the composed text, which lines up character for character.
+  const shown = text.normalize("NFC").replaceAll("_", " ");
+  const match = SENSITIVE_PATTERN.exec(foldAccents(shown));
   if (!match) return null;
-  const word = /^[A-Za-z0-9'’-]+/.exec(text.replaceAll("_", " ").slice(match.index));
+  const word = /^[\p{L}0-9'’-]+/u.exec(shown.slice(match.index));
   return word?.[0] ?? match[0];
 }
 

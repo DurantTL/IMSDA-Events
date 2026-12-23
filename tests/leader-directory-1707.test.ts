@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 const client = {
+  // No youth account in these fixtures.
+  youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
   platformSettings: { findUnique: mocks.settingsFindUnique, upsert: mocks.settingsUpsert },
   clubDirectorGrant: { findMany: mocks.grantFindMany },
   leaderDirectoryPreference: { findUnique: mocks.prefFindUnique, upsert: mocks.prefUpsert },

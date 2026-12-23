@@ -15,7 +15,9 @@ export function withoutBlankMemberRows(value: unknown): Row[] {
  * The repeating rows of a member list (#1222) on an information form's public page: one row per member, with only the
  * columns the form declares (name, age, level, working on). Add and remove are real buttons with a 44px target.
  */
-export function InformationMemberListInput({ field, value, onChange, problem }: {
+export function InformationMemberListInput({ field, value, onChange, problem, lang }: {
+  /** The language of the form's own words, when not English. */
+  lang?: string;
   field: RegistrationFormField;
   value: unknown;
   onChange: (rows: Row[]) => void;
@@ -29,17 +31,17 @@ export function InformationMemberListInput({ field, value, onChange, problem }: 
   const update = (index: number, key: string, cell: string | number) => onChange(rows.map((row, at) => (at === index ? { ...row, [key]: cell } : row)));
   return (
     <fieldset className="club-form-choice club-form-field-wide information-member-list">
-      <legend>{field.label}{field.required ? <span aria-hidden="true">{" *"}</span> : null}</legend>
-      {field.helpText ? <small className="field-help information-member-help">{field.helpText}</small> : null}
+      <legend><span lang={lang}>{field.label}</span>{field.required ? <span aria-hidden="true">{" *"}</span> : null}</legend>
+      {field.helpText ? <small className="field-help information-member-help" lang={lang}>{field.helpText}</small> : null}
       {rows.map((row, index) => (
         <div className="information-member-row" role="group" aria-label={`${field.label}, member ${index + 1}`} key={index}>
           <div className="form-grid two-column">
             {columns.map((column) => (
-              <label key={column.key}><span>{column.label}{column.required ? <span aria-hidden="true">{" *"}</span> : null}</span>
+              <label key={column.key}><span><span lang={lang}>{column.label}</span>{column.required ? <span aria-hidden="true">{" *"}</span> : null}</span>
                 {column.type === "SELECT" ? (
                   <select aria-describedby={problem ? problemId : undefined} aria-invalid={problem ? true : undefined} aria-required={isRequired(row, column.required)} required={isRequired(row, column.required)} value={String(row[column.key] ?? "")} onChange={(event) => update(index, column.key, event.target.value)}>
                     <option value="">Choose…</option>
-                    {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
+                    {field.options.map((option) => <option key={option} lang={lang} value={option}>{option}</option>)}
                   </select>
                 ) : column.type === "NUMBER" ? (
                   <input aria-describedby={problem ? problemId : undefined} aria-invalid={problem ? true : undefined} aria-required={isRequired(row, column.required)} required={isRequired(row, column.required)} inputMode="numeric" max={120} min={0} step={1} type="number" value={String(row[column.key] ?? "")} onChange={(event) => update(index, column.key, event.target.value === "" ? "" : Number(event.target.value))} />

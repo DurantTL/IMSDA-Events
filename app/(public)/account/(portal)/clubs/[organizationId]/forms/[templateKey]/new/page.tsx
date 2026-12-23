@@ -40,8 +40,8 @@ export default async function NewClubFormPage({
       <BackLink href={base}>Back to club forms</BackLink>
       <section className="public-manage-card">
         <p className="public-registration-eyebrow">{access.club.name}</p>
-        <h2>{definition.title}</h2>
-        {definition.description && <p>{definition.description}</p>}
+        <h2 lang={definition.language}>{definition.title}</h2>
+        {definition.description && <p lang={definition.language}>{definition.description}</p>}
       </section>
       <ClubFormFillIn
         definition={definition}

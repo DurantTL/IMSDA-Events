@@ -93,6 +93,8 @@ function fakeDatabase() {
       findFirst: vi.fn(async ({ where }: any) => { const event = events.get(where.id); return gateOk(event, where) ? event : null; }),
       findMany: vi.fn(async ({ where }: any) => [...events.values()].filter((event) => event.audience === where.audience && event.archivedAt === where.archivedAt && event.endsAt >= where.endsAt.gte)),
     },
+    // No youth account in these fixtures.
+    youthAccount: { findUnique: vi.fn(async () => null) },
     attendeeAccount: { findUnique: vi.fn(async ({ where }: any) => accounts.get(where.id) ?? null) },
     visitingClubInvite: {
       create: vi.fn(async ({ data }: any) => {

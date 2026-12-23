@@ -5,6 +5,7 @@ import { attendeeSignInStepPending } from "@/modules/attendee-accounts/portal-se
 import { jsonNoStore } from "@/modules/exhibitor-leads/api-errors";
 import { checkExhibitorRateLimit } from "@/modules/rate-limit/service";
 import { rateLimitHeaders } from "@/modules/rate-limit/domain";
+import { youthSocialRefusal } from "@/modules/youth-accounts/social";
 
 /**
  * The gate every attendee-side exhibitor route shares (#87): a signed-in account that has passed its sign-in step, then
@@ -17,6 +18,8 @@ type Gate =
 export async function requireExhibitorAccount(request: Request, operation: "share" | "withdraw" | "followup" | "export"): Promise<Gate> {
   const current = await getCurrentAttendee();
   if (!current.account) return { account: null, response: jsonNoStore({ message: "Sign in first." }, 401) };
+  const youthRefusal = youthSocialRefusal(current.account);
+  if (youthRefusal) return { account: null, response: youthRefusal };
   if (await attendeeSignInStepPending()) {
     return { account: null, response: jsonNoStore({ code: "SECOND_STEP_REQUIRED", message: "Finish signing in first." }, 403) };
   }

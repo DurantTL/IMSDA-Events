@@ -13,6 +13,7 @@ import { LeaderDirectoryChoices } from "@/components/leader-directory-choices";
 import { getLeaderChoices, isLeaderDirectoryEnabled } from "@/modules/leader-directory/repository";
 import { YouthContactChoices } from "@/components/youth-contact-choices";
 import { listFamilyChildren } from "@/modules/youth-directory/family-contact";
+import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 
 /**
  * The registration (attendee) account's profile and sign-in security, as the
@@ -24,7 +25,7 @@ export async function AttendeeAccountSettings({
   account,
   sessionId,
 }: {
-  account: { id: string; verifiedEmail?: string | null };
+  account: { id: string; verifiedEmail?: string | null; minorYouth?: true };
   sessionId: string | null;
 }) {
   const [profile, mfaStatus, clubs, passkeySettings, sessions, familyChildren] = await Promise.all([
@@ -35,7 +36,8 @@ export async function AttendeeAccountSettings({
     // Only this browser's own attendee session can list or sign out the others.
     sessionId ? listActiveAttendeeSessions(account.id, sessionId) : [],
     // Youth director contact (#1685): children whose membership application link went to this verified email. Usually none.
-    listFamilyChildren(account),
+    // A choice for parents; never offered on a youth account under 18.
+    mayUseSocialFeatures(account) ? listFamilyChildren(account) : [],
   ]);
   // Any active club leader role (not only a director) can opt out, even while the directory is off (#1707).
   const [leaderChoices, directoryOn] = clubs.length > 0

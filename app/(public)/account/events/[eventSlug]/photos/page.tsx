@@ -8,6 +8,7 @@ import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee
 import { requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-second-step";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
 import { getAttendeePhotoPage } from "@/modules/event-photos/repository";
+import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export const metadata: Metadata = {
 export default async function AttendeeEventPhotosPage({ params }: { params: Promise<{ eventSlug: string }> }) {
   const [{ eventSlug }, session] = await Promise.all([params, getCurrentAttendee()]);
   if (!session.account) redirect(await attendeeSignInRedirectPath());
+  if (!mayUseSocialFeatures(session.account)) notFound();
   await requireAttendeeSignInStep();
   const eventPath = `/account/events/${encodeURIComponent(eventSlug)}`;
   // Sharing is for the attendee's own session; a staff member switched into the attendee side reads nothing here.

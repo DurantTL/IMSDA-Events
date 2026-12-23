@@ -35,6 +35,7 @@ import {
 } from "@/modules/visiting-clubs/list-query";
 import { isSharedVisitingToken, sharedVisitingLink } from "@/modules/visiting-clubs/shared-link";
 import { queueVisitingApprovedEmail, queueVisitingDeclinedEmail, queueVisitingInviteEmail } from "@/modules/visiting-clubs/email";
+import { isMinorYouthAccountId } from "@/modules/youth-accounts/gate";
 
 /**
  * Visiting club invites (#835). The rules, in one place:
@@ -635,7 +636,7 @@ export async function decideVisitingClubRequest(
         throw new VisitingClubError("EVENT_ENDED", VISITING_CLUB_PAST_WINDOW_MESSAGE);
       }
       const account = await tx.attendeeAccount.findUnique({ where: { id: request.submittedByAccountId }, select: { id: true, disabledAt: true } });
-      if (!account || account.disabledAt) {
+      if (!account || account.disabledAt || await isMinorYouthAccountId(tx, account.id, now)) {
         throw new VisitingClubError("ACCOUNT_NOT_FOUND", "The director's account is no longer available, so the club can't be approved.");
       }
     }

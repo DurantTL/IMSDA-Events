@@ -2283,3 +2283,36 @@ export async function checkExternalApiFailedAuthRateLimit(request: Request) {
     identifierHashes: [client],
   }], configuration);
 }
+
+/** A parent's youth-account link, per 15 minutes. */
+export async function checkYouthApprovalRateLimit(request: Request, token: string, operation: "read" | "decide") {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const tokenHash = hashRateLimitIdentifier("youth-approval-token", token, configuration);
+  const limit = operation === "read" ? 60 : 10;
+  return evaluate([
+    { policy: `youth-approval.${operation}.client`, limit: limit * 2, windowSeconds: fifteenMinutes, identifierHashes: [client] },
+    { policy: `youth-approval.${operation}.token`, limit, windowSeconds: fifteenMinutes, identifierHashes: [tokenHash] },
+  ], configuration);
+}
+
+/** A youth asking their parent again: a few an hour per account. */
+export async function checkYouthResendRateLimit(request: Request, accountId: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const account = hashRateLimitIdentifier("youth-account", accountId, configuration);
+  return evaluate([
+    { policy: "youth-approval.resend.client", limit: 10, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "youth-approval.resend.account", limit: 3, windowSeconds: oneHour, identifierHashes: [account] },
+    { policy: "youth-approval.resend.account-day", limit: 6, windowSeconds: oneDay, identifierHashes: [account] },
+  ], configuration);
+}
+
+/** Approval emails to one parent mailbox in a day, whoever asks. The caller passes the canonical address. */
+export async function checkYouthParentEmailRateLimit(recipient: string) {
+  const configuration = getRateLimitConfiguration();
+  const mailbox = hashRateLimitIdentifier("youth-parent-mailbox", recipient, configuration);
+  return evaluate([
+    { policy: "youth-approval.email.recipient", limit: 5, windowSeconds: oneDay, identifierHashes: [mailbox] },
+  ], configuration);
+}

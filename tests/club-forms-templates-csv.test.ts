@@ -91,6 +91,7 @@ describe("club form templates are off until a system administrator turns them on
     const created = mocks.templateUpsert.mock.calls.map(([call]) => call);
     expect(created.map((call) => call.create.key).sort()).toEqual([
       "adventurer_membership_application",
+      "adventurer_membership_application_es",
       "can_collecting_report",
       "club_pathfinder_of_the_year",
       "club_tlt_application",

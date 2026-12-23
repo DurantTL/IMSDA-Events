@@ -44,6 +44,7 @@ import { announcementBodyForDisplay } from "@/modules/communications/message-fil
 import { formatInConferenceTime, formatInTimeZone } from "@/modules/calendar/conference-format";
 import { registrationStatusWordOrRaw } from "@/modules/registrations/status-words";
 import { compactEventDateRange } from "@/modules/calendar/domain";
+import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 
 export const dynamic = "force-dynamic";
 
@@ -111,6 +112,8 @@ export default async function AttendeeEventHubPage({
   let attendeeCommunity: NonNullable<Awaited<ReturnType<typeof getAttendeeCommunity>>> | null = null;
   let networking: Awaited<ReturnType<typeof hubNetworking>> = null;
   let staffCommunity: NonNullable<Awaited<ReturnType<typeof getStaffCommunity>>> | null = null;
+  // A youth account under 18 reads the announcements and schedule, with no community, networking or photos.
+  const youthOnly = !staffPreview && Boolean(attendeeSession.account) && !mayUseSocialFeatures(attendeeSession.account!);
   if (staffPreview && staffSession.user) {
     const preview = await getStaffEventHubPreview(staffSession.user, eventSlug);
     if (!preview) notFound();
@@ -127,11 +130,11 @@ export default async function AttendeeEventHubPage({
     );
     if (!attendeeHub) notFound();
     hub = attendeeHub;
-    attendeeCommunity = await getAttendeeCommunity(attendeeSession.account, eventSlug);
-    networking = await hubNetworking(attendeeSession.account, eventSlug).catch(() => null);
+    attendeeCommunity = youthOnly ? null : await getAttendeeCommunity(attendeeSession.account, eventSlug);
+    networking = youthOnly ? null : await hubNetworking(attendeeSession.account, eventSlug).catch(() => null);
   }
   // Event photos (#314): for the attendee's own session on a published event with the module on.
-  const photosEventId = !staffPreview && attendeeSession.via === "attendee" ? await eventPhotosEventId(hub.event.slug) : null;
+  const photosEventId = !staffPreview && !youthOnly && attendeeSession.via === "attendee" ? await eventPhotosEventId(hub.event.slug) : null;
   // Online sessions (#86). The staff preview shows the schedule with Join disabled.
   const onlineView = await loadAttendeeOnlineViewSafely({ eventSlug, staffPreview: Boolean(staffPreviewEventId) });
   const onlineRegistrationId = hub.registrations[0]?.id;
@@ -318,6 +321,20 @@ export default async function AttendeeEventHubPage({
                 <p className="public-manage-empty">{networking.joined ? "Accepted meetings appear here." : "Adults can join to find each other and ask to meet."}</p>
               )}
               <Link className="secondary-button" href={`/account/networking/${encodeURIComponent(networking.eventId)}`}>{networking.joined ? "Open networking" : "Join networking"}</Link>
+            </section>
+          )}
+
+          {youthOnly && hub.announcements.length > 0 && (
+            <section className="public-manage-card">
+              <div className="public-manage-card-heading">
+                <h2>Official updates</h2>
+              </div>
+              {hub.announcements.map((announcement) => (
+                <article key={announcement.id}>
+                  <h3>{announcement.title}</h3>
+                  <p>{announcementBodyForDisplay(announcement.body)}</p>
+                </article>
+              ))}
             </section>
           )}
 

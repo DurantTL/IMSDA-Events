@@ -11,6 +11,7 @@ import { checkVisitingClubLinkRateLimit, checkVisitingClubSharedLinkRateLimit } 
 import { VISITING_EMAIL_MISMATCH_MESSAGE } from "@/modules/visiting-clubs/domain";
 import { viewVisitingInvite } from "@/modules/visiting-clubs/repository";
 import { isSharedVisitingToken } from "@/modules/visiting-clubs/shared-link";
+import { YOUTH_SOCIAL_MESSAGE } from "@/modules/youth-accounts/social";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,16 @@ export default async function VisitingClubLinkPage({ params }: { params: Promise
   const { account, via } = await getCurrentAttendee();
   if (!account || via !== "attendee") redirect(await attendeeSignInRedirectPath());
 
+  if (account.minorYouth) {
+    return (
+      <>
+        <AccountPageBanner title="Bring your club" context="Visiting club" />
+        <div className="account-page-body">
+          <section className="public-manage-card"><p>{YOUTH_SOCIAL_MESSAGE}</p></section>
+        </div>
+      </>
+    );
+  }
   const requestLike = new Request("http://visiting-clubs.invalid/", { headers: await headers() });
   const rateLimit = isSharedVisitingToken(token)
     ? await checkVisitingClubSharedLinkRateLimit(requestLike, account.id)
