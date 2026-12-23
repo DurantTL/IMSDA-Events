@@ -63,6 +63,9 @@ export function ClubClassPicker({
   const barPinned = usePinAfterScroll(introRef);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // Picks not yet saved: warn before leaving the page. Order and empty entries do not count.
+  const unsaved = picksKey(selections) !== picksKey(workspace.selections);
+  useUnsavedChangesGuard(unsaved);
 
   const bySession = useMemo(() => {
     const groups = new Map<string, Offering[]>();
@@ -120,10 +123,6 @@ export function ClubClassPicker({
 
   // The waitlist panel returns the whole workspace after a join, accept or decline (#831). A person whose saved classes changed
   // (an accepted seat) takes the server's picks; everyone else keeps what is on screen, unsaved changes included.
-  // Picks not yet saved: warn before leaving the page. Order and empty entries do not count.
-  const unsaved = picksKey(selections) !== picksKey(workspace.selections);
-  useUnsavedChangesGuard(unsaved);
-
   function applyWaitlistWorkspace(next: ClassSelectionWorkspace) {
     setSelections((current) => {
       const merged = { ...current };
