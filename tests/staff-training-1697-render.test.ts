@@ -84,3 +84,15 @@ describe("the add form", () => {
     expect(container.querySelector('.form-error-summary[role="alert"]')?.textContent).toContain("Date completed:");
   });
 });
+
+describe("outside training (#493)", () => {
+  const options = () => [...mounted!.container.querySelectorAll("option")].map((option) => option.textContent);
+
+  it("is offered only when the viewer may record it", async () => {
+    mounted = await mount(createElement(ClubStaffTraining, { organizationId: "club-1", people }));
+    expect(options()).not.toContain("Outside training");
+    await mounted.unmount();
+    mounted = await mount(createElement(ClubStaffTraining, { organizationId: "club-1", people, canRecordOutside: true }));
+    expect(options()).toContain("Outside training");
+  });
+});

@@ -28,7 +28,7 @@ import type { StaffTrainingAddInput } from "@/modules/staff-training/schemas";
 export type StaffTrainingActor = { accountId: string } | { userId: string; actAsId?: string; viaClubsAdministrator?: true };
 
 export class StaffTrainingError extends Error {
-  constructor(public readonly code: "FEATURE_OFF" | "PERSON_NOT_ON_ROSTER" | "RECORD_NOT_FOUND", message: string) {
+  constructor(public readonly code: "FEATURE_OFF" | "PERSON_NOT_ON_ROSTER" | "RECORD_NOT_FOUND" | "STAFF_ONLY", message: string) {
     super(message);
     this.name = "StaffTrainingError";
   }
@@ -55,7 +55,7 @@ export async function staffTrainingAvailable(organizationId: string, capabilitie
 
 function toView(row: {
   id: string; kind: string; certificationKey: string | null; workshopCode: string | null; workshopTitle: string | null;
-  completedOn: Date; signedOffBy: string | null; createdAt: Date;
+  completedOn: Date; signedOffBy: string | null; provider?: string | null; expiresOn?: Date | null; createdAt: Date;
 }): StaffTrainingRecordView & { createdAt: string } {
   return {
     id: row.id,
@@ -66,6 +66,8 @@ function toView(row: {
     workshopTitle: row.workshopTitle,
     completedOn: row.completedOn.toISOString().slice(0, 10),
     signedOffBy: row.signedOffBy,
+    provider: row.provider ?? null,
+    expiresOn: row.expiresOn?.toISOString().slice(0, 10) ?? null,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -95,7 +97,7 @@ export async function loadStaffTraining(
   const records = personIds.length > 0
     ? await prisma.clubStaffTrainingRecord.findMany({
       where: { organizationId, personId: { in: personIds } },
-      select: { id: true, personId: true, kind: true, certificationKey: true, workshopCode: true, workshopTitle: true, completedOn: true, signedOffBy: true, createdAt: true },
+      select: { id: true, personId: true, kind: true, certificationKey: true, workshopCode: true, workshopTitle: true, completedOn: true, signedOffBy: true, provider: true, expiresOn: true, createdAt: true },
     })
     : [];
   const recordsByPerson = new Map<string, ReturnType<typeof toView>[]>();
@@ -130,6 +132,11 @@ function auditActor(actor: StaffTrainingActor) {
  * on. Writes an audit entry naming the club, the person, the kind and the certification or workshop code.
  */
 export async function addStaffTrainingRecord(organizationId: string, input: StaffTrainingAddInput, actor: StaffTrainingActor, now = new Date()) {
+  // Outside training (#493) is conference staff's to record; a club's own account can't, whatever it sends.
+  if (input.kind === "OUTSIDE" && !("userId" in actor)) {
+    throw new StaffTrainingError("STAFF_ONLY", "Only conference staff can record an outside training.");
+  }
+  const outside = input.kind === "OUTSIDE" ? input : null;
   const prisma = getPrisma();
   return prisma.$transaction(async (tx) => {
     if (!(await isClubFeatureEnabled(organizationId, STAFF_TRAINING_FEATURE_KEY))) {
@@ -147,12 +154,14 @@ export async function addStaffTrainingRecord(organizationId: string, input: Staf
         kind: input.kind,
         certificationKey: input.kind === "CERTIFICATION" ? input.certificationKey : null,
         workshopCode: input.kind === "WORKSHOP" ? input.workshopCode : null,
-        workshopTitle: input.kind === "WORKSHOP" ? input.workshopTitle : null,
+        workshopTitle: input.kind === "WORKSHOP" ? input.workshopTitle : outside?.trainingName ?? null,
+        provider: outside?.provider ?? null,
+        expiresOn: outside?.expiresOn ? new Date(`${outside.expiresOn}T00:00:00.000Z`) : null,
         completedOn: new Date(`${input.completedOn}T00:00:00.000Z`),
         signedOffBy: input.signedOffBy ?? null,
         ...actorFields(actor),
       },
-      select: { id: true, kind: true, certificationKey: true, workshopCode: true, workshopTitle: true, completedOn: true, signedOffBy: true, createdAt: true },
+      select: { id: true, kind: true, certificationKey: true, workshopCode: true, workshopTitle: true, completedOn: true, signedOffBy: true, provider: true, expiresOn: true, createdAt: true },
     });
     const who = auditActor(actor);
     await writeAuditLog({

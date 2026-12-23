@@ -13,12 +13,14 @@ import type { ClubCapabilities } from "@/modules/organizations/director-grants-d
 export const STAFF_TRAINING_FEATURE_KEY = "staff-training-records";
 export const STAFF_TRAINING_PATH = "staff-training";
 
-export const STAFF_TRAINING_KINDS = ["CERTIFICATION", "WORKSHOP"] as const;
+/** "OUTSIDE" (#493) is a training completed somewhere else; only conference staff can record one. */
+export const STAFF_TRAINING_KINDS = ["CERTIFICATION", "WORKSHOP", "OUTSIDE"] as const;
 export type StaffTrainingKind = (typeof STAFF_TRAINING_KINDS)[number];
 
 export const staffTrainingKindLabels: Record<StaffTrainingKind, string> = {
   CERTIFICATION: "Certification",
   WORKSHOP: "Workshop",
+  OUTSIDE: "Outside training",
 };
 
 /** The NAD certification levels, in the order they are offered. */
@@ -60,6 +62,8 @@ export function staffTrainingApplies(attendeeType: string): boolean {
 export const WORKSHOP_CODE_MAX = 20;
 export const WORKSHOP_TITLE_MAX = 120;
 export const SIGNED_OFF_BY_MAX = 80;
+export const TRAINING_NAME_MAX = 120;
+export const PROVIDER_MAX = 120;
 
 /** `YYYY-MM-DD` that is a real calendar date. */
 export function isRealIsoDate(value: string): boolean {
@@ -83,10 +87,21 @@ export function completedOnProblem(value: string, now: Date): string | null {
   return null;
 }
 
+/** The latest expiry a record may carry; beyond this is almost certainly a typing slip. */
+export const LATEST_EXPIRES_ON = "2099-12-31";
+
+/** Why an expiry date is not acceptable for this completed date, or null. It may already have passed. */
+export function expiresOnProblem(value: string, completedOn: string): string | null {
+  if (!isRealIsoDate(value)) return "Enter the date as year, month and day.";
+  if (value < completedOn) return "The expiry date can't be before the completed date.";
+  if (value > LATEST_EXPIRES_ON) return "That date is too far ahead.";
+  return null;
+}
+
 export type StaffTrainingRecordView = {
   id: string;
   kind: StaffTrainingKind;
-  /** The certification's name, or the workshop's "CODE title". */
+  /** The certification's name, the workshop's "CODE title", or the outside training's name. */
   label: string;
   certificationKey: NadCertificationKey | null;
   workshopCode: string | null;
@@ -94,6 +109,10 @@ export type StaffTrainingRecordView = {
   /** `YYYY-MM-DD`. */
   completedOn: string;
   signedOffBy: string | null;
+  /** Outside training only. */
+  provider?: string | null;
+  /** `YYYY-MM-DD`, outside training only. */
+  expiresOn?: string | null;
 };
 
 /** Newest completed date first; the same day falls back to the latest entered, then the id, so the order is stable. */
@@ -106,10 +125,12 @@ export function sortRecordsNewestFirst<T extends { id: string; completedOn: stri
 
 export function recordLabel(record: { kind: string; certificationKey: string | null; workshopCode: string | null; workshopTitle: string | null }): string {
   if (record.kind === "CERTIFICATION") return certificationLabel(record.certificationKey);
-  return [record.workshopCode, record.workshopTitle].filter(Boolean).join(" ") || "Workshop";
+  return [record.workshopCode, record.workshopTitle].filter(Boolean).join(" ")
+    || (record.kind === "OUTSIDE" ? "Outside training" : "Workshop");
 }
 
 /** The audit summary's description of a record: the kind and the certification. Text the club typed (a workshop code) stays in the metadata only. */
 export function recordAuditName(record: { kind: string; certificationKey: string | null }): string {
-  return record.kind === "CERTIFICATION" ? `certification ${certificationLabel(record.certificationKey)}` : "workshop";
+  if (record.kind === "CERTIFICATION") return `certification ${certificationLabel(record.certificationKey)}`;
+  return record.kind === "OUTSIDE" ? "outside training" : "workshop";
 }

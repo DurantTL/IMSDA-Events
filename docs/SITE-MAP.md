@@ -137,7 +137,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/roster/[memberId]/health` | Director, deputy, when health records are on | A member's Health tab on Roster | One member's Health Record |
 | `/account/clubs/[organizationId]/roster/[memberId]/photo` | Director, deputy, only while the director-added photos switch is on | A member's "Profile photo" action on Roster (adults with no account) | Add, change or remove an adult member's photo, with the consent statement |
 | `/account/clubs/[organizationId]/roster-health` | Director, deputy, when turned on | Club home card; button on Roster | Roster health list |
-| `/account/clubs/[organizationId]/staff-training` | Director, deputy, when turned on | Roster; Club tools | Staff certifications and workshops |
+| `/account/clubs/[organizationId]/staff-training` | Director, deputy, when turned on | Roster; Club tools | Staff certifications and workshops; conference staff acting as director also record outside training (#493) |
 | `/account/clubs/[organizationId]/honors` | Director, deputy, registrar | Club tabs: Roster, Honors pill | Members' honors |
 | `/account/clubs/[organizationId]/honors/[honorId]` | Director, deputy, registrar | An honor in a member's history on Honors | One honor's requirements, with the credit line |
 | `/account/clubs/[organizationId]/exports/honors` | Director, deputy, registrar | Print on Honors | Printable honors report |

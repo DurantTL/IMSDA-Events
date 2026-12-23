@@ -36,7 +36,7 @@ export default async function ClubStaffTrainingPage({ params }: { params: Promis
           club&apos;s director and deputy can see this page. You can turn it off in <a href={`${base}/club-info#club-optional-features`}>Club settings</a>;
           the records are kept.
         </p>
-        <ClubStaffTraining organizationId={organizationId} people={list.people} />
+        <ClubStaffTraining canRecordOutside={access.actor.kind === "STAFF_ACTING"} organizationId={organizationId} people={list.people} />
       </section>
     </>
   );

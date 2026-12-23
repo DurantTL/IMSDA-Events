@@ -12,8 +12,10 @@ import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { formatPersonName } from "@/lib/person-name";
 import {
   NAD_CERTIFICATIONS,
+  PROVIDER_MAX,
   SIGNED_OFF_BY_MAX,
   STAFF_TRAINING_KINDS,
+  TRAINING_NAME_MAX,
   WORKSHOP_CODE_MAX,
   WORKSHOP_TITLE_MAX,
   staffTrainingKindLabels,
@@ -66,9 +68,9 @@ function RecordRow({ organizationId, person, record }: { organizationId: string;
     <li className={styles.record}>
       <span className={styles.recordText}>
         <span className={styles.recordTitle}>{record.label}</span>
-        {record.kind === "WORKSHOP" && <span className={styles.recordMeta}>Workshop</span>}
+        {record.kind !== "CERTIFICATION" && <span className={styles.recordMeta}>{staffTrainingKindLabels[record.kind]}{record.provider ? ` · ${record.provider}` : ""}</span>}
         <span className={styles.recordMeta}>
-          {`Completed ${dateText(record.completedOn)}`}{record.signedOffBy ? ` · Signed off by ${record.signedOffBy}` : ""}
+          {`Completed ${dateText(record.completedOn)}`}{record.expiresOn ? ` · Expiry date ${dateText(record.expiresOn)}` : ""}{record.signedOffBy ? ` · Signed off by ${record.signedOffBy}` : ""}
         </span>
       </span>
       <button aria-label={`Remove ${record.label} for ${person}`} className={`secondary-button ${styles.removeButton}`} onClick={() => { setError(""); setConfirming(true); }} type="button">
@@ -91,21 +93,26 @@ function RecordRow({ organizationId, person, record }: { organizationId: string;
   );
 }
 
-type FieldKey = "certificationKey" | "workshopCode" | "workshopTitle" | "completedOn" | "signedOffBy";
+type FieldKey = "certificationKey" | "workshopCode" | "workshopTitle" | "trainingName" | "provider" | "completedOn" | "expiresOn" | "signedOffBy";
 const FIELD_LABELS: Record<FieldKey, string> = {
   certificationKey: "Certification",
   workshopCode: "Workshop code",
   workshopTitle: "Workshop title",
+  trainingName: "Training name",
+  provider: "Provider",
   completedOn: "Date completed",
+  expiresOn: "Expiry date",
   signedOffBy: "Signed off by",
 };
 
-function AddRecordForm({ organizationId, person }: { organizationId: string; person: StaffTrainingPerson }) {
+const EMPTY_VALUES: Record<FieldKey, string> = { certificationKey: "", workshopCode: "", workshopTitle: "", trainingName: "", provider: "", completedOn: "", expiresOn: "", signedOffBy: "" };
+
+function AddRecordForm({ organizationId, person, canRecordOutside }: { organizationId: string; person: StaffTrainingPerson; canRecordOutside: boolean }) {
   const router = useRouter();
   const idBase = `staff-training-${person.personId}`;
   const fieldId = (key: FieldKey | "kind") => `${idBase}-${key}`;
   const [kind, setKind] = useState<StaffTrainingKind>("CERTIFICATION");
-  const [values, setValues] = useState<Record<FieldKey, string>>({ certificationKey: "", workshopCode: "", workshopTitle: "", completedOn: "", signedOffBy: "" });
+  const [values, setValues] = useState<Record<FieldKey, string>>(EMPTY_VALUES);
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState("");
@@ -125,6 +132,8 @@ function AddRecordForm({ organizationId, person }: { organizationId: string; per
     const found: Partial<Record<FieldKey, string>> = {};
     if (kind === "CERTIFICATION") {
       if (!values.certificationKey) found.certificationKey = "Choose a certification.";
+    } else if (kind === "OUTSIDE") {
+      if (!values.trainingName.trim()) found.trainingName = "Enter a training name.";
     } else {
       if (!values.workshopCode.trim()) found.workshopCode = "Enter a workshop code.";
       if (!values.workshopTitle.trim()) found.workshopTitle = "Enter a workshop title.";
@@ -158,10 +167,14 @@ function AddRecordForm({ organizationId, person }: { organizationId: string; per
           kind,
           completedOn: values.completedOn,
           signedOffBy: values.signedOffBy,
-          ...(kind === "CERTIFICATION" ? { certificationKey: values.certificationKey } : { workshopCode: values.workshopCode, workshopTitle: values.workshopTitle }),
+          ...(kind === "CERTIFICATION"
+            ? { certificationKey: values.certificationKey }
+            : kind === "OUTSIDE"
+              ? { trainingName: values.trainingName, provider: values.provider, expiresOn: values.expiresOn }
+              : { workshopCode: values.workshopCode, workshopTitle: values.workshopTitle }),
         }),
       });
-      setValues({ certificationKey: "", workshopCode: "", workshopTitle: "", completedOn: "", signedOffBy: "" });
+      setValues(EMPTY_VALUES);
       setSaved(savedMessage());
       router.refresh();
     } catch (caught) {
@@ -197,7 +210,7 @@ function AddRecordForm({ organizationId, person }: { organizationId: string; per
         <div className={styles.field}>
           <label htmlFor={fieldId("kind")}>Type of record</label>
           <select id={fieldId("kind")} onChange={(event) => { setKind(event.target.value as StaffTrainingKind); setErrors({}); clearSummary(); }} value={kind}>
-            {STAFF_TRAINING_KINDS.map((item) => <option key={item} value={item}>{staffTrainingKindLabels[item]}</option>)}
+            {STAFF_TRAINING_KINDS.filter((item) => item !== "OUTSIDE" || canRecordOutside).map((item) => <option key={item} value={item}>{staffTrainingKindLabels[item]}</option>)}
           </select>
         </div>
         {kind === "CERTIFICATION" ? (
@@ -209,6 +222,19 @@ function AddRecordForm({ organizationId, person }: { organizationId: string; per
             </select>
             {error("certificationKey")}
           </div>
+        ) : kind === "OUTSIDE" ? (
+          <>
+            <div className={styles.field}>
+              <label htmlFor={fieldId("trainingName")}>Training name</label>
+              <input {...props("trainingName")} maxLength={TRAINING_NAME_MAX} onChange={(event) => set("trainingName", event.target.value)} value={values.trainingName} />
+              {error("trainingName")}
+            </div>
+            <div className={styles.field}>
+              <label htmlFor={fieldId("provider")}>Provider (optional)</label>
+              <input {...props("provider")} maxLength={PROVIDER_MAX} onChange={(event) => set("provider", event.target.value)} value={values.provider} />
+              {error("provider")}
+            </div>
+          </>
         ) : (
           <>
             <div className={styles.field}>
@@ -228,6 +254,14 @@ function AddRecordForm({ organizationId, person }: { organizationId: string; per
           <input {...props("completedOn")} onChange={(event) => set("completedOn", event.target.value)} type="date" value={values.completedOn} />
           {error("completedOn")}
         </div>
+        {kind === "OUTSIDE" ? (
+          <div className={styles.field}>
+            <label htmlFor={fieldId("expiresOn")}>Expiry date (optional)</label>
+            <input {...props("expiresOn")} onChange={(event) => set("expiresOn", event.target.value)} type="date" value={values.expiresOn} />
+            {error("expiresOn")}
+            <small>This is a record only. It does not change the Sterling Volunteers status or send a reminder.</small>
+          </div>
+        ) : null}
         <div className={styles.field}>
           <label htmlFor={fieldId("signedOffBy")}>Signed off by (optional)</label>
           <input {...props("signedOffBy")} maxLength={SIGNED_OFF_BY_MAX} onChange={(event) => set("signedOffBy", event.target.value)} value={values.signedOffBy} />
@@ -242,7 +276,7 @@ function AddRecordForm({ organizationId, person }: { organizationId: string; per
   );
 }
 
-export function ClubStaffTraining({ organizationId, people }: { organizationId: string; people: StaffTrainingPerson[] }) {
+export function ClubStaffTraining({ organizationId, people, canRecordOutside = false }: { organizationId: string; people: StaffTrainingPerson[]; canRecordOutside?: boolean }) {
   if (people.length === 0) {
     return <p className="inline-notice">No adults are on this year&apos;s roster yet. Add an adult or staff member to the roster, then record their training here.</p>;
   }
@@ -255,13 +289,13 @@ export function ClubStaffTraining({ organizationId, people }: { organizationId: 
             <h3 className={styles.name}>{name}</h3>
             <p className={styles.type}>{person.typeLabel}</p>
             {person.records.length === 0
-              ? <p className={styles.none}>No certifications or workshops recorded.</p>
+              ? <p className={styles.none}>No training recorded.</p>
               : (
                 <ul aria-label={`Training records for ${name}`} className={styles.records}>
                   {person.records.map((record) => <RecordRow key={record.id} organizationId={organizationId} person={name} record={record} />)}
                 </ul>
               )}
-            <AddRecordForm organizationId={organizationId} person={person} />
+            <AddRecordForm canRecordOutside={canRecordOutside} organizationId={organizationId} person={person} />
           </li>
         );
       })}
