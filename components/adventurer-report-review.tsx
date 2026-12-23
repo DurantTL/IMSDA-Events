@@ -70,7 +70,7 @@ export function AdventurerReportReview({ organizationId, month, version, reviewe
     <form className="public-manage-card form-stack" noValidate onSubmit={(event) => event.preventDefault()}>
       <h2>Your review</h2>
       {summaryItems.length > 0 && <FormErrorSummary items={summaryItems} ref={summaryRef} />}
-      <label htmlFor={NOTE_ID}>Note for the club (required to return it)
+      <label htmlFor={NOTE_ID}>Note for the club (sent only when you return the report)
         <textarea
           {...fieldErrorProps(NOTE_ERROR_ID, problem)}
           id={NOTE_ID}

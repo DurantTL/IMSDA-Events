@@ -160,7 +160,10 @@ export async function saveAdventurerReport(
         select: { id: true, status: true, firstSubmittedAt: true, submittedAt: true, updatedAt: true, reviewedAt: true },
       });
       // A review keeps `updatedAt`, so the decision time is part of the version too.
-      if ((existing?.updatedAt.toISOString() ?? null) !== input.updatedAt || (existing?.reviewedAt?.toISOString() ?? null) !== input.reviewedAt) throw changed();
+      if ((existing?.updatedAt.toISOString() ?? null) !== input.updatedAt) throw changed();
+      if ((existing?.reviewedAt?.toISOString() ?? null) !== input.reviewedAt) {
+        throw new AdventurerReportError("ADVENTURER_REPORT_CONFLICT", "Your Area Coordinator just reviewed this report. Reload the page to see it, then make your changes again.");
+      }
       if (existing?.status === "SUBMITTED" && input.status === "DRAFT") {
         throw new AdventurerReportError("ADVENTURER_REPORT_ANSWERS_INVALID", "This report is already submitted. Submit your changes instead.");
       }
