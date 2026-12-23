@@ -39,7 +39,7 @@ export function merchandiseRequestFingerprint(input: Pick<MerchandisePayInput, "
 }
 
 export function merchandiseProviderIdempotencyKey(registrationId: string, clientKey: string) {
-  return `imsdamerch_${createHash("sha256").update(`merchandise:${registrationId}:${clientKey}`).digest("hex").slice(0, 34)}`;
+  return `merch_${createHash("sha256").update(`merchandise:${registrationId}:${clientKey}`).digest("hex").slice(0, 34)}`;
 }
 
 /**
