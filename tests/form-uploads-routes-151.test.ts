@@ -109,6 +109,8 @@ describe("uploads stay out of everything general (#151)", () => {
       /^components\/public-registration-files\.tsx$/,
       // Anonymizing a person deletes their files (#151); the staff screen reads counts only.
       /^modules\/people\/anonymization(?:-staff)?\.ts$/,
+      // Message files (#178) compare checksums only, to refuse sending a registrant's own paperwork.
+      /^modules\/communications\/message-files\.ts$/,
     ];
     const offenders = files.filter((file) => !allowed.some((pattern) => pattern.test(file)) && /\bformUpload(?:FieldSetting)?\b|form-uploads\/(?:repository|registrant)/.test(readFileSync(path.join(root, file), "utf8")));
     expect(offenders).toEqual([]);
