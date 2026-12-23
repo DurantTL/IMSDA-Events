@@ -42,12 +42,16 @@ export async function publicPhotoTakedownText(slug: string) {
 
 /**
  * The attendee side of event photos, like the attendee community (ADR 0004): the event is published, not archived and
- * has the module on. `registrationIds` are the account's active registrations for it; empty means the account may only
+ * has the module on. `includeArchived` is only for the parent question, where a Yes can still be withdrawn (#159). `registrationIds` are the account's active registrations for it; empty means the account may only
  * see and remove photos it uploaded before. `allRegistrationIds` includes ended ones, for withdrawing a permission.
  */
-export async function attendeePhotoEvent(account: PhotoAccount, where: { id: string } | { slug: string }) {
+export async function attendeePhotoEvent(
+  account: PhotoAccount,
+  where: { id: string } | { slug: string },
+  options: { includeArchived?: boolean } = {},
+) {
   const event = await getPrisma().event.findFirst({
-    where: { ...where, isPublished: true, archivedAt: null },
+    where: { ...where, isPublished: true, ...(options.includeArchived ? {} : { archivedAt: null }) },
     select: { id: true, slug: true, name: true, helpEmail: true },
   });
   if (!event || !(await eventPhotosEnabled(event.id))) throw eventPhotoNotFound();

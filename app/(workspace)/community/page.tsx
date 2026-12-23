@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/page-header";
 import { CommunityModerationWorkspace } from "@/components/community-moderation-workspace";
 import { getStaffCommunity } from "@/modules/community/repository";
 import { resolveEventContext } from "@/modules/events/selection";
+import { isArchivedReadOnly } from "@/modules/events/archived-read-only";
 import { NotAvailableForEvent } from "@/components/not-available-for-event";
 
 export const metadata: Metadata = { title: "Attendee community" };
@@ -56,7 +57,7 @@ export default async function CommunityPage({
         )}
         below={<CommunicationsTabs current="community" eventId={event.id} />}
       />
-      {photos && <EventPhotoModeration queue={photos} />}
+      {photos && <EventPhotoModeration archived={isArchivedReadOnly(event)} queue={photos} />}
       <CommunityModerationWorkspace community={community} />
     </section>
   );

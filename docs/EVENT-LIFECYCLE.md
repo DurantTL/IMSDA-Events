@@ -129,6 +129,10 @@ Not refused, and why:
 
 - `archive` and `unarchive`: the archive actions themselves; unarchive must always work.
 - `DELETE /api/events/<eventId>`: the separate, confirmed system-administrator deletion of an event with nothing attached.
+- Taking something back or down: `PATCH .../photos` to remove or reject an event photo (the handler still refuses
+  approving one and keeping one against a removal request), and
+  `registrations/<id>/acknowledgments/<id>/withdraw`. Voiding and new acknowledgments are refused.
+- `form-uploads/<id>/access` (POST): opens an uploaded file and changes nothing.
 - `cancellation-policy/preview`, `content/html-preview`, `attendee-passes/resolve`, `forms/<id>/field-answer-counts`,
   `general-link/teams/<id>/similar-clubs`, `club-reports/columns` (POST): they carry
   a body but only read, and reporting must stay available. Reads (GET) and exports always work.
@@ -155,8 +159,10 @@ Private links and My registrations stay view-only: the pages show a notice and o
 requests, lodging preferences and rooms, uploaded files, responsible adults and group details stay readable. A module
 request can be declined but not approved, and a calendar item's link to the event can't be changed. Networking and booth
 sharing are refused in their repositories; leaving, withdrawing a shared card, reporting a person and deleting your own
-event photo still work. A parent's private sign-up link stays readable, and photo answers on the private link are shown
-and cannot be changed. Public
+event photo still work. A parent can always take back a photo Yes, from the private link
+(`PUT /api/public/manage/<token>/photo-permission`) or signed in (`/api/attendee/events/<eventId>/photo-permission`);
+a new Yes is refused, and withdrawing still hides the affected photos until staff check them. A parent's private sign-up
+link stays readable. Public
 registration, invitations, community, coordinator tools and the external API check-in already load only unarchived events.
 Payment provider webhooks are never refused, so money that moved is always recorded. Sending a private link again and
 email unsubscribe still work.

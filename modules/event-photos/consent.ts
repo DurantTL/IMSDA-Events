@@ -8,6 +8,7 @@ import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { accountIsKnownMinor, attendeeChildStatus, contactIsKnownMinor } from "@/modules/event-photos/age";
 import { eventPhotosEnabled, photoHelpEmail } from "@/modules/event-photos/access";
 import { eventPhotoNotFound, EventPhotoRequestError } from "@/modules/event-photos/errors";
+import { isArchivedReadOnly } from "@/modules/events/archived-read-only";
 import { lockEventPhotos } from "@/modules/event-photos/lock";
 import { isHolderByOwnAddress } from "@/modules/event-photos/own-address";
 import type { PhotoPermissionAnswer } from "@/modules/event-photos/domain";
@@ -47,7 +48,12 @@ async function familyRegistrations(where: Prisma.RegistrationWhereInput) {
       accountHolderPersonId: true,
       contactSnapshot: true,
       accountHolderPerson: { select: { firstName: true, lastName: true, normalizedEmail: true } },
-      event: { select: { id: true, startsAt: true, timezone: true, helpEmail: true, attendeeEditPolicy: true } },
+      event: {
+        select: {
+          id: true, startsAt: true, timezone: true, helpEmail: true, attendeeEditPolicy: true,
+          archivedAt: true, isBillingContainer: true,
+        },
+      },
       attendees: { orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: attendeeSelect },
     },
   });
@@ -62,9 +68,18 @@ export type PhotoPermissionChild = {
   answerId: string | null;
 };
 
-export type PhotoPermissionView = { enabled: boolean; helpEmail: string; wordingVersion: number; children: PhotoPermissionChild[] };
+export type PhotoPermissionView = {
+  enabled: boolean;
+  helpEmail: string;
+  wordingVersion: number;
+  /** The event is archived (#159): a Yes can be taken back, and nothing else can change. */
+  withdrawOnly: boolean;
+  children: PhotoPermissionChild[];
+};
 
-const hiddenView: PhotoPermissionView = { enabled: false, helpEmail: "", wordingVersion: CHILD_PHOTO_PERMISSION_VERSION, children: [] };
+const hiddenView: PhotoPermissionView = {
+  enabled: false, helpEmail: "", wordingVersion: CHILD_PHOTO_PERMISSION_VERSION, withdrawOnly: false, children: [],
+};
 
 async function latestAnswers(client: Prisma.TransactionClient, where: Prisma.EventPhotoConsentWhereInput) {
   const rows = await client.eventPhotoConsent.findMany({
@@ -213,6 +228,7 @@ export async function getPhotoPermissionView(eventId: string, registrationIds: s
     enabled: true,
     helpEmail: await photoHelpEmail(registrations[0]!.event.helpEmail),
     wordingVersion: CHILD_PHOTO_PERMISSION_VERSION,
+    withdrawOnly: isArchivedReadOnly(registrations[0]!.event),
     children: children.map(({ attendeeId, name, answer, answerId }) => ({ attendeeId, name, answer, answerId })),
   };
 }
@@ -221,7 +237,7 @@ export async function getPhotoPermissionView(eventId: string, registrationIds: s
  * Records changed answers as new history rows. A No is always accepted for a child with a recorded yes. A withdrawn
  * yes hides, in the same transaction, approved photos that show other people's children, and this family's own photos,
  * until staff approve them again. A yes that has to be refused does not stop the other answers: they are saved first
- * and the refusal is reported after.
+ * and the refusal is reported after. On an archived event (#159) only a No is accepted.
  */
 export async function answerPhotoPermission(input: {
   eventId: string;
@@ -260,6 +276,10 @@ export async function answerPhotoPermission(input: {
       const current = own?.granted ?? null;
       // A No for someone who is not listed only ever takes back a recorded yes.
       if (current === granted) continue;
+      if (granted && registrations.some((registration) => isArchivedReadOnly(registration.event))) {
+        refused = new EventPhotoRequestError("EVENT_ARCHIVED", "This event is archived, so a Yes can't be given now. You can still take one back.");
+        continue;
+      }
       if (granted && (accountIsMinor || !child?.mayAllow)) {
         refused = adultsOnly();
         continue;

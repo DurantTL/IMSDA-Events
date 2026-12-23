@@ -27,10 +27,20 @@ const READ_ONLY_POSTS: readonly RegExp[] = [
   /^cancellation-policy\/preview$/, // computes a proposed cancellation outcome, writes nothing
   /^content\/html-preview$/, // runs the sanitizer over typed text, writes nothing
   /^club-reports\/columns$/, // builds a club report (preview, print, CSV); saving a layout is refused in the handler
+  /^form-uploads\/[^/]+\/access$/, // issues a short-lived link to open an uploaded file (and audits it), changes nothing
   /^attendee-passes\/resolve$/, // looks a pass or confirmation code up, writes nothing
   /^online-sessions\/[^/]+\/link$/, // shows a saved session link (and audits that it did), changes nothing
   /^forms\/[^/]+\/field-answer-counts$/, // counts submitted answers, writes nothing
   /^general-link\/teams\/[^/]+\/similar-clubs$/, // lists directory clubs a typed name could be, writes nothing
+];
+
+/**
+ * Event-relative writes that stay available because they only take something back or down. Everything else is refused.
+ * `photos` also carries approvals, so its handler refuses those itself after the permission check.
+ */
+const ALLOWED_ARCHIVED_WRITES: ReadonlyArray<{ method: string; path: RegExp }> = [
+  { method: "PATCH", path: /^photos$/ }, // staff take down or reject an event photo
+  { method: "POST", path: /^registrations\/[^/]+\/acknowledgments\/[^/]+\/withdraw$/ }, // withdraws an acknowledgment
 ];
 
 /** Whether an event's records may only be viewed. A billing container (#1688) is archived but staff finance work runs on it. */
@@ -73,6 +83,7 @@ export function archivedWriteTarget(method: string, pathname: string): ArchivedW
     if (rest === "" && verb === "DELETE") return null; // deleting an empty event is its own confirmed, system-administrator action
     if (ARCHIVE_ACTIONS.has(rest)) return null;
     if (verb === "POST" && READ_ONLY_POSTS.some((pattern) => pattern.test(rest))) return null;
+    if (ALLOWED_ARCHIVED_WRITES.some((allowed) => allowed.method === verb && allowed.path.test(rest))) return null;
     return { kind: "event", eventId: decodeSegment(second) };
   }
 
@@ -86,7 +97,11 @@ export function archivedWriteTarget(method: string, pathname: string): ArchivedW
     return null;
   }
 
-  if (area === "public" && second === "manage" && third) return { kind: "manageLink", token: decodeSegment(third) };
+  if (area === "public" && second === "manage" && third) {
+    // A parent can always take back a photo Yes; `answerPhotoPermission` refuses a new one.
+    if (verb === "PUT" && parts.slice(4).join("/") === "photo-permission") return null;
+    return { kind: "manageLink", token: decodeSegment(third) };
+  }
 
   if (area === "attendee") {
     if (second === "registrations" && third) return { kind: "attendeeRegistration", registrationId: decodeSegment(third) };
