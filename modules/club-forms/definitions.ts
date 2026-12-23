@@ -705,6 +705,7 @@ const adventurerApplication: ClubFormTemplateSeed = {
         text("club_name", "Adventurer Club name", true),
         text("child_name", "Child's name", true),
         date("birth_date", "Birthdate", true),
+        // The roster has no Pre-K grade, so "Add to roster" (off for this form) would leave it blank.
         field("grade", "Grade", "SELECT", true, { options: ["Pre-K", "Kindergarten", "1st", "2nd", "3rd", "4th"] }),
         text("parent_names", "Parent(s) name(s)", true),
         text("street", "Street address", true),

@@ -9,11 +9,11 @@ Caleb decided on November 11, 2026 that this reminder is sent automatically, and
   - **Overdue:** from the 11th to the end of the month, a reminder that it was due on the 10th.
   A sweep that first runs later in either window still sends that window's reminder. Turning reminders on after the 10th sends only the overdue one.
   Only the month before is ever covered, so an older month is never caught up late. Both use the same switch, recipients and rules below.
-- **Who:** the director and deputy (active grant on an active, verified account, usable address, once per address) of each active club whose record for that month is
+- **Who:** the director and deputy (active grant on an active, verified account, usable address, once per address) of each active Pathfinder club whose record for that month is
   never submitted. A missing record and a never-submitted draft are reminded; a record that was submitted once and then reopened to fix something (it has a first-submitted time) is not. A club created through a
   new-club application is not reminded about a month before it joined unless it already has a record for it.
 - **What:** the club name, the month and a link to the club's Monthly Record page. Nothing about a child or a Pathfinder.
-- **Area Coordinators:** with the overdue reminder only, one email per coordinator per month with three numbers (clubs reminded, clubs submitted, total clubs).
+- **Area Coordinators:** with the overdue reminder only, one email per coordinator per month with three numbers (clubs reminded, clubs submitted, total clubs). Adventurer clubs are neither reminded nor counted, because the Monthly Record is the Pathfinder one.
   Coordinator grants have no area, so the counts cover the whole conference. Temporary acting grants (with an expiry) and disabled or unverified accounts are not emailed.
   The summary is sent once clubs were reminded for the month and the run finished with no failure.
 

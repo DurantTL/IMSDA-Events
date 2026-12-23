@@ -8,6 +8,7 @@ import { CancelClubFormDeletionRequestButton, RequestClubFormDeletionButton } fr
 import { DeleteClubFormSubmissionButton, PrintFormButton } from "@/components/club-forms-actions";
 import { getDeletionRequestForSubmission } from "@/modules/club-forms/deletion-requests";
 import { clubMayDeleteSubmission } from "@/modules/club-forms/domain";
+import { clubFormAllowsClubKind } from "@/modules/club-forms/definitions";
 import { clubLeaderViewerFromAccess } from "@/modules/club-forms/access";
 import { isClubFormsRole } from "@/modules/club-forms/domain";
 import { ClubFormError } from "@/modules/club-forms/errors";
@@ -49,7 +50,7 @@ export default async function ClubFormSubmissionPage({
   const deletionRequest = askable ? await getDeletionRequestForSubmission(viewer, organizationId, submissionId) : null;
 
   // A form that has been switched off is read-only: only new fills and links are blocked, so the past stays visible.
-  const editable = submission.status === "DRAFT" && submission.template.enabled;
+  const editable = submission.status === "DRAFT" && submission.template.enabled && clubFormAllowsClubKind(submission.template.key, access.club.clubKind);
   if (edit && editable) {
     const [definition, rosterMembers] = await Promise.all([withLiveDirectory(submission.template.definition), listRosterChoices(organizationId)]);
     return (
