@@ -82,6 +82,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/admin/organizations/[organizationId]/profile` | System management | Clubs | Clubs and churches | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/organizations/[organizationId]/profile/page.tsx` |
 | `/admin/organizations/background-checks` | System management | Clubs | Club administration | Sterling Volunteers | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/organizations/background-checks/page.tsx` |
 | `/admin/organizations/directory` | Page link | Clubs | Clubs and churches | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/organizations/directory/page.tsx` |
+| `/admin/organizations/eadventist` | Page link | Clubs | Clubs and churches | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/organizations/eadventist/page.tsx` |
 | `/admin/organizations/import` | Page link | Clubs | Clubs and churches | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/organizations/import/page.tsx` |
 | `/admin/organizations/map-locations` | Page link | Clubs | Clubs and churches | - | bar: Clubs | Clubs menu | - | `app/(workspace)/admin/organizations/map-locations/page.tsx` |
 | `/admin/pauses` | System management | Admin | Catalogs and settings | - | More, Areas | Admin menu | - | `app/(workspace)/admin/pauses/page.tsx` |
@@ -231,7 +232,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/select-event` | Existing page link | Home | none (Help, Profile and pages no tab lists light Home and no tab) | - | More | Home menu | - | `app/select-event/page.tsx` |
 | `/staff` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/staff/page.tsx` |
 
-222 staff page definitions. Dynamic patterns count once. Alias routes remain aliases. The table does not enumerate query states, permissions or approved data fields; those remain with each owning issue and page guard.
+223 staff page definitions. Dynamic patterns count once. Alias routes remain aliases. The table does not enumerate query states, permissions or approved data fields; those remain with each owning issue and page guard.
 
 ## Query states that move a page to another tab or view
 

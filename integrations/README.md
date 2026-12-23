@@ -1,6 +1,6 @@
 # Integration boundary
 
-WordPress, FluentCRM, Google Sheets, UltraCamp, eAdventist, and Sterling remain disconnected. Any future adapter belongs behind a reviewed interface with queued delivery, retries, redaction, and reconciliation. Active provider boundaries currently live with the domain that owns them: Resend under communications and Square under payments.
+WordPress, FluentCRM, Google Sheets, UltraCamp, and Sterling remain disconnected. eAdventist has a read-only, switched-off-by-default fetch in `modules/organizations/eadventist-sync-repository.ts` (#246, `docs/EADVENTIST-WEB-SERVICES.md`). Any future adapter belongs behind a reviewed interface with queued delivery, retries, redaction, and reconciliation. Active provider boundaries currently live with the domain that owns them: Resend under communications and Square under payments.
 
 ## Square
 

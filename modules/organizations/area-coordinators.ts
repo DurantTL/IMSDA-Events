@@ -12,7 +12,7 @@ import { currentStaffActingContext } from "@/modules/organizations/staff-act-as"
 import type { ClubKindValue } from "@/modules/organizations/club-kind";
 import { ALL_CLUB_KINDS, areaClubWhere, grantMinistries, parseMinistriesInput } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { isMinorYouth } from "@/modules/youth-accounts/gate";
-import { isMinorYouthAccountId } from "@/modules/youth-accounts/gate";
+import { isYouthLimitedAccountId } from "@/modules/youth-accounts/roster-match";
 
 /**
  * Area Coordinators (#387): see the clubs of their ministry (#843: Pathfinder, Adventurer or both, named on the
@@ -177,7 +177,7 @@ export async function applyAreaCoordinatorChange(
 ) {
   const account = await tx.attendeeAccount.findUnique({ where: { id: attendeeAccountId }, select: { id: true } });
   if (!account) throw new AreaCoordinatorError("ACCOUNT_NOT_FOUND", "That account could not be found.");
-  if (on && await isMinorYouthAccountId(tx, attendeeAccountId, now)) {
+  if (on && await isYouthLimitedAccountId(tx, attendeeAccountId, now)) {
     throw new AreaCoordinatorError("ACCOUNT_NOT_FOUND", "Area Coordinator roles are for adults.");
   }
   // A new or revived grant starts with the ministries the caller names (an accepted invite's choice), else Pathfinder.

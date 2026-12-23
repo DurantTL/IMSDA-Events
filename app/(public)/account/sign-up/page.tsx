@@ -43,6 +43,7 @@ export default async function AttendeeSignUpPage({
   const googleAvailable = isGoogleSignInConfigured();
   // From a club or Area Coordinator invite email: the person is here to run a club, not to find a registration.
   const invite = signUpInviteKind(parameters.invite);
+  const youthOn = !invite && await youthAccountsEnabled();
 
   return (
     <>
@@ -73,6 +74,7 @@ export default async function AttendeeSignUpPage({
             </div>
           )}
           {!invite && <AccountComingSoonNotice />}
+          {youthOn && <p className="inline-notice" style={{ marginBottom: 12 }}>This sign-up is for adults 18 and over. TLTs aged 13 to 17 use the club code button below.</p>}
           {errorMessage && <p className="form-error" role="alert">{errorMessage}</p>}
           {googleAvailable && (
             <>
@@ -83,7 +85,7 @@ export default async function AttendeeSignUpPage({
             </>
           )}
           <AttendeeSignUpForm invited={Boolean(invite)} securityCheck={await securityCheckConfigForPage()} />
-          {!invite && await youthAccountsEnabled() && (
+          {youthOn && (
             <p><Link className="secondary-button full-button" href="/account/youth-join">I&apos;m a TLT with a club code</Link></p>
           )}
         </section>
