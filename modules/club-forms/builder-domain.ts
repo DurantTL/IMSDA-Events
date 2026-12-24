@@ -6,6 +6,7 @@ import {
   templateSpecProblems,
   type ClubFormTemplateRecord,
 } from "@/modules/club-forms/domain";
+import { clubFileQuestionBlock, clubFormTakesFiles } from "@/modules/club-forms/file-rules";
 import { rosterMappingProblems, rosterMappingSchema } from "@/modules/club-forms/roster-mapping";
 import { fieldDisplayLabel, formFieldScopes, formFieldTypes, registrationFormDefinitionSchema, type RegistrationFormDefinition } from "@/modules/forms/definition";
 import { visibilityConditions } from "@/modules/forms/visibility-rule";
@@ -47,7 +48,7 @@ const looseField = z.object({
   key: looseText,
   label: looseText,
   helpText: looseText.default(""),
-  type: z.enum(formFieldTypes),
+  type: z.enum([...formFieldTypes, "FILE"]),
   scope: z.enum(formFieldScopes),
   required: z.boolean(),
   options: z.array(looseText).max(400).default([]),
@@ -163,6 +164,26 @@ function clubFormRestrictionIssues(definition: RegistrationFormDefinition): Buil
   return issues;
 }
 
+/** Where a File upload question (#2361) may be asked: never on an outing slip, an open application or a passenger list, and never for anything health-related. */
+function fileQuestionIssues(spec: ClubFormDraftSpec, context: DraftContext): BuilderIssue[] {
+  const issues: BuilderIssue[] = [];
+  const sensitive = new Set([...spec.sensitiveFieldKeys, ...spec.birthDateFieldKeys]);
+  for (const section of spec.definition.sections) {
+    for (const field of section.fields) {
+      if (field.type !== "FILE") continue;
+      const add = (message: string) => issues.push({ key: fieldIdKey(field.id), message: `${describeField(field)}: ${message}` });
+      if (context.templateKey && !clubFormTakesFiles({ key: context.templateKey, fillMode: context.fillMode })) add("an outing permission slip and an open application can't take files.");
+      if (spec.printLayout === "PASSENGER_LIST") add("a passenger list can't take files.");
+      const block = clubFileQuestionBlock(field, { formName: spec.name, sectionTitle: section.title, sectionDescription: section.description, notes: spec.sectionNotes[section.id], sensitive: sensitive.has(field.key) });
+      if (block) add(block);
+    }
+  }
+  return issues;
+}
+
+/** Which template a draft belongs to, for the rules that depend on it. */
+export type DraftContext = { templateKey?: string; fillMode?: string | null };
+
 /** Flags and notes must name real, consistent fields. Mirrors `templateSpecProblems`, but keyed to the field. */
 function flagIssues(spec: ClubFormDraftSpec): BuilderIssue[] {
   const issues: BuilderIssue[] = [];
@@ -258,7 +279,7 @@ export type DraftCheck =
  * schema (unique keys, valid options, ranked-choice limits and so on), the
  * club form restrictions, the flag rules and the protection rules.
  */
-export function checkClubFormDraft(raw: unknown, history: ClubFormProtectionHistory): DraftCheck {
+export function checkClubFormDraft(raw: unknown, history: ClubFormProtectionHistory, context: DraftContext = {}): DraftCheck {
   const parsed = clubFormDraftSchema.safeParse(raw);
   if (!parsed.success) {
     const seen = new Set<string>();
@@ -275,6 +296,7 @@ export function checkClubFormDraft(raw: unknown, history: ClubFormProtectionHist
   const spec = parsed.data;
   const issues = [
     ...clubFormRestrictionIssues(spec.definition),
+    ...fileQuestionIssues(spec, context),
     ...flagIssues(spec),
     ...rosterMappingIssues(spec),
     ...protectionIssues(spec, history),

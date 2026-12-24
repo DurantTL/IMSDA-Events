@@ -10445,12 +10445,39 @@ model ClubFormSubmission {
   enteredByUser    User?             @relation("ClubFormSubmissionEnteredByUser", fields: [enteredByUserId], references: [id], onDelete: SetNull)
   link             ClubFormLink?     @relation(fields: [linkId], references: [id], onDelete: SetNull)
   deletionRequests ClubFormDeletionRequest[]
+  uploads          ClubFormUpload[]
 
   @@index([organizationId, templateId, status])
   @@index([organizationId, clubYear])
   @@index([rosterMemberId])
   @@index([rosterActionMemberId])
   @@index([templateId, submittedAt])
+}
+
+/// A file on a conference club form (#2361). Non-health documents only. `submissionId` goes null when the form is deleted
+/// (or the file is removed from a draft); the row then stays only until the stored file is deleted, so no file is lost
+/// track of. `organizationId` has no foreign key for the same reason.
+model ClubFormUpload {
+  id                  String   @id @default(cuid())
+  submissionId        String?
+  organizationId      String
+  /// The club year the file is kept for; it is deleted once that year has ended.
+  clubYear            String
+  fieldKey            String
+  displayName         String
+  contentType         String
+  byteSize            Int
+  checksum            String
+  storageKey          String   @unique
+  uploadedByAccountId String?
+  uploadedByUserId    String?
+  createdAt           DateTime @default(now())
+
+  submission ClubFormSubmission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+
+  @@index([submissionId, fieldKey])
+  @@index([organizationId])
+  @@index([clubYear])
 }
 
 /// A single-use, expiring private link (#610) for a parent or staff person to

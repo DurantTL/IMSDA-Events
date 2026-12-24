@@ -1,3 +1,4 @@
+import { ClubFormFileList } from "@/components/club-form-file-list";
 import { ExactValue } from "@/components/exact-value";
 import { LockKeyhole } from "lucide-react";
 import { formatClubFormAnswer, RESTRICTED_LABEL } from "@/modules/club-forms/domain";
@@ -22,14 +23,19 @@ function submittedOn(value: string | null) {
  * Nothing here decides access: the submission it is given was already
  * filtered by `getSubmissionForViewer`.
  */
-export function ClubFormSubmissionView({ submission }: { submission: SubmissionView }) {
+export function ClubFormSubmissionView({ submission, fileBase }: { submission: Omit<SubmissionView, "files" | "filesRestricted"> & Partial<Pick<SubmissionView, "files" | "filesRestricted">>; fileBase?: string }) {
   const restricted = new Set(submission.restrictedKeys);
   const locked = new Set(submission.lockedKeys);
   const { definition, sectionNotes } = submission.template;
   const hidden = new Set(submission.template.hiddenFieldKeys ?? []);
   // A field hidden from new forms (#712) shows only when it holds an answer (or may hold one this viewer cannot read).
+  // Files (#2361): the server sends names only to the club's director or deputy and system administrators.
+  const files = submission.files ?? [];
+  const filesFor = (key: string) => files.filter((file) => file.fieldKey === key);
+  const fileKeys = new Set(definition.sections.flatMap((section) => section.fields).filter((field) => field.type === "FILE").map((field) => field.key));
+  const otherFiles = files.filter((file) => !fileKeys.has(file.fieldKey));
   const holdsNothing = (key: string) => hidden.has(key)
-    && (restricted.has(key) ? !submission.hasSensitiveAnswers : submission.answers[key] === undefined);
+    && (fileKeys.has(key) ? filesFor(key).length === 0 : restricted.has(key) ? !submission.hasSensitiveAnswers : submission.answers[key] === undefined);
 
   return (
     <article className="club-form-sheet">
@@ -74,7 +80,13 @@ export function ClubFormSubmissionView({ submission }: { submission: SubmissionV
                   <div key={field.id}>
                     <dt lang={definition.language}>{fieldDisplayLabel(field)}</dt>
                     <dd translate="no">
-                      {restricted.has(field.key)
+                      {field.type === "FILE"
+                        ? submission.filesRestricted
+                          ? <span className="club-form-restricted">{RESTRICTED_LABEL}</span>
+                          : filesFor(field.key).length > 0
+                            ? <ClubFormFileList fileBase={fileBase} files={filesFor(field.key)} />
+                            : <span className="club-form-blank">—</span>
+                        : restricted.has(field.key)
                         ? <span className="club-form-restricted">{RESTRICTED_LABEL}</span>
                         : locked.has(field.key)
                           ? <span className="club-form-restricted">{LOCKED_LABEL}</span>
@@ -88,13 +100,19 @@ export function ClubFormSubmissionView({ submission }: { submission: SubmissionV
             </section>
           );
         })}
+      {otherFiles.length > 0 && (
+        <section className="club-form-sheet-section">
+          <h3>Other files</h3>
+          <ClubFormFileList fileBase={fileBase} files={otherFiles} />
+        </section>
+      )}
     </article>
   );
 }
 
 const rollCalls = [1, 2, 3, 4, 5] as const;
 
-function PassengerList({ submission, restricted, locked }: { submission: SubmissionView; restricted: Set<string>; locked: Set<string> }) {
+function PassengerList({ submission, restricted, locked }: { submission: Omit<SubmissionView, "files" | "filesRestricted">; restricted: Set<string>; locked: Set<string> }) {
   const { definition, sectionNotes } = submission.template;
   const answer = (key: string) => {
     const value = submission.answers[key];

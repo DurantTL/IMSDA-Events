@@ -7,6 +7,7 @@ import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { clubFormOnlyClubKind } from "@/modules/club-forms/definitions";
+import { withoutFileFields } from "@/modules/club-forms/file-rules";
 import { definitionForLink, deriveSubjectName, effectiveClubFormFillMode, parseClubFormTemplate } from "@/modules/club-forms/domain";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import {
@@ -88,7 +89,7 @@ export async function resolveOpenApplication(key: string, now = new Date()) {
   assertClubFormTemplateCurrent(template);
   const prisma = getPrisma();
   // Staff-only (office use) and hidden fields are not the applicant's to see, as on a private link.
-  const definition = await withLiveDirectory(withoutClubDirectoryFields(definitionForLink(template)), prisma);
+  const definition = await withLiveDirectory(withoutClubDirectoryFields(withoutFileFields(definitionForLink(template))), prisma);
   const sectionIds = new Set(definition.sections.map((section) => section.id));
   return {
     status: "OPEN" as const,
