@@ -191,7 +191,10 @@ const fakeDb = {
       return { count: hit.length };
     }),
   },
-  auditLog: { create: vi.fn(async ({ data }: { data: Row }) => { state.audits.push({ ...data }); }) },
+  auditLog: {
+    create: vi.fn(async ({ data }: { data: Row }) => { state.audits.push({ ...data }); }),
+    findMany: vi.fn(async ({ where }: { where: { action: string } }) => state.audits.filter((entry) => entry.action === where.action)),
+  },
   $executeRaw: vi.fn(async () => 1),
   $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback(fakeDb)),
 };
@@ -266,7 +269,7 @@ describe("preparing a reconciliation", () => {
     const outcome = await prepareReconciliation({ eventId: "event-1", actorUserId: actor });
     expect(outcome).toMatchObject({ created: true, versionNumber: 1, status: "DRAFT" });
     const stored = state.versions[0]!;
-    expect(stored).toMatchObject({ registeredCount: 4, checkedInCount: 2, noShowCount: 2, addedByStaffCount: 0, removedByStaffCount: 0, billableCount: 2, estimatedCents: 10000, billableCents: 5000, ruleVersion: "attended-v1" });
+    expect(stored).toMatchObject({ registeredCount: 4, checkedInCount: 2, noShowCount: 2, addedByStaffCount: 0, removedByStaffCount: 0, billableCount: 2, estimatedCents: 10000, billableCents: 5000, ruleVersion: "attended-v2" });
     expect((stored.snapshot as { groups: unknown[] }).groups).toHaveLength(1);
     expect(state.audits.map((entry) => entry.action)).toEqual(["ATTENDANCE_RECONCILIATION_PREPARED"]);
   });
@@ -892,6 +895,11 @@ describe("a shared coach whose seat moved between a club's teams after pricing",
 
   it("prices the coach on the team that now counts them", async () => {
     expect(await billed({ countsForEvent: true }, rateLines(1))).toBe(5000);
+  });
+
+  it("adds nothing for a seat that arrived with its charge left on another registration", async () => {
+    state.audits.push({ action: "CLUB_TEAM_SHARED_COACH_SEAT", metadata: { attendees: [{ attendeeId: "a2", countsForEvent: true, chargeLeftInPlace: true }] } });
+    expect(await billed({ countsForEvent: true }, rateLines(1))).toBe(2500);
   });
 
   it("does not bill the coach on a team that no longer counts them", async () => {

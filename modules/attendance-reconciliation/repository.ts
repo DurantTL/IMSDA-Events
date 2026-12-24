@@ -172,6 +172,26 @@ type Pricing = {
   amended: Array<{ id: string; position: number }> | null;
 };
 
+/** Attendee rows whose latest shared-coach seat change moved the seat here and left the charge where it was. */
+async function seatsWithoutCharge(client: Client, eventId: string, registrationIds: string[]) {
+  const changes = await client.auditLog.findMany({
+    where: { eventId, action: "CLUB_TEAM_SHARED_COACH_SEAT", entityType: "Registration", entityId: { in: registrationIds } },
+    orderBy: { createdAt: "asc" },
+    select: { metadata: true },
+  });
+  const latest = new Map<string, boolean>();
+  for (const change of changes) {
+    const metadata = record(change.metadata);
+    for (const raw of Array.isArray(metadata.attendees) ? metadata.attendees : []) {
+      const entry = record(raw);
+      if (typeof entry.attendeeId !== "string") continue;
+      // Older entries carry the mark for the whole change only.
+      latest.set(entry.attendeeId, typeof entry.chargeLeftInPlace === "boolean" ? entry.chargeLeftInPlace : metadata.chargeLeftInPlace === true);
+    }
+  }
+  return new Set([...latest].flatMap(([attendeeId, left]) => (left ? [attendeeId] : [])));
+}
+
 /** The prices a registration carries now: the latest amendment's snapshot, else the submission's. */
 function pricingOf(row: FactsRow): Pricing {
   const after = record(row.operations[0]?.afterSnapshot);
@@ -198,6 +218,7 @@ type AcknowledgementRef = { id: string; choice: ReviewChoice };
 /** What the reconciliation knows about the registrations beyond the registration rows themselves. */
 type SourceContext = {
   substitutedAttendeeIds: ReadonlySet<string>;
+  seatsWithoutCharge: ReadonlySet<string>;
   /** Approved member transfers touching the billed registrations. */
   moves: readonly MoveRow[];
   /** Active roster-review acknowledgements by registration, as review key to the acknowledgement. */
@@ -241,7 +262,8 @@ function linesAt(lines: readonly LineRow[], index: number | undefined | null) {
 /**
  * A coach on several teams of a club is charged on one of them (#2080), and the seat can move after pricing. The stored
  * lines do not move with it, so a coach counted here with no line of their own is priced from the form, as the
- * registration's total was when the seat arrived.
+ * registration's total was when the seat arrived. A seat that arrived with its charge left on the old registration
+ * (a member transfer) adds nothing here.
  */
 function movedCoachLines(row: FactsRow, index: number, pricingSnapshot: Record<string, unknown>, responses: Record<string, unknown>): LineRow[] {
   const attendee = row.attendees[index]!;
@@ -307,10 +329,12 @@ function sourceFor(row: FactsRow, context: SourceContext, placesFor: (registrati
       if (position === null) unmatched.push({ id: attendee.id, name: attendeeName(attendee) });
     } else {
       own = linesAt(lines, attendee.position);
-      if (own.length === 0 && lines.length > 0 && attendee.countsForEvent !== false) own = movedCoachLines(row, index, snapshot, responses);
+      if (own.length === 0 && lines.length > 0 && attendee.countsForEvent !== false && !context.seatsWithoutCharge.has(attendee.id)) {
+        own = movedCoachLines(row, index, snapshot, responses);
+      }
+      // A coach counted with another team of the club is billed there, so any line left here is not theirs to pay.
+      if (attendee.countsForEvent === false) own = [];
     }
-    // A coach counted with another team of the club is billed there, so any line left here is not theirs to pay.
-    if (attendee.countsForEvent === false) own = [];
     const correction = attendee.attendanceCorrections[0] ?? null;
     return {
       attendeeId: attendee.id,
@@ -440,8 +464,9 @@ export async function loadReconciliationFacts(client: Client, eventId: string) {
   for (const entry of acknowledgementRows) {
     acknowledgements.set(entry.registrationId, (acknowledgements.get(entry.registrationId) ?? new Map()).set(entry.reviewKey, { id: entry.id, choice: entry.choice }));
   }
+  const uncharged = rows.some((row) => row.clubRegistration) ? await seatsWithoutCharge(client, eventId, registrationIds) : new Set<string>();
   const rowsById = new Map(rows.map((row) => [row.id, row]));
-  const context: SourceContext = { substitutedAttendeeIds: substituted, moves, acknowledgements, rows: rowsById, pricing: new Map(rows.map((row) => [row.id, pricingOf(row)])) };
+  const context: SourceContext = { substitutedAttendeeIds: substituted, seatsWithoutCharge: uncharged, moves, acknowledgements, rows: rowsById, pricing: new Map(rows.map((row) => [row.id, pricingOf(row)])) };
   const placesCache = new Map<string, Places>();
   const placesFor = (registrationId: string) => {
     const row = rowsById.get(registrationId);

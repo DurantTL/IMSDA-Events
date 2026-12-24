@@ -90,6 +90,7 @@ async function cleanup() {
   await prisma.eventTemplate.deleteMany({ where: { id: { in: created } } });
   await prisma.clubRosterMember.deleteMany({ where: { organizationId: { startsWith: `${P}_` } } });
   await prisma.clubDirectorGrant.deleteMany({ where: { organizationId: { startsWith: `${P}_club_` } } });
+  await prisma.memberTransfer.deleteMany({ where: { toOrganizationId: { startsWith: `${P}_club_` } } });
   await prisma.organization.deleteMany({ where: { id: { startsWith: `${P}_club_` } } });
   await prisma.organization.deleteMany({ where: { id: churchId } });
   await prisma.person.deleteMany({ where: { id: { startsWith: `${P}_` } } });
@@ -123,7 +124,7 @@ async function main() {
   await cleanup();
   await prisma.user.create({ data: { id: staffUserId, email: `${P}-staff@example.test`, displayName: "PBE Check Staff", globalRole: "SYSTEM_ADMIN" } });
   await prisma.organization.create({ data: { id: churchId, type: "CHURCH", name: `Pbe Church ${P}`, normalizedName: `pbe church ${P}` } });
-  const clubKeys = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
+  const clubKeys = ["a", "b", "c", "d", "e", "f", "g", "h", "i"] as const;
   await prisma.organization.createMany({
     data: clubKeys.map((key) => ({ id: clubOf(key), type: "CLUB" as const, name: `Pbe Club ${key} ${P}`, normalizedName: `pbe club ${key} ${P}`, parentOrganizationId: churchId })),
   });
@@ -1012,6 +1013,35 @@ async function main() {
   assert(oneLedger._sum.amountCents === 3500 && twoLedgerAfter._sum.amountCents === 2000, `each team's ledger adds up to its total: got ${oneLedger._sum.amountCents} and ${twoLedgerAfter._sum.amountCents}`);
   await prisma.event.update({ where: { id: eventId }, data: { waitlistEnabled: false } });
   console.log("ok  a coach on two teams counts and pays once; an edit keeps it; a cancel moves it; a reinstated, added-to or promoted team gives way");
+
+  // 20. The shared coach transfers to another club: the seat on the second team carries no charge, because the charge
+  // moves with the person. Billing adds the same amount before and after.
+  const transfers = await import("../modules/club-transfers/repository");
+  await prisma.event.update({ where: { id: eventId }, data: { billingMode: "DEFERRED_ORGANIZATION_INVOICE" } });
+  // The receiving club's team is registered on the priced form, so it has price lines of its own.
+  for (const key of ["y1", "y2"]) await addMember("i", key, "youth", "YOUTH", "PbeIris", `Ii${key}`);
+  await submit("i", "Priced Team", [person("i", "y1"), person("i", "y2")]);
+  const billedCents = async () => {
+    const { result } = await loadReconciliationFacts(prisma, eventId);
+    const mine = new Set((await prisma.clubEventRegistration.findMany({ where: { eventId, organizationId: { in: [clubOf("h"), clubOf("i")] } } })).map((row) => row.registrationId));
+    return result.groups.flatMap((group) => group.registrations)
+      .filter((entry) => mine.has(entry.registrationId))
+      .flatMap((entry) => entry.people)
+      .reduce((total, entry) => total + entry.chargeCents, 0);
+  };
+  const billedBefore = await billedCents();
+  const request = await transfers.requestTransfer(clubOf("i"), { fromOrganizationId: clubOf("h"), firstName: "PbeCoach", lastName: "Shared", reason: "Synthetic transfer" }, actor as never, now);
+  await transfers.staffOverrideTransfer(request.transferId, { note: "Synthetic check" }, { userId: staffUserId }, now);
+  const move = await prisma.memberTransferRegistrationMove.findFirstOrThrow({ where: { transferId: request.transferId, fromRegistrationId: shared.one.registrationId } });
+  await transfers.approveRegistrationMove(move.id, "Synthetic check", { userId: staffUserId }, now);
+  shared = await (async () => {
+    const two = await rowOf("h", "Shared Two");
+    return { ...shared, two, twoCoach: two.registration.attendees.find((attendee) => attendee.personId === sharedCoach)!, twoTotal: Number(two.registration.totalAmount) };
+  })();
+  assert(shared.twoCoach.countsForEvent && shared.twoTotal === 20, `the second team holds the seat without a charge: got ${shared.twoTotal}`);
+  const billedAfter = await billedCents();
+  assert(billedAfter === billedBefore, `a transferred shared coach is billed once: ${billedBefore} before, ${billedAfter} after`);
+  console.log("ok  a transferred shared coach is billed once");
 }
 
 main()

@@ -187,7 +187,7 @@ async function main() {
   assert(v1.registeredCount === 6 && v1.checkedInCount === 3 && v1.noShowCount === 3 && v1.billableCount === 3, "counts: 6 registered, 3 checked in, 3 no-show, 3 billable");
   // Club 1: 2 x $25 less a credit for the 2 who came ($10) = $40. Club 2: prorated 1 of 2 of $50 = $25.
   assert(v1.estimatedCents === 13000 && v1.billableCents === 6500, "amounts: estimated $130, billable $65");
-  assert(v1.status === "DRAFT" && v1.preparedByUserId === ids.staff && v1.ruleVersion === "attended-v1", "the draft records its preparer and rule version");
+  assert(v1.status === "DRAFT" && v1.preparedByUserId === ids.staff && v1.ruleVersion === "attended-v2", "the draft records its preparer and rule version");
 
   // Idempotent re-run, and parallel prepares after a change leave one new version.
   const again = await prepareReconciliation({ eventId: ids.eventA, actorUserId: ids.staff2 });

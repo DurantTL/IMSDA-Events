@@ -237,7 +237,12 @@ export async function reconcileSharedCoachSeats(
       entityId: registration.id,
       summary: `${names.join(", ")} ${counted ? "now counted on" : "now counted with another team, not on"} team registration ${registration.confirmationCode}. Total ${previousTotalCents / 100} to ${totalCents / 100}.`,
       metadata: {
-        attendees: touched.map((attendee) => ({ attendeeId: attendee.id, countsForEvent: flipByRow.get(attendee.id) === true })),
+        attendees: touched.map((attendee) => ({
+          attendeeId: attendee.id,
+          countsForEvent: flipByRow.get(attendee.id) === true,
+          // Read by attendance reconciliation: a seat that arrived without its charge is not priced here.
+          chargeLeftInPlace: unrepricedPeople.has(attendee.personId),
+        })),
         previousTotalCents,
         totalCents,
         ...(touched.some((attendee) => unrepricedPeople.has(attendee.personId)) ? { chargeLeftInPlace: true } : {}),
