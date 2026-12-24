@@ -6,7 +6,7 @@ import {
   templateSpecProblems,
   type ClubFormTemplateRecord,
 } from "@/modules/club-forms/domain";
-import { clubFileQuestionBlock, clubFormTakesFiles } from "@/modules/club-forms/file-rules";
+import { clubFileQuestionBlock, clubFormTakesFiles, formWideWording } from "@/modules/club-forms/file-rules";
 import { rosterMappingProblems, rosterMappingSchema } from "@/modules/club-forms/roster-mapping";
 import { fieldDisplayLabel, formFieldScopes, formFieldTypes, registrationFormDefinitionSchema, type RegistrationFormDefinition } from "@/modules/forms/definition";
 import { visibilityConditions } from "@/modules/forms/visibility-rule";
@@ -174,7 +174,7 @@ function fileQuestionIssues(spec: ClubFormDraftSpec, context: DraftContext): Bui
       const add = (message: string) => issues.push({ key: fieldIdKey(field.id), message: `${describeField(field)}: ${message}` });
       if (context.templateKey && !clubFormTakesFiles({ key: context.templateKey, fillMode: context.fillMode })) add("an outing permission slip and an open application can't take files.");
       if (spec.printLayout === "PASSENGER_LIST") add("a passenger list can't take files.");
-      const block = clubFileQuestionBlock(field, { formName: spec.name, sectionTitle: section.title, sectionDescription: section.description, notes: spec.sectionNotes[section.id], sensitive: sensitive.has(field.key) });
+      const block = clubFileQuestionBlock(field, { formName: spec.name, sectionTitle: section.title, sectionDescription: section.description, notes: spec.sectionNotes[section.id], formWording: formWideWording(spec.definition, spec.description), sensitive: sensitive.has(field.key) });
       if (block) add(block);
     }
   }

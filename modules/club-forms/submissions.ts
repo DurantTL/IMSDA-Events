@@ -210,7 +210,7 @@ export async function saveClubFormSubmission(viewer: ClubFormsViewer, input: Sav
     const existing = input.submissionId
       ? await tx.clubFormSubmission.findFirst({
         where: { id: input.submissionId, organizationId: input.organizationId, templateId: template.id },
-        select: { id: true, status: true, clubYear: true, answers: true, sealedSensitiveAnswers: true },
+        select: { id: true, status: true, clubYear: true, answers: true, sealedSensitiveAnswers: true, _count: { select: { uploads: true } } },
       })
       : null;
     if (input.submissionId) {
@@ -257,7 +257,7 @@ export async function saveClubFormSubmission(viewer: ClubFormsViewer, input: Sav
         },
       });
     }
-    await commitClubFormFiles(tx, { submissionId: id, organizationId: input.organizationId, clubYear: existing?.clubYear ?? clubYearFor(now), staged, removeIds, viewer: leader, now });
+    await commitClubFormFiles(tx, { submissionId: id, organizationId: input.organizationId, clubYear: existing?.clubYear ?? clubYearFor(now), staged, removeIds, hasFiles: (existing?._count?.uploads ?? 0) > 0, viewer: leader, now });
     await writeAuditLog({
       ...viewerAuditFields(leader),
       action: input.submit ? "CLUB_FORM_SUBMISSION_SUBMITTED" : "CLUB_FORM_SUBMISSION_SAVED",
@@ -512,7 +512,7 @@ export async function getSubmissionForViewer(
       template: {
         select: {
           id: true, key: true, name: true, description: true, version: true, definition: true, sectionNotes: true,
-          sensitiveFieldKeys: true, birthDateFieldKeys: true, staffOnlyFieldKeys: true, hiddenFieldKeys: true, printLayout: true, rosterMapping: true, enabled: true, customizedAt: true,
+          sensitiveFieldKeys: true, birthDateFieldKeys: true, staffOnlyFieldKeys: true, hiddenFieldKeys: true, printLayout: true, rosterMapping: true, fillMode: true, enabled: true, customizedAt: true,
         },
       },
     },
@@ -654,6 +654,7 @@ export async function getSubmissionForViewer(
       version: template.version,
       hiddenFieldKeys: template.hiddenFieldKeys,
       enabled: template.enabled,
+      fillMode: template.fillMode,
     },
     organization: { id: row.organizationId, name: clubFormClubLabel(row.organization?.name, row.unlistedClubName) },
     clubYear: row.clubYear,

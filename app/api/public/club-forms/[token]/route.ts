@@ -6,6 +6,7 @@ import { isMultipart, readClubFormFilesRequest } from "@/modules/club-forms/file
 import type { ClubFormFileInput } from "@/modules/club-forms/files";
 import { clubFormLinkTakesFiles, resolveClubFormLinkForFill, submitClubFormViaLink } from "@/modules/club-forms/links";
 import { publicSubmitSchema } from "@/modules/club-forms/schemas";
+import { CLUB_FORM_UPLOAD_RETRY_SECONDS, takeClubFormUploadSlot } from "@/modules/club-forms/upload-slots";
 import { applyRateLimitHeaders, type RateLimitOutcome } from "@/modules/rate-limit/domain";
 import { checkClubFormLinkRateLimit } from "@/modules/rate-limit/service";
 
@@ -57,6 +58,7 @@ async function postHandler(request: Request, context: RouteContext) {
   const originError = rejectCrossOriginRequest(request);
   if (originError) return originError;
   let rateLimit: RateLimitOutcome | undefined;
+  let releaseUpload: (() => void) | null = null;
   try {
     const { token } = await context.params;
     rateLimit = await checkClubFormLinkRateLimit(request, token, "submit");
@@ -67,6 +69,11 @@ async function postHandler(request: Request, context: RouteContext) {
       // A submit with files (#2361): the body is read only for a usable link whose form takes files.
       if (!(await clubFormLinkTakesFiles(token))) {
         return json({ error: "VALIDATION_FAILED", message: "This form doesn't take files." }, { status: 400 }, rateLimit);
+      }
+      releaseUpload = takeClubFormUploadSlot(token);
+      if (!releaseUpload) {
+        const message = "Another upload is still being received. Wait a moment, then send the form again.";
+        return json({ error: "UPLOAD_BUSY", message }, { status: 503, headers: { "Retry-After": String(CLUB_FORM_UPLOAD_RETRY_SECONDS) } }, rateLimit);
       }
       ({ payload: parsed, files } = await readClubFormFilesRequest(request));
     } else {
@@ -89,6 +96,8 @@ async function postHandler(request: Request, context: RouteContext) {
     return json({ ok: true, confirmationMessage: result.confirmationMessage }, { status: 201 }, rateLimit);
   } catch (error) {
     return failure(error, "Submitting a club form", rateLimit);
+  } finally {
+    releaseUpload?.();
   }
 }
 

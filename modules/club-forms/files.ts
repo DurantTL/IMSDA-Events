@@ -23,7 +23,7 @@ import { createFormUploadAccessToken, verifyFormUploadAccessToken } from "@/modu
 import { FORM_UPLOAD_ALLOWED_TYPES, FormUploadError, formUploadMessages } from "@/modules/form-uploads/policy";
 import { formUploadScanner } from "@/modules/form-uploads/scan";
 import { verifyFormUploadBytes } from "@/modules/form-uploads/verify";
-import { personUnderActiveHold } from "@/modules/legal-holds/answers-under-hold";
+import { anyPersonUnderActiveHold, clubFormAnswersUnderHold, clubFormPeople, loadActiveHoldTargets } from "@/modules/legal-holds/answers-under-hold";
 
 /**
  * Files on conference club forms (#2361). The bytes use the event-asset storage (a generated non-public key, the type read
@@ -142,6 +142,27 @@ export async function discardStagedClubFormFiles(staged: readonly StagedFile[]) 
 }
 
 /**
+ * Keeps the ids of the people a form is about on each of its files, so anonymization and holds still find the files after
+ * a roster removal or transfer. Ids are only ever added. Run inside the transaction that changes the form.
+ */
+export async function stampClubFormFilePeople(tx: Prisma.TransactionClient, submissionId: string) {
+  const form = await tx.clubFormSubmission.findUnique({
+    where: { id: submissionId },
+    select: {
+      rosterMember: { select: { personId: true } },
+      rosterActionMember: { select: { personId: true } },
+      uploads: { select: { id: true, personIds: true } },
+    },
+  });
+  const people = clubFormPeople(form);
+  for (const upload of form?.uploads ?? []) {
+    if (people.some((id) => !upload.personIds?.includes(id))) {
+      await tx.clubFormUpload.update({ where: { id: upload.id }, data: { personIds: people } });
+    }
+  }
+}
+
+/**
  * Inside the saving transaction: detaches the files the person removed (their bytes go after the commit) and records the
  * new ones, with the per-question and per-club limits checked again under a per-club lock.
  */
@@ -152,11 +173,16 @@ export async function commitClubFormFiles(tx: Prisma.TransactionClient, input: {
   clubYear: string;
   staged: readonly StagedFile[];
   removeIds?: readonly string[];
+  /** The form already had files, so their people are brought up to date even when none is added or removed. */
+  hasFiles?: boolean;
   viewer: ClubFormsViewer | null;
   now: Date;
 }) {
   const removeIds = input.removeIds ?? [];
-  if (input.staged.length === 0 && removeIds.length === 0) return;
+  if (input.staged.length === 0 && removeIds.length === 0) {
+    if (input.hasFiles) await stampClubFormFilePeople(tx, input.submissionId);
+    return;
+  }
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`club-form-files:${input.organizationId}`}, 0))`;
   const who = input.viewer ? viewerAuditFields(input.viewer) : { actorUserId: undefined, metadata: {} };
   const audit = (action: string, id: string, summary: string, metadata: Record<string, Prisma.InputJsonValue>) => writeAuditLog({
@@ -167,6 +193,9 @@ export async function commitClubFormFiles(tx: Prisma.TransactionClient, input: {
     summary,
     metadata: { ...who.metadata, organizationId: input.organizationId, submissionId: input.submissionId, ...metadata },
   }, tx);
+  if (removeIds.length > 0 && await clubFormAnswersUnderHold(tx, input.submissionId)) {
+    throw new ClubFormError("UNDER_LEGAL_HOLD", "A legal hold covers this form, so files can't be removed from it until the hold is lifted.");
+  }
   for (const id of new Set(removeIds)) {
     // Scoped to this form, so another form's file id removes nothing.
     const removed = await tx.clubFormUpload.updateMany({ where: { id, submissionId: input.submissionId }, data: { submissionId: null } });
@@ -193,13 +222,14 @@ export async function commitClubFormFiles(tx: Prisma.TransactionClient, input: {
     });
     await audit("CLUB_FORM_FILE_ADDED", row.id, "A file was added to a club form.", { contentType: file.contentType, byteSize: file.byteSize, clubYear, scan });
   }
+  await stampClubFormFilePeople(tx, input.submissionId);
 }
 
 /** The definition a director fills in: file questions only when this form takes files and this person may see them. */
 export async function fileFillDefinition(
   viewer: ClubFormsViewer,
   organizationId: string,
-  template: { key: string; fillMode?: string | null; name: string; sectionNotes: Record<string, string[]>; sensitiveFieldKeys: readonly string[] },
+  template: { key: string; fillMode?: string | null; name: string; description?: string; sectionNotes: Record<string, string[]>; sensitiveFieldKeys: readonly string[] },
   definition: RegistrationFormDefinition,
 ) {
   const allowed = clubFormTakesFiles(template) && (await viewerCanSeeClubFormFiles(viewer, organizationId));
@@ -286,12 +316,21 @@ export async function readClubFormFile(viewer: ClubFormsViewer, fileId: string, 
 const deletable = { id: true, organizationId: true, submissionId: true, storageKey: true } as const;
 type Deletable = { id: string; organizationId: string; submissionId: string | null; storageKey: string };
 
-/** The file first, then the row with its audit entry, so a failure keeps the row for the next run. */
-async function deleteFile(file: Deletable, reason: "FORM_DELETED_OR_REMOVED" | "CLUB_YEAR_ENDED" | "PERSON_ANONYMIZED", actorUserId?: string) {
-  await getPrisma().$transaction(async (tx) => {
+/**
+ * The file first, then the row with its audit entry, so a failure keeps the row for the next run. A file about a person
+ * under an active legal hold is kept, checked here so a hold placed just before still counts.
+ */
+async function deleteFile(file: Deletable, reason: "FORM_DELETED_OR_REMOVED" | "CLUB_YEAR_ENDED" | "PERSON_ANONYMIZED", actorUserId?: string): Promise<"DELETED" | "HELD"> {
+  return getPrisma().$transaction(async (tx) => {
+    await tx.$executeRaw`LOCK TABLE "HealthSnapshotHold" IN SHARE MODE`;
+    const row = await tx.clubFormUpload.findUnique({
+      where: { id: file.id },
+      select: { personIds: true, submission: { select: { rosterMember: { select: { personId: true } }, rosterActionMember: { select: { personId: true } } } } },
+    });
+    if (row && await anyPersonUnderActiveHold(tx, clubFormPeople({ ...row.submission, uploads: [row] }))) return "HELD";
     await deleteAsset(file.storageKey);
     const removed = await tx.clubFormUpload.deleteMany({ where: { id: file.id } });
-    if (removed.count === 0) return;
+    if (removed.count === 0) return "DELETED";
     await writeAuditLog({
       ...(actorUserId ? { actorUserId } : {}),
       action: "CLUB_FORM_FILE_DELETED",
@@ -300,15 +339,16 @@ async function deleteFile(file: Deletable, reason: "FORM_DELETED_OR_REMOVED" | "
       summary: "A club form file was deleted.",
       metadata: { organizationId: file.organizationId, reason },
     }, tx);
+    return "DELETED";
   });
 }
 
 async function deleteAll(files: readonly Deletable[], reason: Parameters<typeof deleteFile>[1], actorUserId?: string) {
-  const counts = { deleted: 0, failed: 0 };
+  const counts = { deleted: 0, failed: 0, held: 0 };
   for (const file of files) {
     try {
-      await deleteFile(file, reason, actorUserId);
-      counts.deleted += 1;
+      if (await deleteFile(file, reason, actorUserId) === "HELD") counts.held += 1;
+      else counts.deleted += 1;
     } catch (error) {
       counts.failed += 1;
       logError("Could not delete a club form file", error);
@@ -317,47 +357,42 @@ async function deleteAll(files: readonly Deletable[], reason: Parameters<typeof 
   return counts;
 }
 
-/** Deletes the files whose form is gone or that were removed from a draft. Never throws. */
-export async function purgeOrphanedClubFormFiles(limit = 200) {
-  try {
-    const rows = await getPrisma().clubFormUpload.findMany({ where: { submissionId: null }, take: limit, orderBy: { id: "asc" }, select: deletable });
-    return await deleteAll(rows, "FORM_DELETED_OR_REMOVED");
-  } catch (error) {
-    logError("Could not purge deleted club form files", error);
-    return { deleted: 0, failed: 1 };
-  }
-}
-
 /** Forms of these people: the member a form was filled in for, or added to the roster as. */
 const formsOfPerson = (person: Prisma.PersonWhereInput): Prisma.ClubFormSubmissionWhereInput => ({
   OR: [{ rosterMember: { person } }, { rosterActionMember: { person } }],
 });
 
-/** Splits out the files a legal hold on the person keeps. */
-async function notHeld(rows: Array<Deletable & { submission: { rosterMember: { personId: string | null } | null; rosterActionMember: { personId: string | null } | null } | null }>) {
-  const free: Deletable[] = [];
-  let held = 0;
-  for (const row of rows) {
-    const people = [row.submission?.rosterMember?.personId, row.submission?.rosterActionMember?.personId].filter((id): id is string => Boolean(id));
-    let onHold = false;
-    for (const personId of people) onHold ||= await personUnderActiveHold(getPrisma(), personId);
-    if (onHold) held += 1;
-    else free.push(row);
-  }
-  return { free, held };
+/** The people under an active hold, to leave their files out of a batch so they never fill it up. */
+async function heldPersonIds() {
+  return [...(await loadActiveHoldTargets(getPrisma())).personIds];
 }
 
-const withPeople = {
-  ...deletable,
-  submission: { select: { rosterMember: { select: { personId: true } }, rosterActionMember: { select: { personId: true } } } },
-} as const;
+/** Deletes the files whose form is gone or that were removed from a draft. Never throws. */
+export async function purgeOrphanedClubFormFiles(limit = 200) {
+  try {
+    const held = await heldPersonIds();
+    const rows = await getPrisma().clubFormUpload.findMany({
+      where: { submissionId: null, ...(held.length > 0 ? { NOT: { personIds: { hasSome: held } } } : {}) },
+      take: limit,
+      orderBy: { id: "asc" },
+      select: deletable,
+    });
+    return await deleteAll(rows, "FORM_DELETED_OR_REMOVED");
+  } catch (error) {
+    logError("Could not purge deleted club form files", error);
+    return { deleted: 0, failed: 1, held: 0 };
+  }
+}
 
 /** Called after a person is anonymized. Never throws, so a file problem cannot undo or fail the anonymization. */
 export async function removeClubFormFilesForPerson(personId: string, actorUserId: string) {
   try {
-    const rows = await getPrisma().clubFormUpload.findMany({ where: { submission: formsOfPerson({ id: personId }) }, select: withPeople });
-    const { free, held } = await notHeld(rows);
-    return { ...(await deleteAll(free, "PERSON_ANONYMIZED", actorUserId)), keptOnHold: held };
+    const rows = await getPrisma().clubFormUpload.findMany({
+      where: { OR: [{ personIds: { has: personId } }, { submission: formsOfPerson({ id: personId }) }] },
+      select: deletable,
+    });
+    const { held, ...counts } = await deleteAll(rows, "PERSON_ANONYMIZED", actorUserId);
+    return { ...counts, keptOnHold: held };
   } catch (error) {
     logError("Could not remove club form files after anonymization", error);
     return null;
@@ -370,19 +405,24 @@ export async function removeClubFormFilesForPerson(personId: string, actorUserId
  */
 export async function deleteExpiredClubFormFiles(now: Date = new Date(), limit = 500) {
   const orphans = await purgeOrphanedClubFormFiles(limit);
+  const held = await heldPersonIds();
+  const anonymizedIds = (await getPrisma().person.findMany({ where: { anonymizedAt: { not: null } }, select: { id: true } })).map((person) => person.id);
   const rows = await getPrisma().clubFormUpload.findMany({
     where: {
       submissionId: { not: null },
-      OR: [{ clubYear: { lt: clubYearFor(now) } }, { submission: formsOfPerson({ anonymizedAt: { not: null } }) }],
+      OR: [
+        { clubYear: { lt: clubYearFor(now) } },
+        { submission: formsOfPerson({ anonymizedAt: { not: null } }) },
+        { personIds: { hasSome: anonymizedIds } },
+      ],
+      ...(held.length > 0 ? { NOT: [{ personIds: { hasSome: held } }, { submission: formsOfPerson({ id: { in: held } }) }] } : {}),
     },
     orderBy: { id: "asc" },
     take: limit,
-    select: { ...withPeople, clubYear: true },
+    select: { ...deletable, clubYear: true },
   });
-  const { free } = await notHeld(rows);
   const current = clubYearFor(now);
-  const expired = new Set(rows.filter((row) => row.clubYear < current).map((row) => row.id));
-  const old = await deleteAll(free.filter((row) => expired.has(row.id)), "CLUB_YEAR_ENDED");
-  const anonymized = await deleteAll(free.filter((row) => !expired.has(row.id)), "PERSON_ANONYMIZED");
+  const old = await deleteAll(rows.filter((row) => row.clubYear < current), "CLUB_YEAR_ENDED");
+  const anonymized = await deleteAll(rows.filter((row) => row.clubYear >= current), "PERSON_ANONYMIZED");
   return { deleted: orphans.deleted + old.deleted + anonymized.deleted, remaining: orphans.failed + old.failed + anonymized.failed };
 }

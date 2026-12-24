@@ -46,6 +46,8 @@ type FileQuestionContext = {
   sectionTitle: string;
   sectionDescription?: string;
   notes?: readonly string[];
+  /** The form's own description and information blocks (`formWideWording`). */
+  formWording?: readonly string[];
   /** Marked sensitive (or as a birth date) in the form. */
   sensitive: boolean;
 };
@@ -54,22 +56,32 @@ type FileQuestionContext = {
 export function clubFileQuestionBlock(field: RegistrationFormField, context: FileQuestionContext): string | null {
   const block = fileQuestionBlock({ ...field, sensitive: context.sensitive || field.sensitive === true ? true : undefined }, context.sectionTitle);
   if (block) return block;
-  const around = [context.formName, context.sectionDescription ?? "", ...(context.notes ?? [])].filter(Boolean);
+  const around = [context.formName, context.sectionDescription ?? "", ...(context.notes ?? []), ...(context.formWording ?? [])].filter(Boolean);
   return around.length > 0 && readsAsHealthDocument(field.key, field.label, around) ? FIELD_WORDING_MESSAGE : null;
+}
+
+/** What a form says to the whole page: its descriptions and information blocks. */
+export function formWideWording(definition: RegistrationFormDefinition, description?: string): string[] {
+  const blocks = definition.sections.flatMap((section) => section.fields
+    .filter((field) => field.type === "INFORMATION")
+    .flatMap((field) => [field.label, field.helpText ?? ""]));
+  return [description ?? "", definition.description ?? "", ...blocks].filter(Boolean);
 }
 
 /** The file questions of a definition that pass the health rules, keyed by field key. What an upload is checked against. */
 export function acceptedFileFields(
-  template: { name: string; sectionNotes: Record<string, string[]>; sensitiveFieldKeys: readonly string[] },
+  template: { name: string; description?: string; sectionNotes: Record<string, string[]>; sensitiveFieldKeys: readonly string[] },
   definition: RegistrationFormDefinition,
 ): Map<string, RegistrationFormField> {
   const sensitive = new Set(template.sensitiveFieldKeys);
+  const formWording = formWideWording(definition, template.description);
   return new Map(definition.sections.flatMap((section) => section.fields
     .filter((field) => field.type === "FILE" && !clubFileQuestionBlock(field, {
       formName: template.name,
       sectionTitle: section.title,
       sectionDescription: section.description,
       notes: template.sectionNotes[section.id],
+      formWording,
       sensitive: sensitive.has(field.key),
     }))
     .map((field) => [field.key, field] as const)));

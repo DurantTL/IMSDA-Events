@@ -10,6 +10,7 @@ CREATE TABLE "ClubFormUpload" (
     "byteSize" INTEGER NOT NULL,
     "checksum" TEXT NOT NULL,
     "storageKey" TEXT NOT NULL,
+    "personIds" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "uploadedByAccountId" TEXT,
     "uploadedByUserId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

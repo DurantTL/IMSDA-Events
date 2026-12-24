@@ -8,6 +8,7 @@ vi.mock("server-only", () => ({}));
 const db = vi.hoisted(() => ({
   user: { findUnique: vi.fn() },
   clubFormUpload: { aggregate: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
+  clubFormLink: { findUnique: vi.fn() },
 }));
 const audit = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => db }));
@@ -17,6 +18,9 @@ import { checkClubFormDraft, blankClubFormSpec, NO_PROTECTION_HISTORY } from "@/
 import { sanitizeClubFormAnswers, type ClubFormsViewer } from "@/modules/club-forms/domain";
 import { acceptedFileFields, clubFormTakesFiles } from "@/modules/club-forms/file-rules";
 import { issueClubFormFileAccess, stageClubFormFiles, viewerCanSeeClubFormFiles } from "@/modules/club-forms/files";
+import { readClubFormFilesRequest } from "@/modules/club-forms/file-request";
+import { clubFormLinkTakesFiles } from "@/modules/club-forms/links";
+import { CLUB_FORM_UPLOADS_AT_ONCE, takeClubFormUploadSlot } from "@/modules/club-forms/upload-slots";
 import { exportColumnsAcrossVersions } from "@/modules/club-forms/versions";
 
 /** Files on conference club forms (#2361): where they may be asked, what is accepted, and who may open them. */
@@ -124,5 +128,60 @@ describe("who sees the files", () => {
     expect(audit.mock.calls.map(([entry]) => entry.action)).toEqual(["CLUB_FORM_FILE_ACCESS_GRANTED", "CLUB_FORM_FILE_ACCESS_DENIED"]);
     expect(JSON.stringify(audit.mock.calls)).not.toContain("secret-name");
     expect(JSON.stringify(audit.mock.calls)).not.toContain("club-form-uploads");
+  });
+});
+
+describe("the private link reads who fills the form in", () => {
+  // The mock returns only the template fields the query selects, as the database would.
+  const linkFor = (key: string, fillMode: string) => async (args: { select: { template: { select: Record<string, boolean> } } }) => {
+    const draft = spec("Signed letter");
+    const row: Record<string, unknown> = {
+      id: "t1", key, name: draft.name, description: "", version: 1, definition: draft.definition, sectionNotes: {}, sensitiveFieldKeys: [],
+      birthDateFieldKeys: [], staffOnlyFieldKeys: [], hiddenFieldKeys: [], printLayout: "STANDARD", enabled: true, customizedAt: new Date(), fillMode,
+    };
+    return {
+      id: "l1", status: "OPEN", expiresAt: new Date(Date.now() + 60_000), outingId: null, organization: { name: "Club", isActive: true, type: "CLUB", clubKind: null },
+      template: Object.fromEntries(Object.keys(args.select.template.select).map((name) => [name, row[name]])),
+    };
+  };
+
+  it("follows the stored choice over the form's starting one, both ways", async () => {
+    db.clubFormLink.findUnique.mockImplementation(linkFor("travel_paperwork", "OPEN_APPLICATION"));
+    await expect(clubFormLinkTakesFiles("t".repeat(40))).resolves.toBe(false);
+    db.clubFormLink.findUnique.mockImplementation(linkFor("club_tlt_application", "CLUB"));
+    await expect(clubFormLinkTakesFiles("t".repeat(40))).resolves.toBe(true);
+  });
+});
+
+describe("health wording around the question", () => {
+  it("includes the form's description and its information blocks", () => {
+    expect(check(spec("Signed letter", { description: "Send your medical release here." })).ok).toBe(false);
+    const draft = spec("Signed letter");
+    draft.definition.sections[0]!.fields.push({ id: "field_info", key: "about", label: "Before you start", helpText: "Attach your immunization record.", type: "INFORMATION", scope: "REGISTRATION", required: false, options: [] });
+    expect(acceptedFileFields({ name: draft.name, sectionNotes: {}, sensitiveFieldKeys: [] }, draft.definition).size).toBe(0);
+  });
+});
+
+describe("receiving uploads", () => {
+  it("takes one at a time per link and a few in all", () => {
+    const first = takeClubFormUploadSlot("link-1")!;
+    expect(takeClubFormUploadSlot("link-1")).toBeNull();
+    const others = Array.from({ length: CLUB_FORM_UPLOADS_AT_ONCE - 1 }, (_, index) => takeClubFormUploadSlot(`other-${index}`)!);
+    expect(takeClubFormUploadSlot("one-more")).toBeNull();
+    first();
+    const again = takeClubFormUploadSlot("link-1")!;
+    for (const release of [again, ...others]) release();
+  });
+
+  it("reads the files, and refuses an oversized body or answers part", async () => {
+    const send = (payload: string, size = 3) => {
+      const body = new FormData();
+      body.set("payload", payload);
+      body.set("file:signed_form", new File([new Uint8Array(size)], "a.pdf", { type: "application/pdf" }));
+      return readClubFormFilesRequest(new Request("http://localhost/x", { method: "POST", body }));
+    };
+    await expect(send('{"answers":{}}')).resolves.toMatchObject({ payload: { answers: {} }, files: [{ fieldKey: "signed_form", fileName: "a.pdf" }] });
+    await expect(send('{}', 31 * 1024 * 1024)).rejects.toMatchObject({ code: "REQUEST_TOO_LARGE" });
+    await expect(send(JSON.stringify({ padding: "x".repeat(500 * 1024) }))).rejects.toMatchObject({ code: "REQUEST_TOO_LARGE" });
   });
 });

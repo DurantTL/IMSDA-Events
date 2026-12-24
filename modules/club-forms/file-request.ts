@@ -1,6 +1,6 @@
 import "server-only";
 
-import { readFormDataWithLimit } from "@/modules/access/request-body-limits";
+import { readFormDataStreamingWithLimit } from "@/modules/access/request-body-limits";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { CLUB_FORM_FILES_BODY_OVERHEAD_BYTES, CLUB_FORM_FILES_PER_SAVE_MAX_BYTES } from "@/modules/club-forms/file-rules";
 import type { ClubFormFileInput } from "@/modules/club-forms/files";
@@ -21,14 +21,16 @@ export async function readClubFormFilesRequest(request: Request): Promise<{ payl
   const unreadable = () => new ClubFormError("VALIDATION_FAILED", "The upload could not be read. Try again.");
   let form: FormData | null;
   try {
-    form = await readFormDataWithLimit(request, MAX_BYTES);
+    form = await readFormDataStreamingWithLimit(request, MAX_BYTES);
   } catch {
     throw unreadable();
   }
   if (!form) throw tooLarge();
+  const text = String(form.get("payload") ?? "");
+  if (Buffer.byteLength(text, "utf8") > CLUB_FORM_FILES_BODY_OVERHEAD_BYTES) throw tooLarge();
   let payload: unknown;
   try {
-    payload = JSON.parse(String(form.get("payload") ?? ""));
+    payload = JSON.parse(text);
   } catch {
     throw unreadable();
   }

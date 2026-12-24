@@ -10469,6 +10469,8 @@ model ClubFormUpload {
   byteSize            Int
   checksum            String
   storageKey          String   @unique
+  /// The people the form is about, kept here so they survive a roster removal or transfer.
+  personIds           String[] @default([])
   uploadedByAccountId String?
   uploadedByUserId    String?
   createdAt           DateTime @default(now())

@@ -431,7 +431,7 @@ const linkSelect = {
   template: {
     select: {
       id: true, key: true, name: true, description: true, version: true, definition: true, sectionNotes: true,
-      sensitiveFieldKeys: true, birthDateFieldKeys: true, staffOnlyFieldKeys: true, hiddenFieldKeys: true, printLayout: true, enabled: true, customizedAt: true,
+      sensitiveFieldKeys: true, birthDateFieldKeys: true, staffOnlyFieldKeys: true, hiddenFieldKeys: true, printLayout: true, fillMode: true, enabled: true, customizedAt: true,
     },
   },
 } satisfies Prisma.ClubFormLinkSelect;
