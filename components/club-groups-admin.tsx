@@ -291,6 +291,11 @@ function ManageGroup({ group, busy, act, initialEmail, teensOn }: { teensOn: boo
     }
   }
 
+  async function changeTeens(next: boolean) {
+    if (!next && group.teensAllowed && !(await confirm({ title: "Stop teens joining", body: "When you save, members under 18 are taken out of this group and their requests are dropped.", confirmLabel: "Untick", destructive: true }))) return;
+    setTeens(next);
+  }
+
   async function toggleClosed() {
     if (!group.closed && !(await confirm({ title: `Close ${group.name}`, body: "Members can still read it, but not post.", confirmLabel: "Close group", destructive: true }))) return;
     await act(group.id, { action: "SET_CLOSED", closed: !group.closed }, group.closed ? "Group reopened." : "Group closed.");
@@ -304,7 +309,7 @@ function ManageGroup({ group, busy, act, initialEmail, teensOn }: { teensOn: boo
         <label>Description<input type="text" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={300} /></label>
         <label>Ministry<MinistrySelect value={ministry} onChange={setMinistry} /></label>
         <label className={styles.check}><input type="checkbox" checked={announcementsOnly} onChange={(event) => setAnnouncementsOnly(event.target.checked)} />Announcements only</label>
-        {(teensOn || group.teensAllowed) && <label className={styles.check}><input type="checkbox" checked={teens} onChange={(event) => setTeens(event.target.checked)} />Teens may join (13 to 17, with a parent&apos;s permission). Turning this off takes them out.</label>}
+        {(teensOn || group.teensAllowed) && <label className={styles.check}><input type="checkbox" checked={teens} onChange={(event) => void changeTeens(event.target.checked)} />Teens may join (13 to 17, with a parent&apos;s permission). Turning this off takes them out.</label>}
         <button className="secondary-button" type="submit" disabled={busy}>Save group</button>
       </form>
 

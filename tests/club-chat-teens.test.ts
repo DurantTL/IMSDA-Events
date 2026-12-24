@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => {
   const model = () => ({ findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), count: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() });
   const db = {
     platformSettings: model(), attendeeAccount: model(), youthAccount: model(), person: model(), personMerge: model(),
-    clubRosterMember: model(), backgroundCheckMatch: model(), clubChatMembership: model(), clubChatAgreementAcceptance: model(), clubChatAgreement: model(),
+    clubRosterMember: model(), registrationAttendee: model(), backgroundCheckMatch: model(), clubChatMembership: model(), clubChatAgreementAcceptance: model(), clubChatAgreement: model(),
   };
   return { db, eligibility: vi.fn(), accepted: vi.fn() };
 });
@@ -44,6 +44,7 @@ beforeEach(() => {
   mocks.db.personMerge.findMany.mockResolvedValue([]);
   mocks.db.person.findMany.mockResolvedValue([{ attendeeAccountLinks: [] }]);
   mocks.db.backgroundCheckMatch.findMany.mockResolvedValue([]);
+  mocks.db.registrationAttendee.findMany.mockResolvedValue([]);
   roster();
 });
 
@@ -97,6 +98,17 @@ describe("teens in club groups", () => {
     expect(await refusal()).toBe("TEEN_AGE");
     roster();
     mocks.db.backgroundCheckMatch.findMany.mockResolvedValue([{ entry: { sealedBirthDate: "1980-01-01" } }]);
+    expect(await refusal()).toBe("TEEN_AGE");
+  });
+
+  it("reads registration answers, and refuses any reported age under 13", async () => {
+    const answered = (ageOnEventDate: number) => [{ profileSnapshot: { ageOnEventDate }, formResponses: {}, event: { startsAt: NOW } }];
+    mocks.db.registrationAttendee.findMany.mockResolvedValue(answered(40));
+    expect(await refusal()).toBe("TEEN_AGE");
+    mocks.db.registrationAttendee.findMany.mockResolvedValue(answered(14));
+    expect(await refusal()).toBeNull();
+    mocks.db.registrationAttendee.findMany.mockResolvedValue([]);
+    roster([rosterRow({ reportedAge: 12 })]);
     expect(await refusal()).toBe("TEEN_AGE");
   });
 

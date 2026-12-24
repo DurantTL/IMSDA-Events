@@ -240,7 +240,7 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
           </div>
         </form>
       ) : (
-        <p className={styles.fine}>{group.closed ? "This group is closed. You can read it, but not post." : me.waiting ? "This group includes members under 18. Posting opens when at least three members can use it." : "Only group admins post here."}</p>
+        <p className={styles.fine}>{group.closed ? "This group is closed. You can read it, but not post." : me.waiting ? "This group includes members under 18. Posting opens when at least three members can use it, including an adult." : "Only group admins post here."}</p>
       )}
       {confirmDialog}
     </section>

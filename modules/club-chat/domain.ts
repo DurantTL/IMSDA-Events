@@ -30,6 +30,7 @@ export const DEFAULT_AGREEMENT = [
 export const YOUTH_AGREEMENT_VERSION = 1;
 export const YOUTH_AGREEMENT = [
   "These groups are for members and leaders in the conference's club ministries.",
+  "Other members of my groups, including other teens, and the parents of members under 18 can see my name and messages.",
   "I will be kind and respectful, and follow God's laws and the laws of civil government.",
   "I will not ask anyone to talk with me privately, and I will tell a parent or my club director if someone asks me.",
   "I will not share my own or anyone else's address, phone number, school or other private details.",
@@ -41,10 +42,10 @@ export const YOUTH_AGREEMENT = [
 export const PARENT_PERMISSION_VERSION = 1;
 export const PARENT_PERMISSION_TEXT = [
   "I am this child's parent or guardian, and I give permission for my child to use club group chat.",
-  "Club groups are written conversations for club members and leaders in the conference's club ministries. Adults and other members under 18 in a group can see my child's name and messages, and send messages the whole group sees.",
+  "Club groups are written conversations for club members and leaders in the conference's club ministries. Other members, including adults and teens, and the parents of members under 18 can see my child's name and messages. My child sees the messages sent to the whole group.",
   "I can read the groups my child is in from this private link. I cannot post there.",
   "Messages are kept for up to one year. Conference staff read a message when someone reports it.",
-  "I can withdraw this permission here at any time. My child is then out of the groups at once.",
+  "I can withdraw this permission here at any time. My child is then out of the groups at once. Messages already sent stay in the groups for up to one year.",
 ].join("\n");
 
 /** While a group has a member under 18, posting needs at least this many members who can use it. */

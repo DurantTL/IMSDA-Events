@@ -104,19 +104,24 @@ async function teenHome(accountId: string, read: TeenRead, now: Date) {
   if (!("teen" in read) || read.teen.clubs.length === 0) throw chatNotFound();
   const past = await history(accountId);
   const ministries = read.teen.clubs.map((club) => club.clubKind);
-  const open = { closedAt: null, teensAllowed: true, ministry: { in: ministries }, id: { notIn: [...past.active, ...past.decisions.keys()] } };
-  const askableGroups = await getPrisma().clubChatGroup.findMany({ where: open, orderBy: { name: "asc" }, select: { id: true, name: true, description: true } });
+  const takingTeens = { closedAt: null, teensAllowed: true, ministry: { in: ministries } };
   const { appealText } = await currentAgreement();
   const decided = new Set(past.decisions.keys());
   const base = { teen: true as const, notices: [] as ChatNotice[], appealText };
   if (!read.teen.permitted) {
-    if (askableGroups.length === 0) throw chatNotFound();
+    // Also for a member whose permission lapsed: they can ask again, and are told no group names.
+    if (past.active.size === 0 && await getPrisma().clubChatGroup.count({ where: takingTeens }) === 0) throw chatNotFound();
     const home: ClubChatHome = { ...base, needsParent: true, agreement: null, accepted: false, member: false, groups: [], askable: [] };
     return { home, decided };
   }
   const { groups, member } = await ownGroups(accountId, past.active.size, now);
+  const askableGroups = await getPrisma().clubChatGroup.findMany({
+    where: { ...takingTeens, id: { notIn: [...past.active, ...past.decisions.keys()] } },
+    orderBy: { name: "asc" },
+    select: { id: true, name: true, description: true },
+  });
+  // A permitted teen keeps this page with no group on it, so they can always send their parent the link again.
   const askable = askableGroups.map((group) => ({ ...group, requested: past.pending.has(group.id) }));
-  if (!member && askable.length === 0) throw chatNotFound();
   const { version, body } = await agreementFor(accountId);
   const home: ClubChatHome = { ...base, agreement: { version, body }, accepted: await hasAcceptedAgreement(accountId), member, groups, askable };
   return { home, decided };
@@ -158,11 +163,11 @@ export async function hasClubChatNoticeOrRequest(accountId: string, now = new Da
   return askable.length > 0 || notices.length > 0;
 }
 
-export async function performJoinChatAction(accountId: string, input: JoinChatAction, now = new Date()) {
+export async function performJoinChatAction(accountId: string, input: JoinChatAction, request: Request, now = new Date()) {
   const { home, decided } = await loadHome(accountId, now);
   if (input.action === "ASK_PARENT") {
-    if (!home.needsParent) throw chatNotFound();
-    await askParentForClubChat(accountId);
+    if (!home.teen) throw chatNotFound();
+    await askParentForClubChat(accountId, request);
     return;
   }
   if (home.needsParent) throw chatNotFound();

@@ -26,7 +26,7 @@ async function postHandler(request: Request) {
     const input = joinChatActionSchema.parse(await request.json());
     const limit = await checkClubChatRateLimit(request, session.accountId, "change");
     if (!limit.allowed) return chatJson({ error: "RATE_LIMITED", message: "That was a lot at once. Wait a few minutes and try again." }, 429);
-    await performJoinChatAction(session.accountId, input);
+    await performJoinChatAction(session.accountId, input, request);
     return chatJson({ ok: true });
   } catch (error) {
     return chatApiError(error);

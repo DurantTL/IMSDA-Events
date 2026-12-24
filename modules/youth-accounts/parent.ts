@@ -7,7 +7,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { openBirthDateOrNull } from "@/modules/club-rosters/birth-dates";
 import { assertParentEmailDiffers } from "@/modules/youth-accounts/signup";
 import { isYouthMinor, youthState } from "@/modules/youth-accounts/domain";
-import { queueYouthParentEmail } from "@/modules/youth-accounts/email";
+import { parentMessageDelivered, queueYouthParentEmail } from "@/modules/youth-accounts/email";
 import { YouthAccountError, invalidParentLink, youthNotAvailable } from "@/modules/youth-accounts/errors";
 import { youthAccountsEnabled } from "@/modules/youth-accounts/gate";
 
@@ -26,15 +26,27 @@ const parentSelect = {
 
 /**
  * What a parent's link may do now. Before a decision it expires; after approval it switches the account off until the
- * youth turns 18. Every other case is the same refusal.
+ * youth turns 18. Every other case is the same refusal. `evenWhenOff` is for withdrawing a permission, which never
+ * waits on a switch.
  */
-export async function usableParentLink(token: string, now: Date) {
-  if (!(await youthAccountsEnabled())) throw invalidParentLink();
-  const row = await getPrisma().youthAccount.findUnique({ where: { tokenHash: hashOpaqueToken(token) }, select: parentSelect });
+export async function usableParentLink(token: string, now: Date, options: { evenWhenOff?: boolean } = {}) {
+  if (!options.evenWhenOff && !(await youthAccountsEnabled())) throw invalidParentLink();
+  const prisma = getPrisma();
+  const hash = hashOpaqueToken(token);
+  let link: { tokenHash: string } | { previousTokenHash: string } = { tokenHash: hash };
+  let row = await prisma.youthAccount.findUnique({ where: { tokenHash: hash }, select: parentSelect });
+  if (!row) {
+    // The link before a club chat email, only while that email has not been sent.
+    const earlier = await prisma.youthAccount.findFirst({ where: { previousTokenHash: hash }, select: { ...parentSelect, parentMessageId: true } });
+    if (earlier && youthState(earlier) === "ACTIVE" && !(await parentMessageDelivered(prisma, earlier.parentMessageId))) {
+      row = earlier;
+      link = { previousTokenHash: hash };
+    }
+  }
   if (!row || !isYouthMinor(openBirthDateOrNull(row.sealedBirthDate), now)) throw invalidParentLink();
   const state = youthState(row);
   if (state === "OFF" || (state === "WAITING" && (!row.linkExpiresAt || row.linkExpiresAt <= now))) throw invalidParentLink();
-  return { row, state };
+  return { row, state, link };
 }
 
 export async function resolveParentLink(token: string, now = new Date()) {
@@ -49,7 +61,7 @@ export async function resolveParentLink(token: string, now = new Date()) {
 export type ParentDecision = "approve" | "decline" | "switch-off";
 
 export async function decideAsParent(token: string, decision: ParentDecision, now = new Date()) {
-  const { row, state } = await usableParentLink(token, now);
+  const { row, state, link } = await usableParentLink(token, now);
   if ((decision === "switch-off") !== (state === "ACTIVE")) throw invalidParentLink();
   const change = {
     approve: { data: { approvedAt: now }, action: "YOUTH_ACCOUNT_APPROVED", summary: "A parent approved a youth account." },
@@ -61,7 +73,7 @@ export async function decideAsParent(token: string, decision: ParentDecision, no
       // The state read above must still hold, so a link acts once.
       where: {
         id: row.id,
-        tokenHash: hashOpaqueToken(token),
+        ...link,
         declinedAt: null,
         switchedOffAt: null,
         approvedAt: state === "ACTIVE" ? { not: null } : null,

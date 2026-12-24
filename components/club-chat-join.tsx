@@ -31,6 +31,13 @@ export function ClubChatJoin({ home }: { home: ClubChatHome }) {
 
   return (
     <>
+      {home.teen && !home.needsParent && (
+        <section className={`${styles.card} ${styles.chat}`} aria-labelledby="club-chat-parent-link">
+          <h2 id="club-chat-parent-link">Your parent&apos;s link</h2>
+          <p className={styles.body}>Your parent can read your groups or withdraw permission from their private link.</p>
+          <button className={`secondary-button ${styles.pill}`} type="button" disabled={busy} onClick={() => void run({ action: "ASK_PARENT" }, "Sent. Ask your parent to check their email.")}>Email my parent the link again</button>
+        </section>
+      )}
       {home.needsParent && (
         <section className={`${styles.card} ${styles.chat}`} aria-labelledby="club-chat-parent">
           <h2 id="club-chat-parent">Ask your parent first</h2>

@@ -22,11 +22,15 @@ export function YouthClubChatPermission({ token, chat }: { token: string; chat: 
     const response = await submitJson(`/api/public/youth-approval/${encodeURIComponent(token)}/club-chat`, body);
     setBusy(false);
     if (!response.ok) setError((response.body as { message?: string } | null)?.message ?? "That didn't work. Try again.");
-    else router.refresh();
+    else {
+      // Giving permission again takes a new tick.
+      setAgreed(false);
+      router.refresh();
+    }
   }
 
   async function withdraw() {
-    if (await confirm({ title: "Withdraw permission", body: <p>Your child is taken out of club groups at once.</p>, confirmLabel: "Withdraw permission", destructive: true })) await send({ action: "withdraw" });
+    if (await confirm({ title: "Withdraw permission", body: <p>Your child is taken out of club groups at once. Messages already sent stay in the groups for up to one year.</p>, confirmLabel: "Withdraw permission", destructive: true })) await send({ action: "withdraw" });
   }
 
   return (

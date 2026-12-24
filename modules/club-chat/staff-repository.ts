@@ -7,6 +7,8 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { ineligibilityText, type StaffChatAction } from "@/modules/club-chat/domain";
 import { clubChatAccountRefusal, clubChatEligibility, listChatMemberRecords } from "@/modules/club-chat/eligibility";
 import { chatNotFound, ClubChatError } from "@/modules/club-chat/errors";
+import { chatRetentionCutoff } from "@/modules/club-chat/retention";
+import { lockChatGroup } from "@/modules/club-chat/group-safety";
 import { removeUnusedPushSubscriptions } from "@/modules/club-chat/push";
 import { isClubChatTeensOn, isTeenAccountId } from "@/modules/club-chat/teens";
 import { isMinorYouth } from "@/modules/youth-accounts/gate";
@@ -193,6 +195,7 @@ export async function performStaffChatAction(groupId: string, input: StaffChatAc
     if (!eligibility.eligible) throw new ClubChatError("NOT_ELIGIBLE", `Not added. ${ineligibilityText[eligibility.reason]}`);
     if (input.role === "ADMIN" && await isTeenAccountId(account.id, now)) throw new ClubChatError("NOT_ELIGIBLE", "Not added. Someone under 18 cannot be a group admin.");
     await prisma.$transaction(async (tx) => {
+      if (group.teensAllowed) await lockChatGroup(tx, groupId);
       const approval = { personId: input.personId, accountEmail: account.email, role: input.role, addedByUserId: actorUserId, addedAt: now, removedAt: null, removedByUserId: null, leftAt: null };
       const membership = await tx.clubChatMembership.upsert({
         where: { groupId_accountId: { groupId, accountId: account.id } },
@@ -238,6 +241,7 @@ export async function performStaffChatAction(groupId: string, input: StaffChatAc
       case "SET_ROLE":
       case "REMOVE_MEMBER": {
         const data = input.action === "SET_ROLE" ? { role: input.role } : { removedAt: now, removedByUserId: actorUserId, role: "MEMBER" as const };
+        if (group.teensAllowed) await lockChatGroup(tx, groupId);
         const changed = await tx.clubChatMembership.updateMany({ where: { id: input.membershipId, groupId, removedAt: null }, data });
         if (changed.count === 0) throw new ClubChatError("NOT_FOUND", "That member is not in this group.");
         await audit(
@@ -265,13 +269,15 @@ export async function performStaffChatAction(groupId: string, input: StaffChatAc
           data: { status: input.status, resolvedAt: now, resolvedByUserId: actorUserId },
         });
         if (changed.count === 0) throw new ClubChatError("NOT_FOUND", "That report is already closed.");
-        // A message its author deleted is erased once its last open report is closed. The first write takes the message
+        // A message its author deleted, or one over a year old, is erased once its last open report is closed. The first write takes the message
         // row, so two reports closed at once cannot both leave it.
         const reported = await tx.clubChatReport.findUnique({ where: { id: input.reportId }, select: { messageId: true } });
         if (reported) {
           await tx.clubChatMessage.updateMany({ where: { id: reported.messageId }, data: { groupId } });
           if (await tx.clubChatReport.count({ where: { messageId: reported.messageId, status: "OPEN" } }) === 0) {
             await tx.clubChatMessage.updateMany({ where: { id: reported.messageId, deletedAt: { not: null } }, data: { body: "" } });
+            // The sweep skipped it while the report was open.
+            await tx.clubChatMessage.deleteMany({ where: { id: reported.messageId, createdAt: { lt: chatRetentionCutoff(now) } } });
           }
         }
         await audit(tx, actorUserId, "CLUB_CHAT_REPORT_CLOSED", groupId, "Closed a report about a club group message.", { reportId: input.reportId, status: input.status });

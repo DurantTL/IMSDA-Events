@@ -3,6 +3,7 @@ import "server-only";
 import type { ClubKind } from "@prisma/client";
 import { logError } from "@/lib/logger";
 import { getPrisma } from "@/lib/prisma";
+import { registrationAgeAnswers } from "@/modules/background-checks/repository";
 import { calendarDateIn } from "@/modules/calendar/domain";
 import { PARENT_PERMISSION_VERSION, type ChatIneligibility } from "@/modules/club-chat/domain";
 import { openBirthDateOrLocked } from "@/modules/club-rosters/birth-dates";
@@ -56,31 +57,34 @@ export function hasParentPermission(row: { approvedAt: Date | null; chatPermissi
     && row.chatPermissionVersion === PARENT_PERMISSION_VERSION && row.chatPermissionAt >= row.approvedAt);
 }
 
-/** Any birth date or age held for the person that disagrees with the account's own age. */
+/**
+ * Any birth date or age held for the person (roster, parent sign-up, screening list, registrations) that disagrees with
+ * the account's own age. A reported age under 13 always refuses.
+ */
 async function agesConflict(personIds: string[], age: number, now: Date) {
   const prisma = getPrisma();
-  const [rows, checks] = await Promise.all([
+  const [rows, checks, registrations] = await Promise.all([
     prisma.clubRosterMember.findMany({
       where: { personId: { in: personIds } },
-      select: { sealedBirthDate: true, reportedAge: true, createdAt: true, clubYear: true, parentSignups: { select: { sealedBirthDate: true } } },
+      select: { sealedBirthDate: true, reportedAge: true, createdAt: true, parentSignups: { select: { sealedBirthDate: true } } },
     }),
     prisma.backgroundCheckMatch.findMany({ where: { personId: { in: personIds } }, select: { entry: { select: { sealedBirthDate: true } } } }),
+    registrationAgeAnswers(personIds, now),
   ]);
-  const dates = [
+  const sealed = [
     ...rows.flatMap((row) => [row.sealedBirthDate, ...row.parentSignups.map((signup) => signup.sealedBirthDate)]),
     ...checks.map((match) => match.entry.sealedBirthDate),
   ].filter((value): value is string => Boolean(value));
   const today = calendarDateIn(now);
-  for (const sealed of dates) {
-    const birthDate = openDate(sealed);
-    if (!birthDate || ageOn(birthDate, today) !== age) return true;
-  }
-  const year = clubYearFor(now);
-  return rows.some((row) => {
-    if (row.sealedBirthDate || row.reportedAge === null || row.clubYear !== year) return false;
+  const dates = [...sealed.map(openDate), ...registrations.birthDates];
+  if (dates.some((birthDate) => !birthDate || ageOn(birthDate, today) !== age)) return true;
+  const reported = rows.flatMap((row) => {
+    if (row.reportedAge === null) return [];
     const elapsed = Math.max(0, Math.floor((now.getTime() - row.createdAt.getTime()) / (365.25 * 86_400_000)));
-    return Math.abs(row.reportedAge + elapsed - age) > 1;
+    // Beside a birth date on the same row, only an age under 13 still counts.
+    return row.sealedBirthDate && row.reportedAge + elapsed >= YOUTH_MIN_AGE ? [] : [row.reportedAge + elapsed];
   });
+  return [...reported, ...registrations.ages].some((value) => value < YOUTH_MIN_AGE || Math.abs(value - age) > 1);
 }
 
 /** Null when this is not a teen's account (or teens are off), so the adult rules apply unchanged. */

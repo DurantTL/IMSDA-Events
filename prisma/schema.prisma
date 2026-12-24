@@ -15808,6 +15808,8 @@ model YouthAccount {
   parentEmail     String?
   parentMessageId String?   @unique
   tokenHash       String?   @unique
+  /// The last delivered link, good while a newer one has not been delivered.
+  previousTokenHash String? @unique
   linkExpiresAt   DateTime?
   approvedAt      DateTime?
   /// The first approval ever; never cleared.
@@ -16087,6 +16089,8 @@ model ClubChatMembership {
   role            ClubChatMemberRole @default(MEMBER)
   addedByUserId   String
   addedAt         DateTime           @default(now())
+  /// Never reset by adding again: a teen and their parent read from here.
+  firstAddedAt    DateTime           @default(now())
   removedAt       DateTime?
   removedByUserId String?
   leftAt          DateTime?

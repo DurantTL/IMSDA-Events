@@ -10,3 +10,11 @@ ADD COLUMN     "chatPermissionVersion" INTEGER,
 ADD COLUMN     "chatPermissionWithdrawnAt" TIMESTAMP(3),
 ADD COLUMN     "chatAgreementVersion" INTEGER,
 ADD COLUMN     "chatAgreementAt" TIMESTAMP(3);
+
+-- The first time someone joined a group: a teen, and the teen's parent, read from here.
+ALTER TABLE "ClubChatMembership" ADD COLUMN     "firstAddedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+UPDATE "ClubChatMembership" SET "firstAddedAt" = "addedAt";
+
+-- The parent's last delivered link, which keeps working while a newer one has not been delivered.
+ALTER TABLE "YouthAccount" ADD COLUMN     "previousTokenHash" TEXT;
+CREATE UNIQUE INDEX "YouthAccount_previousTokenHash_key" ON "YouthAccount"("previousTokenHash");

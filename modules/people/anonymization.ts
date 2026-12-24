@@ -87,7 +87,7 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
     // A youth account loses the parent address and birth date and stays held: switched off, with an unreadable age.
     await tx.youthAccount.updateMany({
       where: { personId: person.id },
-      data: { parentEmail: null, sealedBirthDate: null, parentMessageId: null, tokenHash: null, linkExpiresAt: null },
+      data: { parentEmail: null, sealedBirthDate: null, parentMessageId: null, tokenHash: null, previousTokenHash: null, linkExpiresAt: null },
     });
     await tx.youthAccount.updateMany({ where: { personId: person.id, switchedOffAt: null }, data: { switchedOffAt: new Date() } });
     if (person.anonymizedAt) return { personId: person.id, alreadyAnonymized: true as const };
