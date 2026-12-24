@@ -14,8 +14,8 @@ import { signupStatusLabels } from "@/modules/parent-signups/domain";
 import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
- * Sign-ups that are declined or still waiting for approval, including changes to approved sign-ups, are kept, not deleted
- * (#485). Once an event has ended, the active system
+ * Sign-ups that are declined or still waiting for approval, including changes to approved sign-ups, are kept after the event (#485);
+ * `retention.ts` deletes declined and never-approved ones 90 days after it ends. Once an event has ended, the active system
  * administrators are told once how many it holds. The outbox sweep calls this; the event's name, two counts and a link are
  * all the email says: nothing about a child, a parent or a club.
  *
@@ -100,7 +100,7 @@ export async function sendDueHeldSignupNotices(now = new Date()): Promise<HeldSi
       const bodyText = [
         "Hello,",
         "",
-        `${eventName} has ended with parent sign-ups that are declined or still waiting for approval, including changes to approved sign-ups. They are kept, not deleted.`,
+        `${eventName} has ended with parent sign-ups that are declined or still waiting for approval, including changes to approved sign-ups. Declined and never-approved sign-ups are deleted 90 days after the event ends, unless a legal hold covers them.`,
         "",
         `${signupStatusLabels.DECLINED} (declined by a director or the conference): ${event.declined}`,
         `${signupStatusLabels.PENDING}: ${event.pending}`,

@@ -53,8 +53,12 @@ const networkingReport = { updateMany: vi.fn() };
 // No youth account in these fixtures.
 const youthAccount = { updateMany: async () => ({ count: 0 }) };
 const clubChatPushSubscription = { deleteMany: vi.fn() };
-const tx = { youthAccount, $executeRaw: vi.fn(), person, user, personMatchCandidate, personAnonymization, exhibitorContact, exhibitorLead, attendeeAccount, networkingProfile, networkingMeeting, networkingReport, personMerge, clubChatPushSubscription };
+// No club records in these fixtures.
+const clubRosterMember = { findMany: vi.fn(async () => []) };
+const healthSnapshotHold = { findMany: vi.fn(async () => []) };
+const tx = { youthAccount, $executeRaw: vi.fn(), person, user, personMatchCandidate, personAnonymization, exhibitorContact, exhibitorLead, attendeeAccount, networkingProfile, networkingMeeting, networkingReport, personMerge, clubChatPushSubscription, clubRosterMember, healthSnapshotHold };
 
+const none = { parentSignups: 0, parentInvitations: 0, contacts: 0, healthRecords: 0 };
 const post = (body: unknown, personId = "person-1") =>
   (anonymizeRoute as unknown as (request: Request, context: unknown) => Promise<Response>)(
     new Request(`https://events.imsda.test/api/people/${personId}/anonymize`, { method: "POST", body: JSON.stringify(body) }),
@@ -70,7 +74,7 @@ const valid = { reason: "Request 2026-14", confirmation: "ANONYMIZE" };
 beforeEach(() => {
   vi.clearAllMocks();
   person.findMany.mockResolvedValue([]);
-  mocks.getPrisma.mockReturnValue({ person, $transaction: (callback: (client: typeof tx) => unknown) => callback(tx) });
+  mocks.getPrisma.mockReturnValue({ person, clubRosterMember, healthSnapshotHold, $transaction: (callback: (client: typeof tx) => unknown) => callback(tx) });
   mocks.writeAuditLog.mockResolvedValue(undefined);
   mocks.removeProfilePhotosForPerson.mockResolvedValue(undefined);
   mocks.countFormUploadsForPerson.mockResolvedValue({ toDelete: 2, keptOnHold: 1, onSharedRegistrations: 4, registrationsToCheck: [] });
@@ -133,6 +137,7 @@ describe("POST anonymize a person (#1519)", () => {
     expect(await response.json()).toEqual({
       personId: "person-1", alreadyAnonymized: false, formFiles: { deleted: 2, keptOnHold: 1, failed: 0, onSharedRegistrations: 4 },
       mergedRecords: { count: 0, formFiles: 0 },
+      records: { removed: none, kept: none, healthLinks: 0 },
     });
     expect(mocks.removeFormUploadsForPerson).toHaveBeenCalledWith("person-1", "usr-admin");
 
@@ -141,7 +146,7 @@ describe("POST anonymize a person (#1519)", () => {
       data: expect.objectContaining(PERSON_ANONYMIZED_REPLACEMENTS),
     });
     // Only the Person row and the youth account are written: nothing about registrations, payments, consent or audit rows is touched.
-    expect(Object.keys(tx).filter((key) => key !== "$executeRaw")).toEqual(["youthAccount", "person", "user", "personMatchCandidate", "personAnonymization", "exhibitorContact", "exhibitorLead", "attendeeAccount", "networkingProfile", "networkingMeeting", "networkingReport", "personMerge", "clubChatPushSubscription"]);
+    expect(Object.keys(tx).filter((key) => key !== "$executeRaw")).toEqual(["youthAccount", "person", "user", "personMatchCandidate", "personAnonymization", "exhibitorContact", "exhibitorLead", "attendeeAccount", "networkingProfile", "networkingMeeting", "networkingReport", "personMerge", "clubChatPushSubscription", "clubRosterMember", "healthSnapshotHold"]);
     expect(personAnonymization.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ personId: "person-1", approvedByUserId: "usr-admin", approvalReference: "Request 2026-14" }),
     });
@@ -212,6 +217,7 @@ describe("finding and opening a person (#1519)", () => {
     expect(preview).toEqual({
       personId: "person-1", anonymized: false, registrationCount: 3, formFiles: { toDelete: 2, keptOnHold: 1, onSharedRegistrations: 4, registrationsToCheck: [] },
       mergedRecords: { count: 0, formFiles: 0 },
+      records: { removed: none, kept: none, healthLinks: 0 },
       current: { name: "Avery Sample", email: "avery@example.test", phone: "(515) 555-0100" },
     });
     expect(mocks.writeAuditLog.mock.calls[0][0].metadata).toMatchObject({ surface: "ANONYMIZATION_PERSON_OPENED", resultIds: ["person-1"] });

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 import { PersonAnonymizationForm } from "@/components/person-anonymization-form";
 import { PersonAnonymizationSearch } from "@/components/person-anonymization-search";
+import { hasKeptRecords, recordCountLines } from "@/components/person-anonymization-text";
 import styles from "@/components/person-anonymization.module.css";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { getCurrentSession } from "@/modules/access/current-session";
@@ -45,7 +46,7 @@ export default async function AnonymizePersonPage({ searchParams }: { searchPara
     <section className="page-stack">
       <PageHeader
         title="Anonymize a person"
-        description="For an approved deletion request only. Find the person, check what will change, then confirm. This replaces their name, email and phone, deletes uploaded form files on registrations nobody else is or was on, and cannot be undone from this screen."
+        description="For an approved deletion request only. Find the person, check what will change, then confirm. This replaces their name, email and phone, removes their parent sign-ups, roster contacts and health record, deletes uploaded form files on registrations nobody else is or was on, and cannot be undone from this screen."
       />
       <div className={styles.stack}>
         <section className={styles.section} aria-labelledby="anonymize-find-heading">
@@ -74,9 +75,28 @@ export default async function AnonymizePersonPage({ searchParams }: { searchPara
                     <li>Payments and the money ledger</li>
                     <li>Consent and acknowledgment evidence</li>
                     <li>The audit history</li>
+                    <li>Club roster entries, shown with the replaced name, with birth date, role and class</li>
+                    <li>Answers on club forms</li>
+                    <li>Sealed health copies, until their keep-until date</li>
+                    <li>Contact details this person gave as a parent or guardian on someone else&apos;s record</li>
                   </ul>
                   <p className={styles.text}>Names and contact details already copied into a registration are not changed by this.</p>
                 </div>
+                <div className={styles.panel}>
+                  <h3 className={styles.panelTitle}>Club records that will be removed</h3>
+                  <ul className={styles.facts}>
+                    {recordCountLines(preview.records.removed).map((line) => <li key={line}>{line}</li>)}
+                    <li>Open health links turned off: {preview.records.healthLinks}</li>
+                  </ul>
+                </div>
+                {hasKeptRecords(preview.records.kept) ? (
+                  <div className={styles.panel}>
+                    <h3 className={styles.panelTitle}>Kept by a legal hold</h3>
+                    <ul className={styles.facts}>
+                      {recordCountLines(preview.records.kept).map((line) => <li key={line}>{line}</li>)}
+                    </ul>
+                  </div>
+                ) : null}
                 <div className={styles.panel}>
                   <h3 className={styles.panelTitle}>Uploaded form files</h3>
                   <ul className={styles.facts}>
@@ -101,7 +121,15 @@ export default async function AnonymizePersonPage({ searchParams }: { searchPara
                 </ul>
               </div>
             ) : null}
-            <PersonAnonymizationForm key={preview.personId} personId={preview.personId} alreadyAnonymized={preview.anonymized} mergedRecords={preview.mergedRecords} />
+            {preview.anonymized && hasKeptRecords(preview.records.kept) ? (
+              <div className={styles.panel}>
+                <h3 className={styles.panelTitle}>Kept by a legal hold</h3>
+                <ul className={styles.facts}>
+                  {recordCountLines(preview.records.kept).map((line) => <li key={line}>{line}</li>)}
+                </ul>
+              </div>
+            ) : null}
+            <PersonAnonymizationForm key={preview.personId} personId={preview.personId} alreadyAnonymized={preview.anonymized} mergedRecords={preview.mergedRecords} hasLeftovers={hasKeptRecords(preview.records.removed) || preview.records.healthLinks > 0} />
           </section>
         ) : null}
       </div>

@@ -345,7 +345,9 @@ export function retentionCleanupFields(key: string, run: JobRun, readAt: Date): 
   const events = tools ? ` ${tools.sharedCards} shared cards, ${tools.meetings} meeting requests, ${tools.profiles} networking profiles and ${tools.reports} safety reports were deleted.` : "";
   const chat = counts(run, ["chatMessages", "chatReports"]);
   const chats = chat ? ` ${chat.chatMessages} club group messages and ${chat.chatReports} of their reports older than a year were erased.` : "";
-  return ranFields(key, run, "ok", `Deleted ${c.community} community posts, ${c.alertFeed} alert feed items and ${c.analytics} daily analytics rows past their keep time.${files}${events}${chats}`);
+  const signupCount = num(run.summary, "parentSignups");
+  const signups = signupCount === null ? "" : ` ${signupCount} declined or never-approved parent sign-ups were deleted.`;
+  return ranFields(key, run, "ok", `Deleted ${c.community} community posts, ${c.alertFeed} alert feed items and ${c.analytics} daily analytics rows past their keep time.${files}${events}${chats}${signups}`);
 }
 
 /** Under 10% free is attention, under 20% is watch. Only a percentage and a size are ever shown, never the path. */

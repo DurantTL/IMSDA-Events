@@ -15,6 +15,9 @@ import { anonymizePerson } from "@/modules/people/anonymization";
 function transactionFor(person: { id: string; anonymizedAt: Date | null } | null) {
   const tx = {
     // No youth account in these fixtures.
+    // No club records and no legal holds.
+    clubRosterMember: { findMany: async () => [] },
+    healthSnapshotHold: { findMany: async () => [] },
     youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     $executeRaw: vi.fn(),
     user: { findUnique: vi.fn(async () => ({ globalRole: "SYSTEM_ADMIN" })) },
@@ -42,7 +45,7 @@ describe("anonymization removes linked staff photos (#1640)", () => {
     mocks.removePhotos.mockImplementation(async () => {
       expect(mocks.transaction).toHaveBeenCalledTimes(1);
     });
-    expect(await anonymizePerson(input)).toEqual({ personId: "p1", alreadyAnonymized: false, formFiles: null });
+    expect(await anonymizePerson(input)).toEqual({ personId: "p1", alreadyAnonymized: false, formFiles: null, records: expect.any(Object) });
     expect(mocks.removePhotos).toHaveBeenCalledWith("p1");
   });
 
@@ -54,7 +57,7 @@ describe("anonymization removes linked staff photos (#1640)", () => {
 
   it("retries the cleanup on a repeat call", async () => {
     transactionFor({ id: "p1", anonymizedAt: new Date() });
-    expect(await anonymizePerson(input)).toEqual({ personId: "p1", alreadyAnonymized: true, formFiles: null });
+    expect(await anonymizePerson(input)).toEqual({ personId: "p1", alreadyAnonymized: true, formFiles: null, records: expect.any(Object) });
     expect(mocks.removePhotos).toHaveBeenCalledWith("p1");
   });
 });

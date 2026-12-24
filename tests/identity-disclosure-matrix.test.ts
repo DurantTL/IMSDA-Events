@@ -167,6 +167,8 @@ describe("enforcement: the code decides through the matrix", () => {
         $executeRaw: vi.fn(async () => 1),
         user: { findUnique: vi.fn(async () => ({ globalRole })) },
         person: { findUnique: vi.fn(async () => ({ id: "per_a", anonymizedAt: new Date() })) },
+        clubRosterMember: { findMany: vi.fn(async () => []) },
+        healthSnapshotHold: { findMany: vi.fn(async () => []) },
       };
       mocks.getPrisma.mockReturnValue({ $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx) });
       const allowed = await anonymizePerson({ personId: "per_a", approvedByUserId: "usr_x", approvalReference: "Synthetic request 1" }).then(() => true, (error: { code?: string }) => {

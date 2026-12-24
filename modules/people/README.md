@@ -121,6 +121,16 @@ The recorded deletion decision is anonymize, not erase. `anonymizePerson`
 replaces the declared `PERSON_ANONYMIZED_FIELDS` (first and last name, email,
 phone) and sets `Person.anonymizedAt`, records a `PersonAnonymization` row
 (approver, approval reference, fields) and writes one ids-only audit entry. It
+also removes the person's parent sign-ups and invitations, roster guardian,
+parent and member contacts, live health record and open health links
+(`anonymization-records.ts`, using the roster removal code). A legal hold on
+the person keeps all of these; a hold on an event keeps that event's sign-ups,
+and, when the person is registered for it, their contacts and health record.
+Open links are turned off either way. The screen shows the counts first. A
+repeat call removes leftovers. Sign-ups never linked to a roster row are found
+only by the same club, name and birth date as a roster entry. Roster entries,
+club form answers, sealed health copies and contact details the person gave as
+someone else's parent stay. It
 is idempotent, needs a system administrator approver, and never reads or
 changes payments, the ledger, consent or acknowledgment evidence,
 registrations or audit rows. It is a separate file that the merge code does
@@ -145,6 +155,13 @@ someone else until it is anonymized; the screen warns about such records. A file
 on a retention hold is kept. A file that could not be deleted is retried by the
 retention sweep. Files with no registration are not tied to a person, so
 anonymizing does not reach them; only the retention year removes them.
+
+### Parent sign-up retention (`modules/parent-signups/retention.ts`)
+
+Parent sign-ups that are declined, or were never approved, are deleted 90 days
+after the event ends by the scheduled sweep. A change waiting on an approved
+sign-up is kept. A legal hold on the event, or on the person the sign-up is
+about, keeps it. The audit log holds counts only.
 
 ## Disclosure matrix, invariants and read audit (`disclosure-matrix.ts`, `identity-read-audit.ts`)
 

@@ -569,6 +569,31 @@ export async function updateRosterMember(
   return result;
 }
 
+/** Deletes one roster row's guardian, parent and member contact details. Counts only. */
+export async function eraseRosterContacts(tx: Prisma.TransactionClient, memberId: string) {
+  // Guardian contacts are kept only while the member is on the roster (#510).
+  const guardiansErased = await deleteGuardiansForMember(tx, memberId);
+  // Parent or guardian contacts go the same way (#2058).
+  const parentsErased = await deleteParentsForMember(tx, memberId);
+  // The member's own contact details go the same way (#2060).
+  const contactErased = (await deleteMemberContact(tx, memberId)) > 0;
+  return { guardiansErased, parentsErased, contactErased };
+}
+
+export async function eraseHealthRecords(tx: Prisma.TransactionClient, where: Prisma.HealthRecordWhereInput) {
+  await tx.healthRecord.deleteMany({ where });
+}
+
+export async function revokeOpenHealthLinks(tx: Prisma.TransactionClient, where: Prisma.HealthRecordLinkWhereInput, now: Date) {
+  await tx.healthRecordLink.updateMany({ where: { status: "OPEN", ...where }, data: { status: "REVOKED", revokedAt: now, tokenHash: null } });
+}
+
+/** A parent's sign-up or completion invitation about a person (#485), with its private links. */
+export async function eraseParentSignups(tx: Prisma.TransactionClient, where: Prisma.ClubParentInvitationWhereInput & Prisma.ClubParentSubmissionWhereInput) {
+  await tx.clubParentInvitation.deleteMany({ where });
+  await tx.clubParentSubmission.deleteMany({ where });
+}
+
 /**
  * Erases one roster row the way ADR 0005 Addendum A section 6 requires:
  * birth date, gender, role, class, school grade, school type, church membership, reported age, the person link, and
@@ -579,12 +604,7 @@ export async function updateRosterMember(
  * key, which is what lets the same person transfer back later in the year.
  */
 export async function eraseRosterRow(tx: Prisma.TransactionClient, memberId: string, now: Date): Promise<{ guardiansErased: number; parentsErased: number; contactErased: boolean }> {
-  // Guardian contacts are kept only while the member is on the roster (#510).
-  const guardiansErased = await deleteGuardiansForMember(tx, memberId);
-  // Parent or guardian contacts go the same way (#2058).
-  const parentsErased = await deleteParentsForMember(tx, memberId);
-  // The member's own contact details go the same way (#2060).
-  const contactErased = (await deleteMemberContact(tx, memberId)) > 0;
+  const { guardiansErased, parentsErased, contactErased } = await eraseRosterContacts(tx, memberId);
   // A meeting check-off names the member by roster row; it goes with them (#653).
   await tx.clubMeetingAttendance.deleteMany({ where: { rosterMemberId: memberId } });
   // Removing someone erases their Health Record at once, whether or not the
@@ -596,14 +616,10 @@ export async function eraseRosterRow(tx: Prisma.TransactionClient, memberId: str
   const row = await tx.clubRosterMember.findUnique({ where: { id: memberId }, select: { organizationId: true, personId: true } });
   const sameRow = { rosterMemberId: memberId };
   const samePerson = row?.personId ? { organizationId: row.organizationId, rosterMember: { personId: row.personId } } : null;
-  await tx.healthRecord.deleteMany({ where: samePerson ? { OR: [sameRow, samePerson] } : sameRow });
-  await tx.healthRecordLink.updateMany({
-    where: { status: "OPEN", ...(samePerson ? { OR: [sameRow, samePerson] } : sameRow) },
-    data: { status: "REVOKED", revokedAt: now, tokenHash: null },
-  });
-  // A parent's sign-up or completion invitation about this person (#485), with its private links, goes with them.
-  await tx.clubParentInvitation.deleteMany({ where: samePerson ? { OR: [sameRow, samePerson] } : sameRow });
-  await tx.clubParentSubmission.deleteMany({ where: samePerson ? { OR: [sameRow, samePerson] } : sameRow });
+  const whose = samePerson ? { OR: [sameRow, samePerson] } : sameRow;
+  await eraseHealthRecords(tx, whose);
+  await revokeOpenHealthLinks(tx, whose, now);
+  await eraseParentSignups(tx, whose);
   // The person leaves any unit and any counselor, captain or scribe label (#1690).
   await tx.clubUnit.updateMany({ where: { counselorMemberId: memberId }, data: { counselorMemberId: null } });
   await tx.clubUnit.updateMany({ where: { captainMemberId: memberId }, data: { captainMemberId: null } });

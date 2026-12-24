@@ -11,6 +11,8 @@ import { markEventPhotosForRemoval, removeMarkedEventPhotos } from "@/modules/ev
 import { removeClubFormFilesForPerson } from "@/modules/club-forms/files";
 import { removeClubChatPushForPerson } from "@/modules/club-chat/push-removal";
 import { removeFormUploadsForPerson } from "@/modules/form-uploads/repository";
+import { lockRetentionHoldsForRemoval } from "@/modules/legal-holds/removal-guard";
+import { erasePersonRecords, hasPersonRecords, type PersonRecordSummary } from "@/modules/people/anonymization-records";
 import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/disclosure-matrix";
 
 /**
@@ -59,7 +61,9 @@ export type AnonymizePersonInput = {
 /**
  * Anonymizes the declared personal fields of one person. Idempotent: a person
  * already anonymized is returned unchanged with `alreadyAnonymized: true` and
- * writes nothing to those. Changes only the `Person` row and clears a youth account's copy (parent address, birth date), plus the anonymization record and one audit entry; it never
+ * writes nothing to those. Changes the `Person` row, clears a youth account's copy (parent address, birth date), and
+ * removes the person's parent sign-ups, roster contacts, live health record and open health links except what a legal hold
+ * keeps (`anonymization-records.ts`, on a repeat call too), plus the anonymization record and audit entries; it never
  * reads or changes payments, the ledger, consent or acknowledgment evidence or audit rows. Event photos (#314) read the
  * person's registrations to find the photos and mark them for removal, on a repeat call too.
  *
@@ -74,6 +78,8 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
   }
 
   const result = await getPrisma().$transaction(async (tx) => {
+    // First statement: a hold placed at the same moment lands before this transaction reads, or waits for it.
+    await lockRetentionHoldsForRemoval(tx);
     // The same lock merge and unmerge take (kept as a literal so this file stays free of merge imports), so an
     // anonymization cannot commit between a merge's anonymized check and the merge's own commit.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('person-merge', 0))`;
@@ -91,7 +97,20 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
       data: { parentEmail: null, sealedBirthDate: null, parentMessageId: null, tokenHash: null, previousTokenHash: null, linkExpiresAt: null },
     });
     await tx.youthAccount.updateMany({ where: { personId: person.id, switchedOffAt: null }, data: { switchedOffAt: new Date() } });
-    if (person.anonymizedAt) return { personId: person.id, alreadyAnonymized: true as const };
+    // Before the name is replaced below, which is what finds a sign-up not linked to the roster.
+    const records: PersonRecordSummary = await erasePersonRecords(tx, person.id, new Date());
+    if (hasPersonRecords(records)) {
+      await writeAuditLog({
+        actorUserId: input.approvedByUserId,
+        action: "PERSON_ANONYMIZATION_RECORDS_REMOVED",
+        entityType: "Person",
+        entityId: person.id,
+        correlationId: randomUUID(),
+        summary: `Removed club records for anonymized person ${person.id}, keeping any under a legal hold.`,
+        metadata: { personId: person.id, removed: records.removed, kept: records.kept, healthLinksTurnedOff: records.healthLinks },
+      }, tx);
+    }
+    if (person.anonymizedAt) return { personId: person.id, alreadyAnonymized: true as const, records };
 
     const anonymizedAt = new Date();
     // Contact cards this person shared with exhibitors (#87), found before the email is cleared below.
@@ -103,7 +122,7 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
       where: { id: person.id, anonymizedAt: null },
       data: { ...PERSON_ANONYMIZED_REPLACEMENTS, anonymizedAt },
     });
-    if (changed.count === 0) return { personId: person.id, alreadyAnonymized: true as const };
+    if (changed.count === 0) return { personId: person.id, alreadyAnonymized: true as const, records };
 
     // An anonymous person is not a duplicate to review: close any open candidate that involves them.
     await tx.personMatchCandidate.updateMany({
@@ -128,7 +147,7 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
       summary: `Anonymized person ${person.id}.`,
       metadata: { personId: person.id, fields: [...PERSON_ANONYMIZED_FIELDS] },
     }, tx);
-    return { personId: person.id, alreadyAnonymized: false as const };
+    return { personId: person.id, alreadyAnonymized: false as const, records };
   }, { timeout: 15000 });
   // The anonymization has committed. Profile photos of staff accounts linked to this person are deleted too (#1640);
   // it also runs on a repeat call so a failed cleanup can be retried, and never throws, so a file problem cannot undo or fail the anonymization.
