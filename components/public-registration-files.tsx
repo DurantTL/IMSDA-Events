@@ -69,8 +69,11 @@ export function PublicRegistrationFiles({ token, initialFields, readOnly = false
     await send(field.entryKey, base, { method: "POST", body: data }, "File added.");
   }
 
+  /** The question, and the person for a per-person one: two people's files often share a name (#2361). */
+  const about = (field: RegistrantUploadField) => (field.personName ? `${field.label} for ${field.personName}` : field.label);
+
   async function remove(field: RegistrantUploadField, id: string, fileName: string) {
-    if (!(await confirm({ title: "Remove this file?", body: `${fileName} will be deleted from your registration.`, confirmLabel: "Remove file", destructive: true }))) return;
+    if (!(await confirm({ title: "Remove this file?", body: `${fileName} (${about(field)}) will be deleted from your registration.`, confirmLabel: "Remove file", destructive: true }))) return;
     await send(field.entryKey, `${base}/${encodeURIComponent(id)}`, { method: "DELETE" }, "File removed.", `remove-${id}`);
   }
 
@@ -99,7 +102,7 @@ export function PublicRegistrationFiles({ token, initialFields, readOnly = false
                   {field.files.map((file) => (
                     <li key={file.id}>
                       <span translate="no">{file.fileName} <small>{sizeLabel(file.byteSize)}</small></span>
-                      {!readOnly && <button id={`remove-${file.id}`} type="button" className="secondary-button" disabled={busy !== null} onClick={() => remove(field, file.id, file.fileName)} aria-label={`Remove ${file.fileName}`}>Remove</button>}
+                      {!readOnly && <button id={`remove-${file.id}`} type="button" className="secondary-button" disabled={busy !== null} onClick={() => remove(field, file.id, file.fileName)} aria-label={`Remove ${file.fileName}, ${about(field)}`}>Remove</button>}
                     </li>
                   ))}
                 </ul>

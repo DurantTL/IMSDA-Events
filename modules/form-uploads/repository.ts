@@ -4,10 +4,11 @@ import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { formatPersonName } from "@/lib/person-name";
 import { eventRoles } from "@/modules/access/permissions";
 import { ALLOWED_ASSET_TYPES, deleteAsset, safeDisplayName, writeStoredFile } from "@/modules/events/asset-storage";
 import { eventAssetResponse } from "@/modules/events/asset-response";
-import { FORMER_ATTENDEE_NAME, listUploadAttendees, uploadOwner } from "@/modules/form-uploads/attendees";
+import { FORMER_ATTENDEE_NAME, FORMER_OWNER, listUploadAttendees, uploadOwner } from "@/modules/form-uploads/attendees";
 import { createFormUploadAccessToken, verifyFormUploadAccessToken } from "@/modules/form-uploads/access-token";
 import { verifyFormUploadBytes } from "@/modules/form-uploads/verify";
 import { formUploadScanner, type FormUploadScanVerdict } from "@/modules/form-uploads/scan";
@@ -278,7 +279,7 @@ export async function storeFormUpload(input: {
         entityType: "FormUpload",
         entityId: row.id,
         summary: "A file was uploaded to a form field.",
-        metadata: { eventId: input.eventId, fieldKey: input.fieldKey, purpose: row.purpose, contentType: row.contentType, byteSize: row.byteSize, retentionYear: row.retentionYear, scan },
+        metadata: { eventId: input.eventId, fieldKey: input.fieldKey, ...(attendeeId ? { attendeeId } : {}), purpose: row.purpose, contentType: row.contentType, byteSize: row.byteSize, retentionYear: row.retentionYear, scan },
       }, tx);
       return row;
     });
@@ -326,6 +327,20 @@ export async function listRegistrationFormUploads(input: { eventId: string; regi
     select: { registrationFormId: true, fieldKey: true, fieldLabel: true, authorizedRoles: true },
   });
   const attendees = uploads.some((upload) => upload.attendeeId) ? await listUploadAttendees(input) : [];
+  // Staff check anonymizations by hand, so each person who is gone is named: by their record, or as anonymized (#2361).
+  const formerIds = [...new Set(uploads.flatMap((upload) => (uploadOwner(upload, attendees) === FORMER_OWNER && upload.attendeePersonId ? [upload.attendeePersonId] : [])))];
+  const formerPeople = formerIds.length === 0 ? [] : await client.person.findMany({
+    where: { id: { in: formerIds } },
+    select: { id: true, firstName: true, lastName: true, anonymizedAt: true },
+  });
+  const personName = (upload: (typeof uploads)[number]) => {
+    if (!upload.attendeeId) return null;
+    const current = attendees.find((attendee) => attendee.id === uploadOwner(upload, attendees));
+    if (current) return current.name;
+    const former = formerPeople.find((person) => person.id === upload.attendeePersonId);
+    if (!former) return FORMER_ATTENDEE_NAME;
+    return `${former.anonymizedAt ? "Anonymized person" : formatPersonName(former)} (no longer on this registration)`;
+  };
   const files = uploads.flatMap((upload) => {
     const setting = settings.find((row) => row.registrationFormId === upload.registrationFormId && row.fieldKey === upload.fieldKey);
     if (!mayOpenFormUploads(input.actor, setting?.authorizedRoles ?? [])) return [];
@@ -333,7 +348,7 @@ export async function listRegistrationFormUploads(input: { eventId: string; regi
       id: upload.id,
       fieldLabel: setting?.fieldLabel ?? "Uploaded file",
       // Null for a file of the whole registration (#2361).
-      personName: upload.attendeeId ? attendees.find((attendee) => attendee.id === uploadOwner(upload, attendees))?.name ?? FORMER_ATTENDEE_NAME : null,
+      personName: personName(upload),
       fileName: upload.displayName,
       byteSize: upload.byteSize,
       retentionYear: upload.retentionYear,

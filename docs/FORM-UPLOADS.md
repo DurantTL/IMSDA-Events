@@ -23,8 +23,9 @@ insurance cards and medical documents are refused.
 A file added for one person is shown with their name, on the private page and on the staff registration. The server takes
 the question's "each person" setting from the published form and refuses a person who is not on that registration.
 
-- **Removed or substituted:** the file stays, shown as **Someone no longer on this registration**. It is never moved to the
-  substitute, who starts with none. The registrant can remove it.
+- **Removed or substituted:** the file stays and is never moved to the substitute, who starts with none. The private page
+  shows it as **Someone no longer on this registration**, where the registrant can remove it. The staff registration names
+  the person it was added for, or says **Anonymized person**.
 - **Anonymized:** unchanged. A file is deleted automatically only when nobody else is, or was, on the registration;
   otherwise staff check it by hand (the staff list says whose it is). A file added for someone who is not anonymized is
   never deleted automatically.

@@ -61,8 +61,11 @@ export function RegistrationFilesPanel({ eventId, registrationId }: { eventId: s
     if (url) window.location.assign(url);
   });
 
+  /** The file, its question and whose it is: two people's files often share a name (#2361). */
+  const described = (file: StaffFile) => `${file.fileName}, ${file.fieldLabel}${file.personName ? ` for ${file.personName}` : ""}`;
+
   const hold = async (file: StaffFile) => {
-    if (file.held && !(await confirm({ title: "Release the retention hold?", body: `${file.fileName} can then be removed, and is deleted once its retention year has passed.`, confirmLabel: "Release hold" }))) return;
+    if (file.held && !(await confirm({ title: "Release the retention hold?", body: `${described(file)}: this file can then be removed, and is deleted once its retention year has passed.`, confirmLabel: "Release hold" }))) return;
     await act(file.id, async () => {
       const { held } = await ok(await fetch(`${base}/${encodeURIComponent(file.id)}/hold`, { method: file.held ? "DELETE" : "PUT" }));
       setListing((current) => current && { ...current, files: current.files.map((entry) => entry.id === file.id ? { ...entry, held: Boolean(held) } : entry) });
@@ -84,8 +87,8 @@ export function RegistrationFilesPanel({ eventId, registrationId }: { eventId: s
             <p><strong>{file.fieldLabel}</strong>{file.personName && <> · For <span translate="no">{file.personName}</span></>}</p>
             <p><span translate="no">{file.fileName}</span> · {sizeLabel(file.byteSize)} · {file.held ? "On a retention hold" : `Kept through ${file.retentionYear}`}</p>
             <div className={styles.actions}>
-              <button type="button" className="secondary-button" aria-disabled={busy !== null} onClick={() => open(file)} aria-label={`Download ${file.fileName}`}>Download</button>
-              {listing.canHold && <button type="button" className="secondary-button" aria-disabled={busy !== null} onClick={() => hold(file)} aria-label={`${file.held ? "Release the hold on" : "Place a hold on"} ${file.fileName}`}>{file.held ? "Release hold" : "Place hold"}</button>}
+              <button type="button" className="secondary-button" aria-disabled={busy !== null} onClick={() => open(file)} aria-label={`Download ${described(file)}`}>Download</button>
+              {listing.canHold && <button type="button" className="secondary-button" aria-disabled={busy !== null} onClick={() => hold(file)} aria-label={`${file.held ? "Release the hold on" : "Place a hold on"} ${described(file)}`}>{file.held ? "Release hold" : "Place hold"}</button>}
             </div>
           </article>
         ))}

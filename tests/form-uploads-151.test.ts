@@ -583,6 +583,7 @@ describe("files of each person (#2361)", () => {
     await addFor("att_2");
     expect(await listed()).toEqual([["Avery Sample", true, 3], ["Jordan Sample", true, 1]]);
     expect(db.uploads[0]).toMatchObject({ attendeeId: "att_1", attendeePersonId: "person_1" });
+    expect(db.audits.find((entry) => entry.action === "FORM_UPLOAD_ADDED")).toMatchObject({ metadata: { attendeeId: "att_1" } });
     const staff = await listRegistrationFormUploads({ eventId: "event_1", registrationId: "reg_1", actor: registrar });
     expect(staff.files.map((file) => file.personName)).toEqual(["Avery Sample", "Avery Sample", "Avery Sample", "Jordan Sample"]);
   });
@@ -607,9 +608,13 @@ describe("files of each person (#2361)", () => {
     await addFor("att_2");
     db.currentAttendees[0] = attendee("att_1", "person_3", "Casey");
     db.currentAttendees.splice(1, 1);
+    db.formerPeople.push(
+      { id: "person_1", firstName: "Avery", lastName: "Sample", anonymizedAt: null },
+      { id: "person_2", firstName: "Anonymized", lastName: "Person", anonymizedAt: new Date("2027-04-01T00:00:00Z") },
+    );
     expect(await listed()).toEqual([["Casey Sample", true, 0], ["Someone no longer on this registration", false, 2]]);
     const staff = await listRegistrationFormUploads({ eventId: "event_1", registrationId: "reg_1", actor: registrar });
-    expect(staff.files.map((file) => file.personName)).toEqual(["Someone no longer on this registration", "Someone no longer on this registration"]);
+    expect(staff.files.map((file) => file.personName)).toEqual(["Avery Sample (no longer on this registration)", "Anonymized person (no longer on this registration)"]);
     expect(storedFiles()).toHaveLength(2);
   });
 
