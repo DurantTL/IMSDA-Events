@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -50,16 +50,24 @@ export function ClubConferenceOrderSection({
   // Typed quantities that were not sent yet.
   useUnsavedChangesGuard(lines.some((line) => line.quantity > 0) || wholeCount(exchange) > 0);
 
+  // Sending the same order again after a lost answer keeps the id; a changed or new order gets its own.
+  const lastSend = useRef<{ order: string; id: string } | null>(null);
+  function sendIdFor(order: string) {
+    if (lastSend.current?.order !== order) lastSend.current = { order, id: crypto.randomUUID() };
+    return lastSend.current.id;
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!canSubmit) return;
     setBusy(true);
     setMessage(null);
+    const order = { quantities: Object.fromEntries(lines.filter((line) => line.quantity > 0).map((line) => [line.itemId, line.quantity])), patchesToExchange: wholeCount(exchange) };
     try {
       const response = await fetch(base, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ quantities: Object.fromEntries(lines.filter((line) => line.quantity > 0).map((line) => [line.itemId, line.quantity])), patchesToExchange: wholeCount(exchange) }),
+        body: JSON.stringify({ ...order, clientRequestId: sendIdFor(JSON.stringify(order)) }),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -67,6 +75,7 @@ export function ClubConferenceOrderSection({
         return;
       }
       setOrders((current) => [result.order as ConferenceOrderRecord, ...current]);
+      lastSend.current = null;
       setQuantities({});
       setExchange("");
       setMessage({ tone: "success", text: savedMessage("The youth department has your order, and you will get a confirmation email.") });

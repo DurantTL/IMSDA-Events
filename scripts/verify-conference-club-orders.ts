@@ -190,6 +190,16 @@ async function main() {
     const submitMeta = JSON.stringify(submitAudit.metadata);
     assert(submitMeta.includes(first.id) && submitMeta.includes('"itemsTotalCents":3600') && !submitMeta.includes("Dana") && !submitMeta.includes(DIRECTOR_EMAIL), "the audit row holds ids, counts and amounts, no name or email");
 
+    // A form send repeated with the same request id is one order with one pair of emails.
+    const send = { quantities: { [ids.conf2]: 1 }, patchesToExchange: 0, clientRequestId: `send-${first.id}` };
+    const [sentOnce, sentTwice] = await Promise.all([
+      repo.submitConferenceOrder(ids.clubMain, send, director, NOW),
+      repo.submitConferenceOrder(ids.clubMain, send, director, NOW),
+    ]);
+    assert(sentOnce.id === sentTwice.id, "a repeated send returns the first order");
+    assert((await prisma.messageOutbox.count({ where: { idempotencyKey: { startsWith: `conference-club-order:${sentOnce.id}:` } } })) === 2, "and queues no second email");
+    await repo.cancelConferenceOrderAsDirector(ids.clubMain, sentOnce.id, director, NOW);
+
     // The setting changes where the order email goes (and only that email).
     await prisma.platformSettings.update({ where: { id: "platform" }, data: { conferenceOrdersEmail: ORDERS_EMAIL } });
     const viaSetting = await repo.submitConferenceOrder(ids.clubMain, { quantities: { [ids.conf1]: 1 }, patchesToExchange: 0 }, director, NOW);
