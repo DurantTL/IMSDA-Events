@@ -27,8 +27,8 @@ export default async function CheckInStationPage() {
         <section className={`${styles.cisCard} ${styles.cisSimple}`}>
           <h1>Check-in station</h1>
           <p>{STATION_INACTIVE_MESSAGE}</p>
-          {/* No station is active here, so every saved list on this device is one that can no longer send. */}
-          <CheckInStationLeftovers stationId="" />
+          {/* With no station active, only how many are waiting is shown, never who. */}
+          <CheckInStationLeftovers stationId={null} />
           <p className={styles.cisActions}>
             <Link href="/check-in" className={`secondary-button ${styles.large}`}>Go to Check-in</Link>
           </p>

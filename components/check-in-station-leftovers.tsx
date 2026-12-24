@@ -2,9 +2,11 @@
 
 import { ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
-  purgeOtherStationQueues,
-  readOtherStationQueuedNames,
+  readOtherStationQueues,
+  removeShownStationQueues,
+  stationLeftoverCountNotice,
   stationUnsyncedNotice,
 } from "@/modules/checkin-stations/offline-queue";
 import styles from "@/components/check-in-station.module.css";
@@ -18,29 +20,57 @@ function deviceStorage(): Storage | null {
 }
 
 /**
- * People another station on this device saved and never sent. Their names stay until staff dismiss them, and only
- * then is that saved list removed.
+ * People another station on this device saved and never sent. A running station shows their names until staff
+ * dismiss them, and only then are those saved lists removed. With no active station (`stationId` null) only the
+ * count shows and nothing can be dismissed.
  */
-export function CheckInStationLeftovers({ stationId }: { stationId: string }) {
-  const [names, setNames] = useState<string[]>([]);
+export function CheckInStationLeftovers({ stationId }: { stationId: string | null }) {
+  const [waiting, setWaiting] = useState<ReturnType<typeof readOtherStationQueues>>({ names: [], lists: [] });
+  const [confirming, setConfirming] = useState(false);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setNames(readOtherStationQueuedNames(deviceStorage(), stationId)), 0);
+    const timer = window.setTimeout(() => setWaiting(readOtherStationQueues(deviceStorage(), stationId ?? "")), 0);
     return () => window.clearTimeout(timer);
   }, [stationId]);
 
-  if (names.length === 0) return null;
+  const count = waiting.names.length;
+  if (count === 0) return null;
+
+  function dismiss(ownId: string) {
+    removeShownStationQueues(deviceStorage(), ownId, waiting.lists);
+    // Anything that changed since it was shown is still saved, so it shows again.
+    setWaiting(readOtherStationQueues(deviceStorage(), ownId));
+    setConfirming(false);
+  }
+
   return (
     <div>
       <p role="status" className={styles.cisDeskNotice}>
         <ShieldAlert aria-hidden="true" size={18} />
-        <span>{stationUnsyncedNotice(names.length)} <span translate="no">{names.join(", ")}</span></span>
+        {stationId === null
+          ? <span>{stationLeftoverCountNotice(count)}</span>
+          : <span>{stationUnsyncedNotice(count)} <span translate="no">{waiting.names.join(", ")}</span></span>}
       </p>
-      <p className={styles.cisActions}>
-        <button type="button" className={`secondary-button ${styles.large}`} onClick={() => { purgeOtherStationQueues(deviceStorage(), stationId); setNames([]); }}>
-          Dismiss
-        </button>
-      </p>
+      {stationId !== null && (
+        <>
+          <p className={styles.cisActions}>
+            <button type="button" className={`secondary-button ${styles.large}`} onClick={() => setConfirming(true)}>
+              Dismiss
+            </button>
+          </p>
+          <ConfirmDialog
+            cancelLabel="Keep names"
+            confirmLabel="Dismiss names"
+            destructive
+            onCancel={() => setConfirming(false)}
+            onConfirm={() => dismiss(stationId)}
+            open={confirming}
+            title="Dismiss these names?"
+          >
+            <p>They are removed from this device. Make sure the check-in desk has them.</p>
+          </ConfirmDialog>
+        </>
+      )}
     </div>
   );
 }

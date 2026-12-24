@@ -4,8 +4,8 @@ import {
   STATION_OFFLINE_BANNER,
   STATION_STORAGE_UNAVAILABLE_MESSAGE,
   mapStationSyncResponse,
-  purgeOtherStationQueues,
-  readOtherStationQueuedNames,
+  readOtherStationQueues,
+  removeShownStationQueues,
   readStationQueue,
   stationUnsyncedNotice,
   stationAttentionLine,
@@ -158,48 +158,68 @@ describe("station sync outcome mapping", () => {
 });
 
 describe("other stations' saved queues and the unsynced notice", () => {
-  it("removes only other stations' queue keys", () => {
-    const data = new Map<string, string>([
-      [stationQueueStorageKey("st-1"), "[]"],
-      [stationQueueStorageKey("st-2"), "[]"],
+  const at = "2026-11-12T15:00:00.000Z";
+  const now = Date.parse(at) + 60_000;
+  const list = (attendeeId: string, name: string, queuedAt = at) => JSON.stringify([{ queuedAt, items: [{ attendeeId, name }] }]);
+  function device(entries: Array<[string, string]>) {
+    const data = new Map(entries);
+    return {
+      data,
+      storage: {
+        get length() { return data.size; },
+        key: (index: number) => [...data.keys()][index] ?? null,
+        getItem: (key: string) => data.get(key) ?? null,
+        removeItem: (key: string) => void data.delete(key),
+      },
+    };
+  }
+
+  it("removes only other stations' lists that were shown and have not changed", () => {
+    const { data, storage } = device([
+      [stationQueueStorageKey("st-1"), list("a-own", "Own Person")],
+      [stationQueueStorageKey("st-2"), list("a-1", "Avery Test")],
+      [stationQueueStorageKey("st-3"), list("a-1", "Avery Test")],
+      [stationQueueStorageKey("st-4"), list("a-2", "Blake Test")],
       ["imsda-check-in-station-just-in", "{}"],
       ["unrelated", "x"],
     ]);
-    const storage = {
-      get length() { return data.size; },
-      key: (index: number) => [...data.keys()][index] ?? null,
-      removeItem: (key: string) => void data.delete(key),
-    };
-    expect(purgeOtherStationQueues(storage, "st-1")).toBe(1);
-    expect([...data.keys()].sort()).toEqual(["imsda-check-in-station-just-in", stationQueueStorageKey("st-1"), "unrelated"].sort());
-    expect(purgeOtherStationQueues(null, "st-1")).toBe(0);
-    expect(purgeOtherStationQueues({ length: 1, key: () => { throw new Error("blocked"); }, removeItem: () => {} }, "st-1")).toBe(0);
+    const read = readOtherStationQueues(storage, "st-1", now);
+    expect(read.names).toEqual(["Avery Test", "Blake Test"]);
+    data.set(stationQueueStorageKey("st-4"), list("a-3", "Casey Test"));
+    data.set(stationQueueStorageKey("st-5"), list("a-4", "Drew Test"));
+    removeShownStationQueues(storage, "st-1", read.lists);
+    expect([...data.keys()].sort()).toEqual([
+      "imsda-check-in-station-just-in", "unrelated",
+      stationQueueStorageKey("st-1"), stationQueueStorageKey("st-4"), stationQueueStorageKey("st-5"),
+    ].sort());
+    // A list belonging to the station doing the removing is never removed, even when named.
+    removeShownStationQueues(storage, "st-4", [{ key: stationQueueStorageKey("st-4"), saved: data.get(stationQueueStorageKey("st-4"))! }]);
+    expect(data.has(stationQueueStorageKey("st-4"))).toBe(true);
+    removeShownStationQueues(null, "st-1", read.lists);
+    expect(readOtherStationQueues(null, "st-1")).toEqual({ names: [], lists: [] });
   });
 
-  it("reads the names other stations saved, one per person, and keeps their lists until they are removed", () => {
-    const batch = (attendeeId: string, name: string) => JSON.stringify([{ items: [{ attendeeId, name }] }]);
-    const data = new Map<string, string>([
-      [stationQueueStorageKey("st-1"), batch("a-own", "Own Person")],
-      [stationQueueStorageKey("st-2"), batch("a-1", "Avery Test")],
-      [stationQueueStorageKey("st-3"), batch("a-1", "Avery Test")],
-      [stationQueueStorageKey("st-4"), batch("a-2", "Blake Test")],
-      [stationQueueStorageKey("st-5"), "not a list"],
-      ["unrelated", "x"],
+  it("reads every name it can, entry by entry, and removes a list only when none can be read", () => {
+    const { data, storage } = device([
+      [stationQueueStorageKey("st-2"), JSON.stringify([null, { items: "x" }, { queuedAt: at, items: [{ name: "" }, null, { name: "Avery Test" }] }])],
+      [stationQueueStorageKey("st-3"), "not a list"],
+      [stationQueueStorageKey("st-4"), JSON.stringify([{ queuedAt: at, items: [] }])],
     ]);
-    const storage = {
-      get length() { return data.size; },
-      key: (index: number) => [...data.keys()][index] ?? null,
-      getItem: (key: string) => data.get(key) ?? null,
-      removeItem: (key: string) => void data.delete(key),
-    };
-    expect(readOtherStationQueuedNames(storage, "st-1")).toEqual(["Avery Test", "Blake Test"]);
-    expect(data.has(stationQueueStorageKey("st-2"))).toBe(true);
-    expect(data.has(stationQueueStorageKey("st-5"))).toBe(false);
-    purgeOtherStationQueues(storage, "st-1");
-    expect([...data.keys()].sort()).toEqual(["unrelated", stationQueueStorageKey("st-1")].sort());
-    // With no active station every saved list counts.
-    expect(readOtherStationQueuedNames(storage, "")).toEqual(["Own Person"]);
-    expect(readOtherStationQueuedNames(null, "")).toEqual([]);
+    expect(readOtherStationQueues(storage, "st-1", now).names).toEqual(["Avery Test"]);
+    expect([...data.keys()]).toEqual([stationQueueStorageKey("st-2")]);
+  });
+
+  it("drops a list more than seven days after its newest check-in was saved", () => {
+    const { data, storage } = device([[stationQueueStorageKey("st-2"), list("a-1", "Avery Test")]]);
+    const week = 7 * 24 * 60 * 60 * 1_000;
+    expect(readOtherStationQueues(storage, "st-1", Date.parse(at) + week).names).toEqual(["Avery Test"]);
+    expect(readOtherStationQueues(storage, "st-1", Date.parse(at) + week + 1).names).toEqual([]);
+    expect(data.size).toBe(0);
+  });
+
+  it("words the unsynced notice", () => {
+    expect(stationUnsyncedNotice(2)).toBe("2 people were not checked in. Send them to the check-in desk:");
+    expect(stationUnsyncedNotice(1)).toBe("1 person was not checked in. Send them to the check-in desk:");
   });
 
   it("reads back a saved balance note of the longest length the form allows", () => {
@@ -212,8 +232,4 @@ describe("other stations' saved queues and the unsynced notice", () => {
     expect(readStationQueue(storage, "st-1")).toEqual(saved);
   });
 
-  it("words the unsynced notice", () => {
-    expect(stationUnsyncedNotice(2)).toBe("2 people were not checked in. Send them to the check-in desk:");
-    expect(stationUnsyncedNotice(1)).toBe("1 person was not checked in. Send them to the check-in desk:");
-  });
 });
