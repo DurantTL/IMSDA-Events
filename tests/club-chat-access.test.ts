@@ -86,6 +86,7 @@ beforeEach(() => {
   db.clubChatMessage.updateMany.mockResolvedValue({ count: 1 });
   db.clubChatGroup.findMany.mockResolvedValue([]);
   db.clubChatReport.findMany.mockResolvedValue([]);
+  db.clubChatReport.count.mockResolvedValue(0);
   mocks.eligibility.mockResolvedValue({ eligible: true });
   mocks.refusal.mockResolvedValue(null);
   mocks.records.mockResolvedValue([]);
@@ -201,10 +202,31 @@ describe("club groups: member routes", () => {
     expect((await groupPost(request({ action: "DELETE", messageId: "m1" }), params)).status).toBe(200);
     expect(mocks.db.clubChatMessage.updateMany).toHaveBeenCalledWith({
       where: { id: "m1", groupId: "g1", authorAccountId: "a1", deletedAt: null },
-      data: expect.objectContaining({ body: "", pinnedAt: null }),
+      data: expect.objectContaining({ deletedAt: expect.any(Date), pinnedAt: null }),
     });
+    expect(mocks.db.clubChatMessage.update).toHaveBeenCalledWith({ where: { id: "m1" }, data: { body: "" } });
     mocks.db.clubChatMessage.updateMany.mockResolvedValue({ count: 0 });
     expect((await groupPost(request({ action: "DELETE", messageId: "m9" }), params)).status).toBe(404);
+  });
+
+  it("keeps the words of a reported message when the author deletes it, until the report is closed", async () => {
+    mocks.db.clubChatReport.count.mockResolvedValue(1);
+    expect((await groupPost(request({ action: "DELETE", messageId: "m1" }), params)).status).toBe(200);
+    expect(mocks.db.clubChatMessage.update).not.toHaveBeenCalled();
+  });
+
+  it("erases a deleted message when its last open report is closed, and not before", async () => {
+    mocks.db.clubChatReport.updateMany.mockResolvedValue({ count: 1 });
+    mocks.db.clubChatReport.findUnique.mockResolvedValue({ messageId: "m1" });
+    mocks.db.clubChatGroup.findUnique.mockResolvedValue({ id: "g1", ministry: "PATHFINDER", closedAt: null, teensAllowed: false });
+    const erase = { where: { id: "m1", deletedAt: { not: null } }, data: { body: "" } };
+    const resolve = () => staffGroupPost(request({ action: "RESOLVE_REPORT", reportId: "rp1", status: "RESOLVED" }), params);
+    mocks.db.clubChatReport.count.mockResolvedValue(1);
+    expect((await resolve()).status).toBe(200);
+    expect(mocks.db.clubChatMessage.updateMany).not.toHaveBeenCalledWith(erase);
+    mocks.db.clubChatReport.count.mockResolvedValue(0);
+    expect((await resolve()).status).toBe(200);
+    expect(mocks.db.clubChatMessage.updateMany).toHaveBeenCalledWith(erase);
   });
 
   it("lets only admins post to an announcements-only group, pin, or change that setting", async () => {

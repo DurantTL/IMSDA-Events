@@ -2245,6 +2245,10 @@ model PlatformSettings {
   spanishPagesSetByUserId    String?
   /// Standing club group chat for adults (docs/CLUB-GROUP-CHAT.md). OFF by default. Each change is audited.
   clubChatEnabled            Boolean            @default(false)
+  /// Teens 13 to 17 in club groups. Works only while club groups and youth accounts are also on.
+  clubChatTeensEnabled       Boolean            @default(false)
+  clubChatTeensSetAt         DateTime?
+  clubChatTeensSetByUserId   String?
   clubChatSetAt              DateTime?
   clubChatSetByUserId        String?
   /// Web push alerts for club groups. OFF by default, and works only while club groups is on too. Audited.
@@ -15812,6 +15816,13 @@ model YouthAccount {
   firstDeclinedAt DateTime?
   declinedAt      DateTime?
   switchedOffAt   DateTime?
+  /// The parent's separate permission for club group chat: when, and which wording.
+  chatPermissionAt          DateTime?
+  chatPermissionVersion     Int?
+  chatPermissionWithdrawnAt DateTime?
+  /// The youth wording of the club groups agreement this account accepted.
+  chatAgreementVersion      Int?
+  chatAgreementAt           DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -16051,6 +16062,8 @@ model ClubChatGroup {
   /// The club role that lets someone in must be in a club of this ministry.
   ministry          ClubKind  @default(PATHFINDER)
   announcementsOnly Boolean   @default(false)
+  /// Youth accounts aged 13 to 17 may be in the group or ask to join it.
+  teensAllowed      Boolean   @default(false)
   /// A closed group is read-only for its members.
   closedAt          DateTime?
   createdByUserId   String
@@ -16096,7 +16109,7 @@ model ClubChatMessage {
   groupId         String
   authorAccountId String
   replyToId       String?
-  /// Emptied when the author deletes the message. No copy is kept.
+  /// Emptied when the author deletes the message. While a report is open the words are kept until staff resolve it.
   body            String
   createdAt       DateTime  @default(now())
   deletedAt       DateTime?

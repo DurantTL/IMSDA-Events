@@ -2,12 +2,14 @@ import "server-only";
 
 import type { ClubKind } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
-import { currentAgreement, hasAcceptedAgreement, recordAcceptance } from "@/modules/club-chat/agreement";
+import { agreementFor, currentAgreement, hasAcceptedAgreement, recordAcceptance } from "@/modules/club-chat/agreement";
 import { type JoinChatAction } from "@/modules/club-chat/domain";
 import { clubChatAccountRefusal, clubChatStanding, mayHoldClubRole } from "@/modules/club-chat/eligibility";
 import { chatNotFound, ClubChatError } from "@/modules/club-chat/errors";
 import { listChatGroups, type ChatGroupSummary } from "@/modules/club-chat/repository";
 import { isClubChatEnabled } from "@/modules/club-chat/switch";
+import { askParentForClubChat } from "@/modules/club-chat/teen-ask";
+import { readTeen, type TeenRead } from "@/modules/club-chat/teens";
 
 /**
  * The Groups page before someone is in a group: asking to join, and being told of a decline or removal. Someone who may
@@ -26,6 +28,10 @@ export type ClubChatHome = {
   askable: AskableGroup[];
   notices: ChatNotice[];
   appealText: string;
+  /** A teen whose parent has not given permission: they see no group, only how to ask. */
+  needsParent?: true;
+  /** The signed-in account is a teen's. */
+  teen?: true;
 };
 
 const groupFields = { select: { name: true, ministry: true } } as const;
@@ -73,12 +79,11 @@ export async function getClubChatHome(accountId: string, now = new Date()): Prom
   return (await loadHome(accountId, now)).home;
 }
 
-async function loadHome(accountId: string, now: Date) {
-  if (!(await isClubChatEnabled()) || await clubChatAccountRefusal(accountId, now)) throw chatNotFound();
-  const past = await history(accountId);
+/** The member's own groups, and whether they are in one they could use. */
+async function ownGroups(accountId: string, active: number, now: Date) {
   let groups: ChatGroupSummary[] = [];
   let member = false;
-  if (past.active.size > 0) {
+  if (active > 0) {
     try {
       groups = await listChatGroups(accountId, now);
       member = groups.length > 0;
@@ -88,6 +93,41 @@ async function loadHome(accountId: string, now: Date) {
       member = error.code === "AGREEMENT";
     }
   }
+  return { groups, member };
+}
+
+/**
+ * The Groups page for a teen: only groups that take teens, in the ministries of the clubs whose rosters they are on. No
+ * decision notices. Without a parent's permission, no group is named.
+ */
+async function teenHome(accountId: string, read: TeenRead, now: Date) {
+  if (!("teen" in read) || read.teen.clubs.length === 0) throw chatNotFound();
+  const past = await history(accountId);
+  const ministries = read.teen.clubs.map((club) => club.clubKind);
+  const open = { closedAt: null, teensAllowed: true, ministry: { in: ministries }, id: { notIn: [...past.active, ...past.decisions.keys()] } };
+  const askableGroups = await getPrisma().clubChatGroup.findMany({ where: open, orderBy: { name: "asc" }, select: { id: true, name: true, description: true } });
+  const { appealText } = await currentAgreement();
+  const decided = new Set(past.decisions.keys());
+  const base = { teen: true as const, notices: [] as ChatNotice[], appealText };
+  if (!read.teen.permitted) {
+    if (askableGroups.length === 0) throw chatNotFound();
+    const home: ClubChatHome = { ...base, needsParent: true, agreement: null, accepted: false, member: false, groups: [], askable: [] };
+    return { home, decided };
+  }
+  const { groups, member } = await ownGroups(accountId, past.active.size, now);
+  const askable = askableGroups.map((group) => ({ ...group, requested: past.pending.has(group.id) }));
+  if (!member && askable.length === 0) throw chatNotFound();
+  const { version, body } = await agreementFor(accountId);
+  const home: ClubChatHome = { ...base, agreement: { version, body }, accepted: await hasAcceptedAgreement(accountId), member, groups, askable };
+  return { home, decided };
+}
+
+async function loadHome(accountId: string, now: Date) {
+  const teen = await readTeen(accountId, now);
+  if (teen) return teenHome(accountId, teen, now);
+  if (!(await isClubChatEnabled()) || await clubChatAccountRefusal(accountId, now)) throw chatNotFound();
+  const past = await history(accountId);
+  const { groups, member } = await ownGroups(accountId, past.active.size, now);
   const { askable, notices } = await offers(accountId, past, now);
   if (!member && askable.length === 0 && notices.length === 0) throw chatNotFound();
   const { version, body, appealText } = await currentAgreement();
@@ -106,6 +146,13 @@ async function loadHome(accountId: string, now: Date) {
 
 /** Whether the Groups page has a request or notice for an account that is in no group it can use. */
 export async function hasClubChatNoticeOrRequest(accountId: string, now = new Date()) {
+  const teen = await readTeen(accountId, now);
+  if (teen) {
+    return teenHome(accountId, teen, now).then(() => true, (error: unknown) => {
+      if (error instanceof ClubChatError && error.code === "NOT_FOUND") return false;
+      throw error;
+    });
+  }
   if (await clubChatAccountRefusal(accountId, now)) return false;
   const { askable, notices } = await offers(accountId, await history(accountId), now);
   return askable.length > 0 || notices.length > 0;
@@ -113,6 +160,12 @@ export async function hasClubChatNoticeOrRequest(accountId: string, now = new Da
 
 export async function performJoinChatAction(accountId: string, input: JoinChatAction, now = new Date()) {
   const { home, decided } = await loadHome(accountId, now);
+  if (input.action === "ASK_PARENT") {
+    if (!home.needsParent) throw chatNotFound();
+    await askParentForClubChat(accountId);
+    return;
+  }
+  if (home.needsParent) throw chatNotFound();
   if (input.action === "ACCEPT_AGREEMENT") {
     // Someone with only a notice has nothing to accept it for.
     if (!home.member && home.askable.length === 0) throw chatNotFound();

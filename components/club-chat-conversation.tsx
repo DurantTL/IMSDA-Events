@@ -96,7 +96,7 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
   }
 
   async function remove(message: ChatMessageView) {
-    if (await confirm({ title: "Delete this message", body: "Its words are erased and cannot be brought back.", confirmLabel: "Delete message", destructive: true })) await run({ action: "DELETE", messageId: message.id });
+    if (await confirm({ title: "Delete this message", body: "Its words are removed for everyone and cannot be brought back. If it has been reported, conference staff can still read it until they close the report.", confirmLabel: "Delete message", destructive: true })) await run({ action: "DELETE", messageId: message.id });
   }
 
   async function send(event: React.FormEvent) {
@@ -155,6 +155,7 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
             {group.closed ? " · Closed" : ""}
           </p>
           {group.description && <p className={styles.fine}>{group.description}</p>}
+          {group.hasMinors && <p className={styles.fine}><strong>This group includes members under 18.</strong> Their parents can read it.</p>}
         </div>
         <div className={styles.tools}>
           <button className={`secondary-button ${styles.pill} ${me.muted ? styles.on : ""}`} type="button" disabled={busy} aria-pressed={me.muted} onClick={() => void run({ action: "MUTE", muted: !me.muted })}>
@@ -206,13 +207,13 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
               {message.reactions.length > 0 && (
                 <div className={styles.reactions}>
                   {message.reactions.map((reaction) => (
-                    <button key={reaction.key} className={`secondary-button ${styles.pill} ${reaction.mine ? styles.on : ""}`} type="button" disabled={busy || group.closed} aria-pressed={reaction.mine} aria-label={`${chatReactionLabels[reaction.key]}: ${reaction.count}`} onClick={() => void run({ action: "REACT", messageId: message.id, reaction: reaction.key, on: !reaction.mine })}>
+                    <button key={reaction.key} className={`secondary-button ${styles.pill} ${reaction.mine ? styles.on : ""}`} type="button" disabled={busy || group.closed || (me.waiting && !reaction.mine)} aria-pressed={reaction.mine} aria-label={`${chatReactionLabels[reaction.key]}: ${reaction.count}`} onClick={() => void run({ action: "REACT", messageId: message.id, reaction: reaction.key, on: !reaction.mine })}>
                       {chatReactions[reaction.key]} {reaction.count}
                     </button>
                   ))}
                 </div>
               )}
-              <MessageMenu message={message} admin={me.admin} closed={group.closed} canSend={me.canSend} busy={busy} run={run} reply={reply} remove={remove} />
+              <MessageMenu message={message} admin={me.admin} closed={group.closed || me.waiting} canSend={me.canSend} busy={busy} run={run} reply={reply} remove={remove} />
             </div>
           </article>
         ))}
@@ -234,12 +235,12 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
             <textarea ref={composer} value={draft} onChange={(event) => setDraft(event.target.value)} maxLength={MESSAGE_MAX} rows={2} />
           </label>
           <div className={styles.send}>
-            <p className={styles.fine}>Adults only. Everyone in this group can read what you write.</p>
+            <p className={styles.fine}>{group.hasMinors ? "Everyone in this group, and parents of members under 18, can read what you write." : "Adults only. Everyone in this group can read what you write."}</p>
             <button className={`primary-button ${styles.primary}`} type="submit" disabled={busy || !draft.trim()}>Send</button>
           </div>
         </form>
       ) : (
-        <p className={styles.fine}>{group.closed ? "This group is closed. You can read it, but not post." : "Only group admins post here."}</p>
+        <p className={styles.fine}>{group.closed ? "This group is closed. You can read it, but not post." : me.waiting ? "This group includes members under 18. Posting opens when at least three members can use it." : "Only group admins post here."}</p>
       )}
       {confirmDialog}
     </section>

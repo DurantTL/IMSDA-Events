@@ -26,6 +26,30 @@ export const DEFAULT_AGREEMENT = [
   "I may appeal a decision in writing.",
 ].join("\n");
 
+/** The youth wording of the agreement. Raise the version when the words change. */
+export const YOUTH_AGREEMENT_VERSION = 1;
+export const YOUTH_AGREEMENT = [
+  "These groups are for members and leaders in the conference's club ministries.",
+  "I will be kind and respectful, and follow God's laws and the laws of civil government.",
+  "I will not ask anyone to talk with me privately, and I will tell a parent or my club director if someone asks me.",
+  "I will not share my own or anyone else's address, phone number, school or other private details.",
+  "I will report a message that worries me and tell a trusted adult.",
+  "My parent or guardian can read the groups I am in and can end my access at any time. The conference can too.",
+].join("\n");
+
+/** What a parent agrees to. Needs a legal check before teens are switched on. Raise the version when the words change. */
+export const PARENT_PERMISSION_VERSION = 1;
+export const PARENT_PERMISSION_TEXT = [
+  "I am this child's parent or guardian, and I give permission for my child to use club group chat.",
+  "Club groups are written conversations for club members and leaders in the conference's club ministries. Adults and other members under 18 in a group can see my child's name and messages, and send messages the whole group sees.",
+  "I can read the groups my child is in from this private link. I cannot post there.",
+  "Messages are kept for up to one year. Conference staff read a message when someone reports it.",
+  "I can withdraw this permission here at any time. My child is then out of the groups at once.",
+].join("\n");
+
+/** While a group has a member under 18, posting needs at least this many members who can use it. */
+export const TEEN_GROUP_MIN_MEMBERS = 3;
+
 export const DEFAULT_APPEAL_TEXT = "To appeal, write to the conference coordinator for your club ministry, the Conference Youth Director, or both.";
 
 export const AGREEMENT_MAX = 4_000;
@@ -66,12 +90,12 @@ export type MemberChatAction = z.infer<typeof memberChatActionSchema>;
 
 const groupName = z.string().trim().min(2, "Give the group a name.").max(80);
 const description = z.string().trim().max(300);
-export const createGroupSchema = z.object({ name: groupName, description: description.optional().default(""), ministry: z.enum(chatMinistries).optional().default("PATHFINDER"), announcementsOnly: z.boolean().optional().default(false) }).strict();
+export const createGroupSchema = z.object({ name: groupName, description: description.optional().default(""), ministry: z.enum(chatMinistries).optional().default("PATHFINDER"), announcementsOnly: z.boolean().optional().default(false), teensAllowed: z.boolean().optional().default(false) }).strict();
 
 const accountEmail = z.string().trim().toLowerCase().email("Enter the account's email address.").max(200);
 
 export const staffChatActionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("UPDATE"), name: groupName, description, ministry: z.enum(chatMinistries), announcementsOnly: z.boolean() }).strict(),
+  z.object({ action: z.literal("UPDATE"), name: groupName, description, ministry: z.enum(chatMinistries), announcementsOnly: z.boolean(), teensAllowed: z.boolean().optional() }).strict(),
   z.object({ action: z.literal("DECLINE_REQUEST"), requestId: id }).strict(),
   z.object({ action: z.literal("SET_CLOSED"), closed: z.boolean() }).strict(),
   z.object({ action: z.literal("FIND_RECORDS"), email: accountEmail }).strict(),
@@ -95,6 +119,7 @@ export type PushAction = z.infer<typeof pushActionSchema>;
 export const joinChatActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("ACCEPT_AGREEMENT"), version: agreementVersion }).strict(),
   z.object({ action: z.literal("REQUEST"), groupId: id, version: agreementVersion }).strict(),
+  z.object({ action: z.literal("ASK_PARENT") }).strict(),
 ]);
 export type JoinChatAction = z.infer<typeof joinChatActionSchema>;
 
@@ -108,7 +133,7 @@ export const saveAgreementSchema = z.object({
 export type SaveAgreement = z.infer<typeof saveAgreementSchema>;
 
 /** Why an account may not use club groups. Screening is a pass or a fail and nothing more. */
-export type ChatIneligibility = "UNVERIFIED" | "YOUTH_ACCOUNT" | "UNDER_18" | "NO_CLUB_ROLE" | "SCREENING" | "RECORD" | "NAME" | "EMAIL";
+export type ChatIneligibility = "UNVERIFIED" | "YOUTH_ACCOUNT" | "UNDER_18" | "NO_CLUB_ROLE" | "SCREENING" | "RECORD" | "NAME" | "EMAIL" | "TEEN_AGE" | "PARENT_PERMISSION" | "TEENS_NOT_ALLOWED";
 
 export const ineligibilityText: Record<ChatIneligibility, string> = {
   UNVERIFIED: "The account is not active with a verified email address.",
@@ -119,6 +144,9 @@ export const ineligibilityText: Record<ChatIneligibility, string> = {
   RECORD: "The chosen person record is not tied to this account. Find the records again.",
   NAME: "The name on the account does not match the person record. Correct one so they match.",
   EMAIL: "The account's email has changed since approval. Find their record and add them again.",
+  TEEN_AGE: "Under 18: the age is not on file, is not 13 to 17, or the records disagree.",
+  PARENT_PERMISSION: "Under 18: a parent or guardian has not given permission for club chat, or has withdrawn it.",
+  TEENS_NOT_ALLOWED: "This group does not take members under 18.",
 };
 
 /** Two initials for an avatar. */

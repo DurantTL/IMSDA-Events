@@ -7,6 +7,7 @@ import { getPrisma } from "@/lib/prisma";
 import { isActiveClubsAdministrator, isActiveYouthAdministrator } from "@/modules/access/admin-roles";
 import { namesAgree, registrationShowsMinor, screeningStandingForPerson } from "@/modules/background-checks/repository";
 import type { ChatIneligibility } from "@/modules/club-chat/domain";
+import { readTeen, teenRefusal, type TeenRead } from "@/modules/club-chat/teens";
 import { openBirthDateOrLocked } from "@/modules/club-rosters/birth-dates";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { loadPersonTrees } from "@/modules/people/person-tree";
@@ -14,7 +15,7 @@ import { canonicalEmail, isYouthMinor } from "@/modules/youth-accounts/domain";
 import { accountNames, isYouthLimitedAccountId } from "@/modules/youth-accounts/roster-match";
 
 /**
- * Who may use club groups. Adults only, with a current club role in the group's ministry and passing screening. Read fresh from the database on
+ * Who may use club groups. Teens have their own rules (teens.ts). Adults need a current club role in the group's ministry and passing screening. Read fresh from the database on
  * every call and never cached, so losing any of these ends access on the next request. Anything that cannot be read or
  * established counts against the account.
  *
@@ -79,6 +80,8 @@ async function readAccount(accountId: string, now: Date) {
 }
 
 export async function clubChatAccountRefusal(accountId: string, now = new Date()): Promise<ChatIneligibility | null> {
+  const teen = await readTeen(accountId, now);
+  if (teen) return teenRefusal(teen);
   return (await readAccount(accountId, now)).refusal ?? null;
 }
 
@@ -225,6 +228,13 @@ async function ownPeople(accountId: string, ids: string[]) {
 
 /** The records staff may choose from when adding this account. Names and how each is tied, nothing else. */
 export async function listChatMemberRecords(accountId: string, now = new Date()) {
+  const teen = await readTeen(accountId, now);
+  if (teen) {
+    // A teen has one record: the one the youth account was made for.
+    if (!("teen" in teen)) return [];
+    const person = await getPrisma().person.findUnique({ where: { id: teen.teen.personId }, select: { firstName: true, lastName: true } });
+    return person ? [{ personId: teen.teen.personId, name: formatPersonName(person), ties: ["Youth account"], nameDiffers: false }] : [];
+  }
   const { account } = await readAccount(accountId, now);
   if (!account) return [];
   const records = await gatherRecords(account, [], now);
@@ -238,7 +248,7 @@ export async function listChatMemberRecords(accountId: string, now = new Date())
 }
 
 /** What a membership records at approval, plus the ministry of its group. */
-export type ChatApproval = { personId: string; accountEmail: string; ministry: ClubKind };
+export type ChatApproval = { personId: string; accountEmail: string; ministry: ClubKind; teensAllowed?: boolean };
 
 type Gathered = Awaited<ReturnType<typeof gatherRecords>>;
 
@@ -332,7 +342,21 @@ export async function clubChatStanding(accountId: string, recordIds: string[] = 
   ])];
 }
 
+/** A teen's membership: the group takes teens, the parent agreed, and the teen is on a roster of the ministry. */
+function teenEligibility(read: TeenRead, approval: ChatApproval): ChatEligibility {
+  if (!("teen" in read)) return no(read.refusal);
+  const { teen } = read;
+  if (!approval.teensAllowed) return no("TEENS_NOT_ALLOWED");
+  if (!teen.permitted) return no("PARENT_PERMISSION");
+  if (teen.email.trim().toLowerCase() !== approval.accountEmail.trim().toLowerCase()) return no("EMAIL");
+  if (!teen.personIds.includes(approval.personId)) return no("RECORD");
+  if (!teen.clubs.some((club) => club.clubKind === approval.ministry)) return no("NO_CLUB_ROLE");
+  return { eligible: true };
+}
+
 export async function clubChatEligibility(accountId: string, approval: ChatApproval, now = new Date()): Promise<ChatEligibility> {
+  const teen = await readTeen(accountId, now);
+  if (teen) return teenEligibility(teen, approval);
   const { account, refusal } = await readAccount(accountId, now);
   if (!account) return no(refusal);
   if (account.email.trim().toLowerCase() !== approval.accountEmail.trim().toLowerCase()) return no("EMAIL");

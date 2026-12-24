@@ -28,7 +28,7 @@ const parentSelect = {
  * What a parent's link may do now. Before a decision it expires; after approval it switches the account off until the
  * youth turns 18. Every other case is the same refusal.
  */
-async function usableLink(token: string, now: Date) {
+export async function usableParentLink(token: string, now: Date) {
   if (!(await youthAccountsEnabled())) throw invalidParentLink();
   const row = await getPrisma().youthAccount.findUnique({ where: { tokenHash: hashOpaqueToken(token) }, select: parentSelect });
   if (!row || !isYouthMinor(openBirthDateOrNull(row.sealedBirthDate), now)) throw invalidParentLink();
@@ -38,7 +38,7 @@ async function usableLink(token: string, now: Date) {
 }
 
 export async function resolveParentLink(token: string, now = new Date()) {
-  const { row, state } = await usableLink(token, now);
+  const { row, state } = await usableParentLink(token, now);
   return {
     youthName: row.person ? formatPersonName(row.person) : row.account.displayName,
     clubName: row.organization?.name ?? "their club",
@@ -49,7 +49,7 @@ export async function resolveParentLink(token: string, now = new Date()) {
 export type ParentDecision = "approve" | "decline" | "switch-off";
 
 export async function decideAsParent(token: string, decision: ParentDecision, now = new Date()) {
-  const { row, state } = await usableLink(token, now);
+  const { row, state } = await usableParentLink(token, now);
   if ((decision === "switch-off") !== (state === "ACTIVE")) throw invalidParentLink();
   const change = {
     approve: { data: { approvedAt: now }, action: "YOUTH_ACCOUNT_APPROVED", summary: "A parent approved a youth account." },

@@ -7,6 +7,7 @@ import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee
 import { accountNeedsSignInStep } from "@/modules/attendee-accounts/sign-in-gate";
 import { chatNotFound, ClubChatError } from "@/modules/club-chat/errors";
 import { isClubChatEnabled } from "@/modules/club-chat/switch";
+import { mayEnterClubChatAsTeen } from "@/modules/club-chat/teens";
 import { requireClubsAdministration } from "@/modules/organizations/access";
 import { youthSocialRefusal } from "@/modules/youth-accounts/social";
 
@@ -23,7 +24,7 @@ export async function chatMemberSession(): Promise<{ accountId: string } | { ref
   const { account, via, sessionId } = await getCurrentAttendee();
   if (!account || via !== "attendee") return { refusal: chatJson({ error: "SIGN_IN_REQUIRED", message: "Sign in to continue." }, 401) };
   const youth = youthSocialRefusal(account);
-  if (youth) return { refusal: youth };
+  if (youth && !(await mayEnterClubChatAsTeen(account))) return { refusal: youth };
   if ((await accountNeedsSignInStep(account.id, sessionId)) !== "OK") {
     return { refusal: chatJson({ error: "SIGN_IN_STEP_REQUIRED", message: "Finish signing in first." }, 403) };
   }

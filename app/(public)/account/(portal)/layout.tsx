@@ -18,6 +18,7 @@ import { isStaffSessionTimedOutForLinkedAttendee } from "@/modules/account-merge
 import { exhibitorNavFlags } from "@/modules/exhibitor-leads/account-repository";
 import { hasNetworkingTab } from "@/modules/networking/account-repository";
 import { hasClubChatTab } from "@/modules/club-chat/tab";
+import { mayEnterClubChatAsTeen } from "@/modules/club-chat/teens";
 import { listInvitesForAccount } from "@/modules/club-imports/invites";
 import { listAccountBannerAnnouncements } from "@/modules/communications/account-banner";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
@@ -110,8 +111,8 @@ export default async function AccountPortalLayout({ children }: { children: Reac
     ? await hasNetworkingTab(chromeAccount).catch(() => false)
     : false;
 
-  // Club groups: only for an eligible adult who is in one. A failed lookup hides the tab.
-  const clubGroups = chromeAccount && social && via === "attendee"
+  // Club groups: only for someone with something on that page. A failed lookup hides the tab.
+  const clubGroups = chromeAccount && via === "attendee" && (social || await mayEnterClubChatAsTeen(chromeAccount))
     ? await hasClubChatTab(chromeAccount.id).catch(() => false)
     : false;
 

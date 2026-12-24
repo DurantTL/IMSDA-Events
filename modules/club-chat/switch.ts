@@ -38,3 +38,25 @@ export async function setClubChatEnabled(enabled: boolean, actorUserId: string, 
   });
   return { enabled, setAt: now.toISOString() };
 }
+
+export async function getClubChatTeensSwitch(): Promise<{ teensEnabled: boolean }> {
+  const row = await getPrisma().platformSettings.findUnique({ where: { id: SETTINGS_ID }, select: { clubChatTeensEnabled: true } });
+  return { teensEnabled: row?.clubChatTeensEnabled === true };
+}
+
+export async function setClubChatTeensEnabled(teensEnabled: boolean, actorUserId: string, now = new Date()) {
+  await getPrisma().$transaction(async (tx) => {
+    const before = await tx.platformSettings.findUnique({ where: { id: SETTINGS_ID }, select: { clubChatTeensEnabled: true } });
+    const values = { clubChatTeensEnabled: teensEnabled, clubChatTeensSetAt: now, clubChatTeensSetByUserId: actorUserId };
+    await tx.platformSettings.upsert({ where: { id: SETTINGS_ID }, update: values, create: { id: SETTINGS_ID, ...values } });
+    await writeAuditLog({
+      actorUserId,
+      action: "CLUB_CHAT_TEENS_SWITCHED",
+      entityType: "PlatformSettings",
+      entityId: SETTINGS_ID,
+      summary: `Turned teens in club groups ${teensEnabled ? "on" : "off"}.`,
+      metadata: { before: before?.clubChatTeensEnabled === true, after: teensEnabled },
+    }, tx);
+  });
+  return { teensEnabled };
+}

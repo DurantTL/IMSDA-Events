@@ -154,7 +154,7 @@ export async function sendClubChatAlerts(message: NewMessage, options: { now?: D
     };
     const members = await prisma.clubChatMembership.findMany({
       where: { ...due, groupId: message.groupId, accountId: { not: message.authorAccountId }, account: { clubChatPushSubscriptions: { some: {} } } },
-      select: { id: true, accountId: true, personId: true, accountEmail: true, group: { select: { ministry: true } } },
+      select: { id: true, accountId: true, personId: true, accountEmail: true, group: { select: { ministry: true, teensAllowed: true } } },
     });
     if (members.length === 0) return;
     const keys = await clubChatPushKeys();
@@ -162,10 +162,10 @@ export async function sendClubChatAlerts(message: NewMessage, options: { now?: D
     // One at a time: each eligibility check is several reads.
     for (const member of members) {
       try {
-        const eligibility = await clubChatEligibility(member.accountId, { personId: member.personId, accountEmail: member.accountEmail, ministry: member.group.ministry }, now);
+        const eligibility = await clubChatEligibility(member.accountId, { personId: member.personId, accountEmail: member.accountEmail, ministry: member.group.ministry, teensAllowed: member.group.teensAllowed }, now);
         if (!eligibility.eligible) {
           // These accounts may never use club groups as they stand; other reasons can pass, so the devices are kept.
-          if (["UNVERIFIED", "YOUTH_ACCOUNT", "UNDER_18"].includes(eligibility.reason)) {
+          if (["UNVERIFIED", "YOUTH_ACCOUNT", "UNDER_18", "PARENT_PERMISSION", "TEEN_AGE"].includes(eligibility.reason)) {
             await prisma.clubChatPushSubscription.deleteMany({ where: { accountId: member.accountId } });
           }
           continue;

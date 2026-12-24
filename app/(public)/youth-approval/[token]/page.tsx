@@ -4,6 +4,8 @@ import { connection } from "next/server";
 import { BackToEventsLink } from "@/components/back-to-events-link";
 import { PublicSiteBar } from "@/components/public-site-bar";
 import { YouthApprovalActions } from "@/components/youth-approval-actions";
+import { YouthClubChatPermission } from "@/components/youth-club-chat-permission";
+import { getParentChat } from "@/modules/club-chat/parent-access";
 import { checkYouthApprovalRateLimit } from "@/modules/rate-limit/service";
 import { YouthAccountError } from "@/modules/youth-accounts/errors";
 import { resolveParentLink } from "@/modules/youth-accounts/parent";
@@ -29,6 +31,7 @@ export default async function YouthApprovalPage({ params }: { params: Promise<{ 
       throw error;
     })
     : null;
+  const chat = view?.state === "ACTIVE" ? await getParentChat(token) : null;
 
   return (
     <>
@@ -50,7 +53,8 @@ export default async function YouthApprovalPage({ params }: { params: Promise<{ 
               <p>{rateLimit.allowed ? "It may have expired or already been used." : "Try this link again in a few minutes."}</p>
             )}
           </div>
-          {view && <YouthApprovalActions active={view.state === "ACTIVE"} token={token} />}
+          {chat && <YouthClubChatPermission chat={chat} token={token} />}
+          {view && <YouthApprovalActions key={view.state} active={view.state === "ACTIVE"} token={token} />}
         </section>
       </main>
     </>

@@ -9,6 +9,7 @@ import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { currentAgreement } from "@/modules/club-chat/agreement";
 import { listOpenChatReports, listPendingChatRequests, listStaffChatGroups } from "@/modules/club-chat/staff-repository";
 import { isClubChatEnabled } from "@/modules/club-chat/switch";
+import { isClubChatTeensOn } from "@/modules/club-chat/teens";
 
 export const metadata: Metadata = { title: "Club groups" };
 export const dynamic = "force-dynamic";
@@ -24,8 +25,8 @@ export default async function ClubGroupsAdminPage() {
     <>
       <AdminPageHeader path="/admin/clubs/groups" />
       <div className="page-stack">
-        <PageHeader title="Club groups" description="Private conversations for adult club leaders and staff. You read a message only when a member reports it." />
-        <ClubGroupsAdmin initialGroups={groups} initialReports={reports} initialRequests={requests} initialAgreement={agreement} />
+        <PageHeader title="Club groups" description="Private club conversations. You read a message only when a member reports it." />
+        <ClubGroupsAdmin initialGroups={groups} initialReports={reports} initialRequests={requests} initialAgreement={agreement} teensOn={await isClubChatTeensOn()} />
       </div>
     </>
   );

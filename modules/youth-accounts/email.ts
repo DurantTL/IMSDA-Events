@@ -25,7 +25,7 @@ export function youthApprovalPath(token: string) {
 /** Queues the email and points the account at it, so only the newest message's link works. */
 export async function queueYouthParentEmail(
   client: Pick<Prisma.TransactionClient, "messageOutbox" | "platformSettings" | "youthAccount">,
-  input: { youthAccountId: string; parentEmail: string; youthName: string; clubName: string },
+  input: { youthAccountId: string; parentEmail: string; youthName: string; clubName: string; purpose?: "club-chat" },
 ) {
   const branding = await loadBranding(client);
   let from;
@@ -47,8 +47,21 @@ export async function queueYouthParentEmail(
       senderNameSnapshot: from.name,
       senderEmailSnapshot: from.address,
       replyToEmailSnapshot: from.replyTo,
-      subjectSnapshot: "Please approve your child's account",
-      bodyTextSnapshot: [
+      subjectSnapshot: input.purpose === "club-chat" ? "Club group chat: your permission" : "Please approve your child's account",
+      bodyTextSnapshot: (input.purpose === "club-chat" ? [
+        "Hello,",
+        "",
+        `${youthName} of ${clubName} is asking for your permission to use club group chat.`,
+        "",
+        "Nothing changes unless you allow it. Read what it means, then allow it or not, with your private link:",
+        "",
+        YOUTH_PARENT_LINK_SENTINEL,
+        "",
+        "Keep this email: the same link lets you read your child's groups, withdraw permission and switch the account off.",
+        "Earlier links no longer work. Please don't forward it.",
+        "",
+        branding.productName,
+      ] : [
         "Hello,",
         "",
         `${youthName} of ${clubName} is making their own account, and gave your address as their parent or guardian.`,
@@ -61,7 +74,7 @@ export async function queueYouthParentEmail(
         "Please don't forward it. If you don't know this person, choose Decline or ignore this email.",
         "",
         branding.productName,
-      ].join("\n"),
+      ]).join("\n"),
       // Ids only: nothing about the child.
       metadata: { trigger: YOUTH_PARENT_APPROVAL_TEMPLATE_KEY, youthAccountId: input.youthAccountId, accountEmail: false, realDelivery: true },
       idempotencyKey: `youth-parent-approval:${input.youthAccountId}:${randomUUID()}`,

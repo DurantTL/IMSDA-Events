@@ -1,4 +1,4 @@
-# Club group chat (adults only)
+# Club group chat
 
 Standing groups for club leaders and staff, with chat in the browser. They replace a club ministry messaging group.
 Event attendee groups (`modules/attendee-groups`) and the event community (`modules/community`) are separate things.
@@ -8,9 +8,11 @@ Event attendee groups (`modules/attendee-groups`) and the event community (`modu
 
 ## Who may use it
 
+These are the rules for adults. Teens have their own, further down.
+
 Checked on the server on every read and write, never cached. All of these must hold:
 
-- **A verified, active account** that is not a youth account.
+- **A verified, active account** that is not a youth account (see Teens for the one exception).
 - **Adult.** Refused if anything the system holds shows under 18: a roster birth date or reported age, a parent
   signup birth date, a current or previous year youth roster row with no birth date, a screening list birth date, a
   registration age or birth date answer, or the youth roster match. A birth date that cannot be read counts as under 18.
@@ -85,10 +87,12 @@ are on. The key pair used to send is made the first time it is turned on and kep
 
 | Data | Kept |
 | --- | --- |
-| Messages | With the group. An author's delete erases the message text at once; no copy is kept. |
-| Hidden messages | Hidden from members; the text stays until the author deletes it. |
+| Messages | Up to one year. An author's delete erases the message text at once, unless a report about it is open (below). |
+| Reported then deleted | Gone for members at once. The text is kept for staff, marked as deleted by the author, until the last open report is closed, then erased. |
+| Hidden messages | Hidden from members; the text stays until the author deletes it or it is a year old. |
 | Reactions | With the message; removed when the author deletes it. |
-| Reports | The reason and the reporter's note, with the message. |
+| Reports | The reason and the reporter's note, with the message, up to one year. |
+| Parent permission | On the youth account: when it was given and withdrawn and which wording version; each change is in the audit log. |
 | Memberships | Kept after removal or leaving, for the record, with the id of the chosen person record and the account email at approval. |
 | Join requests | The group, the account, the status, and who decided and when. |
 | Agreement | Each saved version, and which account accepted which version and when. |
@@ -98,31 +102,67 @@ are on. The key pair used to send is made the first time it is turned on and kep
 Deleting an attendee account removes its memberships, requests, acceptances, messages, reactions and reports. Backups hold messages as they
 were when taken and age out on the normal backup schedule.
 
-**Not yet decided:** there is no automatic age limit on messages.
+Messages older than one year, with their reports and reactions, are erased by the scheduled sweep, whether or not club groups are
+on. Only counts are recorded.
 
 ## The group's written policy
 
 | Policy line | How the app meets it |
 | --- | --- |
-| Membership is for active members or leaders in the conference's Pathfinder clubs. | A current club role in the group's ministry, plus adult, record and name checks, on every request. |
-| Stay current on Sterling Volunteers child protection training and screening. | A current passing Sterling Volunteers record is required on every request. |
-| Communicate in a way that follows God's laws and civil law. | In the agreement each member accepts; members report messages and staff hide them or remove members. |
-| No contact with minors without their director, or with fewer than three in the thread. | Minors cannot be in a group. The line stays in the agreement for contact outside what the app controls. |
+| Membership is for active members or leaders in the conference's Pathfinder clubs. | Adults: a current club role in the group's ministry, plus adult, record and name checks. Teens: a current place on a roster of that ministry. Both on every request. |
+| Stay current on Sterling Volunteers child protection training and screening. | Adults need a current passing record on every request. Youth need none. |
+| Communicate in a way that follows God's laws and civil law. | Each member accepts the agreement (teens a youth wording); members report messages, staff hide them or remove members, and reported words are kept until the report is closed. |
+| No contact with minors without their director, or with fewer than three in the thread. | While a group has a member under 18, nobody can post or add a reaction unless at least three members can use it (eligible and agreement accepted). There are no private messages. |
 | Membership is requested; the conference approves, and may deny or revoke at any time. | Request, approval queue, decline and remove. Access ends on the next request. |
-| Written appeals go to the conference coordinator or the Youth Director. | Declined and removed people see the appeal text, which staff can edit. The app does not take the appeal. |
+| Written appeals go to the conference coordinator or the Youth Director. | Declined and removed adults see the appeal text, which staff can edit. Teens are not told of decisions on the page. The app does not take the appeal. |
 
-## Not built yet: members under 18
+## Teens (13 to 17)
 
-Nobody under 18 can use club groups. If that changes, the rules to build first:
+**Off by default**, with its own switch under Platform settings. It works only while club groups and youth accounts are
+also on. With it off, nothing changes and youth accounts are refused. Code: `modules/club-chat/teens.ts`.
 
-- Ages 13 and up only.
-- A director is included, or there are at least three people, in any thread.
-- No one-to-one conversations.
-- Parents can read.
-- Youth are not required to hold screening.
+**The parent wording below needs a legal check before the switch is turned on.**
 
-Open questions: how many adults each group needs; the parent permission wording and how it is given; quiet hours;
-whether a reported message is held from view until reviewed; who reviews reports.
+Who may take part, checked on every request. Anything unknown or conflicting refuses:
+
+- A youth account that is verified, approved by the parent, not declined and not switched off.
+- Age 13 to 17 by the account's own birth date. Any other birth date or age on file for the same person must agree.
+- On the current club year's roster of an active club of the group's ministry (any roster role; TLT is not required).
+- The person record is not tied to another account.
+- The parent has separately given permission for club chat, in the current wording, since the current approval.
+- The group has **Teens may join** turned on (staff set it per group; off by default).
+
+A youth account never gets an adult role: no group admin, no pin, no announcements-only posting and no staff powers. Turning
+**Teens may join** off takes the teens out of that group and drops their requests.
+
+**Group rules.** While a group has a member under 18, adults see that it includes members under 18 and that parents can read
+it, and posting and reacting wait until at least three members can use it. A director alone with a teen is not enough: that
+would be a conversation between one adult and one teen. There are no private messages.
+
+**Parent permission.** The teen presses **Email my parent** on their Groups page, which shows no group names until the parent
+agrees. The parent gets a new private link (earlier links stop working) to the same page as the account approval, ticks the
+box and allows club chat. The wording (version 1):
+
+> I am this child's parent or guardian, and I give permission for my child to use club group chat.
+> Club groups are written conversations for club members and leaders in the conference's club ministries. Adults and other
+> members under 18 in a group can see my child's name and messages, and send messages the whole group sees.
+> I can read the groups my child is in from this private link. I cannot post there.
+> Messages are kept for up to one year. Conference staff read a message when someone reports it.
+> I can withdraw this permission here at any time. My child is then out of the groups at once.
+
+**Withdraw** takes the teen out of every group, drops waiting requests and notification devices, and ends access at once. After
+new permission, staff approve the teen for a group again.
+
+**Parent read-along.** On the same page, a parent with permission given can read, never post in, the groups the teen is in,
+with messages from when the teen joined (deleted and removed messages show no words). The pages are not cached or indexed and
+send no referrer. It ends when permission is withdrawn, the account is switched off, the link is replaced, the teen turns 18
+or the switch is turned off (a permission on file can still be withdrawn).
+
+The youth wording of the agreement is fixed in the code (`YOUTH_AGREEMENT`, version 1) and also needs review. The adult
+agreement still says the groups are for adults: edit it before turning teens on.
+
+**Not built:** quiet hours, holding a reported message from view before review, and a way for staff to edit the youth or
+parent wording.
 
 ## Not included
 

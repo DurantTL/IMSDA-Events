@@ -9,7 +9,7 @@ import { getEnvironmentStatusForViewer } from "@/modules/system-admin/environmen
 import { getLeaderDirectorySwitch } from "@/modules/leader-directory/repository";
 import { getYouthAccountsSwitch } from "@/modules/youth-accounts/switch";
 import { getClubChatPushSwitch } from "@/modules/club-chat/push-settings";
-import { getClubChatSwitch } from "@/modules/club-chat/switch";
+import { getClubChatSwitch, getClubChatTeensSwitch } from "@/modules/club-chat/switch";
 import { getSpanishPagesSwitch } from "@/modules/i18n/switch";
 import { getClubMemberPhotosSwitch } from "@/modules/profile-photos/switch";
 import { getDiscordAlertSettingsView } from "@/modules/operations/discord-alert-settings";
@@ -39,7 +39,7 @@ export default async function PlatformSettingsPage({ searchParams }: { searchPar
         initialLeaderDirectory={await getLeaderDirectorySwitch()}
         initialYouthAccounts={await getYouthAccountsSwitch()}
         initialSpanishPages={await getSpanishPagesSwitch()}
-        initialClubChat={{ ...await getClubChatSwitch(), ...await getClubChatPushSwitch() }}
+        initialClubChat={{ ...await getClubChatSwitch(), ...await getClubChatPushSwitch(), ...await getClubChatTeensSwitch() }}
         initialClubMemberPhotos={await getClubMemberPhotosSwitch()}
         initialDiscordAlerts={await getDiscordAlertSettingsView()}
         initialAiImages={await getAiImageSettingsView(await getMonthUsed())}

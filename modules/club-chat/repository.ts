@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { ClubKind } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import {
@@ -13,6 +14,7 @@ import {
 import { hasAcceptedAgreement } from "@/modules/club-chat/agreement";
 import { clubChatAccountRefusal, clubChatEligibility } from "@/modules/club-chat/eligibility";
 import { chatNotFound, ClubChatError } from "@/modules/club-chat/errors";
+import { hasEnoughMembersForTeens, teenMemberIds } from "@/modules/club-chat/group-safety";
 import { queueClubChatAlerts, removeUnusedPushSubscriptions } from "@/modules/club-chat/push";
 import { isClubChatPushEnabled } from "@/modules/club-chat/push-settings";
 import { isClubChatEnabled } from "@/modules/club-chat/switch";
@@ -36,9 +38,9 @@ async function requireMembership(accountId: string, groupId: string, now: Date) 
   await requireSwitchOn();
   const membership = await getPrisma().clubChatMembership.findFirst({
     where: { groupId, accountId, ...activeMembership },
-    select: { id: true, personId: true, accountEmail: true, role: true, mutedAt: true, group: { select: { id: true, name: true, description: true, ministry: true, announcementsOnly: true, closedAt: true } } },
+    select: { id: true, personId: true, accountEmail: true, role: true, mutedAt: true, group: { select: { id: true, name: true, description: true, ministry: true, announcementsOnly: true, closedAt: true, teensAllowed: true } } },
   });
-  if (!membership || !(await clubChatEligibility(accountId, { ...membership, ministry: membership.group.ministry }, now)).eligible) throw chatNotFound();
+  if (!membership || !(await clubChatEligibility(accountId, { ...membership, ministry: membership.group.ministry, teensAllowed: membership.group.teensAllowed }, now)).eligible) throw chatNotFound();
   return membership;
 }
 
@@ -68,6 +70,7 @@ export async function listChatGroups(accountId: string, now = new Date()): Promi
           id: true,
           name: true,
           ministry: true,
+          teensAllowed: true,
           closedAt: true,
           messages: {
             where: { deletedAt: null, hiddenAt: null },
@@ -84,7 +87,7 @@ export async function listChatGroups(accountId: string, now = new Date()): Promi
   const checked = new Map<string, boolean>();
   const allowed: typeof memberships = [];
   for (const membership of memberships) {
-    const approval = { personId: membership.personId, accountEmail: membership.accountEmail, ministry: membership.group.ministry };
+    const approval = { personId: membership.personId, accountEmail: membership.accountEmail, ministry: membership.group.ministry, teensAllowed: membership.group.teensAllowed };
     const key = JSON.stringify(approval);
     if (!checked.has(key)) checked.set(key, (await clubChatEligibility(accountId, approval, now)).eligible);
     if (checked.get(key)) allowed.push(membership);
@@ -189,8 +192,9 @@ function messageView(row: MessageRow, accountId: string): ChatMessageView {
 }
 
 export type ChatConversation = {
-  group: { id: string; name: string; description: string; announcementsOnly: boolean; closed: boolean };
-  me: { admin: boolean; muted: boolean; canSend: boolean };
+  group: { id: string; name: string; description: string; announcementsOnly: boolean; closed: boolean; hasMinors: boolean };
+  /** `waiting`: a group with members under 18 that does not yet have enough members to post in. */
+  me: { admin: boolean; muted: boolean; canSend: boolean; waiting: boolean };
   memberCount: number;
   pinned: ChatMessageView[];
   messages: ChatMessageView[];
@@ -235,10 +239,13 @@ export async function getChatConversation(accountId: string, groupId: string, op
     }));
   }
   const closed = Boolean(membership.group.closedAt);
-  const admin = membership.role === "ADMIN";
+  const teens = await teensIn(membership.group, now);
+  // Someone under 18 never holds the group admin role.
+  const admin = membership.role === "ADMIN" && !teens.ids.has(accountId);
+  const waiting = !teens.enough;
   return {
-    group: { id: membership.group.id, name: membership.group.name, description: membership.group.description, announcementsOnly: membership.group.announcementsOnly, closed },
-    me: { admin, muted: Boolean(membership.mutedAt), canSend: !closed && (admin || !membership.group.announcementsOnly) },
+    group: { id: membership.group.id, name: membership.group.name, description: membership.group.description, announcementsOnly: membership.group.announcementsOnly, closed, hasMinors: teens.ids.size > 0 },
+    me: { admin, muted: Boolean(membership.mutedAt), canSend: !closed && !waiting && (admin || !membership.group.announcementsOnly), waiting },
     memberCount,
     pinned: pinned.map((row) => messageView(row, accountId)),
     messages: page.map((row) => messageView(row, accountId)),
@@ -246,14 +253,24 @@ export async function getChatConversation(accountId: string, groupId: string, op
   };
 }
 
+/** The group's members under 18, and whether posting is open. Only a group that takes teens can have any. */
+async function teensIn(group: { id: string; ministry: ClubKind; teensAllowed: boolean }, now: Date) {
+  const ids = group.teensAllowed ? await teenMemberIds(group.id, now) : new Set<string>();
+  return { ids, enough: ids.size === 0 || await hasEnoughMembersForTeens(group.id, group.ministry, now) };
+}
+
 export async function performMemberChatAction(accountId: string, groupId: string, input: MemberChatAction, now = new Date()) {
   const membership = await requireMembership(accountId, groupId, now);
   // Leaving and erasing one's own words never wait on the agreement.
   if (input.action !== "LEAVE" && input.action !== "DELETE") await requireAgreement(accountId);
   const prisma = getPrisma();
-  const admin = membership.role === "ADMIN";
+  const teens = await teensIn(membership.group, now);
+  const admin = membership.role === "ADMIN" && !teens.ids.has(accountId);
   const open = () => {
     if (membership.group.closedAt) throw new ClubChatError("CLOSED", "This group is closed.");
+  };
+  const enoughMembers = () => {
+    if (!teens.enough) throw new ClubChatError("FORBIDDEN", "This group includes members under 18, so posting waits until at least three members can use it.");
   };
   const groupAdmin = () => {
     if (!admin) throw new ClubChatError("FORBIDDEN", "Only a group admin can do that.");
@@ -271,6 +288,7 @@ export async function performMemberChatAction(accountId: string, groupId: string
   switch (input.action) {
     case "SEND": {
       open();
+      enoughMembers();
       if (membership.group.announcementsOnly && !admin) throw new ClubChatError("FORBIDDEN", "Only group admins can post here.");
       if (input.replyToId) await readable(input.replyToId);
       await prisma.clubChatMessage.create({ data: { groupId, authorAccountId: accountId, body: input.body, replyToId: input.replyToId ?? null } });
@@ -280,6 +298,7 @@ export async function performMemberChatAction(accountId: string, groupId: string
     }
     case "REACT": {
       open();
+      if (input.on) enoughMembers();
       await readable(input.messageId);
       const key = { messageId: input.messageId, accountId, reaction: input.reaction };
       if (input.on) await prisma.clubChatReaction.upsert({ where: { messageId_accountId_reaction: key }, update: {}, create: key });
@@ -287,13 +306,18 @@ export async function performMemberChatAction(accountId: string, groupId: string
       return;
     }
     case "DELETE": {
-      // Erases the words; no copy is kept. Allowed in a closed group and after staff hid it.
+      // Erases the words. While a report is open they are kept for staff only, until it is resolved. Allowed in a
+      // closed group and after staff hid it.
       await prisma.$transaction(async (tx) => {
         const erased = await tx.clubChatMessage.updateMany({
           where: { id: input.messageId, groupId, authorAccountId: accountId, deletedAt: null },
-          data: { body: "", deletedAt: now, pinnedAt: null },
+          data: { deletedAt: now, pinnedAt: null },
         });
         if (erased.count === 0) throw new ClubChatError("NOT_FOUND", "That message is no longer available.");
+        // Counted after the write above has the row, so a report landing meanwhile is seen.
+        if (await tx.clubChatReport.count({ where: { messageId: input.messageId, status: "OPEN" } }) === 0) {
+          await tx.clubChatMessage.update({ where: { id: input.messageId }, data: { body: "" } });
+        }
         await tx.clubChatReaction.deleteMany({ where: { messageId: input.messageId } });
       });
       return;
@@ -311,10 +335,15 @@ export async function performMemberChatAction(accountId: string, groupId: string
     case "REPORT": {
       const message = await readable(input.messageId);
       if (message.authorAccountId === accountId) throw new ClubChatError("CONFLICT", "You can delete your own message instead.");
-      await prisma.clubChatReport.upsert({
-        where: { messageId_reporterAccountId: { messageId: message.id, reporterAccountId: accountId } },
-        update: {},
-        create: { messageId: message.id, reporterAccountId: accountId, reason: input.reason, detail: input.detail || null },
+      await prisma.$transaction(async (tx) => {
+        // Takes the message row, so a delete and a report never pass each other.
+        const held = await tx.clubChatMessage.updateMany({ where: { id: message.id, deletedAt: null }, data: { groupId } });
+        if (held.count === 0) throw new ClubChatError("NOT_FOUND", "That message is no longer available.");
+        await tx.clubChatReport.upsert({
+          where: { messageId_reporterAccountId: { messageId: message.id, reporterAccountId: accountId } },
+          update: {},
+          create: { messageId: message.id, reporterAccountId: accountId, reason: input.reason, detail: input.detail || null },
+        });
       });
       return;
     }
