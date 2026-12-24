@@ -307,12 +307,15 @@ describe("Roster message focus, dialog errors and Undo failure (#1455 review)", 
     await click(container.querySelector("#roster-edit-m1")!);
     await choose(document.body.querySelector<HTMLSelectElement>("#roster-gender")!, "FEMALE");
     const form = document.body.querySelector<HTMLFormElement>("#roster-dialog-title")!.closest("section")!.querySelector("form")!;
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
     await submitForm(form);
     await flush(30);
     const alerts = document.body.querySelectorAll('[role="alert"]');
     expect(alerts).toHaveLength(1);
     expect(alerts[0]!.textContent).toMatch(/^Not saved: /);
     expect(form.querySelector(".form-actions")!.nextElementSibling).toBe(alerts[0]);
+    expect(scroll.mock.contexts).toContain(alerts[0]);
+    scroll.mockRestore();
   });
 });
 
