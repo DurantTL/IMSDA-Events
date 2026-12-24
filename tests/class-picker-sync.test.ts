@@ -47,13 +47,13 @@ describe("class picker", () => {
   const save = () => act(async () => { [...mounted.container.querySelectorAll("button")].find((item) => item.textContent?.includes("Save classes"))!.click(); });
 
   it("shows people added after it opened, and sends only the people whose picks changed", async () => {
-    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ workspace: workspace([person("a", "Alex")], {}) })));
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ workspace: workspace([person("a", "Alex")], {}) })));
     vi.stubGlobal("fetch", fetchMock);
     mounted = await mount(createElement(Page, { first: workspace([person("a", "Alex")], {}) }));
     await act(async () => { replace(workspace([person("a", "Alex"), person("b", "Bo")], { b: ["o1"] })); });
     expect(mounted.container.textContent).toContain("Sample, Bo");
     await save();
-    expect(JSON.parse(fetchMock.mock.calls[0]![1].body as string)).toEqual({ selections: {}, startedFrom: {} });
+    expect(JSON.parse(fetchMock.mock.calls[0]![1]!.body as string)).toEqual({ selections: {}, startedFrom: {} });
   });
 
   it("re-reads the page when the saved picks changed", async () => {
