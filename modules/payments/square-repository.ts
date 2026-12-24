@@ -11,6 +11,7 @@ import {
   type RefundStatus,
 } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { sumAppliedSurchargeCents } from "@/modules/payments/applied-surcharge";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { runSerializableTransaction } from "@/modules/payments/serializable";
 import { registrationFormDefinitionSchema } from "@/modules/forms/definition";
@@ -35,7 +36,7 @@ import {
   type SquareRuntimeConfiguration,
 } from "@/modules/payments/square-config";
 import {
-  promotedWaitlistPaymentQuote,
+  promotedWaitlistPaymentBasis,
   type PromotedWaitlistPaymentChoiceView,
 } from "@/modules/payments/payment-choice-domain";
 import {
@@ -139,6 +140,7 @@ const checkoutRegistrationSelect = {
     select: {
       amount: true,
       isDeposit: true,
+      paymentAttempt: { select: { surchargeCents: true, duplicateReason: true } },
       refunds: {
         where: { status: "SUCCEEDED" as const },
         select: { amount: true },
@@ -158,6 +160,14 @@ const checkoutRegistrationSelect = {
   waitlistEntry: {
     select: { status: true },
   },
+  // Staff adjustments, meal charges and amendments can change a promoted registration's total after its quote.
+  adjustments: { select: { amountCents: true } },
+  operations: {
+    where: { type: "AMENDMENT" as const },
+    orderBy: { createdAt: "desc" as const },
+    take: 1,
+    select: { createdAt: true, afterSnapshot: true },
+  },
   paymentChoiceOperations: {
     orderBy: { sequence: "desc" as const },
     take: 1,
@@ -167,6 +177,7 @@ const checkoutRegistrationSelect = {
       baseSubtotalCents: true,
       processingFeeCents: true,
       resultingTotalCents: true,
+      createdAt: true,
     },
   },
   publicFormSubmission: {
@@ -252,31 +263,32 @@ export function checkoutFromRegistration(
   }
   const submission = registration.publicFormSubmission;
   const promotedWaitlist = registration.waitlistEntry?.status === "PROMOTED";
-  const promotedQuote = promotedWaitlist && submission
-    ? promotedWaitlistPaymentQuote(
-        submission.formVersion.definition,
-        submission.pricingSnapshot,
-      )
-    : null;
   const latestPaymentChoice = registration.paymentChoiceOperations[0] ?? null;
+  const promotedBasis = promotedWaitlist && submission
+    ? promotedWaitlistPaymentBasis({
+        definition: submission.formVersion.definition,
+        submissionPricingSnapshot: submission.pricingSnapshot,
+        latestAmendment: registration.operations?.[0] ?? null,
+        latestChoice: latestPaymentChoice,
+      })
+    : null;
+  const promotedQuote = promotedBasis?.quote ?? null;
+  // The total less staff adjustments (meal charges included) and card fees already paid must be what the latest pricing
+  // and choice explain. The amount charged is always the current balance, never a quoted figure.
   const promotedChoiceConsistent = Boolean(
-    promotedQuote
+    promotedBasis
+    && promotedBasis.choiceConsistent
     && moneyToCents(registration.totalAmount)
-      === (
-        latestPaymentChoice?.resultingTotalCents
-        ?? promotedQuote.payLaterTotalCents
-      )
-    && (
-      !latestPaymentChoice
-      || (
-        latestPaymentChoice.baseSubtotalCents
-          === promotedQuote.baseSubtotalCents
-        && latestPaymentChoice.resultingTotalCents
-          === latestPaymentChoice.baseSubtotalCents
-            + latestPaymentChoice.processingFeeCents
-      )
-    )
+      - (registration.adjustments ?? []).reduce((sum, adjustment) => sum + adjustment.amountCents, 0)
+      - sumAppliedSurchargeCents(registration.payments)
+      === promotedBasis.expectedTotalCents
   );
+  const paymentStarted = registration.paymentAttempts.length > 0
+    || registration.payments.length > 0;
+  // A card choice whose fee an amendment took out of the total is made again while nothing has been paid; after that
+  // it cannot change, so the fee is added to the balance being paid, as for any other card payment.
+  const cardChoiceRedo = Boolean(promotedBasis?.cardFeeMissing) && !paymentStarted;
+  const effectiveChoice = cardChoiceRedo ? null : latestPaymentChoice;
   const paymentChoice: PromotedWaitlistPaymentChoiceView | null =
     promotedWaitlist && promotedQuote
       ? {
@@ -284,9 +296,8 @@ export function checkoutFromRegistration(
             registration.status === "SUBMITTED"
             || registration.status === "CONFIRMED"
           ) && promotedChoiceConsistent,
-          locked: registration.paymentAttempts.length > 0
-            || registration.payments.length > 0,
-          selected: latestPaymentChoice?.choice ?? null,
+          locked: paymentStarted,
+          selected: effectiveChoice?.choice ?? null,
           currentOperationId: latestPaymentChoice?.id ?? null,
           ...promotedQuote,
           cardAvailable: configuration.paymentConfigured,
@@ -295,8 +306,8 @@ export function checkoutFromRegistration(
   const paymentSelection = promotedWaitlist
     ? {
         configured: Boolean(promotedQuote),
-        cardSelected: latestPaymentChoice?.choice === "CARD",
-        cardChosen: latestPaymentChoice?.choice === "CARD",
+        cardSelected: effectiveChoice?.choice === "CARD",
+        cardChosen: effectiveChoice?.choice === "CARD",
       }
     : submission
     ? selectedCardPayment({
@@ -320,9 +331,8 @@ export function checkoutFromRegistration(
   // writing one total is how a registration ends up disagreeing with itself,
   // so a promoted registrant adds the fee by switching their choice to card,
   // not by being surcharged here.
-  const surchargeCents = promotedWaitlist
-    || paymentSelection.cardSelected
-    || !submission
+  const surchargeCents = !submission
+    || (promotedWaitlist ? !(promotedBasis?.cardFeeMissing && paymentStarted) : paymentSelection.cardSelected)
     ? 0
     : cardSurchargeForBalance(
         submission.formVersion.definition,
@@ -392,7 +402,7 @@ export function checkoutFromRegistration(
         : "This registration is not currently eligible for online payment.",
     };
   }
-  if (promotedWaitlist && !latestPaymentChoice) {
+  if (promotedWaitlist && !effectiveChoice) {
     return {
       ...base,
       state: "CHOICE_REQUIRED",
@@ -425,7 +435,9 @@ export function checkoutFromRegistration(
     // reminder that says "pay now" has to land on a page that can take the
     // payment, so an outstanding balance opens the card form either way. The
     // total is untouched: no card processing fee is added after the fact.
-    message: paymentKind === "DEPOSIT"
+    message: chargedSurchargeCents > 0 && promotedWaitlist
+      ? "The card processing fee is added to the balance when you pay by card."
+      : paymentKind === "DEPOSIT"
       ? "Pay the deposit now to hold your reservation. The card processing fee applies to the deposit only; the rest stays as your balance."
       : paymentSelection.cardSelected || surchargeCents === 0
         ? "Secure card payment is available through Square."

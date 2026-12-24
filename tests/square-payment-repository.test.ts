@@ -1276,3 +1276,67 @@ describe("card dispute notices (#119)", () => {
     }
   });
 });
+
+describe("a promoted registration whose total changed after its quote", () => {
+  const cardChoice = {
+    id: "04a18ff0-a05a-487a-9e1b-8bd7d01adb05",
+    choice: "CARD",
+    baseSubtotalCents: 8_000,
+    processingFeeCents: 270,
+    resultingTotalCents: 8_270,
+    createdAt: new Date("2026-08-01T12:00:00.000Z"),
+  };
+  const amendment = {
+    createdAt: new Date("2026-08-02T12:00:00.000Z"),
+    afterSnapshot: { pricingSnapshot: { currency: "USD", subtotalCents: 9_000, processingFeeCents: 0, totalCents: 9_000 } },
+  };
+
+  async function checkoutFor(overrides: Record<string, unknown>) {
+    const client = transactionClient();
+    client.registration.findUnique.mockResolvedValue({
+      ...registration(),
+      status: "SUBMITTED",
+      totalAmount: 82.70,
+      payments: [],
+      waitlistEntry: { status: "PROMOTED" },
+      paymentChoiceOperations: [cardChoice],
+      publicFormSubmission: {
+        responses: {},
+        pricingSnapshot: { currency: "USD", subtotalCents: 8_000 },
+        formVersion: { status: "ARCHIVED", definition: formDefinition },
+      },
+      ...overrides,
+    });
+    return getPublicSquareCheckout("a".repeat(43), { client: client as never, configuration });
+  }
+
+  it("charges the current balance after a staff adjustment or meal charge", async () => {
+    const checkout = await checkoutFor({ totalAmount: 94.70, adjustments: [{ amountCents: 1_200 }] });
+    expect(checkout).toMatchObject({ state: "READY", amountCents: 9_470 });
+  });
+
+  it("asks for the card choice again when an amendment took the card fee out of the total", async () => {
+    const checkout = await checkoutFor({ totalAmount: 90, operations: [amendment] });
+    expect(checkout).toMatchObject({
+      state: "CHOICE_REQUIRED",
+      paymentChoice: { selected: null, currentOperationId: cardChoice.id, baseSubtotalCents: 9_000 },
+    });
+  });
+
+  it("adds the card fee to the balance when a payment already locked the card choice", async () => {
+    const checkout = await checkoutFor({
+      totalAmount: 90,
+      operations: [amendment],
+      payments: [{ amount: "82.70", isDeposit: false, refunds: [] }],
+    });
+    expect(checkout).toMatchObject({ state: "READY", balanceCents: 730 });
+    expect(checkout?.surchargeCents).toBeGreaterThan(0);
+    expect(checkout?.amountCents).toBe(730 + (checkout?.surchargeCents ?? 0));
+  });
+
+  it("still asks staff to look at a total nothing explains", async () => {
+    const checkout = await checkoutFor({ totalAmount: 99 });
+    expect(checkout).toMatchObject({ state: "FORM_UNAVAILABLE" });
+    expect(checkout?.square).toBeNull();
+  });
+});

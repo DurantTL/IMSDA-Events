@@ -24,9 +24,19 @@ export async function appliedCardSurchargeCents(client: Client, registrationId: 
       refunds: { where: { status: "SUCCEEDED" }, select: { amount: true } },
     },
   });
+  return sumAppliedSurchargeCents(payments);
+}
+
+/** The same sum over payments already read with their attempts and succeeded refunds. */
+export function sumAppliedSurchargeCents(payments: ReadonlyArray<{
+  amount: { toString(): string } | number;
+  paymentAttempt?: { surchargeCents: number; duplicateReason?: string | null } | null;
+  refunds: ReadonlyArray<{ amount: { toString(): string } | number }>;
+}>) {
   return payments.reduce((total, payment) => {
+    if (!payment.paymentAttempt || payment.paymentAttempt.duplicateReason || payment.paymentAttempt.surchargeCents <= 0) return total;
     const paidCents = Math.round(Number(payment.amount) * 100);
     const refundedCents = payment.refunds.reduce((sum, refund) => sum + Math.round(Number(refund.amount) * 100), 0);
-    return refundedCents >= paidCents ? total : total + (payment.paymentAttempt?.surchargeCents ?? 0);
+    return refundedCents >= paidCents ? total : total + payment.paymentAttempt.surchargeCents;
   }, 0);
 }

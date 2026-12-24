@@ -11,7 +11,7 @@ import {
   paymentChoiceRequestFingerprint,
   paymentChoiceResultSchema,
   paymentConfigurationFromDefinition,
-  promotedWaitlistPaymentQuote,
+  promotedWaitlistPaymentBasis,
   type PaymentChoiceInput,
   type PaymentChoiceResult,
 } from "@/modules/payments/payment-choice-domain";
@@ -88,7 +88,15 @@ const choiceRegistrationSelect = {
       baseSubtotalCents: true,
       processingFeeCents: true,
       resultingTotalCents: true,
+      createdAt: true,
     },
+  },
+  // The newest amendment's pricing replaces the submission's.
+  operations: {
+    where: { type: "AMENDMENT" as const },
+    orderBy: { createdAt: "desc" as const },
+    take: 1,
+    select: { createdAt: true, afterSnapshot: true },
   },
 } satisfies Prisma.RegistrationSelect;
 
@@ -212,13 +220,17 @@ async function choosePromotedWaitlistPaymentInTransaction(
         submission.formVersion.definition,
       )
     : null;
-  const preservedQuote = submission
-    ? promotedWaitlistPaymentQuote(
-        submission.formVersion.definition,
-        submission.pricingSnapshot,
-      )
+  const latest = registration.paymentChoiceOperations[0] ?? null;
+  const basis = submission
+    ? promotedWaitlistPaymentBasis({
+        definition: submission.formVersion.definition,
+        submissionPricingSnapshot: submission.pricingSnapshot,
+        latestAmendment: registration.operations?.[0] ?? null,
+        latestChoice: latest,
+      })
     : null;
-  if (!configuration || !preservedQuote) {
+  const preservedQuote = basis?.quote ?? null;
+  if (!configuration || !basis || !preservedQuote) {
     throw new PaymentChoiceOperationError(
       "PAYMENT_CHOICE_UNAVAILABLE",
       "The original registration payment settings could not be verified. Contact the event team before paying.",
@@ -234,7 +246,6 @@ async function choosePromotedWaitlistPaymentInTransaction(
     );
   }
 
-  const latest = registration.paymentChoiceOperations[0] ?? null;
   if ((latest?.id ?? null) !== input.expectedPriorOperationId) {
     throw new PaymentChoiceOperationError(
       "PAYMENT_CHOICE_CHANGED",
@@ -253,22 +264,10 @@ async function choosePromotedWaitlistPaymentInTransaction(
     );
   }
 
-  const expectedCurrentTotal = latest?.resultingTotalCents
-    ?? preservedQuote.payLaterTotalCents;
   // Staff adjustments (#396) sit on top of the quoted total.
   const adjustmentsCents = await adjustmentTotalCents(tx, registration.id);
   const currentTotal = moneyToCents(registration.totalAmount) - adjustmentsCents;
-  if (
-    currentTotal !== expectedCurrentTotal
-    || (
-      latest
-      && (
-        latest.baseSubtotalCents !== preservedQuote.baseSubtotalCents
-        || latest.resultingTotalCents
-          !== latest.baseSubtotalCents + latest.processingFeeCents
-      )
-    )
-  ) {
+  if (currentTotal !== basis.expectedTotalCents || !basis.choiceConsistent) {
     throw new PaymentChoiceOperationError(
       "PAYMENT_CHOICE_OPERATION_CONFLICT",
       "The registration total no longer matches its preserved waitlist quote. Contact the event team before paying.",
