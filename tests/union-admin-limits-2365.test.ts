@@ -131,7 +131,7 @@ describe("club forms and the Union Admin role (#2365)", () => {
   it("keeps sensitive answers for a real Event Admin assignment only", () => {
     const memberships = [{ role: "EVENT_ADMIN", event: { timezone: "America/Chicago", endsAt: new Date("2099-01-01T00:00:00Z") } }];
     expect(staffClubFormsAccess(staff, [], new Date(), true, true).sensitiveAnswers).toBe(false);
-    expect(staffClubFormsAccess(staff, memberships, new Date(), true, true).sensitiveAnswers).toBe(true);
+    expect(staffClubFormsAccess(staff, memberships, new Date(), true, true).sensitiveAnswers).toBe(false);
     expect(staffClubFormsAccess(staff, [], new Date(), true, false).sensitiveAnswers).toBe(true);
   });
 

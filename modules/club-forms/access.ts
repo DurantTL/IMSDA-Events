@@ -97,8 +97,9 @@ export async function requireAreaCoordinatorViewer(organizationId?: string) {
  * System administrators, Clubs Administrators (Caleb, 2026-10-26: they see what
  * a system administrator sees) and current Event Admins read the sensitive
  * answers (`sensitiveAnswers`); someone who is a Clubs Administrator only
- * through the Union Admin role (#2365, `unionOnly`) reads them only as a real
- * Event Admin, and reads no birth dates. Only a system administrator or a Clubs
+ * through the Union Admin role (#2365, `unionOnly`) reads neither the sensitive
+ * answers nor birth dates, whatever events they administer: health details stay
+ * with the club unless a system administrator grants the event health sheet. Only a system administrator or a Clubs
  * Administrator reads birth dates (`systemAdmin` / `clubsAdministrator`). The event model has no archived
  * state, so "current" is "has not ended" (`hasEventEnded`).
  */
@@ -114,7 +115,7 @@ export function staffClubFormsAccess(
 ): { isStaff: boolean; systemAdmin: boolean; clubsAdministrator: boolean; sensitiveAnswers: boolean } {
   if (user.globalRole === "SYSTEM_ADMIN") return { isStaff: true, systemAdmin: true, clubsAdministrator: false, sensitiveAnswers: true };
   const eventAdmin = memberships.some((membership) => membership.role === "EVENT_ADMIN" && !hasEventEnded(membership.event, now));
-  return { isStaff: eventAdmin || clubsAdministrator, systemAdmin: false, clubsAdministrator, sensitiveAnswers: eventAdmin || (clubsAdministrator && !unionOnly) };
+  return { isStaff: eventAdmin || clubsAdministrator, systemAdmin: false, clubsAdministrator, sensitiveAnswers: !unionOnly && (eventAdmin || clubsAdministrator) };
 }
 
 /** Conference staff, or null for anyone else (including a signed-out visitor). */
