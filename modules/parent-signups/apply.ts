@@ -232,7 +232,13 @@ async function applyToRegistration(
     try {
       await amend(organizationId, eventId, actor, amendmentInput(await registeredWorkspace(organizationId, eventId, teamKey, now), { responses: { [clientId]: { ...attendee.responses, ...answers } } }), override, now);
     } catch (error) {
-      if (wantsClasses) await setClasses(organizationId, eventId, actor, attendee.attendeeId, merged, current, now, current);
+      if (wantsClasses) {
+        try {
+          await setClasses(organizationId, eventId, actor, attendee.attendeeId, merged, current, now, current);
+        } catch (undoError) {
+          logError("A refused parent sign-up approval could not put the classes back.", undoError, { organizationId, eventId });
+        }
+      }
       throw error;
     }
   }
