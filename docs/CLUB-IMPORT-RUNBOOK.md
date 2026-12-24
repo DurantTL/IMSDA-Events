@@ -63,6 +63,12 @@ press **Accept**.
 The email has no link that grants access. Only an account whose verified
 email matches the invite can accept it, and only after you've sent it.
 
+If the person already has a different role in that club, accepting any club
+invite gives them the invited role and ends the old one, when the sender may
+still give it. A Director's role is never changed by an invite, a club's own
+invite changes only a Registrar or Reporter, and a role given after the invite
+was sent stands. The person sees why, and the invite stays open.
+
 - Wrong address: change it (the invite goes back to *Not sent*), then send
   it again.
 - Didn't arrive: press **Resend**.
