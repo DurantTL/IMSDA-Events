@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useConfirm } from "@/components/use-confirm";
 import { submitJson } from "@/lib/submit-json";
 import type { ParentDecision } from "@/modules/youth-accounts/parent";
@@ -14,6 +15,7 @@ const done: Record<ParentDecision, string> = {
 
 /** The parent's buttons. Nothing changes until one is pressed. */
 export function YouthApprovalActions({ token, active }: { token: string; active: boolean }) {
+  const router = useRouter();
   const [busy, setBusy] = useState<ParentDecision | null>(null);
   const { confirm, confirmDialog } = useConfirm();
   const [error, setError] = useState("");
@@ -26,6 +28,8 @@ export function YouthApprovalActions({ token, active }: { token: string; active:
       const response = await submitJson(`/api/public/youth-approval/${encodeURIComponent(token)}`, { decision });
       if (!response.ok) throw new Error((response.body as { message?: string } | null)?.message ?? "That didn't work. Try again.");
       setResult(decision);
+      // Shows anything that opens once the account is approved.
+      router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "That didn't work. Try again.");
     } finally {

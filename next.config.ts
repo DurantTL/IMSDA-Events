@@ -119,6 +119,15 @@ const nextConfig: NextConfig = {
         headers: privateRegistrationHeaders,
       },
       {
+        // A parent's private link, including reading their child's club groups: never cached, never indexed.
+        source: "/youth-approval/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
+        source: "/api/public/youth-approval/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
         // An event page preview link (#1514) shows unpublished changes: never cached, never indexed, no referrer.
         source: "/event-preview/:path*",
         headers: privateRegistrationHeaders,

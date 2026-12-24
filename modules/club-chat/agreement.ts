@@ -2,8 +2,9 @@ import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { DEFAULT_AGREEMENT, DEFAULT_APPEAL_TEXT, type SaveAgreement } from "@/modules/club-chat/domain";
+import { DEFAULT_AGREEMENT, DEFAULT_APPEAL_TEXT, YOUTH_AGREEMENT, YOUTH_AGREEMENT_VERSION, type SaveAgreement } from "@/modules/club-chat/domain";
 import { ClubChatError } from "@/modules/club-chat/errors";
+import { isTeenAccountId } from "@/modules/club-chat/teens";
 
 /** The usage agreement and the appeal text. Saving new agreement wording asks every member to accept again. */
 
@@ -18,14 +19,28 @@ export async function currentAgreement(): Promise<ChatAgreement> {
   return { version: saved?.version ?? 1, body: saved?.body ?? DEFAULT_AGREEMENT, appealText: settings?.clubChatAppealText ?? DEFAULT_APPEAL_TEXT };
 }
 
+/** The wording this account is asked to accept: the youth wording for a teen. */
+export async function agreementFor(accountId: string): Promise<ChatAgreement> {
+  const current = await currentAgreement();
+  return await isTeenAccountId(accountId) ? { version: YOUTH_AGREEMENT_VERSION, body: YOUTH_AGREEMENT, appealText: current.appealText } : current;
+}
+
 export async function hasAcceptedAgreement(accountId: string) {
+  if (await isTeenAccountId(accountId)) {
+    const row = await getPrisma().youthAccount.findUnique({ where: { accountId }, select: { chatAgreementVersion: true } });
+    return row?.chatAgreementVersion === YOUTH_AGREEMENT_VERSION;
+  }
   const { version } = await currentAgreement();
   return Boolean(await getPrisma().clubChatAgreementAcceptance.findUnique({ where: { accountId_version: { accountId, version } }, select: { id: true } }));
 }
 
 /** Records that the account accepted the version it was shown. Refused when the text has since changed. */
 export async function recordAcceptance(accountId: string, version: number) {
-  if (version !== (await currentAgreement()).version) throw new ClubChatError("CONFLICT", "The agreement has changed. Read it again.");
+  if (version !== (await agreementFor(accountId)).version) throw new ClubChatError("CONFLICT", "The agreement has changed. Read it again.");
+  if (await isTeenAccountId(accountId)) {
+    await getPrisma().youthAccount.updateMany({ where: { accountId }, data: { chatAgreementVersion: version, chatAgreementAt: new Date() } });
+    return;
+  }
   const key = { accountId, version };
   await getPrisma().clubChatAgreementAcceptance.upsert({ where: { accountId_version: key }, update: {}, create: key });
 }

@@ -23,7 +23,8 @@ const api = "/api/admin/club-groups";
 const message = (body: Record<string, unknown> | null, fallback: string) => typeof body?.message === "string" ? body.message : fallback;
 
 /** Club groups for conference staff: create, set up, approve and remove members, and act on reports. */
-export function ClubGroupsAdmin({ initialGroups, initialReports, initialRequests, initialAgreement }: {
+export function ClubGroupsAdmin({ initialGroups, initialReports, initialRequests, initialAgreement, teensOn = false }: {
+  teensOn?: boolean;
   initialGroups: Groups;
   initialReports: Reports;
   initialRequests: Requests;
@@ -44,8 +45,9 @@ export function ClubGroupsAdmin({ initialGroups, initialReports, initialRequests
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [newAnnouncementsOnly, setNewAnnouncementsOnly] = useState(false);
+  const [newTeens, setNewTeens] = useState(false);
   const [newMinistry, setNewMinistry] = useState<Ministry>("PATHFINDER");
-  useUnsavedChangesGuard(newName !== "" || newDescription !== "" || newAnnouncementsOnly);
+  useUnsavedChangesGuard(newName !== "" || newDescription !== "" || newAnnouncementsOnly || newTeens);
 
   const reload = useCallback(async (groupId: string | null) => {
     const list = await fetch(api, { cache: "no-store" });
@@ -92,12 +94,13 @@ export function ClubGroupsAdmin({ initialGroups, initialReports, initialRequests
     setBusy(true);
     setError("");
     setNotice("");
-    const response = await submitJson(api, { name: newName, description: newDescription, ministry: newMinistry, announcementsOnly: newAnnouncementsOnly });
+    const response = await submitJson(api, { name: newName, description: newDescription, ministry: newMinistry, announcementsOnly: newAnnouncementsOnly, teensAllowed: newTeens });
     setBusy(false);
     if (!response.ok || typeof response.body.id !== "string") { setError(message(response.body, "The group could not be created.")); return; }
     setNewName("");
     setNewDescription("");
     setNewAnnouncementsOnly(false);
+    setNewTeens(false);
     setNotice("Group created. Add its members.");
     manage(response.body.id);
   }
@@ -116,7 +119,7 @@ export function ClubGroupsAdmin({ initialGroups, initialReports, initialRequests
             {requests.map((request) => (
               <li key={request.id}>
                 <div className={styles.who}>
-                  <strong>{`${request.name} asks to join ${request.groupName}`}</strong>
+                  <strong>{`${request.name}${request.minor ? " (under 18)" : ""} asks to join ${request.groupName}`}</strong>
                   <span>{request.email}</span>
                   <span>{formatInConferenceTime(request.requestedAt, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
                 </div>
@@ -139,7 +142,8 @@ export function ClubGroupsAdmin({ initialGroups, initialReports, initialRequests
                 <div className={styles.who}>
                   <strong>{`${report.message.authorName} in ${report.message.groupName}`}</strong>
                   <span>{formatInConferenceTime(report.message.createdAt, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
-                  {report.message.deleted ? <p className={styles.quote}>The author deleted this message.</p> : <p className={styles.quote}>{report.message.body}</p>}
+                  {report.message.deleted && <span>The author deleted this message. It is erased when the report is closed.</span>}
+                  {report.message.body && <p className={styles.quote}>{report.message.body}</p>}
                   <span>{`Reported by ${report.reporterName}: ${chatReportReasonLabels[report.reason]}${report.detail ? `. ${report.detail}` : ""}`}</span>
                   {report.message.hidden && <span>Hidden from members.</span>}
                 </div>
@@ -175,11 +179,12 @@ export function ClubGroupsAdmin({ initialGroups, initialReports, initialRequests
           <label>Description (optional)<input type="text" value={newDescription} onChange={(event) => setNewDescription(event.target.value)} maxLength={300} /></label>
           <label>Ministry<MinistrySelect value={newMinistry} onChange={setNewMinistry} /></label>
           <label className={styles.check}><input type="checkbox" checked={newAnnouncementsOnly} onChange={(event) => setNewAnnouncementsOnly(event.target.checked)} />Announcements only</label>
+          {teensOn && <label className={styles.check}><input type="checkbox" checked={newTeens} onChange={(event) => setNewTeens(event.target.checked)} />Teens may join (13 to 17, with a parent&apos;s permission)</label>}
           <button className="primary-button" type="submit" disabled={busy}>Create group</button>
         </form>
       </section>
 
-      {group && <ManageGroup key={`${group.id} ${reviewEmail}`} group={group} busy={busy} act={act} initialEmail={reviewEmail} />}
+      {group && <ManageGroup key={`${group.id} ${reviewEmail}`} teensOn={teensOn} group={group} busy={busy} act={act} initialEmail={reviewEmail} />}
 
       <AgreementEditor key={`${agreement.version} ${agreement.appealText}`} agreement={agreement} onSaved={(saved) => { setAgreement(saved); setNotice(savedMessage("Members are shown the current wording.")); }} />
     </>
@@ -228,11 +233,12 @@ function AgreementEditor({ agreement, onSaved }: { agreement: ChatAgreement; onS
   );
 }
 
-function ManageGroup({ group, busy, act, initialEmail }: { group: Group; busy: boolean; act: (groupId: string, action: StaffChatAction, done: string) => Promise<boolean>; initialEmail: string }) {
+function ManageGroup({ group, busy, act, initialEmail, teensOn }: { teensOn: boolean; group: Group; busy: boolean; act: (groupId: string, action: StaffChatAction, done: string) => Promise<boolean>; initialEmail: string }) {
   const [name, setName] = useState(group.name);
   const [description, setDescription] = useState(group.description);
   const [announcementsOnly, setAnnouncementsOnly] = useState(group.announcementsOnly);
   const [ministry, setMinistry] = useState<Ministry>(group.ministry);
+  const [teens, setTeens] = useState(group.teensAllowed);
   const [email, setEmail] = useState(initialEmail);
   const [admin, setAdmin] = useState(false);
   const [found, setFound] = useState<FoundRecords | null>(null);
@@ -251,7 +257,7 @@ function ManageGroup({ group, busy, act, initialEmail }: { group: Group; busy: b
     addForm.current?.scrollIntoView({ block: "center" });
     addForm.current?.querySelector("input")?.focus({ preventScroll: true });
   }, [initialEmail]);
-  useUnsavedChangesGuard(name !== group.name || description !== group.description || announcementsOnly !== group.announcementsOnly || ministry !== group.ministry || (email !== "" && email !== initialEmail));
+  useUnsavedChangesGuard(name !== group.name || description !== group.description || announcementsOnly !== group.announcementsOnly || ministry !== group.ministry || teens !== group.teensAllowed || (email !== "" && email !== initialEmail));
 
   async function findRecords() {
     setFinding(true);
@@ -285,6 +291,11 @@ function ManageGroup({ group, busy, act, initialEmail }: { group: Group; busy: b
     }
   }
 
+  async function changeTeens(next: boolean) {
+    if (!next && group.teensAllowed && !(await confirm({ title: "Stop teens joining", body: "When you save, members under 18 are taken out of this group and their requests are dropped.", confirmLabel: "Untick", destructive: true }))) return;
+    setTeens(next);
+  }
+
   async function toggleClosed() {
     if (!group.closed && !(await confirm({ title: `Close ${group.name}`, body: "Members can still read it, but not post.", confirmLabel: "Close group", destructive: true }))) return;
     await act(group.id, { action: "SET_CLOSED", closed: !group.closed }, group.closed ? "Group reopened." : "Group closed.");
@@ -293,11 +304,12 @@ function ManageGroup({ group, busy, act, initialEmail }: { group: Group; busy: b
   return (
     <section className="panel" aria-labelledby="club-group-manage">
       <h2 id="club-group-manage">{group.name}</h2>
-      <form className={styles.fields} onSubmit={(event) => { event.preventDefault(); void act(group.id, { action: "UPDATE", name, description, ministry, announcementsOnly }, "Group details updated."); }}>
+      <form className={styles.fields} onSubmit={(event) => { event.preventDefault(); void act(group.id, { action: "UPDATE", name, description, ministry, announcementsOnly, ...(teens === group.teensAllowed ? {} : { teensAllowed: teens }) }, "Group details updated."); }}>
         <label>Group name<input type="text" value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={80} /></label>
         <label>Description<input type="text" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={300} /></label>
         <label>Ministry<MinistrySelect value={ministry} onChange={setMinistry} /></label>
         <label className={styles.check}><input type="checkbox" checked={announcementsOnly} onChange={(event) => setAnnouncementsOnly(event.target.checked)} />Announcements only</label>
+        {(teensOn || group.teensAllowed) && <label className={styles.check}><input type="checkbox" checked={teens} onChange={(event) => void changeTeens(event.target.checked)} />Teens may join (13 to 17, with a parent&apos;s permission). Turning this off takes them out.</label>}
         <button className="secondary-button" type="submit" disabled={busy}>Save group</button>
       </form>
 
@@ -307,13 +319,13 @@ function ManageGroup({ group, busy, act, initialEmail }: { group: Group; busy: b
           {group.members.map((member) => (
             <li key={member.id}>
               <div className={styles.who}>
-                <strong>{`${member.name}${member.admin ? " (group admin)" : ""}`}</strong>
+                <strong>{`${member.name}${member.admin ? " (group admin)" : ""}${member.minor ? " (under 18)" : ""}`}</strong>
                 <span>{member.email}</span>
                 <span>{`Person record: ${member.record}`}</span>
                 {member.noAccess && <span>{`No access right now. ${member.noAccess}`}</span>}
               </div>
               <div className={styles.actions}>
-                <button className="secondary-button" type="button" disabled={busy} onClick={() => void act(group.id, { action: "SET_ROLE", membershipId: member.id, role: member.admin ? "MEMBER" : "ADMIN" }, "Role changed.")}>{member.admin ? "Make member" : "Make admin"}<span className="sr-only">{`: ${member.name}`}</span></button>
+                {!member.minor && <button className="secondary-button" type="button" disabled={busy} onClick={() => void act(group.id, { action: "SET_ROLE", membershipId: member.id, role: member.admin ? "MEMBER" : "ADMIN" }, "Role changed.")}>{member.admin ? "Make member" : "Make admin"}<span className="sr-only">{`: ${member.name}`}</span></button>}
                 <button className="secondary-button" type="button" disabled={busy} onClick={() => void removeMember(member)}>Remove<span className="sr-only">{` ${member.name}`}</span></button>
               </div>
             </li>

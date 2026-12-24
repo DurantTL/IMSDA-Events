@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => {
   const model = () => ({ findUnique: vi.fn(), findMany: vi.fn(), count: vi.fn(), update: vi.fn(), updateMany: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() });
   const db = { platformSettings: model(), clubChatMembership: model(), clubChatPushSubscription: model(), $transaction: vi.fn() };
-  return { db, eligibility: vi.fn(), accepted: vi.fn(), signInStep: vi.fn(), audit: vi.fn(), after: vi.fn(), seal: vi.fn(), session: vi.fn() };
+  return { teen: vi.fn(), db, eligibility: vi.fn(), accepted: vi.fn(), signInStep: vi.fn(), audit: vi.fn(), after: vi.fn(), seal: vi.fn(), session: vi.fn() };
 });
 
 vi.mock("server-only", () => ({}));
@@ -17,6 +17,7 @@ vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: 
 vi.mock("@/lib/secret-box", () => ({ sealSecret: mocks.seal, openSecret: (value: string) => value.slice("sealed:".length) }));
 vi.mock("@/modules/club-chat/eligibility", () => ({ clubChatEligibility: mocks.eligibility }));
 vi.mock("@/modules/club-chat/agreement", () => ({ hasAcceptedAgreement: mocks.accepted }));
+vi.mock("@/modules/club-chat/teens", () => ({ isTeenAccountId: mocks.teen }));
 vi.mock("@/modules/attendee-accounts/sign-in-gate", () => ({ accountNeedsSignInStep: mocks.signInStep }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.audit }));
 
@@ -39,7 +40,7 @@ const device = (extra: Record<string, unknown> = {}, session: Record<string, unk
   session: { revokedAt: null, expiresAt: new Date("2027-05-10T00:00:00Z"), lastSeenAt: new Date("2027-05-01T11:00:00Z"), ...session },
 });
 const member = { id: "cm2", accountId: "a2", personId: "p2", accountEmail: "alex@example.test", group: { ministry: "PATHFINDER" } };
-const message = { groupId: "g1", authorAccountId: "a1", fromAdmin: false };
+const message = { groupId: "g1", authorAccountId: "a1", fromAdmin: false, minorsNoticed: false };
 const reply = (status = 201) => vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status }));
 
 beforeEach(() => {
@@ -88,6 +89,15 @@ describe("push addresses", () => {
 });
 
 describe("sending", () => {
+  it("never alerts someone under 18 about a message posted without the under-18 notice", async () => {
+    mocks.teen.mockResolvedValue(true);
+    const fetchImpl = reply();
+    await sendClubChatAlerts(message, { now, fetchImpl });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    await sendClubChatAlerts({ ...message, minorsNoticed: true }, { now, fetchImpl });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
   it("sends an encrypted alert that carries only the group id and follows no redirect", async () => {
     const encrypt = vi.spyOn(webpush, "generateRequestDetails");
     const fetchImpl = reply();
