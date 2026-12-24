@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ resolveStation: vi.fn() }));
