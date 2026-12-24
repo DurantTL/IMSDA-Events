@@ -11,12 +11,12 @@ import { getYouthAccountsSwitch } from "@/modules/youth-accounts/switch";
 import { getClubChatPushSwitch } from "@/modules/club-chat/push-settings";
 import { getClubChatSwitch } from "@/modules/club-chat/switch";
 import { getSpanishPagesSwitch } from "@/modules/i18n/switch";
-import { getUnionCopySwitch } from "@/modules/access/union-copy-switch";
 import { getClubMemberPhotosSwitch } from "@/modules/profile-photos/switch";
 import { getDiscordAlertSettingsView } from "@/modules/operations/discord-alert-settings";
 import { getAiImageSettingsView } from "@/modules/image-generation/key-settings";
 import { getMonthUsed } from "@/modules/image-generation/header-images";
 import { getWalletSettingsView } from "@/modules/wallet/settings";
+import { getUnionCopySwitch } from "@/modules/access/union-copy-switch";
 import { getPlatformSettings } from "@/modules/system-admin/platform-settings";
 import { AdminSectionHeaderFor } from "@/components/admin-section-header";
 import { FormPage } from "@/components/page-templates/form-page";
@@ -40,12 +40,12 @@ export default async function PlatformSettingsPage({ searchParams }: { searchPar
         initialLeaderDirectory={await getLeaderDirectorySwitch()}
         initialYouthAccounts={await getYouthAccountsSwitch()}
         initialSpanishPages={await getSpanishPagesSwitch()}
-        initialUnionCopy={await getUnionCopySwitch()}
         initialClubChat={{ ...await getClubChatSwitch(), ...await getClubChatPushSwitch() }}
         initialClubMemberPhotos={await getClubMemberPhotosSwitch()}
         initialDiscordAlerts={await getDiscordAlertSettingsView()}
         initialAiImages={await getAiImageSettingsView(await getMonthUsed())}
         initialWallet={await getWalletSettingsView()}
+        initialUnionCopy={await getUnionCopySwitch()}
         environmentStatus={getEnvironmentStatusForViewer(user)}
         initialTab={initialTab}
       />
