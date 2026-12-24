@@ -88,6 +88,7 @@ function buildFake(fixture: { people?: string[]; merges?: MergeRow[]; candidates
     networkingProfile: { findMany: vi.fn(async () => []), deleteMany: vi.fn(async () => ({ count: 0 })) },
     networkingMeeting: { updateMany: vi.fn(async () => ({ count: 0 })) },
     networkingReport: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    clubChatPushSubscription: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     personAnonymization: { create: vi.fn(async ({ data }: { data: unknown }) => { anonymizations.push(data); return data; }) },
     personMerge: {
       findMany: vi.fn(async ({ where }: { where: { secondaryPersonId?: { in: string[] }; primaryPersonId?: { in: string[] }; id?: { not: string }; state: string } }) =>

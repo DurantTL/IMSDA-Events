@@ -1373,6 +1373,7 @@ model AttendeeAccount {
   clubChatReports     ClubChatReport[]
   clubChatJoinRequests ClubChatJoinRequest[]
   clubChatAcceptances ClubChatAgreementAcceptance[]
+  clubChatPushSubscriptions ClubChatPushSubscription[]
   eventPhotos EventPhoto[]
   eventPhotoTakedowns EventPhotoTakedown[]
   id                 String                @id @default(cuid())
@@ -1554,6 +1555,7 @@ model AttendeeSession {
 
   account           AttendeeAccount            @relation(fields: [accountId], references: [id], onDelete: Cascade)
   passkeyChallenges AttendeePasskeyChallenge[]
+  clubChatPushSubscriptions ClubChatPushSubscription[]
 
   @@index([accountId, expiresAt])
   @@index([expiresAt, revokedAt])
@@ -2238,6 +2240,14 @@ model PlatformSettings {
   clubChatEnabled            Boolean            @default(false)
   clubChatSetAt              DateTime?
   clubChatSetByUserId        String?
+  /// Web push alerts for club groups. OFF by default, and works only while club groups is on too. Audited.
+  clubChatPushEnabled        Boolean            @default(false)
+  clubChatPushSetAt          DateTime?
+  clubChatPushSetByUserId    String?
+  /// The web push (VAPID) key pair, made the first time alerts are turned on. The private key is sealed with
+  /// `lib/secret-box.ts` (purpose `club-chat-push-key`) and never leaves the server.
+  clubChatPushPublicKey      String?
+  sealedClubChatPushPrivateKey String?
   /// Who declined or removed people write to. Null means the default text (`modules/club-chat/domain.ts`).
   clubChatAppealText         String?
   /// Alerts to a Discord channel (#2048). The channel webhook address is a secret: it is sealed with `lib/secret-box.ts`
@@ -16062,6 +16072,10 @@ model ClubChatMembership {
   leftAt          DateTime?
   mutedAt         DateTime?
   lastReadAt      DateTime?
+  /// Which new messages alert this member's devices.
+  notify          ClubChatNotify     @default(ANNOUNCEMENTS)
+  /// When this member was last alerted for this group, so a busy group alerts only every few minutes.
+  lastAlertAt     DateTime?
 
   group   ClubChatGroup   @relation(fields: [groupId], references: [id], onDelete: Cascade)
   account AttendeeAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -16163,6 +16177,30 @@ model ClubChatAgreementAcceptance {
   account AttendeeAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@unique([accountId, version])
+}
+
+/// One browser that asked for club group alerts. It gets them only while the sign-in that turned them on is live.
+model ClubChatPushSubscription {
+  id        String   @id @default(cuid())
+  accountId String
+  sessionId String
+  /// The push service address the browser gave. Only known push services are accepted.
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  account AttendeeAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  session AttendeeSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([sessionId])
+}
+
+enum ClubChatNotify {
+  ALL
+  ANNOUNCEMENTS
+  OFF
 }
 
 enum ClubChatRequestStatus {

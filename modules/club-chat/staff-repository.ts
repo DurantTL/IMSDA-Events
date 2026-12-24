@@ -7,6 +7,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { ineligibilityText, type StaffChatAction } from "@/modules/club-chat/domain";
 import { clubChatAccountRefusal, clubChatEligibility, listChatMemberRecords } from "@/modules/club-chat/eligibility";
 import { chatNotFound, ClubChatError } from "@/modules/club-chat/errors";
+import { removeUnusedPushSubscriptions } from "@/modules/club-chat/push";
 
 /**
  * The conference side of club groups. Callers must already have passed `requireClubGroupsStaff` (switch on, Clubs
@@ -241,4 +242,8 @@ export async function performStaffChatAction(groupId: string, input: StaffChatAc
       }
     }
   });
+  if (input.action === "REMOVE_MEMBER") {
+    const removed = await prisma.clubChatMembership.findUnique({ where: { id: input.membershipId }, select: { accountId: true } });
+    if (removed) await removeUnusedPushSubscriptions(removed.accountId);
+  }
 }
