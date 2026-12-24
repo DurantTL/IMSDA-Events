@@ -252,6 +252,40 @@ export async function getSquarePayment(
   return squareListedPayment(record(record(body).payment));
 }
 
+/** One refund by its provider id, as Square holds it. Read-only. Null when Square has no such refund. */
+export async function getSquareRefund(
+  configuration: SquareRuntimeConfiguration,
+  providerRefundId: string,
+  fetcher: Fetcher = fetch,
+): Promise<Record<string, unknown> | null> {
+  if (!configuration.paymentConfigured) {
+    throw new SquareAdapterError(
+      "SQUARE_NOT_CONFIGURED",
+      "Square is not configured for this environment.",
+      false,
+    );
+  }
+  const response = await fetcher(
+    `${configuration.apiUrl}/v2/refunds/${encodeURIComponent(providerRefundId)}`,
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${configuration.accessToken}`,
+        "Square-Version": configuration.apiVersion,
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(12_000),
+    },
+  );
+  if (response.status === 404) return null;
+  const body: unknown = await response.json();
+  if (!response.ok) {
+    const error = providerError(body);
+    throw new SquareAdapterError("SQUARE_REQUEST_REJECTED", error.detail, false, error.code);
+  }
+  return record(record(body).refund);
+}
+
 /**
  * The human-readable text on a Square order's line items: each item's name,
  * variation, and note. Read-only.

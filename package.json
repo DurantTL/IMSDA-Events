@@ -196,6 +196,7 @@
     "message-files:sweep": "tsx --require ./scripts/support/allow-server-only.cjs scripts/message-files-sweep.ts",
     "payments:hosted-sweep": "tsx --require ./scripts/support/allow-server-only.cjs scripts/payments-hosted-sweep.ts",
     "payments:match-audit": "tsx scripts/square-match-audit.ts",
+    "payments:ignored-refunds": "tsx --require ./scripts/support/allow-server-only.cjs scripts/payments-ignored-refunds.ts",
     "event:shirt-sizes": "tsx --require ./scripts/support/allow-server-only.cjs scripts/shirt-size-audience.ts",
     "attendee-types:backfill": "tsx scripts/backfill-attendee-types.ts",
     "household-membership:backfill": "tsx scripts/backfill-household-membership-effective-dates.ts",

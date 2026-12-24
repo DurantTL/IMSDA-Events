@@ -1888,26 +1888,20 @@ function refundWouldExceedPayment(input: {
   return alreadyRefunded + input.refundAmountCents > input.paymentAmountCents;
 }
 
-async function applyRefundWebhook(
-  tx: Prisma.TransactionClient,
-  event: ParsedSquareWebhookEvent,
-  payloadHash: string,
+/**
+ * Which recorded payment a Square refund comes out of, and why it cannot be recorded if not. Reads only, so the same
+ * answer serves the webhook and the later recording of stored notices (`square-ignored-refunds.ts`).
+ */
+export async function matchSquareRefund(
+  client: PaymentClient,
+  providerRefund: NonNullable<ParsedSquareWebhookEvent["refund"]>,
   configuration: SquareRuntimeConfiguration,
-  receivedAt: Date,
 ) {
-  const providerRefund = event.refund!;
   if (
     providerRefund.location_id
     && providerRefund.location_id !== configuration.locationId
   ) {
-    return storeIgnoredWebhook(
-      tx,
-      event,
-      payloadHash,
-      receivedAt,
-      "The Square location does not match this application.",
-      providerRefund.id
-    );
+    return { ignoredReason: "The Square location does not match this application." };
   }
   const refundedPaymentInclude = {
     paymentAttempt: true,
@@ -1915,7 +1909,7 @@ async function applyRefundWebhook(
     registration: { select: { confirmationCode: true } },
   } satisfies Prisma.PaymentInclude;
   // A payment held as evidence (#327) may sit beside the attempt rather than on it.
-  const heldCandidate = await tx.squareDuplicateCharge.findUnique({
+  const heldCandidate = await client.squareDuplicateCharge.findUnique({
     where: { providerPaymentId: providerRefund.payment_id },
     select: { paymentId: true, reason: true, environment: true },
   });
@@ -1923,7 +1917,7 @@ async function applyRefundWebhook(
   const heldRecord = heldCandidate?.environment === configuration.environment
     ? heldCandidate
     : null;
-  const payment = (await tx.payment.findFirst({
+  let payment = (await client.payment.findFirst({
     where: {
       externalReference: providerRefund.payment_id,
       method: "CARD_REFERENCE",
@@ -1937,22 +1931,30 @@ async function applyRefundWebhook(
     },
     include: refundedPaymentInclude,
   })) ?? (heldRecord?.paymentId
-    ? await tx.payment.findFirst({
+    ? await client.payment.findFirst({
         where: { id: heldRecord.paymentId, method: "CARD_REFERENCE" },
         include: refundedPaymentInclude,
       })
     : null);
-  if (!payment) {
-    return storeIgnoredWebhook(
-      tx,
-      event,
-      payloadHash,
-      receivedAt,
-      `No ${(await loadBranding(tx)).productName} Square payment matches this provider refund.`,
-      providerRefund.id
-    );
+  // Money Square took outside this checkout (matched by confirmation code or attached by staff) has no attempt.
+  // Only a counted payment, and only when exactly one carries this Square id.
+  if (!payment && !heldCandidate) {
+    const outside = await client.payment.findMany({
+      where: {
+        externalReference: providerRefund.payment_id,
+        method: "CARD_REFERENCE",
+        status: "SUCCEEDED",
+        paymentAttempt: { is: null },
+      },
+      include: refundedPaymentInclude,
+      take: 2,
+    });
+    payment = outside.length === 1 ? outside[0]! : null;
   }
-  const existing = await tx.refund.findFirst({
+  if (!payment) {
+    return { ignoredReason: `No ${(await loadBranding(client)).productName} Square payment matches this provider refund.` };
+  }
+  const existing = await client.refund.findFirst({
     where: {
       paymentId: payment.id,
       externalReference: providerRefund.id,
@@ -1970,15 +1972,32 @@ async function applyRefundWebhook(
       refunds: payment.refunds,
     }));
   if (invalidAmount) {
+    return { ignoredReason: "The provider refund amount or currency was invalid for this payment." };
+  }
+  return { ignoredReason: null, payment, heldRecord, existing, status, amountCents };
+}
+
+async function applyRefundWebhook(
+  tx: Prisma.TransactionClient,
+  event: ParsedSquareWebhookEvent,
+  payloadHash: string,
+  configuration: SquareRuntimeConfiguration,
+  receivedAt: Date,
+  recordedLater: boolean,
+) {
+  const providerRefund = event.refund!;
+  const match = await matchSquareRefund(tx, providerRefund, configuration);
+  if (match.ignoredReason !== null) {
     return storeIgnoredWebhook(
       tx,
       event,
       payloadHash,
       receivedAt,
-      "The provider refund amount or currency was invalid for this payment.",
+      match.ignoredReason,
       providerRefund.id
     );
   }
+  const { payment, heldRecord, existing, status, amountCents } = match;
 
   const terminalExisting = existing?.status === "SUCCEEDED"
     || existing?.status === "FAILED";
@@ -2129,12 +2148,13 @@ async function applyRefundWebhook(
           providerStatus: providerRefund.status,
           amountCents,
           currency: providerRefund.amount_money.currency,
-          source: "WEBHOOK",
+          source: recordedLater ? "RECORDED_LATER" : "WEBHOOK",
         },
       },
     });
   }
-  const notice = effectiveStatus === "SUCCEEDED" && existing?.status !== "SUCCEEDED"
+  // A refund recorded after the fact sends nothing: telling people about it is a separate, human decision.
+  const notice = !recordedLater && effectiveStatus === "SUCCEEDED" && existing?.status !== "SUCCEEDED"
     ? await enqueueRefundNoticeMessage(tx, {
         eventId: payment.eventId,
         registrationId: payment.registrationId,
@@ -2234,6 +2254,8 @@ export async function processSquareWebhook(
   options: {
     receivedAt?: Date;
     configuration?: SquareRuntimeConfiguration;
+    /** A stored refund notice being recorded after the fact: no refund notice email is queued. */
+    recordedLater?: boolean;
   } = {},
 ) {
   const receivedAt = options.receivedAt ?? new Date();
@@ -2281,7 +2303,8 @@ export async function processSquareWebhook(
           event,
           payloadHash,
           configuration,
-          receivedAt
+          receivedAt,
+          options.recordedLater ?? false,
         );
   });
   const pendingMessageIds = "pendingMessageIds" in result

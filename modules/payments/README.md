@@ -31,7 +31,9 @@ Owns manual payment history plus the Square Sandbox card-payment boundary.
   hash and the minimal provider references are retained; raw webhook bodies are
   not stored.
 - Card refunds must be initiated in Square. The webhook updates IMSDA Events
-  after Square confirms the refund. The local refund action is intentionally
+  after Square confirms the refund. That includes payments taken outside the app
+  (matched by confirmation code or attached by staff): the refund is recorded
+  when exactly one counted payment carries the Square payment id. The local refund action is intentionally
   limited to cash, check, and other manual payments.
 
 Sandbox is the default. Production requires both
@@ -180,6 +182,21 @@ reaching the endpoint but nothing is attaching. No findings and no deliveries
 at all means Square is not reaching the endpoint: check
 `SQUARE_WEBHOOK_SIGNATURE_KEY` and `SQUARE_WEBHOOK_NOTIFICATION_URL` against
 Square, since a mismatch rejects every real payment result.
+
+## Refund notices stored as ignored
+
+A refund notice that matched no payment is stored as `IGNORED`, and Square does
+not need to send it again for it to be recorded:
+
+```
+npm run payments:ignored-refunds             # dry run: lists, writes nothing
+npm run payments:ignored-refunds -- --apply  # records the completed ones
+```
+
+Each refund is read again from Square and then follows the webhook's rules (this
+environment, USD, never more than the payment, once per Square refund id). It
+queues no refund email. Running it again records nothing twice. Running
+`--apply` against Production is a person's decision.
 
 ## Matching a payment by hand
 
