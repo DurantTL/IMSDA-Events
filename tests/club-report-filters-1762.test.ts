@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getClubEventRecords: vi.fn(),
   writeAuditLog: vi.fn(),
   currentAreaCoordinator: vi.fn(),
+  visibleClubIds: vi.fn(),
   currentStaffActingContext: vi.fn(),
   eventFindFirst: vi.fn(),
   applicationFindUnique: vi.fn(),
@@ -26,7 +27,7 @@ vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.ge
 vi.mock("@/modules/events/repository", () => ({ findActiveMembership: mocks.findActiveMembership, findEventSlug: async () => "synthetic-camporee" }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/reporting/club-event-reports-repository", () => ({ getClubEventRecords: mocks.getClubEventRecords }));
-vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinator: mocks.currentAreaCoordinator }));
+vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinator: mocks.currentAreaCoordinator, areaCoordinatorVisibleClubIds: mocks.visibleClubIds }));
 vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingContext: mocks.currentStaffActingContext }));
 vi.mock("@/lib/prisma", () => ({
   getPrisma: () => ({
@@ -76,6 +77,8 @@ beforeEach(() => {
     assignments: new Map(), earlyBirdDeadline: null, registrations: [],
   }));
   mocks.currentAreaCoordinator.mockResolvedValue(null);
+  // Every club is inside the coordinator's ministries unless a test says otherwise.
+  mocks.visibleClubIds.mockImplementation(async (_viewer: unknown, ids: string[]) => [...ids]);
   mocks.currentStaffActingContext.mockResolvedValue(null);
   mocks.eventFindFirst.mockResolvedValue({ id: "event-1", name: "Synthetic Camporee" });
   mocks.applicationFindUnique.mockResolvedValue(null);

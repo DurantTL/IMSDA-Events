@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildResults,
+  resultsForClubs,
   buildScoredEventDefinition,
   eventScoringActionSchema,
   formatScore,
@@ -144,6 +145,14 @@ describe("results, ribbons and award counts (#1676)", () => {
     { scoredEventId: "e-stilts", subjectId: "p-gone", organizationId: "club-a", valueHundredths: 9999 },
   ];
   const results = buildResults([stilts, canoe, verse], scores, { clubs, people });
+
+  it("lists chosen clubs with the place each earned among every entry, and counts only those clubs", () => {
+    const narrowed = resultsForClubs(results, new Set(["club-c"]));
+    expect(narrowed.clubs.map((club) => club.organizationId)).toEqual(["club-c"]);
+    expect(narrowed.events.find((event) => event.id === "e-stilts")!.rows.map((row) => [row.name, row.rank])).toEqual([["Cy Sample", 3]]);
+    expect(narrowed.trophies).toBe(narrowed.clubs[0]!.firsts);
+    expect(narrowed.ribbonsTotal).toBe(narrowed.clubs[0]!.ribbons.length);
+  });
 
   it("shows ties in the ranking", () => {
     const stiltsRows = results.events.find((event) => event.id === "e-stilts")!.rows;

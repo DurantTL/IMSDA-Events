@@ -27,7 +27,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: mocks.rejectCrossOriginRequest }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/events/repository", () => ({ findActiveMembership: mocks.findActiveMembership }));
-vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinator: mocks.currentAreaCoordinator, isAreaCoordinator: mocks.isAreaCoordinator }));
+vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinator: mocks.currentAreaCoordinator, isAreaCoordinator: mocks.isAreaCoordinator, areaCoordinatorVisibleClubIds: async (_viewer: unknown, ids: string[]) => [...ids] }));
 vi.mock("@/modules/audit/audit-service", () => ({
   writeAuditLog: vi.fn(async (entry: { action: string; metadata: Record<string, unknown> }) => { state.audits.push(entry); }),
 }));

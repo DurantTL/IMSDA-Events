@@ -191,7 +191,7 @@ export function InspectionEntry({ endpoint, initial, scoringHref }: { endpoint: 
             </div>
             {locked && <p className={styles.note}>Results are published. Only the Clubs Administrator or event administrators can correct a score now.</p>}
             {initial.clubs.length === 0 ? (
-              <p className={styles.note}>No clubs are registered for this event yet, so there is nobody to score. Clubs appear here as soon as they register; check back then, or ask the Clubs Administrator if a club should already be listed.</p>
+              <p className={styles.note}>{initial.ministryOnly ? "No clubs of your ministries are registered for this event yet, so there is nobody for you to score." : "No clubs are registered for this event yet, so there is nobody to score. Clubs appear here as soon as they register; check back then, or ask the Clubs Administrator if a club should already be listed."}</p>
             ) : (
               <ul className={styles.clubs}>
                 {initial.clubs.map((club) => {

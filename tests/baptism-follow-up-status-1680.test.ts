@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   settingUpsert: vi.fn(),
   currentAreaCoordinator: vi.fn(),
   isAreaCoordinator: vi.fn(),
+  visibleClubIds: vi.fn(),
+  clubKinds: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -23,7 +25,7 @@ vi.mock("@/lib/request-context", () => ({ withRequestContext: (handler: unknown)
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/events/repository", () => ({ findActiveMembership: mocks.findActiveMembership }));
-vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinator: mocks.currentAreaCoordinator, isAreaCoordinator: mocks.isAreaCoordinator }));
+vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinator: mocks.currentAreaCoordinator, isAreaCoordinator: mocks.isAreaCoordinator, areaCoordinatorVisibleClubIds: mocks.visibleClubIds, areaCoordinatorClubKinds: mocks.clubKinds }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/lib/prisma", () => {
   const client = {
@@ -74,6 +76,8 @@ beforeEach(() => {
   mocks.settingUpsert.mockResolvedValue({});
   mocks.isAreaCoordinator.mockResolvedValue(true);
   mocks.currentAreaCoordinator.mockResolvedValue({ id: "acct-1" });
+  mocks.visibleClubIds.mockImplementation(async (_viewer: unknown, ids: string[]) => [...ids]);
+  mocks.clubKinds.mockResolvedValue(["PATHFINDER", "ADVENTURER"]);
 });
 
 describe("the note rule (#1680)", () => {
@@ -251,6 +255,18 @@ describe("the Area Coordinator routes (#1680)", () => {
     const lead = mocks.writeAuditLog.mock.calls.map((call) => call[0] as { action: string; metadata: Record<string, unknown> }).find((entry) => entry.action === "BAPTISM_FOLLOW_UP_LEADS_CHANGED")!;
     expect(lead.metadata).toMatchObject({ actorAttendeeAccountId: "acct-1", viaAreaCoordinator: true });
     expect((await areaPatch(request("PATCH", { followedUp: true, ...fresh }), ctx)).status).toBe(200);
+  });
+
+  it("answers a name of a club outside the coordinator's ministries like a missing one", async () => {
+    mocks.visibleClubIds.mockResolvedValue([]);
+    expect((await areaPatch(request("PATCH", { followedUp: true, ...fresh }), ctx)).status).toBe(404);
+    expect(mocks.rowUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("lets only a coordinator of both ministries set the event lead addresses", async () => {
+    mocks.clubKinds.mockResolvedValue(["PATHFINDER"]);
+    expect((await areaPutLeads(request("PUT", { leadEmails: "lead@example.test" }), ctx)).status).toBe(403);
+    expect(mocks.settingUpsert).not.toHaveBeenCalled();
   });
 
   it("a non-coordinator, and staff acting as one, get a not-found answer and nothing changes", async () => {

@@ -16,6 +16,7 @@ import {
 import { getClubEventRecords } from "@/modules/reporting/club-event-reports-repository";
 import { toCsv } from "@/modules/reporting/csv";
 import { AccessDeniedError } from "@/modules/access/authorization";
+import { areaCoordinatorVisibleClubIds, type AreaCoordinatorViewer } from "@/modules/organizations/area-coordinators";
 import {
   applyClubReportFilters,
   isClubReportRole,
@@ -63,6 +64,22 @@ export function auditActor(actor: ClubReportActor) {
 }
 
 /**
+ * Whose ministries limit the clubs in a report: the coordinator's, or the staff act-as (every ministry), or null for
+ * staff, who report on every registered club.
+ */
+export function clubScopeViewer(actor: ClubReportActor): AreaCoordinatorViewer | null {
+  if (actor.kind === "coordinator") return { kind: "ATTENDEE", accountId: actor.accountId };
+  return actor.kind === "act-as" ? { kind: "ACTING", actAsId: actor.actAsId } : null;
+}
+
+/** Only the club records the scope includes, with the grant read now. */
+async function clubsInScope<T extends { organizationId: string }>(clubs: T[], scope: AreaCoordinatorViewer | null): Promise<T[]> {
+  if (!scope) return clubs;
+  const visible = new Set(await areaCoordinatorVisibleClubIds(scope, [...new Set(clubs.map((club) => club.organizationId))]));
+  return clubs.filter((club) => visible.has(club.organizationId));
+}
+
+/**
  * An Area Coordinator may use this only for a published, unarchived club event, the same events their Club events page
  * lists (as the kitchen report does). Staff reach other events through their own event access, so they skip this.
  */
@@ -95,9 +112,9 @@ function invalidFilter(message: string) {
   return new ClubReportError("INVALID_FILTER", message);
 }
 
-/** The clubs registered to the event (any location), by name: the only clubs a filter or a saved layout may name. */
-export async function listRegisteredClubs(eventId: string): Promise<{ id: string; name: string }[]> {
-  const { clubs } = await getClubEventRecords(eventId, { locationId: null });
+/** The clubs registered to the event (any location) within the scope, by name: the only clubs a filter or a saved layout may name. */
+export async function listRegisteredClubs(eventId: string, scope: AreaCoordinatorViewer | null = null): Promise<{ id: string; name: string }[]> {
+  const clubs = await clubsInScope((await getClubEventRecords(eventId, { locationId: null })).clubs, scope);
   const byId = new Map<string, string>();
   for (const club of clubs) if (!byId.has(club.organizationId)) byId.set(club.organizationId, club.organizationName);
   return [...byId].map(([id, name]) => ({ id, name })).sort((left, right) => left.name.localeCompare(right.name));
@@ -130,12 +147,13 @@ export async function resolveClubReportFilters(
   eventId: string,
   requested: ClubReportFilterRequest | undefined,
   allowedLocationId: string | null = null,
+  scope: AreaCoordinatorViewer | null = null,
 ): Promise<ResolvedClubReportFilters> {
   const roles = checkedRoles(requested?.roles);
   // An explicit empty club list is refused, not read as "all clubs": no filter at all is the way to say that.
   if (requested?.clubIds && requested.clubIds.length === 0) throw invalidFilter("Choose at least one club, or leave the club filter off.");
   const clubIds = requested?.clubIds?.length
-    ? checkedClubIds(requested.clubIds, new Set((await listRegisteredClubs(eventId)).map((club) => club.id)))
+    ? checkedClubIds(requested.clubIds, new Set((await listRegisteredClubs(eventId, scope)).map((club) => club.id)))
     : [];
   let locationId = requested?.locationId || null;
   if (locationId) {
@@ -172,7 +190,8 @@ export async function runClubReport(input: {
   const columns = resolveClubReportColumns(input.viewer, input.columns);
   const data = await getClubEventRecords(input.eventId, { locationId: filters.locationId });
   const dietary = columns.includes("dietaryNeeds") ? dietaryTextByAttendee(data.registrations) : undefined;
-  const table = buildClubReportTable(applyClubReportFilters(data.clubs, filters), columns, dietary);
+  const clubs = await clubsInScope(data.clubs, clubScopeViewer(input.actor));
+  const table = buildClubReportTable(applyClubReportFilters(clubs, filters), columns, dietary);
   const totalRows = table.rows.length;
 
   if (input.mode === "preview") {
@@ -264,7 +283,7 @@ export async function saveClubReportLayout(
 ): Promise<ClubReportLayoutRecord> {
   const columns = resolveClubReportColumns(viewer, input.columns);
   // As strict as running a report: an unknown role or a club not registered to this event is refused, never stored.
-  const checked = await resolveClubReportFilters(eventId, { roles: input.filters?.roles, clubIds: input.filters?.clubIds });
+  const checked = await resolveClubReportFilters(eventId, { roles: input.filters?.roles, clubIds: input.filters?.clubIds }, null, clubScopeViewer(actor));
   const filters: SavedClubReportFilters | undefined = checked.roles.length || checked.clubIds.length
     ? { ...(checked.roles.length ? { roles: checked.roles } : {}), ...(checked.clubIds.length ? { clubIds: checked.clubIds } : {}) }
     : undefined;

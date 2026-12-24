@@ -29,7 +29,7 @@ export default async function AreaBaptismFollowUpPage({ params }: { params: Prom
     ? await (async () => {
       const actor = await requireAreaCoordinatorToggleActor();
       await assertScopedToggleAllowed(BAPTISM_FOLLOW_UP_MODULE_KEY, actor);
-      const state = await loadBaptismFollowUpPage(eventId, "area-coordinator");
+      const state = await loadBaptismFollowUpPage(eventId, actor);
       if (state.enabled) await recordBaptismListViewed(actor, eventId, state.clubs.reduce((sum, club) => sum + club.names.length, 0));
       return { state, eventName: state.eventName };
     })().catch((error: unknown) => {
@@ -66,10 +66,19 @@ export default async function AreaBaptismFollowUpPage({ params }: { params: Prom
           {loaded.state.enabled ? (
             <>
               <p className="field-help" role="status">Baptism follow-up is on for this event.</p>
-              <BaptismFollowUpPanel endpoint={endpoint} initialEmails={loaded.state.leadEmails} />
-              {loaded.state.leadEmails.length === 0 && <p className="field-help">No event lead is set, so no notices are sent. Add an address above.</p>}
+              {loaded.state.canSetLeads ? (
+                <>
+                  <BaptismFollowUpPanel endpoint={endpoint} initialEmails={loaded.state.leadEmails} />
+                  {!loaded.state.hasLead && <p className="field-help">No event lead is set, so no notices are sent. Add an address above.</p>}
+                </>
+              ) : (
+                <p className="field-help">
+                  Staff set who is emailed for this event.{loaded.state.hasLead ? "" : " No event lead is set, so no notices are sent."}
+                </p>
+              )}
               <BaptismFollowUpSwitch enabled endpoint={endpoint} />
               <h3>Names passed on</h3>
+              <p className="field-help">Only clubs of your ministries are listed.</p>
               <BaptismFollowUpList canAddPastor={false} clubs={loaded.state.clubs} statusEndpoint={endpoint} />
             </>
           ) : (

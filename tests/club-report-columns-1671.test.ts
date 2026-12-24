@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getClubEventRecords: vi.fn(),
   writeAuditLog: vi.fn(),
   currentAreaCoordinator: vi.fn(),
+  visibleClubIds: vi.fn(),
   currentStaffActingContext: vi.fn(),
   eventFindFirst: vi.fn(),
   eventFindUnique: vi.fn(),
@@ -28,7 +29,7 @@ vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.ge
 vi.mock("@/modules/events/repository", () => ({ findActiveMembership: mocks.findActiveMembership, findEventSlug: async () => "synthetic-camporee" }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/reporting/club-event-reports-repository", () => ({ getClubEventRecords: mocks.getClubEventRecords }));
-vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinator: mocks.currentAreaCoordinator }));
+vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinator: mocks.currentAreaCoordinator, areaCoordinatorVisibleClubIds: mocks.visibleClubIds }));
 vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingContext: mocks.currentStaffActingContext }));
 vi.mock("@/modules/event-locations/filter", () => ({ resolveLocationFilter: async () => ({ locationId: null }) }));
 vi.mock("@/lib/prisma", () => ({
@@ -100,6 +101,8 @@ beforeEach(() => {
   mocks.getCurrentSession.mockResolvedValue({ user: staffUser });
   mocks.getClubEventRecords.mockResolvedValue({ clubs: [clubRecord()], assignments: new Map(), earlyBirdDeadline: null, registrations: registrations() });
   mocks.currentAreaCoordinator.mockResolvedValue(null);
+  // Every club is inside the coordinator's ministries unless a test says otherwise.
+  mocks.visibleClubIds.mockImplementation(async (_viewer: unknown, ids: string[]) => [...ids]);
   mocks.currentStaffActingContext.mockResolvedValue(null);
   mocks.eventFindFirst.mockResolvedValue({ id: "event-1", name: "Synthetic Camporee" });
   mocks.applicationFindUnique.mockResolvedValue(null);
@@ -299,6 +302,16 @@ describe("POST Area Coordinator report columns", () => {
     mocks.currentAreaCoordinator.mockResolvedValue({ id: "acct-1" });
     await coordinatorPost(post({ action: "save-layout", name: "Check-in", columns: ["name"] }), context);
     expect(mocks.layoutCreate.mock.calls[0]![0].data).toMatchObject({ scopeKey: "event:event-1", audience: "COORDINATOR", createdByAccountId: "acct-1" });
+  });
+
+  it("lists only the clubs of the coordinator's ministries, and refuses a filter naming another", async () => {
+    mocks.currentAreaCoordinator.mockResolvedValue({ id: "acct-1" });
+    mocks.visibleClubIds.mockResolvedValue([]);
+    const response = await coordinatorPost(post({ action: "print", columns: ["name"] }), context);
+    expect(await response.json()).toMatchObject({ rows: [], totalRows: 0 });
+    expect(mocks.visibleClubIds).toHaveBeenCalledWith({ kind: "ATTENDEE", accountId: "acct-1" }, ["club-1"]);
+    const filtered = await coordinatorPost(post({ action: "preview", columns: ["name"], filters: { clubIds: ["club-1"] } }), context);
+    expect(filtered.status).toBe(400);
   });
 
   it("works for staff acting as an Area Coordinator, audited under the staff user and the act-as", async () => {

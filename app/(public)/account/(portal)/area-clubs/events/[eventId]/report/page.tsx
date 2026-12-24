@@ -5,7 +5,7 @@ import { ClubReportColumnBuilder } from "@/components/club-report-column-builder
 import { CoordinatorUnavailable } from "@/components/coordinator-overview";
 import { logError } from "@/lib/logger";
 import { resolveLocationFilter } from "@/modules/event-locations/filter";
-import { currentAreaCoordinatorViewerActive } from "@/modules/organizations/area-coordinators";
+import { currentAreaCoordinatorViewer } from "@/modules/organizations/area-coordinators";
 import { CLUB_REPORT_COLUMNS, DEFAULT_CLUB_REPORT_COLUMNS, clubReportColumnKeysFor, type ClubReportViewer } from "@/modules/reporting/club-report-columns";
 import { ClubReportError, listClubReportLayouts, listRegisteredClubs, requireCoordinatorClubEvent } from "@/modules/reporting/club-report-export";
 
@@ -21,11 +21,12 @@ const viewer: ClubReportViewer = { kind: "coordinator" };
  */
 export default async function AreaClubEventReportPage({ params }: { params: Promise<{ eventId: string }> }) {
   // Layouts do not re-run on navigation, so every page checks for itself (#657).
-  if (!(await currentAreaCoordinatorViewerActive())) notFound();
+  const scope = await currentAreaCoordinatorViewer();
+  if (!scope) notFound();
   const { eventId } = await params;
   const loaded = await Promise.all([
     requireCoordinatorClubEvent(eventId),
-    listRegisteredClubs(eventId),
+    listRegisteredClubs(eventId, scope),
     resolveLocationFilter(eventId, null),
   ]).then(async ([event, clubs, { locations }]) => [event, await listClubReportLayouts(eventId, viewer, new Set(clubs.map((club) => club.id))), clubs, locations] as const).catch((error: unknown) => {
     if (error instanceof ClubReportError && error.code === "EVENT_NOT_FOUND") return "missing" as const;
@@ -45,7 +46,7 @@ export default async function AreaClubEventReportPage({ params }: { params: Prom
             <h2>Attendee report<br /><span translate="no">{loaded[0].name}</span></h2>
           </div>
           <p className="field-help">
-            Who is registered, one row per person. You can include names, age, role, class and the event answers (ribbons,
+            Who is registered in the clubs of your ministries, one row per person. You can include names, age, role, class and the event answers (ribbons,
             baptism interest, medical volunteer, Master Guide, first-time camper). Birth dates, dietary needs, medical
             information and parent or guardian contacts are never included. You can narrow the list by club, role and location. Every print and download is logged.
           </p>

@@ -7,8 +7,10 @@ import { ClubReportColumnError } from "@/modules/reporting/club-report-columns";
 import type { ClubReportViewer } from "@/modules/reporting/club-report-columns";
 import {
   ClubReportError,
+  clubScopeViewer,
   deleteClubReportLayout,
   listClubReportLayouts,
+  listRegisteredClubs,
   resolveClubReportFilters,
   runClubReport,
   saveClubReportLayout,
@@ -65,13 +67,16 @@ export async function handleClubReportRequest(input: {
     const archived = await refuseIfEventArchived(input.eventId);
     if (archived) return archived;
   }
+  const scope = clubScopeViewer(input.actor);
+  // A layout's saved club ids are answered only for the clubs this person may report on.
+  const layouts = async () => listClubReportLayouts(input.eventId, input.viewer, scope ? new Set((await listRegisteredClubs(input.eventId, scope)).map((club) => club.id)) : undefined);
   if (request.action === "save-layout") {
     const layout = await saveClubReportLayout(input.eventId, input.viewer, input.actor, request);
-    return Response.json({ layout, layouts: await listClubReportLayouts(input.eventId, input.viewer) }, { status: 201, headers: noStore });
+    return Response.json({ layout, layouts: await layouts() }, { status: 201, headers: noStore });
   }
   if (request.action === "delete-layout") {
     await deleteClubReportLayout(input.eventId, input.viewer, input.actor, request.layoutId);
-    return Response.json({ layouts: await listClubReportLayouts(input.eventId, input.viewer) }, { headers: noStore });
+    return Response.json({ layouts: await layouts() }, { headers: noStore });
   }
   const legacyLocation = request.locationId || null;
   if (legacyLocation && request.filters?.locationId && request.filters.locationId !== legacyLocation) {
@@ -80,7 +85,7 @@ export async function handleClubReportRequest(input: {
   const requestedFilters = legacyLocation ? { ...request.filters, locationId: legacyLocation } : request.filters;
   const allowedLocationId = input.resolveLocation ? await input.resolveLocation(requestedFilters?.locationId) : null;
   // Refused before any attendee is read: an unknown role, an unregistered club or a foreign location is a 400.
-  const filters = await resolveClubReportFilters(input.eventId, requestedFilters, allowedLocationId);
+  const filters = await resolveClubReportFilters(input.eventId, requestedFilters, allowedLocationId, scope);
   const result = await runClubReport({ eventId: input.eventId, viewer: input.viewer, actor: input.actor, columns: request.columns, mode: request.action, filters });
   if (request.action === "csv" && "csv" in result && typeof result.csv === "string") {
     return csvDownloadResponse(result.csv, exportFileName({ scope: await eventFileScope(input.eventId), kind: "club-attendee-report" }));

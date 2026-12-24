@@ -3,6 +3,8 @@ import "server-only";
 import { getPrisma } from "@/lib/prisma";
 import type { MembershipLookup, Session } from "@/modules/access/authorization";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { areaCoordinatorClubKinds, areaCoordinatorVisibleClubIds } from "@/modules/organizations/area-coordinators";
+import { ALL_CLUB_KINDS } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { BAPTISM_FOLLOW_UP_MODULE_KEY, parseLeadEmails, usablePastorEmail } from "@/modules/baptism-follow-up/domain";
 import {
   ScopedToggleError,
@@ -23,7 +25,7 @@ import {
  */
 
 export class BaptismFollowUpError extends Error {
-  constructor(public readonly code: "EVENT_NOT_FOUND" | "MODULE_OFF" | "INVALID_ADDRESSES" | "INVALID_NOTE" | "FOLLOW_UP_NOT_FOUND" | "CONFLICT", message: string) {
+  constructor(public readonly code: "EVENT_NOT_FOUND" | "MODULE_OFF" | "INVALID_ADDRESSES" | "INVALID_NOTE" | "FOLLOW_UP_NOT_FOUND" | "CONFLICT" | "NOT_PERMITTED", message: string) {
     super(message);
     this.name = "BaptismFollowUpError";
   }
@@ -58,10 +60,18 @@ export async function applyBaptismFollowUpSwitch(actor: ScopedToggleActor, event
   return { enabled: await baptismFollowUpIsOn(eventId) };
 }
 
+/** The addresses are event-wide, so a coordinator sets them only with every ministry on their grant; staff always may. */
+async function maySetLeads(actor: ScopedToggleActor): Promise<boolean> {
+  if (actor.kind === "staff") return true;
+  const kinds = await areaCoordinatorClubKinds({ kind: "ATTENDEE", accountId: actor.accountId });
+  return ALL_CLUB_KINDS.every((kind) => kinds.includes(kind));
+}
+
 /** Saves the event lead addresses (empty clears them, which stops notices). Audited with the counts and the addresses added and removed. */
 export async function saveBaptismLeadEmails(actor: ScopedToggleActor, eventId: string, raw: string | readonly string[]) {
   await assertScopedToggleAllowed(BAPTISM_FOLLOW_UP_MODULE_KEY, actor);
   await loadClubEvent(eventId, actor.kind);
+  if (!(await maySetLeads(actor))) throw new BaptismFollowUpError("NOT_PERMITTED", "Staff set who is emailed for this event.");
   if (!(await baptismFollowUpIsOn(eventId))) throw new BaptismFollowUpError("MODULE_OFF", "Baptism follow-up is off for this event. Turn it on first.");
   const who = scopedActorAudit(actor);
   return getPrisma().$transaction(async (tx) => {
@@ -111,16 +121,30 @@ export type BaptismClubRow = {
   names: Array<{ id: string; displayName: string; notifiedAt: string; recipients: BaptismRecipients; followedUpAt: string | null; note: string | null }>;
 };
 
-export type BaptismFollowUpPage = { enabled: boolean; eventName: string; leadEmails: string[]; clubs: BaptismClubRow[] };
+export type BaptismFollowUpPage = {
+  enabled: boolean;
+  eventName: string;
+  /** Empty for a viewer who may not set the addresses; `hasLead` still says whether any notice can be sent. */
+  leadEmails: string[];
+  canSetLeads: boolean;
+  hasLead: boolean;
+  clubs: BaptismClubRow[];
+};
 
-/** What the page shows: the switch, the lead addresses, and the notified names by club. Registered clubs with no pastor on file are listed too. */
-export async function loadBaptismFollowUpPage(eventId: string, scope: ScopedToggleActor["kind"] = "staff"): Promise<BaptismFollowUpPage> {
-  const event = await loadClubEvent(eventId, scope);
+/**
+ * What the page shows: the switch, the lead addresses, and the notified names by club. Registered clubs with no pastor on
+ * file are listed too. A coordinator sees the clubs of their ministries; no name is read while the tool is off.
+ */
+export async function loadBaptismFollowUpPage(
+  eventId: string,
+  viewer: "staff" | (ScopedToggleActor & { kind: "area-coordinator" }) = "staff",
+): Promise<BaptismFollowUpPage> {
+  const event = await loadClubEvent(eventId, viewer === "staff" ? "staff" : "area-coordinator");
   const prisma = getPrisma();
-  const [enabled, setting, rows, registered] = await Promise.all([
-    baptismFollowUpIsOn(eventId),
+  const enabled = await baptismFollowUpIsOn(eventId);
+  const [setting, rows, registered, canSetLeads] = await Promise.all([
     prisma.baptismFollowUpSetting.findUnique({ where: { eventId }, select: { leadEmails: true } }),
-    prisma.baptismFollowUp.findMany({
+    !enabled ? [] : prisma.baptismFollowUp.findMany({
       where: { eventId },
       orderBy: [{ notifiedAt: "asc" }, { displayName: "asc" }],
       select: { id: true, organizationId: true, displayName: true, notifiedAt: true, pastorNotified: true, followedUpAt: true, followUpNote: true },
@@ -129,8 +153,10 @@ export async function loadBaptismFollowUpPage(eventId: string, scope: ScopedTogg
       where: { eventId, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } },
       select: { organizationId: true },
     }),
+    viewer === "staff" ? true : maySetLeads(viewer),
   ]);
-  const clubIds = [...new Set([...rows.map((row) => row.organizationId), ...registered.map((row) => row.organizationId)])];
+  const listedIds = [...new Set([...rows.map((row) => row.organizationId), ...registered.map((row) => row.organizationId)])];
+  const clubIds = viewer === "staff" ? listedIds : await areaCoordinatorVisibleClubIds({ kind: "ATTENDEE", accountId: viewer.accountId }, listedIds);
   const clubs = clubIds.length === 0
     ? []
     : await prisma.organization.findMany({ where: { id: { in: clubIds } }, select: { id: true, name: true, parentOrganizationId: true } });
@@ -161,5 +187,6 @@ export async function loadBaptismFollowUpPage(eventId: string, scope: ScopedTogg
         })),
     }))
     .sort((left, right) => left.clubName.localeCompare(right.clubName));
-  return { enabled, eventName: event.name, leadEmails: setting?.leadEmails ?? [], clubs: result };
+  const leadEmails = setting?.leadEmails ?? [];
+  return { enabled, eventName: event.name, leadEmails: canSetLeads ? leadEmails : [], canSetLeads, hasLead: leadEmails.length > 0, clubs: result };
 }

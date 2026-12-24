@@ -443,7 +443,7 @@ export function EventScoringWorkspace({ endpoint, initial }: { endpoint: string;
             )}
           </section>
 
-          <EventScoringResultsView results={state.results} />
+          <EventScoringResultsView otherClubsHidden={state.otherClubsHidden} results={state.results} />
         </>
       )}
       {confirmDialog}

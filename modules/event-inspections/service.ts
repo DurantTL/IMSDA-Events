@@ -76,6 +76,8 @@ export type InspectionView = {
   capabilities: InspectionCapabilities;
   inspections: Array<{ key: InspectionKey; name: string; activityId: string }>;
   clubs: Array<{ organizationId: string; name: string }>;
+  /** The viewer is an Area Coordinator, so `clubs` holds their ministries' clubs only. */
+  ministryOnly?: boolean;
   /** What is entered now, so a screen opens with the saved scores in the boxes. */
   entries: Array<{ inspection: InspectionKey; subjectId: string; text: string }>;
 };
@@ -96,7 +98,7 @@ export async function loadInspectionView(eventId: string, actor: InspectionActor
     scopedModuleIsOn(eventId, scoringKey),
     isScoringPublished(eventId),
     prisma.scoredActivity.findMany({ where: { eventId, inspectionKind: { not: null } }, select: { id: true, inspectionKind: true } }),
-    loadRegisteredClubs(eventId),
+    loadRegisteredClubs(eventId, actor),
   ]);
   const byActivity = new Map<string, InspectionKey>();
   for (const activity of activities) if (inspectionKeys.includes(activity.inspectionKind as InspectionKey)) byActivity.set(activity.id, activity.inspectionKind as InspectionKey);
@@ -115,7 +117,9 @@ export async function loadInspectionView(eventId: string, actor: InspectionActor
       return activityId ? [{ key, name: inspectionNames[key], activityId }] : [];
     }),
     clubs: clubs.map(({ organizationId, name }) => ({ organizationId, name })),
-    entries: scores.map((score) => ({ inspection: byActivity.get(score.scoredEventId)!, subjectId: score.subjectId, text: scoreInputText("POINTS", score.valueHundredths) })),
+    ministryOnly: actor.kind === "area-coordinator",
+    // A coordinator's screen carries the scores of their ministries' clubs only.
+    entries: scores.filter((score) => actor.kind === "staff" || clubs.some((club) => club.organizationId === score.subjectId)).map((score) => ({ inspection: byActivity.get(score.scoredEventId)!, subjectId: score.subjectId, text: scoreInputText("POINTS", score.valueHundredths) })),
   };
 }
 
@@ -205,7 +209,7 @@ async function planFor(actor: InspectionActor, eventId: string, csv: string): Pr
   const prisma = getPrisma();
   // The registered clubs are Camporee scoring's own list; the code and id column only picks among them.
   const [registered, activities] = await Promise.all([
-    loadRegisteredClubs(eventId),
+    loadRegisteredClubs(eventId, actor),
     prisma.scoredActivity.findMany({ where: { eventId, inspectionKind: { not: null } }, select: { id: true, inspectionKind: true } }),
   ]);
   const activityIds = new Map(activities.map((activity) => [activity.inspectionKind as string, activity.id]));

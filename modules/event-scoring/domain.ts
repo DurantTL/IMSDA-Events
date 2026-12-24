@@ -305,15 +305,28 @@ export function buildResults(definitions: readonly ScoredEventDefinition[], scor
   });
 
   const clubs = [...awardsByClub.values()].sort((a, b) => a.clubName.localeCompare(b.clubName));
+  return { events, clubs, ...awardTotals(clubs) };
+}
+
+/** The trophy and ribbon counts across the given clubs. */
+function awardTotals(clubs: readonly ClubAwards[]) {
   const counts = new Map<string, number>();
   for (const club of clubs) for (const line of club.ribbons) counts.set(line.award, (counts.get(line.award) ?? 0) + 1);
   return {
-    events,
-    clubs,
     trophies: clubs.reduce((sum, club) => sum + club.firsts, 0),
     ribbonCounts: [...counts].map(([award, count]) => ({ award, count })).sort((a, b) => a.award.localeCompare(b.award)),
     ribbonsTotal: [...counts.values()].reduce((sum, count) => sum + count, 0),
   };
+}
+
+/**
+ * The results listing only the given clubs: each entry keeps the place it earned among all entries, and the counts cover
+ * the listed clubs.
+ */
+export function resultsForClubs(results: EventScoringResults, organizationIds: ReadonlySet<string>): EventScoringResults {
+  const clubs = results.clubs.filter((club) => organizationIds.has(club.organizationId));
+  const events = results.events.map((event) => ({ ...event, rows: event.rows.filter((row) => organizationIds.has(row.organizationId)) }));
+  return { events, clubs, ...awardTotals(clubs) };
 }
 
 /**

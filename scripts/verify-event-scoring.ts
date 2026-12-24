@@ -117,7 +117,7 @@ async function main() {
     { attendeeAccountId: ids.revoked, grantedByUserId: ids.admin, revokedAt: new Date(), revokedByUserId: ids.admin },
   ] });
   await prisma.person.createMany({ data: [{ id: ids.holder, firstName: "Pat", lastName: "Holder" }, ...names.map((name) => ({ id: personId(name), firstName: name, lastName: "Scoresample" }))] });
-  await prisma.organization.createMany({ data: ["A", "B", "C", "D"].map((letter) => ({ id: ids[`club${letter}` as "clubA"], type: "CLUB" as const, name: `Scoring Club ${letter} ${P}`, normalizedName: `scoring club ${letter.toLowerCase()} ${P}` })) });
+  await prisma.organization.createMany({ data: ["A", "B", "C", "D"].map((letter) => ({ id: ids[`club${letter}` as "clubA"], type: "CLUB" as const, clubKind: "PATHFINDER" as const, name: `Scoring Club ${letter} ${P}`, normalizedName: `scoring club ${letter.toLowerCase()} ${P}` })) });
   const when = { startsAt: new Date("2027-04-01T00:00:00Z"), endsAt: new Date("2027-04-03T00:00:00Z"), timezone: "America/Chicago", isPublished: true, billingMode: "DEFERRED_ORGANIZATION_INVOICE" as const };
   await prisma.event.create({ data: { id: ids.event, slug: `${P}-camporee`, name: "Scoring Spring Camporee", audience: "CLUB", ...when } });
   await prisma.event.create({ data: { id: ids.unpublished, slug: `${P}-unpub`, name: "Scoring Unpublished", audience: "CLUB", ...when, isPublished: false } });
