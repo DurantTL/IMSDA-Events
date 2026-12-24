@@ -9,7 +9,8 @@ import { readFoodAnswers, shownDietaryText, type AnswerLabels } from "@/modules/
  * here reads or writes the database.
  *
  * Only these things are ever shown, per attendee of a club event:
- * - the `food_allergies` and `dietary_needs` answers, labelled as entered (not a full allergy record);
+ * - the `food_allergies` and `dietary_needs` (or `dietary_restrictions`) answers, labelled as entered (not a full
+ *   allergy record);
  * - the yes/no `medical_or_accessibility_need` flag;
  * - emergency contacts from two club forms (the permission slip's
  *   `emergency_contact_phone`, the passenger list's `passenger_N_emergency_contact`).

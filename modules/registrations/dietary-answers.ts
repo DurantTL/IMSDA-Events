@@ -4,8 +4,11 @@
  */
 import { choiceDisplayLabel, registrationFormDefinitionSchema } from "@/modules/forms/definition";
 
-/** Allergies first, so they lead the text and survive any shortening. */
-export const FOOD_ANSWER_KEYS: readonly string[] = ["food_allergies", "dietary_needs"];
+/**
+ * Allergies first, so they lead the text and survive any shortening. `dietary_restrictions` is the other name for the
+ * diet question, read only when `dietary_needs` has no answer, as the attendee list takes one of the two.
+ */
+export const FOOD_ANSWER_KEYS: readonly string[] = ["food_allergies", "dietary_needs", "dietary_restrictions"];
 
 export const NO_DIETARY_NEEDS = /^(?:none(?: needed| known)?|n\/?a|na|nope|no(?: (?:dietary )?(?:restrictions?|needs?))?|no (?:known )?(?:food )?allerg(?:y|ies)|nka|nkfa|neither|nil|nothing|-+|\.)\.?$/i;
 
@@ -41,19 +44,20 @@ export function readFoodAnswers(
 ): string {
   if (!responses || typeof responses !== "object") return "";
   const answers = responses as Record<string, unknown>;
+  const answerText = (key: string) => {
+    const raw = answers[key];
+    const text = (Array.isArray(raw) ? raw : [raw])
+      .map((value) => {
+        if (typeof value !== "string") return "";
+        const trimmed = value.replace(/\s+/g, " ").trim();
+        return options.labels?.[key]?.[trimmed] ?? choiceDisplayLabel(trimmed);
+      })
+      .filter(Boolean)
+      .join("; ");
+    return options.maxPerAnswer ? text.slice(0, options.maxPerAnswer) : text;
+  };
   return (options.keys ?? FOOD_ANSWER_KEYS)
-    .map((key) => {
-      const raw = answers[key];
-      const text = (Array.isArray(raw) ? raw : [raw])
-        .map((value) => {
-          if (typeof value !== "string") return "";
-          const trimmed = value.replace(/\s+/g, " ").trim();
-          return options.labels?.[key]?.[trimmed] ?? choiceDisplayLabel(trimmed);
-        })
-        .filter(Boolean)
-        .join("; ");
-      return options.maxPerAnswer ? text.slice(0, options.maxPerAnswer) : text;
-    })
+    .map((key) => (key === "dietary_restrictions" && answerText("dietary_needs") ? "" : answerText(key)))
     .filter(Boolean)
     .join("; ");
 }
