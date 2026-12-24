@@ -25,7 +25,7 @@ const savedText: Record<PanelAction, string> = {
   remove: savedMessage("The sign-up was removed."),
 };
 
-/** A director or deputy's view of their TLTs' own accounts: codes, and each account's state. */
+/** A director or deputy's view of their teens' own accounts: codes, and each account's state. */
 export function YouthAccountPanel({ organizationId, rows, signUpAddress }: { organizationId: string; rows: YouthPanelRow[]; signUpAddress: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState("");
@@ -60,10 +60,10 @@ export function YouthAccountPanel({ organizationId, rows, signUpAddress }: { org
   return (
     <section className={`panel ${styles.panel}`} aria-labelledby="youth-accounts-heading">
       <div className="section-heading">
-        <h2 id="youth-accounts-heading">TLT accounts</h2>
+        <h2 id="youth-accounts-heading">Teen accounts</h2>
       </div>
       <p className={styles.note}>
-        A TLT aged 13 to 17 can have their own account. Give them a code and send them to the sign-up page below, on their own device. A parent approves the account.
+        A Pathfinder or TLT aged 13 to 17 can have their own account. Give them a code and send them to the sign-up page below, on their own device. A parent approves the account.
       </p>
       <p className={styles.note}>
         Sign-up page: <strong>{signUpAddress}</strong>

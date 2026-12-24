@@ -34,9 +34,18 @@ export type YouthActor = { accountId: string } | { userId: string };
 const auditActor = (actor: YouthActor) => ("userId" in actor ? { actorUserId: actor.userId } : {});
 const actorMetadata = (actor: YouthActor) => ("accountId" in actor ? { actorAttendeeAccountId: actor.accountId } : {});
 
-/** A roster member who may have a youth account: an active youth TLT of this club's current year. */
-export function eligibleTltWhere(organizationId: string, now: Date) {
-  return { organizationId, clubYear: clubYearFor(now), status: "ACTIVE", attendeeType: "YOUTH", isTlt: true } as const;
+/**
+ * A roster member who may have a youth account: an active youth of this club's current year who is a TLT, or any youth
+ * of a Pathfinder club. The age (13 to 17) is checked from the birth date.
+ */
+export function eligibleYouthWhere(organizationId: string, now: Date) {
+  return {
+    organizationId,
+    clubYear: clubYearFor(now),
+    status: "ACTIVE" as const,
+    attendeeType: "YOUTH" as const,
+    OR: [{ isTlt: true }, { organization: { is: { clubKind: "PATHFINDER" as const } } }],
+  };
 }
 
 /** Everyone active on this club's current roster: what a director may see and act on. */
@@ -58,16 +67,16 @@ export async function createYouthCode(organizationId: string, actor: YouthActor,
   if (!(await youthAccountsEnabled())) throw youthNotAvailable();
   const prisma = getPrisma();
   const member = await prisma.clubRosterMember.findFirst({
-    where: { id: rosterMemberId, ...eligibleTltWhere(organizationId, now) },
+    where: { id: rosterMemberId, ...eligibleYouthWhere(organizationId, now) },
     select: { id: true, personId: true, sealedBirthDate: true },
   });
-  if (!member?.personId) throw new YouthAccountError("NOT_FOUND", "That TLT could not be found on your roster.");
+  if (!member?.personId) throw new YouthAccountError("NOT_FOUND", "That person could not be found on your roster.");
   const problem = youthAgeProblem(openBirthDateOrNull(member.sealedBirthDate), now);
   if (problem) {
     throw new YouthAccountError("NOT_POSSIBLE", "A youth account needs a roster birth date showing an age from 13 to 17.");
   }
   if (await prisma.youthAccount.findFirst({ where: verifiedYouthAccountWhere(member.personId), select: { id: true } })) {
-    throw new YouthAccountError("NOT_POSSIBLE", "This TLT already has an account.");
+    throw new YouthAccountError("NOT_POSSIBLE", "This person already has an account.");
   }
   const code = newCode();
   const expiresAt = new Date(now.getTime() + YOUTH_CODE_LIFETIME_DAYS * 86_400_000);
@@ -200,7 +209,7 @@ function canRemove(row: { firstApprovedAt: Date | null; firstDeclinedAt: Date | 
 }
 
 /**
- * Takes such a sign-up off the TLT, for an address that turned out to be wrong. The
+ * Takes such a sign-up off the youth, for an address that turned out to be wrong. The
  * account is left unverified, with nothing to sign in with, so the address has to be signed up and verified again.
  */
 export async function removeUnapprovedYouthAccount(organizationId: string, actor: YouthActor, youthAccountId: string, now = new Date()) {
@@ -229,7 +238,7 @@ export async function removeUnapprovedYouthAccount(organizationId: string, actor
 }
 
 export type YouthPanelRow = {
-  /** Null for an account whose person is on the roster but not listed as a youth TLT. */
+  /** Null for an account whose person is on the roster but not one who can be given a code. */
   rosterMemberId: string | null;
   name: string;
   ageProblem: YouthAgeProblem | null;
@@ -245,7 +254,7 @@ export type YouthPanelRow = {
   } | null;
 };
 
-/** The club's TLTs and their accounts, for its director or deputy. Null while the feature is off. */
+/** The club's teens and their accounts, for its director or deputy. Null while the feature is off. */
 export async function getYouthAccountPanel(organizationId: string, now = new Date()): Promise<YouthPanelRow[] | null> {
   if (!(await youthAccountsEnabled())) return null;
   const prisma = getPrisma();
@@ -259,6 +268,7 @@ export async function getYouthAccountPanel(organizationId: string, now = new Dat
         sealedBirthDate: true,
         attendeeType: true,
         isTlt: true,
+        organization: { select: { clubKind: true } },
         person: { select: { firstName: true, lastName: true } },
         parents: contactEmails,
         guardians: contactEmails,
@@ -289,17 +299,22 @@ export async function getYouthAccountPanel(organizationId: string, now = new Dat
   const codeFor = new Map(codes.map((row) => [row.rosterMemberId, row.expiresAt.toISOString()]));
   const rows: YouthPanelRow[] = [];
   for (const member of members) {
-    const tlt = member.attendeeType === "YOUTH" && member.isTlt;
+    const eligible = member.attendeeType === "YOUTH" && (member.isTlt || member.organization.clubKind === "PATHFINDER");
+    const ageProblem = youthAgeProblem(openBirthDateOrNull(member.sealedBirthDate), now);
     const all = accounts.filter((account) => account.personId === member.personId);
     const minors = all.filter((account) => isYouthMinor(openBirthDateOrNull(account.sealedBirthDate), now));
     // Someone whose account is an adult's needs nothing here.
-    if (minors.length === 0 && (!tlt || all.some((account) => account.account.status === "ACTIVE"))) continue;
+    if (minors.length === 0) {
+      if (!eligible || all.some((account) => account.account.status === "ACTIVE")) continue;
+      // A whole Pathfinder club is mostly under 13: only TLTs are listed when their age rules them out.
+      if (!member.isTlt && (ageProblem === "UNDER_13" || ageProblem === "ADULT")) continue;
+    }
     const name = member.person ? formatPersonName(member.person) : "Name not available";
     const onRoster = [...member.parents, ...member.guardians].flatMap((contact) => (contact.email ? [canonicalEmail(contact.email)] : []));
     const base = {
-      rosterMemberId: tlt ? member.id : null,
+      rosterMemberId: eligible ? member.id : null,
       name,
-      ageProblem: youthAgeProblem(openBirthDateOrNull(member.sealedBirthDate), now),
+      ageProblem,
       codeExpiresAt: codeFor.get(member.id) ?? null,
     };
     // An unconfirmed sign-up is listed so it can be removed; a code can still be made beside it.
@@ -316,7 +331,7 @@ export async function getYouthAccountPanel(organizationId: string, now = new Dat
         },
       });
     }
-    if (tlt && !all.some((account) => account.account.status === "ACTIVE")) rows.push({ ...base, account: null });
+    if (eligible && !all.some((account) => account.account.status === "ACTIVE")) rows.push({ ...base, account: null });
   }
   return rows.sort((a, b) => a.name.localeCompare(b.name));
 }

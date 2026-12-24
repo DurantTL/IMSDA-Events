@@ -46,7 +46,7 @@ export function AttendeeSignUpForm({
   /** Arrived from a club or Area Coordinator invite: the email help speaks to that. */
   invited?: boolean;
   securityCheck?: SecurityCheckConfig;
-  /** A TLT under 18 with a club code: also asks for the code and a parent's email. */
+  /** A youth under 18 with a club code: also asks for the code and a parent's email. */
   youth?: boolean;
 }) {
   const check = useRef<SecurityCheckHandle>(null);
