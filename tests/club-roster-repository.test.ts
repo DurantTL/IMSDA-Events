@@ -177,6 +177,8 @@ function fakeDatabase() {
         return { count: before - db.honorEntries.length };
       },
     },
+    // No class picks or waitlist places in these fixtures.
+    registrationAttendee: { findMany: async () => [] },
     clubUnit: { updateMany: async (args: unknown) => { db.unitClears.push(args); return { count: 0 }; } },
     clubRosterMember: {
       create: async ({ data }: { data: Row }) => { const row = { status: "ACTIVE", ...data, id: `member-${++sequence}` }; db.members.push(row); return row; },
