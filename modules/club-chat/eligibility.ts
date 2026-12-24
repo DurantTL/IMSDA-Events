@@ -5,7 +5,7 @@ import { logError } from "@/lib/logger";
 import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
 import { isActiveClubsAdministrator, isActiveYouthAdministrator } from "@/modules/access/admin-roles";
-import { registrationShowsMinor, screeningStandingForPerson } from "@/modules/background-checks/repository";
+import { namesAgree, registrationShowsMinor, screeningStandingForPerson } from "@/modules/background-checks/repository";
 import type { ChatIneligibility } from "@/modules/club-chat/domain";
 import { openBirthDateOrLocked } from "@/modules/club-rosters/birth-dates";
 import { clubYearFor } from "@/modules/club-rosters/domain";
@@ -148,7 +148,8 @@ async function gatherRecords(account: Account, chosenPersonIds: string[], now: D
   ]);
   const address = canonicalEmail(account.email);
   const names = accountNames(account, history);
-  const agrees = (person: { firstName: string; lastName: string }) => names.some((name) => carriesName(name, person));
+  // Either comparison is enough to read a row as evidence, so a record that adds another script's spelling still counts.
+  const agrees = (person: { firstName: string; lastName: string }) => names.some((name) => namesAgree(name, person) || carriesName(name, person));
   const same = (value: string | null | undefined) => (value ? canonicalEmail(value) : "");
   const pattern = mailboxPattern(address);
 

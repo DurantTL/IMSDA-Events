@@ -445,6 +445,12 @@ describe("club groups eligibility", () => {
     });
   });
 
+  it("reads a child's record that adds the name in another script", async () => {
+    mocks.people.push(person("kid", "Dana (Дана)", "Reyes"));
+    mocks.rows.push(row({ personId: "kid", attendeeType: "YOUTH", sealedBirthDate: "2013-05-01", parents: [{ email: "dana@example.test" }] }));
+    expect(await reason("p1")).toBe("UNDER_18");
+  });
+
   it("reads a record chosen for an earlier membership as a reason to refuse", async () => {
     mocks.people.push(person("old", "D", "Ruiz"));
     mocks.rows.push(row({ personId: "old", organization: { ...CLUB, id: "elsewhere" }, sealedBirthDate: "2012-01-01" }));
