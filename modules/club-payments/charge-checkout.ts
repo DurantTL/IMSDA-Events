@@ -2,6 +2,8 @@ import "server-only";
 
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { AUTOPAY_CONSENT_VERSION, clubAutopayEnabled } from "@/modules/club-payments/autopay-domain";
+import { autopayCoveredDate, autopayOffer, recordAutopayConsent } from "@/modules/club-payments/autopay-repository";
 import { logWarn } from "@/lib/logger";
 import { hashOpaqueToken } from "@/modules/access/tokens";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
@@ -76,6 +78,10 @@ export type PublicChargeView = {
   stripeCheckoutOpen: boolean;
   /** PayPal: the active attempt is an order the payer has not finished (or has approved and we are about to take), so the payer can be sent back to it. */
   paypalCheckoutOpen: boolean;
+  /** Automatic charges the payer may agree to while paying this part (#2366): the exact wording. Null when not offered. */
+  autopay?: { version: number; text: string } | null;
+  /** The date this part will be charged automatically (#2366), or null. */
+  autopayDate?: string | null;
 };
 
 /** Providers whose payment is made on the provider's own hosted page, so the pay route sends the payer there. */
@@ -143,8 +149,15 @@ export async function loadPublicClubCharge(token: string): Promise<PublicChargeV
         ? { available: true, provider: "PAYPAL", paypal: { mode: getPayPalPartnerConfiguration().mode } }
         : { available: true, provider: "SQUARE", square: { applicationId: oauth.applicationId, locationId: usable.providerLocationId, scriptUrl: square.scriptUrl, environment: oauth.environment } };
   const plan = charge.planId ? await loadPlanProgress(charge.planId, charge.organizationId, charge.planSequence ?? 0, charge.dueDate) : null;
+  // The box is only for a payment that can start now; a checkout already open keeps the choice it was opened with.
+  const offer = available.available && charge.cardAttempts.length === 0 && connection
+    ? await autopayOffer(getPrisma(), { id: charge.id, organizationId: charge.organizationId, planId: charge.planId }, connection, charge.organization.name, new Date())
+    : null;
+  const autopayDate = charge.planId && charge.status === "OPEN" ? await autopayCoveredDate(charge.id) : null;
   return {
     plan,
+    ...(offer ? { autopay: { version: AUTOPAY_CONSENT_VERSION, text: offer.text } } : {}),
+    ...(autopayDate ? { autopayDate } : {}),
     clubName: charge.organization.name,
     description: charge.description,
     status: charge.status,
@@ -231,7 +244,7 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
     await tx.$queryRaw`SELECT "id" FROM "ClubCharge" WHERE "id" = ${found.id} FOR UPDATE`;
     const charge = await tx.clubCharge.findUnique({
       where: { id: found.id },
-      select: { id: true, organizationId: true, description: true, amountCents: true, payerPaysCardFee: true, status: true, payTokenHash: true, organization: { select: { type: true, isActive: true } } },
+      select: { id: true, organizationId: true, planId: true, description: true, amountCents: true, payerPaysCardFee: true, status: true, payTokenHash: true, organization: { select: { type: true, isActive: true, name: true } } },
     });
     // The link may have been replaced or the charge cancelled while we waited for the lock.
     if (!charge || charge.payTokenHash !== hash || charge.organization.type !== "CLUB" || !charge.organization.isActive) {
@@ -240,6 +253,7 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
     const existing = await tx.clubCardPaymentAttempt.findUnique({ where: { clientIdempotencyKey: input.requestKey } });
     if (existing) {
       if (existing.chargeId !== charge.id) throw new ClubChargeError("NOT_FOUND", "This payment link is not valid.");
+      if (input.autopay) await requireRecordedConsent(tx, existing.id);
       return { attempt: existing, replay: true };
     }
     if (charge.status !== "OPEN") {
@@ -267,10 +281,12 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
     if (connection.provider === "SQUARE" && !input.sourceId) throw new ClubChargeError("PAYMENT_FAILED", "Enter your card details.");
     const active = await tx.clubCardPaymentAttempt.findFirst({ where: { chargeId: charge.id, activeChargeKey: { not: null } } });
     if (active) {
-      const stale = active.providerPaymentId === null && now.getTime() - active.createdAt.getTime() > STALE_ATTEMPT_MS;
+      // An automatic charge with no answer may have gone through, however old it is: it is never closed here (#2366).
+      const stale = active.providerPaymentId === null && !active.autopayId && now.getTime() - active.createdAt.getTime() > STALE_ATTEMPT_MS;
       // A payer who left Stripe's or PayPal's page without paying (or opened the link again) picks the same checkout back up,
       // rather than being told to wait for it to expire.
-      if (!stale && isHostedProvider(connection.provider) && active.provider === connection.provider && active.status === "PROCESSING" && active.providerPaymentId) {
+      if (!stale && !active.autopayId && isHostedProvider(connection.provider) && active.provider === connection.provider && active.status === "PROCESSING" && active.providerPaymentId) {
+        if (input.autopay) await requireRecordedConsent(tx, active.id);
         // The receipt address is saved after this transaction (the paid webhook locks the attempt before the charge).
         resumedAttemptId = active.id;
         return { attempt: active, replay: true };
@@ -302,6 +318,17 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
           lastRequestedAt: now,
         },
       });
+      if (input.autopay) {
+        await recordAutopayConsent(tx, {
+          charge: { id: charge.id, organizationId: charge.organizationId, planId: charge.planId },
+          connection,
+          clubName: charge.organization.name,
+          attemptId: created.id,
+          consent: input.autopay,
+          payerEmail: input.payerEmail,
+          now,
+        });
+      }
       return { attempt: created, replay: false };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -383,6 +410,7 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
       referenceId: attempt.id,
       note: clubPaymentNote(charge?.organization.name ?? "Club", charge?.description ?? "Payment"),
       buyerEmail: input.payerEmail,
+      ...(attempt.provider === "STRIPE" && clubAutopayEnabled() && (await prisma.clubAutopay.findUnique({ where: { setupAttemptId: attempt.id }, select: { id: true } })) ? { saveCard: true } : {}),
     });
   } catch (error) {
     if (error instanceof SquareAdapterError && !error.retryable && !replay) {
@@ -413,6 +441,13 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
     data: { providerPaymentId: result.id, providerStatus: result.status, providerStatusAt: now },
   });
   return { outcome: "CONFIRMING", attemptId: attempt.id, ...(result.checkoutUrl ? { redirectUrl: result.checkoutUrl } : {}) };
+}
+
+/** A payer who ticked automatic charges is never silently paid without them: the choice must be the one already recorded. */
+async function requireRecordedConsent(tx: Prisma.TransactionClient, attemptId: string) {
+  if (!(await tx.clubAutopay.findUnique({ where: { setupAttemptId: attemptId }, select: { id: true } }))) {
+    throw new ClubChargeError("PAYMENT_UNAVAILABLE", "A payment for this is already open without automatic charges. Reload the page before you pay.");
+  }
 }
 
 /**

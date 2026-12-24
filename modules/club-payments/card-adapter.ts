@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cardLabel } from "@/modules/club-payments/autopay-domain";
 import { createPayPalClubCardProcessor } from "@/modules/club-payments/paypal-card-adapter";
 import { getSquareOAuthConfiguration } from "@/modules/club-payments/square-oauth-config";
 import { createStripeClubCardProcessor } from "@/modules/club-payments/stripe-card-adapter";
@@ -26,7 +27,42 @@ export type ClubCardPaymentRequest = {
   accountId?: string;
   /** Stripe: the pay page's own path, where the payer is sent back to after the hosted checkout. (PayPal returns by the attempt's own address instead.) */
   returnPath?: string;
+  /** Stripe: the payer ticked automatic charges (#2366), so the checkout makes a customer and keeps the card for later. */
+  saveCard?: boolean;
 };
+
+/** A saved card as we keep it: the company's two references and a short label. Never a card number. */
+export type SavedCard = { customerId: string; cardId: string; label: string };
+
+export type SaveCardRequest = {
+  accessToken: string;
+  accountId: string;
+  /** The confirmed payment the payer agreed on. */
+  paymentId: string;
+  autopayId: string;
+  email: string | null;
+};
+
+export type ChargeSavedRequest = {
+  accessToken: string;
+  accountId: string;
+  locationId: string;
+  customerId: string;
+  cardId: string;
+  amountCents: number;
+  idempotencyKey: string;
+  referenceId: string;
+  note: string;
+};
+
+/**
+ * What came back from charging a saved card: the company has the payment (only the signed confirmation says it is paid),
+ * it definitely refused, or we do not know.
+ */
+export type ChargeSavedResult =
+  | { kind: "SENT"; paymentId: string; status: string }
+  | { kind: "REFUSED"; code: string; paymentId?: string }
+  | { kind: "UNKNOWN" };
 
 export type ClubCardPaymentResult = {
   id: string;
@@ -55,11 +91,92 @@ export interface ClubCardProcessor {
    * Returns the merchant PayPal says owns it, or null when PayPal does not know it for that merchant.
    */
   confirmCaptureOwner?(request: { captureId: string; accountId: string }): Promise<string | null>;
+  /**
+   * Square and Stripe (#2366): keeps the card of a confirmed payment. Repeating it gives the same answer. Throws a
+   * `SquareAdapterError` whose `retryable` says whether trying again can help.
+   */
+  saveCard?(request: SaveCardRequest): Promise<SavedCard>;
+  /** Square and Stripe (#2366): charges a saved card with the payer away. Never throws. */
+  chargeSaved?(request: ChargeSavedRequest): Promise<ChargeSavedResult>;
 }
+
+const retryableStatus = (status: number) => status === 408 || status === 409 || status === 429 || status >= 500;
 
 export function createSquareClubCardProcessor(options: { fetcher?: Fetcher } = {}): ClubCardProcessor {
   const fetcher = options.fetcher ?? fetch;
+
+  /** One POST with the club's token. Throws `SquareAdapterError`; only Square's error code is kept. */
+  async function post(path: string, accessToken: string, payload: unknown): Promise<Record<string, unknown>> {
+    const configuration = getSquareOAuthConfiguration();
+    let response: Response;
+    let body: unknown;
+    try {
+      response = await fetcher(`${configuration.apiUrl}${path}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", "Square-Version": configuration.apiVersion },
+        body: JSON.stringify(payload),
+        cache: "no-store",
+        signal: AbortSignal.timeout(12_000),
+      });
+    } catch {
+      throw new SquareAdapterError("SQUARE_REQUEST_UNCERTAIN", "Square did not answer.", true);
+    }
+    try {
+      body = await response.json();
+    } catch {
+      const retryable = response.ok || retryableStatus(response.status);
+      throw new SquareAdapterError(retryable ? "SQUARE_REQUEST_UNCERTAIN" : "SQUARE_REQUEST_REJECTED", "Square returned an unreadable response.", retryable);
+    }
+    if (!response.ok) {
+      const retryable = retryableStatus(response.status);
+      throw new SquareAdapterError(retryable ? "SQUARE_REQUEST_UNCERTAIN" : "SQUARE_REQUEST_REJECTED", "Square did not accept the request.", retryable, providerError(body).code);
+    }
+    return record(body);
+  }
+
+  const invalid = () => new SquareAdapterError("SQUARE_INVALID_RESPONSE", "Square returned an incomplete response.", true);
+
   return {
+    async saveCard(request) {
+      const customer = record((await post("/v2/customers", request.accessToken, {
+        idempotency_key: `aucust_${request.autopayId}`,
+        reference_id: request.autopayId,
+        ...(request.email ? { email_address: request.email } : { given_name: "Club payer" }),
+      })).customer);
+      const customerId = typeof customer.id === "string" ? customer.id : "";
+      if (!customerId) throw invalid();
+      const card = record((await post("/v2/cards", request.accessToken, {
+        idempotency_key: `aucard_${request.autopayId}`,
+        source_id: request.paymentId,
+        card: { customer_id: customerId, reference_id: request.autopayId },
+      })).card);
+      const cardId = typeof card.id === "string" ? card.id : "";
+      if (!cardId) throw invalid();
+      return { customerId, cardId, label: cardLabel(typeof card.card_brand === "string" ? card.card_brand : null, typeof card.last_4 === "string" ? card.last_4 : null) };
+    },
+    async chargeSaved(request) {
+      let body: Record<string, unknown>;
+      try {
+        body = await post("/v2/payments", request.accessToken, {
+          source_id: request.cardId,
+          customer_id: request.customerId,
+          idempotency_key: request.idempotencyKey,
+          amount_money: { amount: request.amountCents, currency: "USD" },
+          autocomplete: true,
+          location_id: request.locationId,
+          reference_id: request.referenceId,
+          note: request.note,
+        });
+      } catch (error) {
+        if (error instanceof SquareAdapterError && !error.retryable) return { kind: "REFUSED", code: error.providerCode ?? "REJECTED" };
+        return { kind: "UNKNOWN" };
+      }
+      const payment = record(body.payment);
+      const id = typeof payment.id === "string" ? payment.id : "";
+      const status = typeof payment.status === "string" ? payment.status : "";
+      if (!id || !status) return { kind: "UNKNOWN" };
+      return status === "FAILED" || status === "CANCELED" ? { kind: "REFUSED", code: status, paymentId: id } : { kind: "SENT", paymentId: id, status };
+    },
     async createPayment(request) {
       const configuration = getSquareOAuthConfiguration();
       let response: Response;

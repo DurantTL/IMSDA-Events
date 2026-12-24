@@ -122,6 +122,7 @@ import {
   CLUB_CHARGE_PLAN_DUE_TEMPLATE_KEY,
   CLUB_CHARGE_PLAN_REMINDER_TEMPLATE_KEY,
 } from "@/modules/club-payments/charge-email";
+import { CLUB_AUTOPAY_DECLINED_TEMPLATE_KEY } from "@/modules/club-payments/autopay-email";
 import { youthDirectorMessageConsentCheck } from "@/modules/youth-directory/message-consent";
 import { findAnnouncementOptOut, issueUnsubscribeToken } from "@/modules/communications/email-preferences-repository";
 import { isScheduledEmailMetadata } from "@/modules/communications/retry-failed-domain";
@@ -740,7 +741,9 @@ async function cancelIfClubCalendarReminderObsolete(
  * retried after the usual backoff.
  */
 async function cancelIfClubPlanEmailObsolete(prisma: DeliveryPrisma, message: ClaimedMessage, at: Date) {
-  if (message.templateKey !== CLUB_CHARGE_PLAN_DUE_TEMPLATE_KEY && message.templateKey !== CLUB_CHARGE_PLAN_REMINDER_TEMPLATE_KEY) return false;
+  // An automatic-charge notice that carries a pay link (#2366) is checked the same way.
+  const carriesPayLink = message.templateKey === CLUB_AUTOPAY_DECLINED_TEMPLATE_KEY && Boolean((message.metadata as { payTokenHash?: unknown } | null)?.payTokenHash);
+  if (!carriesPayLink && message.templateKey !== CLUB_CHARGE_PLAN_DUE_TEMPLATE_KEY && message.templateKey !== CLUB_CHARGE_PLAN_REMINDER_TEMPLATE_KEY) return false;
   try {
     const { cancelClubPlanEmailIfObsolete } = await import("@/modules/club-payments/plan-emails");
     return await cancelClubPlanEmailIfObsolete(message);

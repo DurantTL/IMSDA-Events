@@ -16,6 +16,8 @@ export type ProviderConnection = ProviderTokens & {
   accountId: string;
   locationId: string | null;
   businessName: string | null;
+  /** Square (#2366): whether the permissions for saving a card were granted. */
+  autopayScopes?: boolean;
 };
 
 export class ClubPaymentProviderError extends Error {

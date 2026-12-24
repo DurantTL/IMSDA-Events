@@ -796,6 +796,9 @@ enum MessageTemplateKey {
   CLUB_CHARGE_PLAN_DUE
   /// The one reminder (#2289), 7 days after the due email, for a part still unpaid. No event.
   CLUB_CHARGE_PLAN_REMINDER
+  CLUB_AUTOPAY_CONFIRMATION
+  CLUB_AUTOPAY_DECLINED
+  CLUB_AUTOPAY_DIRECTOR
 }
 
 enum MessageTemplateStatus {
@@ -3794,6 +3797,7 @@ model Organization {
   clubPaymentOAuthStates ClubPaymentOAuthState[]
   clubCharges ClubCharge[]
   clubPaymentPlans ClubPaymentPlan[]
+  clubAutopays ClubAutopay[]
   clubCardPaymentAttempts ClubCardPaymentAttempt[]
   clubChargeRefunds ClubChargeRefund[]
   clubCalendarItems ClubCalendarItem[]
@@ -8300,11 +8304,15 @@ model ClubPaymentConnection {
   disconnectedByUserId    String?
   /// Whether the provider confirmed the access was revoked when it was disconnected: REVOKED, FAILED or NOT_ATTEMPTED.
   revokeOutcome           String?
+  /// When Square granted the extra permissions that saving a card needs (#2366). Null on a Square connection made
+  /// before automatic charging, which has to be connected again before a plan can offer it. Not used for other providers.
+  autopayScopesGrantedAt  DateTime?
   createdAt               DateTime                    @default(now())
   updatedAt               DateTime                    @updatedAt
 
   organization        Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   cardPaymentAttempts ClubCardPaymentAttempt[]
+  autopays            ClubAutopay[]
 
   @@index([organizationId, status])
   @@index([status, tokenExpiresAt])
@@ -8392,6 +8400,7 @@ model ClubCharge {
   cardAttempts ClubCardPaymentAttempt[]
   refunds      ClubChargeRefund[]
   plan         ClubPaymentPlan?         @relation(fields: [planId], references: [id], onDelete: SetNull)
+  autopayItems ClubAutopayItem[]
 
   @@unique([planId, planSequence])
   @@index([organizationId, status, createdAt])
@@ -8410,6 +8419,8 @@ model ClubPaymentPlan {
   payerPaysCardFee   Boolean   @default(true)
   payerEmail         String?   @db.VarChar(254)
   partCount          Int
+  /// The director's choice to offer automatic card charges on this plan (#2366).
+  autopayOffered     Boolean   @default(false)
   cancelledAt        DateTime?
   createdByAccountId String?
   createdByUserId    String?
@@ -8419,9 +8430,74 @@ model ClubPaymentPlan {
   organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   rosterMember ClubRosterMember? @relation(fields: [rosterMemberId], references: [id], onDelete: SetNull)
   charges      ClubCharge[]
+  autopays     ClubAutopay[]
 
   @@index([organizationId, createdAt])
   @@index([rosterMemberId])
+}
+
+enum ClubAutopayStatus {
+  /// Consent recorded with the opting-in payment; waiting for the payment to be confirmed and the card to be saved.
+  PENDING
+  ACTIVE
+  STOPPED
+  FAILED
+}
+
+/// A payer's permission to charge a saved card for the later parts of one payment plan (#2366). Only the provider's own
+/// customer and card references and a short label are kept, never a card number. `consentText` is the exact wording the
+/// payer ticked. `livePlanKey` holds the plan id while PENDING or ACTIVE, so a plan has at most one live record.
+/// `payerEmail` is cleared once it is stopped or nothing covered is left to pay.
+model ClubAutopay {
+  id                 String            @id @default(cuid())
+  organizationId     String
+  planId             String
+  connectionId       String
+  provider           String
+  setupAttemptId     String            @unique
+  livePlanKey        String?           @unique
+  status             ClubAutopayStatus @default(PENDING)
+  providerCustomerId String?
+  providerCardId     String?
+  cardLabel          String?           @db.VarChar(60)
+  payerEmail         String?           @db.VarChar(254)
+  consentVersion     Int
+  consentText        String
+  consentedAt        DateTime
+  /// Raising it would make every earlier stop link fail.
+  linkVersion        Int               @default(1)
+  stoppedAt          DateTime?
+  stopReason         String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan         ClubPaymentPlan       @relation(fields: [planId], references: [id], onDelete: Cascade)
+  connection   ClubPaymentConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  items        ClubAutopayItem[]
+
+  @@index([planId])
+  @@index([status, createdAt])
+  @@index([connectionId])
+}
+
+/// One plan part a payer agreed to have charged (#2366): the date and the total, card fee included, they agreed to.
+model ClubAutopayItem {
+  id                String    @id @default(cuid())
+  autopayId         String
+  chargeId          String
+  dueDate           String    @db.VarChar(10)
+  totalCents        Int
+  declineNoticeAt   DateTime?
+  /// Set when automatic charging of this part ends without a payment; the payer is then sent a pay link.
+  gaveUpAt          DateTime?
+  gaveUpReason      String?
+
+  autopay ClubAutopay @relation(fields: [autopayId], references: [id], onDelete: Cascade)
+  charge  ClubCharge  @relation(fields: [chargeId], references: [id], onDelete: Cascade)
+
+  @@unique([autopayId, chargeId])
+  @@index([chargeId])
 }
 
 /// One completed refund of a club card payment (#2095), keyed by the provider's own refund id so an updated refund is never
@@ -8472,6 +8548,8 @@ model ClubCardPaymentAttempt {
   surchargeCents         Int                          @default(0)
   currency               String                       @default("USD")
   payerEmail             String?                      @db.VarChar(254)
+  /// Set only on an automatic charge of a saved card (#2366), the permission it was made under. No foreign key.
+  autopayId              String?
   status                 ClubCardPaymentAttemptStatus @default(PROCESSING)
   providerPaymentId      String?                      @unique
   providerStatus         String?

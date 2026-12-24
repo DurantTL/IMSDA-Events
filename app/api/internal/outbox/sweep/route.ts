@@ -19,6 +19,7 @@ import { sendDueMonthlyRecordReminders } from "@/modules/club-reports/monthly-re
 import { sendDueClubDraftReminders } from "@/modules/club-registrations/draft-reminders";
 import { sendDueClubCalendarReminders } from "@/modules/club-calendar/reminders";
 import { sendDueClubPaymentPlanEmails } from "@/modules/club-payments/plan-emails";
+import { runClubAutopay } from "@/modules/club-payments/autopay-charges";
 import { deleteExpiredClubLedgerReceipts } from "@/modules/club-ledger/receipts";
 import { runHealthAnswerRetentionDryRun, runHealthSnapshotSweep, sealedCopiesEnabled } from "@/modules/health-records/snapshot-hooks";
 import { expireStalePendingTeams } from "@/modules/general-link-registrations/repository";
@@ -51,6 +52,7 @@ import {
   CLUB_CALENDAR_REMINDERS_JOB,
   PARENT_SIGNUP_NOTICES_JOB,
   CLUB_PAYMENT_PLAN_EMAILS_JOB,
+  CLUB_AUTOPAY_JOB,
   PAY_ON_SQUARE_LINK_SWEEP_JOB,
   CLUB_PAYMENT_TOKEN_RENEWAL_JOB,
   RETENTION_CLEANUP_JOB,
@@ -410,6 +412,21 @@ async function postHandler(request: Request) {
           }
         : undefined,
     );
+    // Automatic charges (#2366): off unless CLUB_AUTOPAY_ENABLED. Before the plan emails, so a part charging gives up on gets
+    // its pay link in the same sweep. Attempts are written before each send, so running it on every sweep is safe. Its failure
+    // must not make a successful sweep look failed.
+    const clubAutopay = await runClubAutopay().catch((error) => {
+      logError("The automatic charge step failed after a successful outbox sweep", error);
+      return null;
+    });
+    await recordStep(
+      CLUB_AUTOPAY_JOB,
+      "automatic charge",
+      clubAutopay !== null && clubAutopay.failed === 0,
+      clubAutopay
+        ? { status: clubAutopay.status, setUp: clubAutopay.setUp, sent: clubAutopay.sent, refused: clubAutopay.refused, unknown: clubAutopay.unknown, gaveUp: clubAutopay.gaveUp, failed: clubAutopay.failed }
+        : undefined,
+    );
     // Club payment plans (#2289): from 8 a.m. Central, emails each due part's pay link once, and one reminder 7 days later
     // for a part still unpaid. Each send is claimed on the charge with the email, so running it on every sweep is safe. Its
     // failure must not make a successful sweep look failed.
@@ -585,6 +602,7 @@ async function postHandler(request: Request) {
       monthlyRecordReminders,
       clubDraftReminders,
       clubCalendarReminders,
+      clubAutopay,
       clubPaymentPlanEmails,
       healthSnapshots,
       heldSignupNotices,

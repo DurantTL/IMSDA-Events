@@ -1,3 +1,4 @@
+import { clubAutopayEnabled } from "@/modules/club-payments/autopay-domain";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
@@ -34,9 +35,20 @@ export default async function ClubCardPaymentsHelpPage({ params }: { params: Pro
           <p className="quiet-copy">
             A payment plan splits one amount into 2 to 6 payments of at least $10.00, each with its own due date. Make one on the
             Charges page and type the payer&apos;s email address. On the morning of each due date the payer is emailed a private link
-            for that payment, and one reminder a week later if it is still unpaid. Nothing is charged automatically and no card is
-            saved. You can cancel the unpaid payments at any time; payments already made stay paid.
+            for that payment, and one reminder a week later if it is still unpaid. You can cancel the unpaid payments at any time;
+            payments already made stay paid.
           </p>
+          {clubAutopayEnabled() ? (
+            <p className="quiet-copy">
+              Automatic charges are your choice for each plan (Square and Stripe only). When you offer them, the payer may tick a
+              box while paying one payment; the card is then charged on the later due dates, for the amounts they agreed to. A
+              refused card is tried once more after 3 days, then the payer is emailed a pay link and you are told. The payer can
+              stop it from their emails, and you can stop it on the Charges page. If a Square account was connected before this
+              was added, disconnect it and connect it again first.
+            </p>
+          ) : (
+            <p className="quiet-copy">Nothing is charged automatically and no card is saved.</p>
+          )}
         </div>
       </section>
     </>

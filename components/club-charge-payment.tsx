@@ -58,7 +58,10 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
   const cardRef = useRef<SquareCard | null>(null);
   // The request key and the one-time card token travel together: an uncertain retry sends both unchanged, so it is the same
   // request to Square. Both are cleared only after a definite answer.
-  const pendingPayment = useRef<{ requestKey: string; sourceId: string } | null>(null);
+  const pendingPayment = useRef<{ requestKey: string; sourceId: string; autopay: boolean } | null>(null);
+  // Automatic charges (#2366): unticked until the payer ticks it. A retry of the same request keeps the first choice.
+  const [autopay, setAutopay] = useState(false);
+  const offer = view.autopay ?? null;
   const [paidHere, setPaidHere] = useState(false);
   const [sdkReady, setSdkReady] = useState(false);
   const [sdkFailed, setSdkFailed] = useState(false);
@@ -163,13 +166,13 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
       if (!pendingPayment.current) {
         if (hosted) {
           // Stripe and PayPal take the payment on their own page, so there is no card token to send.
-          pendingPayment.current = { requestKey: crypto.randomUUID(), sourceId: "" };
+          pendingPayment.current = { requestKey: crypto.randomUUID(), sourceId: "", autopay };
         } else {
           const tokenized = await cardRef.current!.tokenize();
           if (tokenized.status !== "OK" || !tokenized.token) {
             throw new Error(tokenized.errors?.find((entry) => entry.message)?.message ?? "Review the card details and try again.");
           }
-          pendingPayment.current = { requestKey: crypto.randomUUID(), sourceId: tokenized.token };
+          pendingPayment.current = { requestKey: crypto.randomUUID(), sourceId: tokenized.token, autopay };
         }
       }
       let response: Response;
@@ -177,7 +180,7 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
         response = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...(pendingPayment.current.sourceId ? { sourceId: pendingPayment.current.sourceId } : {}), requestKey: pendingPayment.current.requestKey, payerEmail: email.trim() }),
+          body: JSON.stringify({ ...(pendingPayment.current.sourceId ? { sourceId: pendingPayment.current.sourceId } : {}), requestKey: pendingPayment.current.requestKey, payerEmail: email.trim(), ...(offer && pendingPayment.current.autopay ? { autopay: { version: offer.version, text: offer.text } } : {}) }),
         });
       } catch {
         // No answer: Square may have the payment, so the same key and token are kept for the retry.
@@ -266,6 +269,7 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
   return (
     <section aria-label="Payment" className={styles.card}>
       {summary}
+      {view.autopayDate && <p className={`inline-notice ${styles.notice}`} role="status">{`This payment is set to be charged automatically on ${formatLongDate(view.autopayDate)}. You do not need to pay it now.`}</p>}
       {square && (
         <SquareScript
           id={`square-web-payments-club-${square.environment}`}
@@ -295,6 +299,12 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
             <span id={`${cardId}-label`}>Card</span>
             <div aria-labelledby={`${cardId}-label`} className={styles.cardFields} id={cardId} />
           </div>
+        )}
+        {offer && (
+          <label className={styles.check}>
+            <input checked={autopay} disabled={phase === "SENDING"} onChange={(event) => { setAutopay(event.target.checked); pendingPayment.current = null; }} type="checkbox" />
+            <span>{offer.text}</span>
+          </label>
         )}
         {sdkFailed && <p className="inline-notice error" role="alert">The card form could not load. Reload the page, or ask the club&apos;s director how else to pay.</p>}
         <div className={styles.actions}>

@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
+import { finishAutopaySetups } from "@/modules/club-payments/autopay-setup";
 import { alertClubPaymentNeedsReview, alertClubRefundNeedsReview } from "@/modules/club-payments/charge-alerts";
 import { ClubRefundAwaitingPaymentError, processClubCardWebhook } from "@/modules/club-payments/charge-webhook";
 import { parseStripeClubWebhook, verifyStripeSignature } from "@/modules/club-payments/stripe-club-webhook";
@@ -67,6 +68,17 @@ async function postHandler(request: Request) {
         } catch (error) {
           // The outbox sweep retries it; the payment is already recorded.
           logError("A club payment receipt was queued but not delivered after the response.", error, { messageId });
+        }
+      });
+    }
+    if (result.paidAttemptId) {
+      const attemptId = result.paidAttemptId;
+      after(async () => {
+        try {
+          await finishAutopaySetups({ attemptId });
+        } catch (error) {
+          // The outbox sweep tries again; the payment is already recorded.
+          logError("Setting up automatic charges failed after a payment was confirmed.", error, { attemptId });
         }
       });
     }

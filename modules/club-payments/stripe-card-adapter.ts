@@ -1,9 +1,10 @@
 import "server-only";
 
+import { cardLabel } from "@/modules/club-payments/autopay-domain";
 import type { ClubCardPaymentResult, ClubCardProcessor } from "@/modules/club-payments/card-adapter";
-import { isUncertainStatus, STRIPE_API_URL, stripeRecord, stripeRequest, type StripeFetcher, type StripeResponse } from "@/modules/club-payments/stripe-api";
+import { isUncertainStatus, STRIPE_API_URL, stripeRecord, stripeRequest, stripeText, type StripeFetcher, type StripeResponse } from "@/modules/club-payments/stripe-api";
 import { getStripeConnectConfiguration, type StripeConnectConfiguration } from "@/modules/club-payments/stripe-connect-config";
-import { parseStripeCheckoutSession, stripeSessionPayment } from "@/modules/club-payments/stripe-club-webhook";
+import { parseStripeCheckoutSession, stripeIntentStatus, stripeSessionPayment } from "@/modules/club-payments/stripe-club-webhook";
 import { SquareAdapterError } from "@/modules/payments/square-http";
 
 /**
@@ -29,6 +30,24 @@ function uncertain(message: string) {
 function failureFor(response: StripeResponse, message: string) {
   const retryable = isUncertainStatus(response.status);
   return new SquareAdapterError(retryable ? "SQUARE_REQUEST_UNCERTAIN" : "SQUARE_REQUEST_REJECTED", message, retryable, response.errorCode);
+}
+
+/** A payment intent made off session (#2366) as the shared payment shape. */
+function intentResult(body: Record<string, unknown>, accountId: string): ClubCardPaymentResult {
+  const id = stripeText(body.id);
+  const amount = body.amount;
+  const currency = stripeText(body.currency);
+  if (!id || typeof amount !== "number" || !currency) throw new SquareAdapterError("SQUARE_INVALID_RESPONSE", "Stripe returned an incomplete payment.", true);
+  return {
+    id,
+    status: stripeIntentStatus(stripeText(body.status)),
+    amountCents: amount,
+    currency: currency.toUpperCase(),
+    locationId: accountId,
+    referenceId: stripeText(stripeRecord(body.metadata).attempt_id),
+    paymentIntentId: id,
+    checkoutUrl: null,
+  };
 }
 
 function resultFrom(body: Record<string, unknown>, accountId: string): ClubCardPaymentResult {
@@ -57,6 +76,72 @@ export function createStripeClubCardProcessor(options: { fetcher?: StripeFetcher
   const config = () => options.configuration ?? getStripeConnectConfiguration();
   const clock = options.now ?? (() => new Date());
   return {
+    async saveCard(request) {
+      const configuration = config();
+      if (!configuration.configured) throw new SquareAdapterError("SQUARE_NOT_CONFIGURED", "Stripe payments are not set up.", true);
+      let response: StripeResponse;
+      try {
+        response = await stripeRequest(fetcher, {
+          url: `${STRIPE_API_URL}/v1/payment_intents/${encodeURIComponent(request.paymentId)}?expand[]=payment_method`,
+          method: "GET",
+          secretKey: configuration.secretKey,
+          stripeAccount: request.accountId,
+        });
+      } catch {
+        throw uncertain("Stripe did not answer the payment lookup.");
+      }
+      if (!response.ok) throw failureFor(response, "Stripe could not return this payment.");
+      const method = stripeRecord(response.body.payment_method);
+      const card = stripeRecord(method.card);
+      const customerId = stripeText(response.body.customer);
+      const cardId = stripeText(method.id);
+      if (!customerId || !cardId) throw new SquareAdapterError("SQUARE_REQUEST_REJECTED", "Stripe kept no card for this payment.", false);
+      return { customerId, cardId, label: cardLabel(stripeText(card.brand), stripeText(card.last4)) };
+    },
+
+    async chargeSaved(request) {
+      const configuration = config();
+      if (!configuration.configured) return { kind: "UNKNOWN" };
+      let response: StripeResponse;
+      try {
+        response = await stripeRequest(fetcher, {
+          url: `${STRIPE_API_URL}/v1/payment_intents`,
+          method: "POST",
+          secretKey: configuration.secretKey,
+          stripeAccount: request.accountId,
+          idempotencyKey: request.idempotencyKey,
+          form: {
+            amount: request.amountCents,
+            currency: "usd",
+            customer: request.customerId,
+            payment_method: request.cardId,
+            payment_method_types: ["card"],
+            off_session: true,
+            confirm: true,
+            description: request.note.slice(0, 500),
+            metadata: { attempt_id: request.referenceId, autopay: "1" },
+          },
+        });
+      } catch {
+        return { kind: "UNKNOWN" };
+      }
+      // 402 is Stripe's card refusal (including a card that wants the payer present). Other errors on a repeat can be
+      // about the repeat itself, so only a refused request that cannot have charged counts as a refusal.
+      if (!response.ok) {
+        if (response.status === 402) {
+          const paymentId = stripeText(stripeRecord(stripeRecord(response.body.error).payment_intent).id);
+          return { kind: "REFUSED", code: response.errorCode ?? "card_declined", ...(paymentId ? { paymentId } : {}) };
+        }
+        const code = response.errorCode ?? "REJECTED";
+        return isUncertainStatus(response.status) || code.startsWith("idempotency") ? { kind: "UNKNOWN" } : { kind: "REFUSED", code };
+      }
+      const paymentId = stripeText(response.body.id);
+      const status = stripeText(response.body.status);
+      if (!paymentId || !status) return { kind: "UNKNOWN" };
+      const word = stripeIntentStatus(status);
+      return word === "FAILED" || word === "CANCELED" ? { kind: "REFUSED", code: status, paymentId } : { kind: "SENT", paymentId, status: word };
+    },
+
     async createPayment(request) {
       const configuration = config();
       if (!configuration.configured || !request.accountId || !request.returnPath) {
@@ -79,7 +164,12 @@ export function createStripeClubCardProcessor(options: { fetcher?: StripeFetcher
               quantity: 1,
               price_data: { currency: "usd", unit_amount: request.amountCents, product_data: { name: request.note.slice(0, 250) } },
             }],
-            payment_intent_data: { description: request.note.slice(0, 500), metadata: { attempt_id: request.referenceId } },
+            payment_intent_data: {
+              description: request.note.slice(0, 500),
+              metadata: { attempt_id: request.referenceId },
+              ...(request.saveCard ? { setup_future_usage: "off_session" } : {}),
+            },
+            ...(request.saveCard ? { customer_creation: "always" } : {}),
             metadata: { attempt_id: request.referenceId },
             success_url: `${returnUrl}?stripe=paid`,
             cancel_url: `${returnUrl}?stripe=canceled`,
@@ -100,10 +190,12 @@ export function createStripeClubCardProcessor(options: { fetcher?: StripeFetcher
       if (!configuration.configured || !request.accountId) {
         throw new SquareAdapterError("SQUARE_NOT_CONFIGURED", "Stripe payments are not set up.", false);
       }
+      // An automatic charge (#2366) is a payment intent with no checkout.
+      const intent = request.paymentId.startsWith("pi_");
       let response: StripeResponse;
       try {
         response = await stripeRequest(fetcher, {
-          url: `${STRIPE_API_URL}/v1/checkout/sessions/${encodeURIComponent(request.paymentId)}`,
+          url: `${STRIPE_API_URL}/v1/${intent ? "payment_intents" : "checkout/sessions"}/${encodeURIComponent(request.paymentId)}`,
           method: "GET",
           secretKey: configuration.secretKey,
           stripeAccount: request.accountId,
@@ -112,7 +204,7 @@ export function createStripeClubCardProcessor(options: { fetcher?: StripeFetcher
         throw uncertain("Stripe did not answer the checkout lookup.");
       }
       if (!response.ok) throw failureFor(response, "Stripe could not return this checkout.");
-      return resultFrom(stripeRecord(response.body), request.accountId);
+      return intent ? intentResult(stripeRecord(response.body), request.accountId) : resultFrom(stripeRecord(response.body), request.accountId);
     },
 
     async expirePayment(request) {

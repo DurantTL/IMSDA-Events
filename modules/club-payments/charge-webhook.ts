@@ -3,6 +3,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { autopayReceiptLines } from "@/modules/club-payments/autopay-email";
+import { autopayStopUrl } from "@/modules/club-payments/autopay-link";
 import { applyClubRefund } from "@/modules/club-payments/charge-refund";
 import { addCardLedgerLine, cardPaymentLedgerKey } from "@/modules/club-payments/charge-ledger";
 import { CLUB_CHARGE_RECEIPT_TEMPLATE_KEY, clubChargeReceiptEmail } from "@/modules/club-payments/charge-email";
@@ -27,7 +29,13 @@ import { loadBranding } from "@/modules/system-admin/branding";
  *   same event record. A payment counted here also becomes a money-in line in the club's ledger when it has one (`charge-ledger`).
  */
 
-export type ClubWebhookResult = { outcome: ClubWebhookOutcome; receiptMessageId: string | null; review: { attemptId: string; reason: string } | null };
+export type ClubWebhookResult = {
+  outcome: ClubWebhookOutcome;
+  receiptMessageId: string | null;
+  review: { attemptId: string; reason: string } | null;
+  /** The attempt a payment was just counted for, so a card the payer asked to keep can be saved (#2366). */
+  paidAttemptId?: string;
+};
 
 /**
  * Thrown (Stripe and PayPal only) when a refund names a payment that no attempt knows yet while a checkout or order of the same account is still
@@ -70,7 +78,7 @@ export async function processClubCardWebhook(
 
     const finish = async (outcome: ClubWebhookOutcome, attemptId: string | null, receiptMessageId: string | null = null, review: string | null = null): Promise<ClubWebhookResult> => {
       await tx.clubCardWebhookEvent.update({ where: { providerEventId: event.eventId }, data: { outcome, attemptId }, select: { id: true } });
-      return { outcome, receiptMessageId, review: review && attemptId ? { attemptId, reason: review } : null };
+      return { outcome, receiptMessageId, review: review && attemptId ? { attemptId, reason: review } : null, ...(outcome === "APPLIED" && attemptId ? { paidAttemptId: attemptId } : {}) };
     };
 
     if (event.refund) {
@@ -124,6 +132,7 @@ export async function processClubCardWebhook(
         providerAccountId: true,
         providerLocationId: true,
         providerPaymentId: true,
+        autopayId: true,
         connection: { select: { providerAccountId: true } },
       },
     });
@@ -203,7 +212,10 @@ export async function processClubCardWebhook(
           senderEmailSnapshot: sender.address,
           replyToEmailSnapshot: sender.replyTo,
           subjectSnapshot: content.subject,
-          bodyTextSnapshot: content.bodyText,
+          // An automatic charge's receipt carries the link that stops the later ones (#2366).
+          bodyTextSnapshot: attempt.autopayId
+            ? `${content.bodyText}\n\n${autopayReceiptLines(autopayStopUrl(await tx.clubAutopay.findUniqueOrThrow({ where: { id: attempt.autopayId }, select: { id: true, linkVersion: true } }))).join("\n")}`
+            : content.bodyText,
           metadata: { trigger: CLUB_CHARGE_RECEIPT_TEMPLATE_KEY, accountEmail: true, realDelivery: true, organizationId: charge.organizationId, clubChargeId: charge.id },
           idempotencyKey: `club-charge-receipt:${attempt.id}`,
           correlationId: randomUUID(),

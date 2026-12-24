@@ -16,6 +16,7 @@ import { CLUB_CHARGE_DESCRIPTION_MAX, clubChargeRefundLabels, clubChargeStatusLa
 import { clubPaymentProviderLabels } from "@/modules/club-payments/domain";
 import { formatCents } from "@/modules/payments/format-cents";
 import type { ClubChargeRow, ClubChargesPage, ClubPaymentPlanRow, PlanEmailStatus } from "@/modules/club-payments/charge-repository";
+import type { PartAutoState, PlanAutopayView } from "@/modules/club-payments/autopay-repository";
 import { ClubPaymentPlanForm } from "@/components/club-payment-plan-form";
 import { formatLongDate } from "@/modules/calendar/domain";
 import { EmailValue, ExactValue, Money } from "@/components/exact-value";
@@ -48,6 +49,21 @@ const FIELD_LABELS: Record<FieldKey, string> = { description: "What it is for", 
 const SERVER_FIELD: Record<string, FieldKey> = { amountCents: "amount" };
 const fieldId = (key: FieldKey) => `club-charge-${key === "description" ? "what" : "amount"}`;
 
+/** What the director is told about each automatically charged part still unpaid (#2366). */
+const AUTO_PART_COPY: Record<PartAutoState, string> = {
+  SCHEDULED: "Will be charged automatically",
+  RETRYING: "The card was refused. It will be tried once more.",
+  GAVE_UP: "The automatic charge did not go through. The payer was sent a pay link.",
+  UNCONFIRMED: "An automatic charge was sent and is not confirmed yet. It is not sent again. Check your payment account before asking the payer to pay another way.",
+};
+
+function autopayLine(autopay: PlanAutopayView | null): string {
+  if (!autopay) return "Automatic charges are offered. The payer has not turned them on.";
+  if (autopay.status === "ACTIVE") return `Charges automatically${autopay.cardLabel ? ` to ${autopay.cardLabel}` : ""}.`;
+  const why: Record<string, string> = { PAYER: "by the payer", DIRECTOR: "by the club", PLAN_CANCELLED: "when the plan was cancelled", DISCONNECTED: "when the payment account was disconnected", COMPLETED: "because nothing is left to charge" };
+  return `Automatic charges stopped ${why[autopay.stopReason ?? ""] ?? ""}${autopay.stoppedAt ? ` on ${day(autopay.stoppedAt)}` : ""}.`.replace("  ", " ");
+}
+
 const day = (value: string) => conferenceDateFormat({ dateStyle: "medium" }).format(new Date(value));
 
 export function ClubCharges({ organizationId, page }: { organizationId: string; page: ClubChargesPage }) {
@@ -68,6 +84,7 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
   const [cancelPlanId, setCancelPlanId] = useState<string | null>(null);
   /** The result of cancelling a plan's unpaid payments, shown by that plan. */
   const [planResult, setPlanResult] = useState<{ planId: string; message: string } | null>(null);
+  const [stopPlanId, setStopPlanId] = useState<string | null>(null);
   // The button that was used goes away with the unpaid parts, so keyboard focus moves to the result. This runs after the
   // dialog has given focus back.
   const planResultRef = useRef<HTMLDivElement>(null);
@@ -206,6 +223,23 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
     }
   }
 
+  async function stopAutopay(planId: string) {
+    setError("");
+    setDone("");
+    setPlanResult(null);
+    setBusy(`stop:${planId}`);
+    try {
+      await send(`${base.replace(/charges$/, "plans")}/${encodeURIComponent(planId)}/autopay/stop`);
+      setStopPlanId(null);
+      setPlanResult({ planId, message: "Stopped automatic charges. Pay links are emailed for the payments still to come. A charge already sent may still go through." });
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "That could not be done.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function copy(url: string) {
     try {
       await navigator.clipboard.writeText(url);
@@ -289,16 +323,25 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
         {plan.payerEmail ? <><span>, emails go to </span><EmailValue address={plan.payerEmail} /></> : null}
         {plan.cancelledAt ? <span>{`, unpaid payments cancelled ${day(plan.cancelledAt)}`}</span> : null}
       </p>
+      {plan.autopayOffered && <p className={styles.meta}>{autopayLine(plan.autopay ?? null)}</p>}
       <ol className={styles.list}>
         {plan.parts.map((part) => {
+          const auto = plan.autopay?.parts[part.id];
           const label = `Payment ${part.sequence} of ${plan.partCount}`;
-          return chargeItem(part, <h5 className={styles.title}>{`${label}, due ${formatLongDate(part.dueDate)}`}</h5>, `${label} for ${plan.description}`, <>{emailLine(part.dueEmail, "Link", part.status === "OPEN")}{emailLine(part.reminderEmail, "Reminder", part.status === "OPEN")}</>);
+          return chargeItem(part, <h5 className={styles.title}>{`${label}, due ${formatLongDate(part.dueDate)}`}</h5>, `${label} for ${plan.description}`, <>{auto ? <p className={auto === "GAVE_UP" || auto === "UNCONFIRMED" ? "inline-notice error" : styles.meta}>{AUTO_PART_COPY[auto]}</p> : null}{emailLine(part.dueEmail, "Link", part.status === "OPEN")}{emailLine(part.reminderEmail, "Reminder", part.status === "OPEN")}</>);
         })}
       </ol>
       {plan.parts.some((part) => part.status === "OPEN") && (
         <div className={styles.actions}>
           <button aria-label={`Cancel unpaid payments for ${plan.description}`} className="secondary-button" disabled={busy !== null} onClick={() => setCancelPlanId(plan.id)} type="button">
             <Ban aria-hidden="true" size={16} /> Cancel unpaid payments
+          </button>
+        </div>
+      )}
+      {plan.autopay?.status === "ACTIVE" && (
+        <div className={styles.actions}>
+          <button aria-label={`Stop automatic charges for ${plan.description}`} className="secondary-button" disabled={busy !== null} onClick={() => setStopPlanId(plan.id)} type="button">
+            <Ban aria-hidden="true" size={16} /> Stop automatic charges
           </button>
         </div>
       )}
@@ -348,7 +391,7 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
       ) : (
         <p className="inline-notice">New charges can be made once the conference has approved your {page.provider ? clubPaymentProviderLabels[page.provider] : "payment"} connection.</p>
       )}
-      {page.canCreate && <ClubPaymentPlanForm organizationId={organizationId} roster={page.roster} today={page.today} />}
+      {page.canCreate && <ClubPaymentPlanForm autopay={page.autopay} organizationId={organizationId} roster={page.roster} today={page.today} />}
       <FormMessage message={error || done} tone={error ? "error" : "success"} />
       {page.plans.length > 0 && (
         <>
@@ -389,6 +432,19 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
         title="Cancel the unpaid payments?"
       >
         <p>Their pay links stop working and no more emails are sent. Payments already made stay paid. The change is recorded.</p>
+      </ConfirmDialog>
+      <ConfirmDialog
+        busy={busy?.startsWith("stop:") ?? false}
+        busyLabel="Stopping…"
+        confirmLabel="Stop automatic charges"
+        destructive
+        error={error}
+        onCancel={() => setStopPlanId(null)}
+        onConfirm={() => { if (stopPlanId) void stopAutopay(stopPlanId); }}
+        open={stopPlanId !== null}
+        title="Stop automatic charges?"
+      >
+        <p>The saved card is not charged again for this plan. Pay links are emailed for the payments still to come. A charge already sent may still go through. The change is recorded.</p>
       </ConfirmDialog>
     </div>
   );
