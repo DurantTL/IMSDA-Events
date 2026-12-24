@@ -12,6 +12,7 @@ import { ClassStatus } from "@/components/class-status";
 import { ClassRequirementNotes } from "@/components/class-requirement-notes";
 import { ClassWaitlistPanel } from "@/components/class-waitlist-panel";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { formatPersonName } from "@/lib/person-name";
 import { classChoiceReadiness, readinessSummaryText } from "@/modules/honors/class-readiness";
 import { attendeeTypeLabel as typeLabel, mergeClassPicks, samePicks, seatsNote, unavailableReason } from "@/modules/honors/class-picker-view";
 import { honorsNoteKey } from "@/modules/honors/registration-picks";
@@ -88,7 +89,7 @@ export function ClubClassPicker({
       const people = replaced.map(({ attendeeId, offeringIds }) => {
         const person = next.attendees.find((attendee) => attendee.id === attendeeId)!;
         const names = offeringIds.map((id) => classNames.get(id)).filter(Boolean).join(", ");
-        return `${person.firstName} ${person.lastName}${names ? ` (${names})` : ""}`;
+        return `${formatPersonName(person)}${names ? ` (${names})` : ""}`;
       });
       return {
         workspace: next,
