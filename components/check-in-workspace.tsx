@@ -287,7 +287,6 @@ export function CheckInWorkspace({
     unreadableItemCount,
     processingKeys,
     requestCheckIn,
-    checkInAgain,
     requestSterlingOverrideCheckIn,
     heldAttendeeIds,
     syncNotice,
@@ -382,9 +381,7 @@ export function CheckInWorkspace({
     setMessage("");
 
     if (!arrival.checkedIn) {
-      const result = queueByAttendee.get(arrival.id)?.lastErrorCode === "CHECK_IN_UNDONE_SINCE"
-        ? await checkInAgain(arrival.id)
-        : await requestCheckIn(arrival.id);
+      const result = await requestCheckIn(arrival.id);
       // A balance is not a reason to refuse a check-in, but staff should see it in the one line they read (#1411).
       const owes = result.status === "CONFIRMED" && arrival.balanceCents > 0
         ? ` This registration still owes ${formatCents(arrival.balanceCents)}.`
@@ -813,7 +810,7 @@ export function CheckInWorkspace({
                       <button
                         className="secondary-button"
                         disabled={!canCheckIn || processing || unreadableItemCount > 0 || bulkBusyCode !== null}
-                        onClick={() => void checkInAgain(item.attendeeId).then((result) => setMessage(`${label}: ${result.message}`))}
+                        onClick={() => void requestCheckIn(item.attendeeId).then((result) => setMessage(`${label}: ${result.message}`))}
                         type="button"
                       >
                         <CheckCircle2 aria-hidden="true" size={15} />

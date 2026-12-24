@@ -290,7 +290,11 @@ export function useOfflineCheckInQueue({
     const existing = queueRef.current.find(
       (item) => item.attendeeId === attendeeId,
     );
-    if (existing) return submitQueueItem(existing);
+    // Refused because the arrival was undone after it was saved: staff checking them in now is a new check-in, so
+    // that item is dropped and a new one is made. Retry and Retry all still send the saved one.
+    const undoneSince = existing?.lastErrorCode === "CHECK_IN_UNDONE_SINCE" && !processingRef.current.has(existing.idempotencyKey);
+    if (undoneSince) discardQueueItem(existing.idempotencyKey);
+    else if (existing) return submitQueueItem(existing);
 
     const item = queueItemForCheckIn(
       attendeeId,
@@ -310,18 +314,7 @@ export function useOfflineCheckInQueue({
       };
     }
     return submitQueueItem(item, { immediate: true });
-  }, [submitQueueItem, upsertQueueItem]);
-
-  /**
-   * Staff's deliberate check-in of someone whose saved one was refused because their arrival was undone since: the
-   * old saved action is dropped and a new one is made now.
-   */
-  const checkInAgain = useCallback(async (attendeeId: string): Promise<CheckInActionResult> => {
-    for (const queued of queueRef.current.filter((entry) => entry.attendeeId === attendeeId)) {
-      discardQueueItem(queued.idempotencyKey);
-    }
-    return requestCheckIn(attendeeId);
-  }, [discardQueueItem, requestCheckIn]);
+  }, [discardQueueItem, submitQueueItem, upsertQueueItem]);
 
   /**
    * #874: checks in an adult or staff member who isn't current with Sterling Volunteers, with the reason
@@ -516,7 +509,6 @@ export function useOfflineCheckInQueue({
     unreadableItemCount,
     processingKeys,
     requestCheckIn,
-    checkInAgain,
     requestSterlingOverrideCheckIn,
     heldAttendeeIds,
     syncNotice: sterlingSyncDroppedNotice(syncDroppedCount),

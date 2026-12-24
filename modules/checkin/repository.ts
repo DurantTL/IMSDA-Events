@@ -32,7 +32,7 @@ export class CheckInOperationError extends Error {
           : code === "IDEMPOTENCY_KEY_REUSED"
           ? "This retry key was already used for another attendee."
           : code === "CHECK_IN_UNDONE_SINCE"
-            ? "Not checked in: their arrival was undone after this was saved. If they are here, choose Check in again."
+            ? "Not checked in: their arrival was undone after this was saved. If they are here, check them in again."
           : code === "CHECK_IN_OPERATION_CONFLICT"
             ? "Another staff action changed this attendee at the same time. Retry to load the final result."
         : "The attendee was not found.",

@@ -6,8 +6,9 @@ export const checkInRequestSchema = z.strictObject({
   /** Staff's typed reason for checking in an adult or staff member who isn't current with Sterling Volunteers (#874). */
   sterlingOverrideReason: z.string().trim().min(3).max(300).optional(),
   /**
-   * For a check-in saved on a device and sent later: how long ago it was made. An age, not a clock time, so a device
-   * whose clock is wrong changes nothing and the time can never be in the future.
+   * For a check-in saved on a device and sent later: how long ago it was made, measured on that device. A clock that is
+   * only set wrong does not matter; one changed between saving and sending shifts the age (never below zero). The
+   * server counts back from its own clock, so the time is never in the future.
    */
   savedAgoMs: z.number().int().nonnegative().optional(),
 });
@@ -164,7 +165,7 @@ export function offlineCheckInErrorMessage(code: OfflineCheckInErrorCode) {
     case "CHECK_IN_OPERATION_REVERSED":
       return "This exact check-in was later undone. Discard it before starting a new check-in.";
     case "CHECK_IN_UNDONE_SINCE":
-      return "Not checked in: their arrival was undone after this was saved. If they are here, choose Check in again.";
+      return "Not checked in: their arrival was undone after this was saved. If they are here, check them in again.";
     case "CHECK_IN_OPERATION_CONFLICT":
       return "Another staff action changed this attendee at the same time. Retry to load the final result.";
     case "REQUEST_REJECTED":
