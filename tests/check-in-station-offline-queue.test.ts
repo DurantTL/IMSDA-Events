@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { STATION_BALANCE_NOTE_MAX_LENGTH, STATION_BALANCE_REASONS } from "@/modules/checkin-stations/domain";
 import {
   STATION_OFFLINE_BANNER,
   STATION_STORAGE_UNAVAILABLE_MESSAGE,
@@ -199,6 +200,16 @@ describe("other stations' saved queues and the unsynced notice", () => {
     // With no active station every saved list counts.
     expect(readOtherStationQueuedNames(storage, "")).toEqual(["Own Person"]);
     expect(readOtherStationQueuedNames(null, "")).toEqual([]);
+  });
+
+  it("reads back a saved balance note of the longest length the form allows", () => {
+    const saved = [{
+      id: "b-1", queuedAt: "2026-07-23T12:00:00.000Z", registrationId: "reg-1", confirmationCode: "ABC",
+      balanceReason: { code: STATION_BALANCE_REASONS[0]!.code, note: "n".repeat(STATION_BALANCE_NOTE_MAX_LENGTH) },
+      items: [{ attendeeId: "a-1", idempotencyKey: "11111111-1111-4111-8111-111111111111", name: "Avery Test" }],
+    }];
+    const storage = { getItem: () => JSON.stringify(saved), setItem: () => {}, removeItem: () => {} };
+    expect(readStationQueue(storage, "st-1")).toEqual(saved);
   });
 
   it("words the unsynced notice", () => {

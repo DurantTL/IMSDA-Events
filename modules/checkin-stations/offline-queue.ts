@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  STATION_BALANCE_NOTE_MAX_LENGTH,
   STATION_BALANCE_REASONS,
   type StationBalanceReasonCode,
   type StationCheckInResultStatus,
@@ -33,7 +34,7 @@ export const stationQueuedBatchSchema = z.strictObject({
   queuedAt: z.string().min(1).max(40),
   registrationId: z.string().min(1).max(100),
   confirmationCode: z.string().min(1).max(60),
-  balanceReason: z.strictObject({ code: z.enum(reasonCodes), note: z.string().max(200) }).optional(),
+  balanceReason: z.strictObject({ code: z.enum(reasonCodes), note: z.string().max(STATION_BALANCE_NOTE_MAX_LENGTH) }).optional(),
   items: z.array(z.strictObject({
     attendeeId: z.string().min(1).max(100),
     idempotencyKey: z.uuid(),
