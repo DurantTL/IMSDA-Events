@@ -57,6 +57,12 @@ describe("class selection route", () => {
     }, {});
   });
 
+  it("passes on what each person started from", async () => {
+    const body = { selections: { "attendee-1": ["knots"] }, startedFrom: { "attendee-1": ["birds"] } };
+    expect((await PUT(request(body), ctx)).status).toBe(200);
+    expect(mocks.setClassSelections.mock.calls.at(-1)![6]).toEqual(body.startedFrom);
+  });
+
   it("refuses an override without a real reason, and too long a reason, before saving (#832)", async () => {
     for (const reason of ["", "  ", "no", "x".repeat(301)]) {
       const response = await PUT(request({ selections: {}, overrides: { a: { c: reason } } }), ctx);

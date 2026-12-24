@@ -9,7 +9,9 @@
  */
 import { loadEnvConfig } from "@next/env";
 import { PrismaClient } from "@prisma/client";
-import { ClassSelectionError, getClassSelectionWorkspace, setClassSelections } from "../modules/honors/enrollment-repository";
+import { ClassSelectionError, getClassSelectionWorkspace, saveRegistrationHonorPicks, setClassSelections } from "../modules/honors/enrollment-repository";
+import { joinClassWaitlist } from "../modules/honors/waitlist-repository";
+import { RosterOperationError, updateRosterMember } from "../modules/club-rosters/repository";
 import { buildClassRosters } from "../modules/honors/roster-domain";
 import { getHonorRosterData } from "../modules/honors/roster-repository";
 import { placeYouthInClass } from "../modules/honors/admin-placement";
@@ -21,12 +23,14 @@ const P = "honorcap";
 const eventId = `${P}_event`;
 // Clubs a and b race for one seat; the "rush" clubs save at once for the read-committed checks (#2071).
 const rushClubs = Array.from({ length: 6 }, (_, index) => `${P}_club_rush${index}`);
-const clubs = [`${P}_club_a`, `${P}_club_b`, ...rushClubs];
+const partialClub = `${P}_club_partial`;
+const clubs = [`${P}_club_a`, `${P}_club_b`, ...rushClubs, partialClub];
 const adminId = `${P}_admin`;
 const offeringId = `${P}_offering`;
 const now = new Date("2026-10-15T15:00:00Z");
 
 async function cleanup() {
+  await prisma.honorClassWaitlistEntry.deleteMany({ where: { eventId } });
   await prisma.honorEnrollment.deleteMany({ where: { eventId } });
   await prisma.auditLog.deleteMany({ where: { eventId } });
   await prisma.clubEventRegistration.deleteMany({ where: { eventId } });
@@ -214,6 +218,59 @@ async function rushChecks(firstSessionId: string) {
   assert((await inSunday(crossedYouth)) === 1, `the youth should hold one Sunday class, not ${await inSunday(crossedYouth)} (${outcomes.join("; ")})`);
   assert(both.some((result) => result.status === "fulfilled"), `one of the two should go through (${outcomes.join("; ")})`);
   console.log("ok  a staff placement and a director save for the same youth and session left one class");
+
+  await typeChangeChecks(rushClubs[losingClubs[2]!]!, youth[losingClubs[2]!]![0]!, y);
+  await partialSaveChecks(firstSessionId, offering, x, youth, losingClubs);
+}
+
+/** A roster type change and a class save for the same youth at once: the seat always matches the type they end with. */
+async function typeChangeChecks(clubId: string, attendeeId: string, offeringId: string) {
+  const attendee = await prisma.registrationAttendee.findUniqueOrThrow({ where: { id: attendeeId }, select: { profileSnapshot: true } });
+  const memberId = (attendee.profileSnapshot as { clubRosterMemberId: string }).clubRosterMemberId;
+  for (let round = 0; round < 6; round += 1) {
+    await setClassSelections(clubId, eventId, { accountId: "director" }, { [attendeeId]: [] }, now);
+    await updateRosterMember(clubId, memberId, { attendeeType: "YOUTH" }, { userId: adminId }, now);
+    const [change, save] = await Promise.allSettled([
+      updateRosterMember(clubId, memberId, { attendeeType: "STAFF" }, { userId: adminId }, now),
+      setClassSelections(clubId, eventId, { accountId: "director" }, { [attendeeId]: [offeringId] }, now),
+    ]);
+    assert(save.status === "fulfilled", `round ${round}: the class save goes through (${save.status === "rejected" ? String(save.reason) : ""})`);
+    if (change.status === "rejected") assert(change.reason instanceof RosterOperationError && change.reason.code === "CLASS_PLACES_HELD", `round ${round}: ${String(change.reason)}`);
+    const member = await prisma.clubRosterMember.findUniqueOrThrow({ where: { id: memberId }, select: { attendeeType: true } });
+    const pick = await prisma.honorEnrollment.findFirstOrThrow({ where: { registrationAttendeeId: attendeeId, offeringId }, select: { consumesSeat: true } });
+    assert(pick.consumesSeat === (member.attendeeType === "YOUTH"), `round ${round}: a ${member.attendeeType} holds a pick with consumesSeat ${pick.consumesSeat}`);
+  }
+  console.log("ok  a roster type change racing a class save left the seat matching the type");
+}
+
+/** The registration-time save keeps what fits: a full class, a class with a line and the per-club limit are reported. */
+async function partialSaveChecks(sessionId: string, offering: (key: string, capacity: number) => Promise<string>, fullClass: string, youth: string[][], losingClubs: number[]) {
+  const ids = await registerClub(partialClub, [0, 1].map((n) => ({ key: `youth${n}`, type: "YOUTH" as const })));
+  const members = await prisma.registrationAttendee.findMany({ where: { id: { in: ids } }, orderBy: { position: "asc" }, select: { profileSnapshot: true } });
+  const [first, other] = members.map((row) => `member:${(row.profileSnapshot as { clubRosterMemberId: string }).clubRosterMemberId}`) as [string, string];
+  const thirdSession = await prisma.honorSession.create({ data: { eventId, name: "Night", normalizedName: "night" } });
+  const lined = await offering("lined", 1);
+  const limited = await offering("limited", 10);
+  const open = await offering("open", 10);
+  await prisma.honorOffering.update({ where: { id: limited }, data: { perClubLimit: 1 } });
+  await prisma.honorOffering.update({ where: { id: lined }, data: { sessionId: thirdSession.id } });
+  await prisma.honorOffering.update({ where: { id: open }, data: { sessionId } });
+  // Another club takes the only seat and a second waits; the class then gains a seat, which is the waiting youth's.
+  const [holder, waiter] = [losingClubs[0]!, losingClubs[1]!];
+  await setClassSelections(rushClubs[holder]!, eventId, { accountId: "director" }, { [youth[holder]![1]!]: [lined] }, now);
+  await joinClassWaitlist(rushClubs[waiter]!, eventId, { accountId: "director" }, { attendeeId: youth[waiter]![1]!, offeringId: lined }, now);
+  await prisma.honorOffering.update({ where: { id: lined }, data: { capacity: 2 } });
+
+  const result = await saveRegistrationHonorPicks(partialClub, eventId, { accountId: "director" }, {
+    [first]: [lined, open],
+    [other]: [fullClass],
+  }, now);
+  assert(result.saved === 1 && result.error?.includes("the class is full."), `one pick saved and two reported, got ${JSON.stringify(result)}`);
+  assert((await prisma.honorEnrollment.count({ where: { offeringId: lined, registrationAttendeeId: youth[waiter]![1]! } })) === 0, "the waiting youth holds an offer, not yet a seat");
+  assert((await prisma.honorEnrollment.count({ where: { registrationAttendeeId: { in: ids } } })) === 1, "only the pick that fits is saved");
+  const second = await saveRegistrationHonorPicks(partialClub, eventId, { accountId: "director" }, { [first]: [limited], [other]: [limited] }, now);
+  assert(second.saved === 1 && second.error?.includes("allows 1 youth per club."), `the per-club limit keeps one, got ${JSON.stringify(second)}`);
+  console.log("ok  the registration-time save kept what fit and reported a full class, a class with a line and the per-club limit");
 }
 
 main()

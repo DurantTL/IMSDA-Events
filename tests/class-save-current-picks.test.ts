@@ -90,6 +90,11 @@ describe("saving classes from a page", () => {
     expect(db.honorEnrollment.createManyAndReturn).toHaveBeenCalled();
   });
 
+  it("compares only the classes the registration can see", async () => {
+    await save(["birds"], { "attendee-1": ["knots", "elsewhere"] });
+    expect(db.honorEnrollment.deleteMany).toHaveBeenCalled();
+  });
+
   it("leaves the server's own saves as they are", async () => {
     await save(["birds"]);
     expect(db.honorEnrollment.deleteMany).toHaveBeenCalled();

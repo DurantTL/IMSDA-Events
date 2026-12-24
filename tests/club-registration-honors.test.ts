@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { classLockQuery } from "./support/class-lock-double";
 
@@ -13,6 +14,8 @@ import {
   getRegistrationHonorsCatalog,
   saveRegistrationHonorPicks,
   checkRegistrationHonorPicks,
+  checkGroupRegistrationHonorPicks,
+  saveGroupRegistrationHonorPicks,
 } from "@/modules/honors/enrollment-repository";
 import { seatsNote, toPublicSeatView, unavailableReason } from "@/modules/honors/class-picker-view";
 import {
@@ -275,6 +278,53 @@ describe("saving the honors picked while registering (#618)", () => {
       expect.objectContaining({ offeringId: "camp-shared", registrationAttendeeId: "attendee-1" }),
       expect.objectContaining({ offeringId: "camp-shared", registrationAttendeeId: "attendee-2" }),
     ]);
+  });
+
+  it("leaves out a pick past the club's limit, or with the last seat held for the waitlist", async () => {
+    const limited = database({ offerings: offerings.map((row) => (row.id === "knots-hr" ? { ...row, perClubLimit: 1 } : row)) });
+    limited.db.honorEnrollment.groupBy.mockReset().mockResolvedValue([{ offeringId: "knots-hr", _count: { _all: 1 } }]);
+    await expect(saveRegistrationHonorPicks("club-1", "event-1", actor, { "member:member-1": ["knots-hr"] }, now))
+      .resolves.toMatchObject({ saved: 0, error: expect.stringContaining("Knots at Heritage: the class allows 1 youth per club.") });
+    expect(limited.created).toEqual([]);
+
+    const held = database();
+    held.db.honorEnrollment.groupBy.mockReset().mockResolvedValue([{ offeringId: "knots-hr", _count: { _all: 9 } }]);
+    held.db.honorClassWaitlistEntry.groupBy.mockResolvedValue([{ offeringId: "knots-hr", _count: { _all: 1 } }]);
+    await expect(saveRegistrationHonorPicks("club-1", "event-1", actor, { "member:member-1": ["knots-hr", "camp-shared"] }, now))
+      .resolves.toMatchObject({ saved: 1, error: expect.stringContaining("Knots at Heritage: the class is full.") });
+    expect(held.created).toEqual([expect.objectContaining({ offeringId: "camp-shared" })]);
+  });
+
+  it("lists each left-out pick once when the save has to start over", async () => {
+    const { db } = database();
+    db.honorEnrollment.groupBy.mockReset().mockResolvedValue([{ offeringId: "knots-hr", _count: { _all: 10 } }]);
+    db.$transaction.mockImplementationOnce(async (work: (client: unknown) => unknown) => {
+      await work(db);
+      throw new Prisma.PrismaClientKnownRequestError("could not serialize access", { code: "P2034", clientVersion: "test" });
+    });
+    const result = await saveRegistrationHonorPicks("club-1", "event-1", actor, { "member:member-1": ["knots-hr"] }, now);
+    expect(db.$transaction).toHaveBeenCalledTimes(2);
+    expect(result.saved).toBe(0);
+    expect(result.error!.split("the class is full.")).toHaveLength(2);
+  });
+
+  it("saves what fits for a group too, and says on a later check what is not saved", async () => {
+    const { db, created } = database();
+    const registration = {
+      registrationId: "registration-1", billingPersonId: "person-contact", event,
+      registration: {
+        id: "registration-1", status: "SUBMITTED", locationId: "loc-hr", location: { id: "loc-hr", name: "Camp Heritage 1" },
+        attendees: [{ id: "attendee-1", profileSnapshot: { firstName: "Alex", lastName: "Youth", ageOnEventDate: 12, temporaryAttendeeType: "YOUTH", groupAttendeeId: "p1" } }],
+      },
+    };
+    Object.assign(db, { groupEventRegistration: { findFirst: vi.fn().mockResolvedValue(registration) } });
+    db.honorEnrollment.groupBy.mockReset().mockResolvedValue([{ offeringId: "knots-hr", _count: { _all: 10 } }]);
+    const result = await saveGroupRegistrationHonorPicks("registration-1", "event-1", { p1: ["knots-hr", "camp-shared"] }, now);
+    expect(result).toMatchObject({ saved: 1, error: expect.stringContaining("Choose again from your registration page.") });
+    expect(created).toEqual([expect.objectContaining({ offeringId: "camp-shared" })]);
+    db.honorEnrollment.findMany.mockResolvedValue([{ registrationAttendeeId: "attendee-1", offeringId: "camp-shared" }]);
+    await expect(checkGroupRegistrationHonorPicks("registration-1", "event-1", { p1: ["knots-hr", "camp-shared"] }))
+      .resolves.toMatchObject({ saved: 1, error: expect.stringContaining("Alex Youth, Knots at Heritage.") });
   });
 
   it("says on a later check which requested picks are not saved", async () => {
