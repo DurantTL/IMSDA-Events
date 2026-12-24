@@ -52,8 +52,11 @@ export function ClubClassPicker({
 }) {
   const saveUrl = endpoint ?? `/api/attendee/clubs/${encodeURIComponent(organizationId ?? "")}/events/${encodeURIComponent(eventId ?? "")}/classes`;
   const router = useRouter();
-  const [workspace, setWorkspace] = useState(initialWorkspace);
-  const [selections, setSelections] = useState<Record<string, string[]>>(initialWorkspace.selections);
+  // What the server holds, what is on screen, and any note about choices to make again change together.
+  const [picker, setPicker] = useState({ workspace: initialWorkspace, selections: initialWorkspace.selections, chooseAgain: "" });
+  const { workspace, selections, chooseAgain } = picker;
+  const setSelections = (change: (current: Record<string, string[]>) => Record<string, string[]>) =>
+    setPicker((current) => ({ ...current, selections: change(current.selections) }));
   // Confirmations of a missing class level or honor record, and staff's reasons for placing someone anyway (#832), by attendee id.
   const [confirmations, setConfirmations] = useState<Record<string, string[]>>({});
   const [overrides, setOverrides] = useState<Record<string, Record<string, string>>>({});
@@ -63,8 +66,6 @@ export function ClubClassPicker({
   const barPinned = usePinAfterScroll(introRef);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  // Said when saved picks changed under an unsaved choice, so the person knows what to choose again.
-  const [chooseAgain, setChooseAgain] = useState("");
   // The page re-reads after people are added, removed or edited, or a save is refused: take in what it now holds.
   const [source, setSource] = useState(initialWorkspace);
   if (initialWorkspace !== source) {
@@ -75,19 +76,24 @@ export function ClubClassPicker({
   const unsaved = picksKey(selections) !== picksKey(workspace.selections);
   useUnsavedChangesGuard(unsaved);
 
-  // A newer copy from the server: unsaved picks stay unless that person's saved picks changed.
+  // A newer copy from the server: unsaved picks stay unless that person's saved picks changed. Merged with what is on
+  // screen when it arrives, so a pick made while a request was running is kept.
   function takeWorkspace(next: ClassSelectionWorkspace) {
-    const { selections: merged, replaced } = mergeClassPicks(workspace.selections, selections, next);
-    setWorkspace(next);
-    setSelections(merged);
-    if (replaced.length === 0) return;
-    const classNames = new Map([...workspace.offerings, ...next.offerings].map((offering) => [offering.id, offering.honorName]));
-    const people = replaced.map(({ attendeeId, offeringIds }) => {
-      const person = next.attendees.find((attendee) => attendee.id === attendeeId)!;
-      const names = offeringIds.map((id) => classNames.get(id)).filter(Boolean).join(", ");
-      return `${person.firstName} ${person.lastName}${names ? ` (${names})` : ""}`;
+    setPicker((current) => {
+      const { selections: merged, replaced } = mergeClassPicks(current.workspace.selections, current.selections, next);
+      if (replaced.length === 0) return { ...current, workspace: next, selections: merged };
+      const classNames = new Map([...current.workspace.offerings, ...next.offerings].map((offering) => [offering.id, offering.honorName]));
+      const people = replaced.map(({ attendeeId, offeringIds }) => {
+        const person = next.attendees.find((attendee) => attendee.id === attendeeId)!;
+        const names = offeringIds.map((id) => classNames.get(id)).filter(Boolean).join(", ");
+        return `${person.firstName} ${person.lastName}${names ? ` (${names})` : ""}`;
+      });
+      return {
+        workspace: next,
+        selections: merged,
+        chooseAgain: `Saved classes changed since you opened this page. What is saved now shows below. Choose again for: ${people.join("; ")}.`,
+      };
     });
-    setChooseAgain(`Saved classes changed since you opened this page. What is saved now shows below. Choose again for: ${people.join("; ")}.`);
   }
 
   const bySession = useMemo(() => {
@@ -155,7 +161,7 @@ export function ClubClassPicker({
     setSaving(true);
     setError("");
     setNotice("");
-    setChooseAgain("");
+    setPicker((current) => ({ ...current, chooseAgain: "" }));
     try {
       // Only the people whose picks changed are sent, each with the picks they started from.
       const changed = workspace.attendees.map((attendee) => attendee.id).filter((id) => !samePicks(selections[id], workspace.selections[id]));
@@ -184,8 +190,7 @@ export function ClubClassPicker({
       // The page is behind: read it again, so what is saved now shows.
       if (result.error === "SELECTIONS_CHANGED" || result.error === "ATTENDEE_NOT_FOUND") router.refresh();
       if (!response.ok || !result.workspace) throw new Error(result.message ?? "Class choices could not be saved.");
-      setWorkspace(result.workspace);
-      setSelections(result.workspace.selections);
+      setPicker({ workspace: result.workspace, selections: result.workspace.selections, chooseAgain: "" });
       setConfirmations({});
       setOverrides({});
       // The earlier "your honors weren't saved" note is settled now (#618).
