@@ -428,7 +428,7 @@ export async function applySubmission(raw: SubmissionToApply, actor: ClubRegistr
   } else {
     const member = await getPrisma().clubRosterMember.findUniqueOrThrow({
       where: { id: memberId },
-      select: { status: true, gender: true, sealedBirthDate: true, person: { select: { firstName: true, lastName: true } } },
+      select: { status: true, gender: true, sealedBirthDate: true, reportedAge: true, person: { select: { firstName: true, lastName: true } } },
     });
     const previousBirthDate = member.sealedBirthDate ? openBirthDate(member.sealedBirthDate) : null;
     const update = {
@@ -442,8 +442,8 @@ export async function applySubmission(raw: SubmissionToApply, actor: ClubRegistr
       await updateRosterMember(organizationId, memberId, update, rosterActor, now);
       const id = memberId;
       revert = async () => {
-        // A birth date that was only filled in by this approval comes off again.
-        if ("birthDate" in update && !previousBirthDate) await getPrisma().clubRosterMember.update({ where: { id }, data: { sealedBirthDate: null } });
+        // A birth date that was only filled in by this approval comes off again, and the reported age it replaced returns.
+        if ("birthDate" in update && !previousBirthDate) await getPrisma().clubRosterMember.update({ where: { id }, data: { sealedBirthDate: null, reportedAge: member.reportedAge } });
         await updateRosterMember(organizationId, id, {
         ...("firstName" in update && member.person ? { firstName: member.person.firstName } : {}),
         ...("lastName" in update && member.person ? { lastName: member.person.lastName } : {}),
