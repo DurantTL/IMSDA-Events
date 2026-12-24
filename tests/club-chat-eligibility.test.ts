@@ -82,7 +82,7 @@ vi.mock("@/modules/club-rosters/birth-dates", async (importOriginal) => ({
   openBirthDateOrLocked: mocks.openBirthDate,
 }));
 
-import { clubChatEligibility, clubChatRequestMinistries, listChatMemberRecords } from "@/modules/club-chat/eligibility";
+import { clubChatEligibility, clubChatStanding, listChatMemberRecords } from "@/modules/club-chat/eligibility";
 
 const NOW = new Date("2027-01-15T18:00:00Z");
 const CLUB = { id: "club-1", name: "Cedar Club", type: "CLUB", clubKind: "PATHFINDER", isActive: true, guestEventId: null };
@@ -252,13 +252,13 @@ describe("club groups eligibility", () => {
 
     it("says which ministries an adult may ask about, without needing screening, and none for a minor", async () => {
       screening({});
-      expect(await clubChatRequestMinistries("a1", NOW)).toEqual(["PATHFINDER"]);
+      expect(await clubChatStanding("a1", [], NOW)).toEqual(["PATHFINDER"]);
       mocks.grants.mockResolvedValue([]);
-      expect(await clubChatRequestMinistries("a1", NOW)).toEqual([]);
+      expect(await clubChatStanding("a1", [], NOW)).toEqual([]);
       mocks.rows.push(row({ attendeeType: "ADULT", organization: { ...CLUB, clubKind: "ADVENTURER" } }));
-      expect(await clubChatRequestMinistries("a1", NOW)).toEqual(["ADVENTURER"]);
+      expect(await clubChatStanding("a1", [], NOW)).toEqual(["ADVENTURER"]);
       mocks.registrationMinor.mockResolvedValue(true);
-      expect(await clubChatRequestMinistries("a1", NOW)).toEqual([]);
+      expect(await clubChatStanding("a1", [], NOW)).toBeNull();
     });
   });
 
@@ -406,5 +406,49 @@ describe("club groups eligibility", () => {
       mocks.rows.push(row({ personId: "p9", attendeeType: "YOUTH", sealedBirthDate: "2013-05-01", parents: [{ email: "dana@example.test" }] }));
       expect(await reason("p1")).toBe("UNDER_18");
     });
+  });
+
+  describe("names in any script", () => {
+    const named = (firstName: string, lastName: string) => mocks.account.mockResolvedValue(account({ displayName: `${firstName} ${lastName}`, firstName, lastName }));
+    const record = (firstName: string, lastName: string) => mocks.people.splice(0, 1, person("p1", firstName, lastName, "dana@example.test"));
+
+    it.each([["王", "小明"], ["Анна", "Петрова"], ["कमला", "शर्मा"], ["Dana", "王"]])("passes a matching name (%s %s)", async (first, last) => {
+      named(first, last);
+      record(first, last);
+      expect(await reason()).toBe("ELIGIBLE");
+    });
+
+    it.each([
+      [["王", "小明"], ["李", "小红"]],
+      [["Dana", "王"], ["Dana", "李"]],
+      [["कमला", "शर्मा"], ["कमल", "शर्मा"]],
+      [["Анна", "Петрова"], ["Инна", "Петрова"]],
+    ])("never treats %j as %j", async ([first, last], [otherFirst, otherLast]) => {
+      named(first!, last!);
+      record(otherFirst!, otherLast!);
+      expect(await reason()).toBe("NAME");
+    });
+
+    it("refuses a name with nothing to compare", async () => {
+      named("-", "-");
+      record("-", "-");
+      expect(await reason()).toBe("NAME");
+    });
+
+    it.each([["王", "小明"], ["Анна", "Петрова"], ["Dana", "王"]])("reads a child listed under a parent's address (%s %s)", async (first, last) => {
+      named(first, last);
+      record(first, last);
+      mocks.people.push(person("kid", first, last));
+      mocks.rows.push(row({ personId: "kid", attendeeType: "YOUTH", sealedBirthDate: "2013-05-01", parents: [{ email: "dana@example.test" }] }));
+      expect(await reason()).toBe("UNDER_18");
+      expect(await clubChatStanding("a1", [], NOW)).toBeNull();
+    });
+  });
+
+  it("reads a record chosen for an earlier membership as a reason to refuse", async () => {
+    mocks.people.push(person("old", "D", "Ruiz"));
+    mocks.rows.push(row({ personId: "old", organization: { ...CLUB, id: "elsewhere" }, sealedBirthDate: "2012-01-01" }));
+    expect(await clubChatStanding("a1", [], NOW)).toEqual(["PATHFINDER"]);
+    expect(await clubChatStanding("a1", ["old"], NOW)).toBeNull();
   });
 });

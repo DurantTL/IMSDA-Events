@@ -50,7 +50,8 @@ yet, and nothing else is collected. Staff review the request in a queue: approvi
 as adding a member; declining closes it.
 
 Someone declined or removed is told so on their Groups page, with the appeal text. They cannot ask again for that
-group; staff can still add them.
+group; staff can still add them. Nothing is told to anyone shown under 18. The group is named only to someone who still
+has a club role in its ministry; anyone else sees a general notice.
 
 ## Who does what
 

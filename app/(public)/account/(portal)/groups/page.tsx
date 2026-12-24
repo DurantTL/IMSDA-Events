@@ -20,7 +20,7 @@ export default async function ClubGroupsPage() {
       <div className="account-page-body">
         <div className={styles.layout}>
           {home.groups.length > 0 && <ClubChatGroupList groups={home.groups} />}
-          <ClubChatJoin key={`${home.agreement.version} ${home.accepted}`} home={home} />
+          <ClubChatJoin key={home.agreement?.version ?? 0} home={home} />
         </div>
       </div>
     </>

@@ -80,9 +80,10 @@ export const joinChatActionSchema = z.discriminatedUnion("action", [
 ]);
 export type JoinChatAction = z.infer<typeof joinChatActionSchema>;
 
-/** `version` is the one the editor was showing, so two people cannot overwrite each other. */
+/** `version` and `baseAppealText` are what the editor was showing, so two people cannot overwrite each other. */
 export const saveAgreementSchema = z.object({
   version: agreementVersion,
+  baseAppealText: z.string().max(APPEAL_MAX),
   body: z.string().trim().min(20, "Write the agreement first.").max(AGREEMENT_MAX),
   appealText: z.string().trim().min(10, "Say who to write to.").max(APPEAL_MAX),
 }).strict();

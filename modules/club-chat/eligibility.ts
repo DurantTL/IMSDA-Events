@@ -5,8 +5,7 @@ import { logError } from "@/lib/logger";
 import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
 import { isActiveClubsAdministrator, isActiveYouthAdministrator } from "@/modules/access/admin-roles";
-import { nameWords } from "@/modules/background-checks/director-match";
-import { namesAgree, registrationShowsMinor, screeningStandingForPerson } from "@/modules/background-checks/repository";
+import { registrationShowsMinor, screeningStandingForPerson } from "@/modules/background-checks/repository";
 import type { ChatIneligibility } from "@/modules/club-chat/domain";
 import { openBirthDateOrLocked } from "@/modules/club-rosters/birth-dates";
 import { clubYearFor } from "@/modules/club-rosters/domain";
@@ -85,12 +84,33 @@ export async function clubChatAccountRefusal(accountId: string, now = new Date()
 
 type Account = NonNullable<Awaited<ReturnType<typeof readAccount>>["account"]>;
 
-const nameForm = (value: string) => nameWords(value).join(" ");
+/**
+ * The words of a name in any script, lower-cased, with apostrophes, periods and the accents on Latin letters dropped.
+ * Marks in other scripts are part of the word and stay.
+ */
+const words = (value: string) => value
+  .normalize("NFKD")
+  .replace(/(\p{Script=Latin})\p{Mark}+/gu, "$1")
+  .toLowerCase()
+  .replace(/['\u2019.]/g, "")
+  .split(/[^\p{Letter}\p{Mark}\p{Number}]+/u)
+  .filter(Boolean);
+
+/** Empty when the name holds nothing to compare; an empty form never equals anything. */
+const nameForm = (value: string) => words(value).join(" ");
+const sameName = (a: string, b: string) => nameForm(a) !== "" && nameForm(a) === nameForm(b);
+
+/** A name the account has had carries the person's whole first and last name. */
+function carriesName(typed: string, person: { firstName: string; lastName: string }) {
+  const have = new Set(words(typed));
+  const wanted = [...words(person.firstName), ...words(person.lastName)];
+  return wanted.length > 0 && wanted.every((word) => have.has(word));
+}
 
 /** The account's own name as it stands: first and last name when both are set, else the display name. */
-const accountNameForm = (account: Account) => nameForm(account.firstName && account.lastName
+const accountName = (account: Account) => account.firstName && account.lastName
   ? formatPersonName({ firstName: account.firstName, lastName: account.lastName })
-  : account.displayName);
+  : account.displayName;
 
 /** Matches exactly the spellings of one mailbox: any "+tag" and, for Gmail, dots and either Gmail name. */
 function mailboxPattern(address: string) {
@@ -108,7 +128,7 @@ function mailboxPattern(address: string) {
  * account are kept narrow, and the records read for a reason to refuse (under 18, failed screening, another account's
  * link) are kept wide, including everyone merged with any of them.
  */
-async function gatherRecords(account: Account, chosenPersonId: string | null, now: Date) {
+async function gatherRecords(account: Account, chosenPersonIds: string[], now: Date) {
   const prisma = getPrisma();
   const [grants, history] = await Promise.all([
     prisma.clubDirectorGrant.findMany({
@@ -128,7 +148,7 @@ async function gatherRecords(account: Account, chosenPersonId: string | null, no
   ]);
   const address = canonicalEmail(account.email);
   const names = accountNames(account, history);
-  const agrees = (person: { firstName: string; lastName: string }) => names.some((name) => namesAgree(name, person));
+  const agrees = (person: { firstName: string; lastName: string }) => names.some((name) => carriesName(name, person));
   const same = (value: string | null | undefined) => (value ? canonicalEmail(value) : "");
   const pattern = mailboxPattern(address);
 
@@ -163,7 +183,7 @@ async function gatherRecords(account: Account, chosenPersonId: string | null, no
   const recentYears = [clubYearFor(now), clubYearFor(new Date(Date.UTC(now.getUTCFullYear() - 1, now.getUTCMonth(), 15)))];
   const linkedId = account.personLink?.personId ?? null;
 
-  const found = new Set<string>([chosenPersonId, linkedId].filter((id): id is string => Boolean(id)));
+  const found = new Set<string>(linkedId ? [...chosenPersonIds, linkedId] : chosenPersonIds);
   for (const person of atAddress) if (agrees(person)) found.add(person.id);
   for (const row of refusingRows) if (row.personId) found.add(row.personId);
   for (const row of clubRows) if (row.personId && row.person && agrees(row.person)) found.add(row.personId);
@@ -206,13 +226,12 @@ async function ownPeople(accountId: string, ids: string[]) {
 export async function listChatMemberRecords(accountId: string, now = new Date()) {
   const { account } = await readAccount(accountId, now);
   if (!account) return [];
-  const records = await gatherRecords(account, null, now);
+  const records = await gatherRecords(account, [], now);
   const people = await ownPeople(accountId, [...records.ties.keys()]);
-  const accountForm = accountNameForm(account);
   return people
     .map((person) => {
       const name = formatPersonName(person);
-      return { personId: person.id, name, ties: [...records.ties.get(person.id)!], nameDiffers: nameForm(name) !== accountForm };
+      return { personId: person.id, name, ties: [...records.ties.get(person.id)!], nameDiffers: !sameName(name, accountName(account)) };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -263,17 +282,48 @@ function rosterMinistries(rows: Awaited<ReturnType<typeof evidenceShowsMinor>>["
 }
 
 /**
- * The ministries this account may ask to join a group of: an adult, verified account with a club role. It grants
- * nothing by itself; staff approve a request with every check above, screening and record included.
+ * A cheap test run before any record is gathered: false only when the account cannot hold a club role at all. It finds
+ * at least every place the role checks look, and never grants anything.
  */
-export async function clubChatRequestMinistries(accountId: string, now = new Date()): Promise<ClubKind[]> {
+export async function mayHoldClubRole(accountId: string, now = new Date()) {
+  const prisma = getPrisma();
+  const account = await prisma.attendeeAccount.findUnique({ where: { id: accountId }, select: { email: true, personLink: { select: { personId: true } } } });
+  if (!account) return false;
+  const grants = await prisma.clubDirectorGrant.count({
+    where: { attendeeAccountId: accountId, revokedAt: null, effectiveFrom: { lte: now }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
+  });
+  if (grants > 0 || (await accountMinistries(accountId, now)).length > 0) return true;
+  const pattern = mailboxPattern(canonicalEmail(account.email));
+  const linkedId = account.personLink?.personId;
+  const [personHits, contactHits, trees] = await Promise.all([
+    prisma.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Person" WHERE lower(btrim("normalizedEmail")) ~ ${pattern}`,
+    prisma.$queryRaw<Array<{ id: string }>>`SELECT "rosterMemberId" AS "id" FROM "ClubRosterMemberContact" WHERE lower(btrim("email")) ~ ${pattern}`,
+    linkedId ? loadPersonTrees(prisma, [linkedId]) : null,
+  ]);
+  const personIds = [...personHits.map((hit) => hit.id), ...(linkedId ? trees!.get(linkedId)! : [])];
+  return await prisma.clubRosterMember.count({
+    where: {
+      clubYear: clubYearFor(now),
+      status: "ACTIVE",
+      attendeeType: { in: ["STAFF", "ADULT"] },
+      OR: [{ personId: { in: personIds } }, { id: { in: contactHits.map((hit) => hit.id) } }],
+    },
+  }) > 0;
+}
+
+/**
+ * Where an account stands for asking to join and for being told of a decision. Null when the account is refused or
+ * anything on file shows under 18; otherwise the ministries it has a club role in, which may be none. It grants nothing
+ * by itself: staff approve with every check above, screening and record included. `recordIds` are records already chosen
+ * for this account, read as further reasons to refuse.
+ */
+export async function clubChatStanding(accountId: string, recordIds: string[] = [], now = new Date()): Promise<ClubKind[] | null> {
   const { account } = await readAccount(accountId, now);
-  if (!account) return [];
-  const records = await gatherRecords(account, null, now);
+  if (!account) return null;
+  const records = await gatherRecords(account, recordIds, now);
   const { minor, personRows } = await evidenceShowsMinor(records, now);
-  if (minor) return [];
-  const accountForm = accountNameForm(account);
-  const own = (await ownPeople(accountId, [...records.ties.keys()])).filter((person) => nameForm(formatPersonName(person)) === accountForm);
+  if (minor) return null;
+  const own = (await ownPeople(accountId, [...records.ties.keys()])).filter((person) => sameName(formatPersonName(person), accountName(account)));
   return [...new Set([
     ...records.grants.map((grant) => grant.organization.clubKind),
     ...await accountMinistries(accountId, now),
@@ -286,7 +336,7 @@ export async function clubChatEligibility(accountId: string, approval: ChatAppro
   if (!account) return no(refusal);
   if (account.email.trim().toLowerCase() !== approval.accountEmail.trim().toLowerCase()) return no("EMAIL");
   const { personId, ministry } = approval;
-  const records = await gatherRecords(account, personId, now);
+  const records = await gatherRecords(account, [personId], now);
   const { grants, ties, evidence } = records;
 
   const { minor, personRows } = await evidenceShowsMinor(records, now);
@@ -303,6 +353,6 @@ export async function clubChatEligibility(accountId: string, approval: ChatAppro
   // The chosen record must pass, and no record found for this account may fail.
   const standings = await Promise.all(evidence.map(async (id) => ({ id, standing: await screeningStandingForPerson(id, now) })));
   if (standings.some((row) => row.standing === "FAIL") || standings.find((row) => row.id === personId)?.standing !== "PASS") return no("SCREENING");
-  if (nameForm(formatPersonName(chosen)) !== accountNameForm(account)) return no("NAME");
+  if (!sameName(formatPersonName(chosen), accountName(account))) return no("NAME");
   return { eligible: true };
 }

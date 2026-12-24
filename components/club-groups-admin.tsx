@@ -34,6 +34,7 @@ export function ClubGroupsAdmin({ initialGroups, initialReports, initialRequests
   const [agreement, setAgreement] = useState(initialAgreement);
   // The email of the request being reviewed, filled into the add-member form.
   const [reviewEmail, setReviewEmail] = useState("");
+  const { confirm, confirmDialog } = useConfirm();
   const [selected, setSelected] = useState<string | null>(null);
   const [group, setGroup] = useState<Group | null>(null);
   const [busy, setBusy] = useState(false);
@@ -79,6 +80,12 @@ export function ClubGroupsAdmin({ initialGroups, initialReports, initialRequests
     return true;
   }
 
+  async function decline(request: Requests[number]) {
+    if (await confirm({ title: `Decline ${request.name}`, body: `They are told their request to join ${request.groupName} was declined, and cannot ask again for this group.`, confirmLabel: "Decline request", destructive: true })) {
+      await act(request.groupId, { action: "DECLINE_REQUEST", requestId: request.id }, "Request declined. They are told on their Groups page.");
+    }
+  }
+
   async function create(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -99,6 +106,8 @@ export function ClubGroupsAdmin({ initialGroups, initialReports, initialRequests
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="inline-notice" role="status">{notice}</p>}
 
+      {confirmDialog}
+
       <section className="panel" aria-labelledby="club-group-requests">
         <h2 id="club-group-requests">Requests to join</h2>
         {requests.length === 0 ? <p>No requests are waiting.</p> : (
@@ -112,7 +121,7 @@ export function ClubGroupsAdmin({ initialGroups, initialReports, initialRequests
                 </div>
                 <div className={styles.actions}>
                   <button className="secondary-button" type="button" disabled={busy} onClick={() => manage(request.groupId, request.email)}>Review<span className="sr-only">{`: ${request.name}`}</span></button>
-                  <button className="secondary-button" type="button" disabled={busy} onClick={() => void act(request.groupId, { action: "DECLINE_REQUEST", requestId: request.id }, "Request declined. They are told on their Groups page.")}>Decline<span className="sr-only">{`: ${request.name}`}</span></button>
+                  <button className="secondary-button" type="button" disabled={busy} onClick={() => void decline(request)}>Decline<span className="sr-only">{`: ${request.name}`}</span></button>
                 </div>
               </li>
             ))}
@@ -198,7 +207,7 @@ function AgreementEditor({ agreement, onSaved }: { agreement: ChatAgreement; onS
     if (body.trim() !== agreement.body && !(await confirm({ title: "Change the agreement", body: "Every member will have to accept the new wording before they can read or post again.", confirmLabel: "Save new wording" }))) return;
     setSaving(true);
     setFailed("");
-    const response = await submitJson(`${api}/agreement`, { version: agreement.version, body, appealText });
+    const response = await submitJson(`${api}/agreement`, { version: agreement.version, baseAppealText: agreement.appealText, body, appealText });
     setSaving(false);
     if (!response.ok) { setFailed(message(response.body, "The agreement could not be saved.")); return; }
     onSaved(response.body as unknown as ChatAgreement);
@@ -241,7 +250,7 @@ function ManageGroup({ group, busy, act, initialEmail }: { group: Group; busy: b
     addForm.current?.scrollIntoView({ block: "center" });
     addForm.current?.querySelector("input")?.focus({ preventScroll: true });
   }, [initialEmail]);
-  useUnsavedChangesGuard(name !== group.name || description !== group.description || announcementsOnly !== group.announcementsOnly || ministry !== group.ministry || email !== initialEmail);
+  useUnsavedChangesGuard(name !== group.name || description !== group.description || announcementsOnly !== group.announcementsOnly || ministry !== group.ministry || (email !== "" && email !== initialEmail));
 
   async function findRecords() {
     setFinding(true);

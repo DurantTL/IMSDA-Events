@@ -16,6 +16,7 @@ export function ClubChatJoin({ home }: { home: ClubChatHome }) {
   const [done, setDone] = useState("");
   const { agreement, askable, notices } = home;
   const needsAgreement = !home.accepted && (home.member || askable.length > 0);
+  const accepting = agreed || home.accepted;
 
   async function run(action: JoinChatAction, success: string) {
     setBusy(true);
@@ -33,16 +34,18 @@ export function ClubChatJoin({ home }: { home: ClubChatHome }) {
       {notices.length > 0 && (
         <section className={`${styles.card} ${styles.chat}`} aria-labelledby="club-chat-notices">
           <h2 id="club-chat-notices">Decisions about your access</h2>
-          {notices.map((notice) => (
-            <p key={notice.groupId} className={styles.body}>
-              {notice.kind === "REMOVED" ? `Your access to ${notice.groupName} was ended by the conference.` : `Your request to join ${notice.groupName} was declined.`}
+          {notices.map((notice, index) => (
+            <p key={index} className={styles.body}>
+              {notice.kind === "REMOVED"
+                ? `Your access to ${notice.groupName ?? "a club group"} was ended by the conference.`
+                : `Your request to join ${notice.groupName ?? "a club group"} was declined.`}
             </p>
           ))}
           <p className={styles.body}>{home.appealText}</p>
         </section>
       )}
 
-      {(needsAgreement || askable.length > 0) && (
+      {agreement && (needsAgreement || askable.length > 0) && (
         <section className={`${styles.card} ${styles.chat}`} aria-labelledby="club-chat-agreement">
           <h2 id="club-chat-agreement">Usage agreement</h2>
           <p className={styles.body}>{agreement.body}</p>
@@ -53,12 +56,12 @@ export function ClubChatJoin({ home }: { home: ClubChatHome }) {
             </label>
           )}
           {needsAgreement && home.member && (
-            <button className={`primary-button ${styles.primary}`} type="button" disabled={busy || !agreed} onClick={() => void run({ action: "ACCEPT_AGREEMENT", version: agreement.version }, "Agreement accepted.")}>Accept and open my groups</button>
+            <button className={`primary-button ${styles.primary}`} type="button" disabled={busy || !accepting} onClick={() => void run({ action: "ACCEPT_AGREEMENT", version: agreement.version }, "Agreement accepted.")}>Accept and open my groups</button>
           )}
         </section>
       )}
 
-      {askable.length > 0 && (
+      {agreement && askable.length > 0 && (
         <section className={`${styles.card} ${styles.chat}`} aria-labelledby="club-chat-askable">
           <h2 id="club-chat-askable">Groups you can ask to join</h2>
           <ul className={styles.groups}>
@@ -69,7 +72,7 @@ export function ClubChatJoin({ home }: { home: ClubChatHome }) {
                   {group.description && <p className={styles.fine}>{group.description}</p>}
                 </div>
                 {group.requested ? <p className={styles.fine}>Request sent. Conference staff will look at it.</p> : (
-                  <button className={`secondary-button ${styles.pill}`} type="button" disabled={busy || !agreed} onClick={() => void run({ action: "REQUEST", groupId: group.id, version: agreement.version }, "Request sent.")}>Ask to join<span className="sr-only">{` ${group.name}`}</span></button>
+                  <button className={`secondary-button ${styles.pill}`} type="button" disabled={busy || !accepting} onClick={() => void run({ action: "REQUEST", groupId: group.id, version: agreement.version }, "Request sent.")}>Ask to join<span className="sr-only">{` ${group.name}`}</span></button>
                 )}
               </li>
             ))}
@@ -77,7 +80,8 @@ export function ClubChatJoin({ home }: { home: ClubChatHome }) {
         </section>
       )}
       {error && <p className="form-error" role="alert">{error}</p>}
-      {done && <p className={styles.fine} role="status">{done}</p>}
+      {/* Always in the page, so a new message is announced. */}
+      <p className={styles.fine} role="status">{done}</p>
     </>
   );
 }

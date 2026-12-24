@@ -30,22 +30,35 @@ export async function recordAcceptance(accountId: string, version: number) {
   await getPrisma().clubChatAgreementAcceptance.upsert({ where: { accountId_version: key }, update: {}, create: key });
 }
 
+const changedElsewhere = () => new ClubChatError("CONFLICT", "Someone else changed the agreement or appeal text. Reload and try again.");
+
 export async function saveAgreement(input: SaveAgreement, actorUserId: string) {
   const current = await currentAgreement();
-  if (input.version !== current.version) throw new ClubChatError("CONFLICT", "Someone else changed the agreement. Reload and try again.");
+  if (input.version !== current.version || input.baseAppealText !== current.appealText) throw changedElsewhere();
   const version = input.body === current.body ? current.version : current.version + 1;
-  await getPrisma().$transaction(async (tx) => {
-    // The version is the key: of two saves at once, the second fails.
-    if (version !== current.version) await tx.clubChatAgreement.create({ data: { version, body: input.body, createdByUserId: actorUserId } });
-    await tx.platformSettings.upsert({ where: { id: "platform" }, update: { clubChatAppealText: input.appealText }, create: { id: "platform", clubChatAppealText: input.appealText } });
-    await writeAuditLog({
-      actorUserId,
-      action: "CLUB_CHAT_AGREEMENT_SAVED",
-      entityType: "PlatformSettings",
-      entityId: "platform",
-      summary: "Saved the club groups agreement and appeal text.",
-      metadata: { version, newVersion: version !== current.version },
-    }, tx);
-  });
+  try {
+    await getPrisma().$transaction(async (tx) => {
+      // The version is the key: of two new wordings at once, the second fails.
+      if (version !== current.version) await tx.clubChatAgreement.create({ data: { version, body: input.body, createdByUserId: actorUserId } });
+      // The appeal text is written only over the value just compared.
+      await tx.platformSettings.createMany({ data: [{ id: "platform" }], skipDuplicates: true });
+      const stored = await tx.platformSettings.findUnique({ where: { id: "platform" }, select: { clubChatAppealText: true } });
+      const storedText = stored?.clubChatAppealText ?? null;
+      if ((storedText ?? DEFAULT_APPEAL_TEXT) !== input.baseAppealText) throw changedElsewhere();
+      const written = await tx.platformSettings.updateMany({ where: { id: "platform", clubChatAppealText: storedText }, data: { clubChatAppealText: input.appealText } });
+      if (written.count === 0) throw changedElsewhere();
+      await writeAuditLog({
+        actorUserId,
+        action: "CLUB_CHAT_AGREEMENT_SAVED",
+        entityType: "PlatformSettings",
+        entityId: "platform",
+        summary: "Saved the club groups agreement and appeal text.",
+        metadata: { version, newVersion: version !== current.version },
+      }, tx);
+    });
+  } catch (error) {
+    if ((error as { code?: unknown }).code === "P2002") throw changedElsewhere();
+    throw error;
+  }
   return { version, body: input.body, appealText: input.appealText };
 }
