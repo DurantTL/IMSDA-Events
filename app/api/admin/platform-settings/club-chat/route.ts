@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
+import { getClubChatPushSwitch, setClubChatPushEnabled } from "@/modules/club-chat/push-settings";
 import { getClubChatSwitch, setClubChatEnabled } from "@/modules/club-chat/switch";
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
@@ -16,11 +17,14 @@ function forbidden() {
   return Response.json({ error: "SYSTEM_ADMIN_REQUIRED", message: "Only a system administrator can change the club groups switch." }, { status: 403 });
 }
 
-const bodySchema = z.object({ enabled: z.boolean() }).strict();
+const bodySchema = z.union([
+  z.object({ enabled: z.boolean() }).strict(),
+  z.object({ pushEnabled: z.boolean() }).strict(),
+]);
 
 async function getHandler() {
   if (!(await requireSystemAdmin())) return forbidden();
-  return Response.json(await getClubChatSwitch());
+  return Response.json({ ...await getClubChatSwitch(), ...await getClubChatPushSwitch() });
 }
 
 async function patchHandler(request: Request) {
@@ -30,10 +34,11 @@ async function patchHandler(request: Request) {
   if (!user) return forbidden();
   try {
     const input = bodySchema.parse(await request.json());
+    if ("pushEnabled" in input) return Response.json(await setClubChatPushEnabled(input.pushEnabled, user.id));
     return Response.json(await setClubChatEnabled(input.enabled, user.id));
   } catch (error) {
     if (error instanceof z.ZodError || error instanceof SyntaxError) {
-      return Response.json({ error: "INVALID_REQUEST", message: "Send {\"enabled\": true} or {\"enabled\": false}." }, { status: 400 });
+      return Response.json({ error: "INVALID_REQUEST", message: "Send {\"enabled\": true or false} or {\"pushEnabled\": true or false}." }, { status: 400 });
     }
     logError("Changing the club groups switch failed", error);
     return Response.json({ error: "CLUB_CHAT_SWITCH_FAILED", message: "The switch could not be changed." }, { status: 500 });

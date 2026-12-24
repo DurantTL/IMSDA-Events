@@ -52,7 +52,8 @@ const networkingMeeting = { updateMany: vi.fn() };
 const networkingReport = { updateMany: vi.fn() };
 // No youth account in these fixtures.
 const youthAccount = { updateMany: async () => ({ count: 0 }) };
-const tx = { youthAccount, $executeRaw: vi.fn(), person, user, personMatchCandidate, personAnonymization, exhibitorContact, exhibitorLead, attendeeAccount, networkingProfile, networkingMeeting, networkingReport, personMerge };
+const clubChatPushSubscription = { deleteMany: vi.fn() };
+const tx = { youthAccount, $executeRaw: vi.fn(), person, user, personMatchCandidate, personAnonymization, exhibitorContact, exhibitorLead, attendeeAccount, networkingProfile, networkingMeeting, networkingReport, personMerge, clubChatPushSubscription };
 
 const post = (body: unknown, personId = "person-1") =>
   (anonymizeRoute as unknown as (request: Request, context: unknown) => Promise<Response>)(
@@ -128,6 +129,7 @@ describe("POST anonymize a person (#1519)", () => {
   it("anonymizes with one audit entry and a record that keeps the reason, without the reason or any personal value in the audit log", async () => {
     const response = await post({ reason: "  Request 2026-14  ", confirmation: "ANONYMIZE" });
     expect(response.status).toBe(200);
+    expect(clubChatPushSubscription.deleteMany).toHaveBeenCalledTimes(1);
     expect(await response.json()).toEqual({
       personId: "person-1", alreadyAnonymized: false, formFiles: { deleted: 2, keptOnHold: 1, failed: 0, onSharedRegistrations: 4 },
       mergedRecords: { count: 0, formFiles: 0 },
@@ -139,7 +141,7 @@ describe("POST anonymize a person (#1519)", () => {
       data: expect.objectContaining(PERSON_ANONYMIZED_REPLACEMENTS),
     });
     // Only the Person row and the youth account are written: nothing about registrations, payments, consent or audit rows is touched.
-    expect(Object.keys(tx).filter((key) => key !== "$executeRaw")).toEqual(["youthAccount", "person", "user", "personMatchCandidate", "personAnonymization", "exhibitorContact", "exhibitorLead", "attendeeAccount", "networkingProfile", "networkingMeeting", "networkingReport", "personMerge"]);
+    expect(Object.keys(tx).filter((key) => key !== "$executeRaw")).toEqual(["youthAccount", "person", "user", "personMatchCandidate", "personAnonymization", "exhibitorContact", "exhibitorLead", "attendeeAccount", "networkingProfile", "networkingMeeting", "networkingReport", "personMerge", "clubChatPushSubscription"]);
     expect(personAnonymization.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ personId: "person-1", approvedByUserId: "usr-admin", approvalReference: "Request 2026-14" }),
     });

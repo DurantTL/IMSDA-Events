@@ -164,7 +164,8 @@ describe("nothing in the app caches a live list (#1445, rule P2)", () => {
     const registrations = ["app", "components", "lib", "modules"]
       .flatMap((directory) => files(path.join(root, directory), [".ts", ".tsx"]))
       .filter((file) => /serviceWorker\s*\.\s*register|caches\.open\(/.test(readFileSync(file, "utf8")));
-    expect(registrations.map((file) => path.relative(root, file))).toEqual([]);
+    // The one registration: club group notifications, a worker with no fetch handling (tests/no-service-worker-1713.test.ts).
+    expect(registrations.map((file) => path.relative(root, file).split(path.sep).join("/"))).toEqual(["components/club-chat-alerts.tsx"]);
   });
 
   it("has no Next data cache on pages, and no static route", () => {

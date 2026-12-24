@@ -64,6 +64,22 @@ has a club role in its ministry; anyone else sees a general notice.
 
 Staff read a message only when a member has reported it.
 
+## Notifications
+
+**Off by default**, with its own switch under Platform settings next to club groups. Nothing shows or sends unless both
+are on. The key pair used to send is made the first time it is turned on and kept sealed; no server setting is needed.
+
+- A member turns notifications on for each device on the Groups page. The browser asks for permission only then. On an
+  iPhone or iPad the site must first be added to the Home Screen.
+- For each group: all messages, only messages from group admins (the default), or off. A muted group sends nothing.
+- A notification says only that there is something new in a club group, and opens that group. It never carries the
+  words, a name or anything about a person. The author gets none.
+- Who gets one is checked again for every message, with the same rules as reading the group. At most one every five
+  minutes for each member and group.
+- A device gets them only while the sign-in that set it up is good: signing out ends them, and so does a week away or
+  an expired sign-in until the person signs in and opens a club group page again.
+- Only Apple, Google, Mozilla and Microsoft push services are accepted, up to ten devices for each account.
+
 ## Data kept
 
 | Data | Kept |
@@ -75,6 +91,7 @@ Staff read a message only when a member has reported it.
 | Memberships | Kept after removal or leaving, for the record, with the id of the chosen person record and the account email at approval. |
 | Join requests | The group, the account, the status, and who decided and when. |
 | Agreement | Each saved version, and which account accepted which version and when. |
+| Devices for notifications | The browser's push address and keys, with the account and sign-in. Removed when turned off, signed out, refused by the push service, on leaving the last group, or with the account or personal-data removal. |
 | Audit log | Staff actions and leaving a group, by id. Never message text. |
 
 Deleting an attendee account removes its memberships, requests, acceptances, messages, reactions and reports. Backups hold messages as they
@@ -108,5 +125,5 @@ whether a reported message is held from view until reviewed; who reviews reports
 
 ## Not included
 
-Files, photos, voice, push or email notifications, live connections (the page asks again every few seconds),
+Files, photos, voice, email notifications, live connections (the page asks again every few seconds),
 editing a sent message, and groups created by members.

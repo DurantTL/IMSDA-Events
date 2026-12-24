@@ -336,6 +336,19 @@ export const SEALED_COLUMNS: readonly SealedColumn[] = [
     sourceFiles: ["modules/image-generation/key-settings.ts"],
   },
   {
+    // The private half of the web push key for club group alerts. Sealed with the sign-in key: it is a secret, not personal data.
+    label: "PlatformSettings.sealedClubChatPushPrivateKey",
+    keyring: "sign-in",
+    model: "platformSettings",
+    schemaModel: "PlatformSettings",
+    preserve: ["updatedAt"],
+    column: "sealedClubChatPushPrivateKey",
+    nullable: true,
+    purposeColumns: [],
+    purpose: () => "club-chat-push-key",
+    sourceFiles: ["modules/club-chat/push-settings.ts"],
+  },
+  {
     // Wallet pass signing certificate or service account (#267). A secret, not personal data, so the sign-in key.
     label: "WalletProviderSetting.sealedCredentials",
     keyring: "sign-in",
