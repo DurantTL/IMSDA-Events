@@ -157,6 +157,7 @@ function processingAttempt() {
 
 function transactionClient() {
   return {
+    $executeRaw: vi.fn().mockResolvedValue(0),
     $queryRaw: vi.fn().mockResolvedValue([]),
     registration: {
       findUnique: vi.fn().mockResolvedValue(registration()),

@@ -73,6 +73,7 @@ function transactionClient() {
     },
     auditLog: { create: vi.fn().mockResolvedValue({}) },
     // The event's stored state, read to decide whether money recorded now needs a closed-event flag.
+    $executeRaw: vi.fn().mockResolvedValue(0),
     $queryRaw: vi.fn().mockResolvedValue([{ lifecycleState: "FINANCIAL_RECONCILIATION" }]),
   };
 }

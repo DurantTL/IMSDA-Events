@@ -13,6 +13,7 @@ import {
 import { getPrisma } from "@/lib/prisma";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { runSerializableTransaction } from "@/modules/payments/serializable";
+import { lockSquarePayment } from "@/modules/payments/square-payment-lock";
 import { registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import {
   depositOffer,
@@ -1325,6 +1326,7 @@ async function createSquarePaymentWithAuthorization(
   }
 
   const applied = await runSerializable(async (tx) => {
+    await lockSquarePayment(tx, provider.id);
     const attempt = await tx.paymentAttempt.findUnique({
       where: { id: prepared.attempt.id },
       include: attemptInclude,
@@ -2267,6 +2269,7 @@ export async function processSquareWebhook(
     );
   }
   const result = await runSerializable(async (tx) => {
+    if (event.kind === "PAYMENT") await lockSquarePayment(tx, event.payment!.id);
     const duplicate = await tx.squareWebhookEvent.findUnique({
       where: { providerEventId: event.providerEventId },
       select: { status: true },

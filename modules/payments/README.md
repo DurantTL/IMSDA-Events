@@ -220,6 +220,9 @@ The rules that keep it honest:
   to infer.
 - A provider payment already recorded anywhere is refused, inside the
   transaction, so two staff working the same list cannot double-record it.
+  Every transaction that records a Square payment id (staff and station
+  matching, the webhook, checkout) first takes an advisory lock on that id
+  (`square-payment-lock.ts`) and runs SERIALIZABLE.
 - No receipt is sent. These payments are routinely weeks old, and a surprise
   receipt for money already paid causes more confusion than it settles.
 - Every attachment writes a `SQUARE_PAYMENT_MANUALLY_MATCHED` audit record

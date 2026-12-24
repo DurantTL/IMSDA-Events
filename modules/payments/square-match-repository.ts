@@ -4,7 +4,9 @@ import { randomUUID } from "node:crypto";
 import { getPrisma } from "@/lib/prisma";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { assertEventOpenForMoney } from "@/modules/events/money-lock";
+import { runSerializableTransaction } from "@/modules/payments/serializable";
 import { getSquarePayment } from "@/modules/payments/square-http";
+import { lockSquarePayment } from "@/modules/payments/square-payment-lock";
 import {
   getSquareConfiguration,
   type SquareRuntimeConfiguration,
@@ -29,6 +31,7 @@ export class SquareMatchOperationError extends Error {
       | "PROVIDER_PAYMENT_WRONG_LOCATION"
       | "PAYMENT_ALREADY_RECORDED"
       | "PAYMENT_LIKELY_DUPLICATE"
+      | "PAYMENT_CONFLICT"
       | "REGISTRATION_NOT_FOUND"
       | "REGISTRATION_NOT_PAYABLE",
     message: string,
@@ -275,7 +278,9 @@ export async function attachSquarePaymentToRegistration(
     );
   }
 
-  const payment = await prisma.$transaction(async (tx) => {
+  // Serializable, like the webhook and checkout, so a writer whose snapshot is older than another's commit runs again.
+  const payment = await runSerializableTransaction(async (tx) => {
+    await lockSquarePayment(tx, provider.id);
     // A Closed event takes no new payments; checked in this transaction, before anything is written.
     await assertEventOpenForMoney(tx, eventId, "staff");
     // Inside the transaction: two staff members working the same list must not
@@ -334,7 +339,10 @@ export async function attachSquarePaymentToRegistration(
       },
     });
     return created;
-  });
+  }, () => new SquareMatchOperationError(
+    "PAYMENT_CONFLICT",
+    "Another payment changed this registration at the same time. Refresh and try again.",
+  ));
 
   return {
     paymentId: payment.id,

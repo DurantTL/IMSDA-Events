@@ -158,6 +158,7 @@ function attemptFor(over: Record<string, unknown> = {}) {
 
 function transactionClient(loaded = registration()) {
   return {
+    $executeRaw: vi.fn().mockResolvedValue(0),
     $queryRaw: vi.fn().mockResolvedValue([]),
     registration: {
       findUnique: vi.fn().mockResolvedValue(loaded),
@@ -362,6 +363,7 @@ describe("card deposit checkout (#415)", () => {
 
 function staffClient(options: { payments?: PaymentRow[]; locked?: PaymentRow[]; lockedTotal?: number; definition?: unknown } = {}) {
   const tx = {
+    $executeRaw: vi.fn().mockResolvedValue(0),
     $queryRaw: vi.fn().mockResolvedValue([]),
     registration: {
       findFirst: vi.fn().mockResolvedValue({ status: "SUBMITTED", totalAmount: options.lockedTotal ?? 300 }),
