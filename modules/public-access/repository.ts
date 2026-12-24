@@ -1159,6 +1159,10 @@ async function confirmRegistrationShirtSizesWithClient(
   input: PublicShirtSizeConfirmationInput,
   now: Date,
 ) {
+  const found = await loadActiveAccessRecord(client, token, now);
+  if (!found) return null;
+  // The registration row is locked and read again, so an edit saved just before this one is merged, not replaced.
+  await client.$queryRaw(Prisma.sql`SELECT "id" FROM "Registration" WHERE "id" = ${found.registration.id} FOR UPDATE`);
   const access = await loadActiveAccessRecord(client, token, now);
   if (!access) return null;
   if (!eventCollectsShirtSizes(access.registration.event)) {
@@ -1210,6 +1214,8 @@ async function confirmRegistrationShirtSizesWithClient(
       },
     });
   }
+
+  await client.registration.update({ where: { id: access.registration.id }, data: { updatedAt: now } });
 
   await client.auditLog.create({
     data: {
