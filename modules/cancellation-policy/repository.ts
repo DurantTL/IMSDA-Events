@@ -1,5 +1,6 @@
 import "server-only";
 
+import { choiceCardFeeInTotalCents } from "@/modules/payments/payment-choice-domain";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { getPrisma } from "@/lib/prisma";
@@ -253,9 +254,9 @@ async function loadRegistrationRows(client: Client, eventId: string, reference: 
         select: { id: true, position: true, profileSnapshot: true, person: { select: { firstName: true, lastName: true } } },
       },
       publicFormSubmission: { select: { pricingSnapshot: true, formVersion: { select: { definition: true } } } },
-      operations: { where: { type: "AMENDMENT" }, orderBy: { createdAt: "desc" }, take: 1, select: { afterSnapshot: true } },
+      operations: { where: { type: "AMENDMENT" }, orderBy: { createdAt: "desc" }, take: 1, select: { afterSnapshot: true, createdAt: true } },
       mealSelections: { where: { source: "REGISTRATION_FORM" }, select: { sourceFieldKey: true } },
-      paymentChoiceOperations: { orderBy: { sequence: "desc" }, take: 1, select: { processingFeeCents: true } },
+      paymentChoiceOperations: { orderBy: { sequence: "desc" }, take: 1, select: { processingFeeCents: true, createdAt: true } },
       payments: {
         where: { status: "SUCCEEDED" },
         select: {
@@ -317,7 +318,7 @@ function buildCharges(registration: RegistrationRows, appliedSurchargeCents: num
       attendeeId: attendeeIndex !== null ? attendeeIds[attendeeIndex] ?? null : null,
     });
   }
-  const choiceFee = registration.paymentChoiceOperations[0]?.processingFeeCents;
+  const choiceFee = choiceCardFeeInTotalCents({ latestAmendment: registration.operations[0], latestChoice: registration.paymentChoiceOperations[0] });
   const feeCents = typeof choiceFee === "number" ? choiceFee : typeof snapshot.processingFeeCents === "number" ? Math.round(snapshot.processingFeeCents) : 0;
   if (feeCents > 0) {
     charges.push({ id: "fee:processing", source: "PRICING_FEE", label: "Card processing fee", amountCents: feeCents, category: "FEE", fieldKey: null, attendeeId: null });

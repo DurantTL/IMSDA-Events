@@ -84,6 +84,28 @@ export function promotedWaitlistPaymentQuote(
   };
 }
 
+/** The chosen card fee an amendment kept in the total because a payment had been taken on it. */
+export function carriedChoiceCardFeeCents(pricingSnapshot: unknown) {
+  const value = (pricingSnapshot as { choiceCardFeeCents?: unknown } | null | undefined)?.choiceCardFeeCents;
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
+
+/**
+ * The card fee from a payment choice that the total still holds: the choice's own fee, or, once an amendment has been
+ * made since, the fee that amendment kept. Undefined when neither applies and the pricing snapshot speaks for itself.
+ */
+export function choiceCardFeeInTotalCents(input: {
+  latestAmendment: { createdAt: Date; afterSnapshot: unknown } | null | undefined;
+  latestChoice: { createdAt: Date; processingFeeCents: number } | null | undefined;
+}) {
+  const { latestAmendment, latestChoice } = input;
+  if (latestAmendment && (!latestChoice || latestAmendment.createdAt > latestChoice.createdAt)) {
+    const carried = carriedChoiceCardFeeCents((latestAmendment.afterSnapshot as { pricingSnapshot?: unknown } | null)?.pricingSnapshot);
+    return carried > 0 ? carried : undefined;
+  }
+  return latestChoice?.processingFeeCents;
+}
+
 /**
  * What a promoted registration's payment stands on now: the quote from its latest pricing (the newest amendment's, else
  * the submission's) and the total, before adjustments and applied card fees, that pricing and the latest choice explain.
@@ -115,9 +137,13 @@ export function promotedWaitlistPaymentBasis(input: {
   const choiceApplies = Boolean(
     latestChoice && (!amended.success || latestChoice.createdAt > latestAmendment!.createdAt),
   );
+  const carriedFeeCents = amended.success
+    ? carriedChoiceCardFeeCents((latestAmendment!.afterSnapshot as { pricingSnapshot?: unknown }).pricingSnapshot)
+    : 0;
   const cardFeeMissing = Boolean(
     latestChoice
     && !choiceApplies
+    && !carriedFeeCents
     && latestChoice.choice === "CARD"
     && quote.cardProcessingFeeCents > 0
     && !(amended.success && amended.data.processingFeeCents),
@@ -125,14 +151,14 @@ export function promotedWaitlistPaymentBasis(input: {
   const expectedTotalCents = choiceApplies
     ? latestChoice!.resultingTotalCents
     : amended.success
-      ? amended.data.totalCents
+      ? amended.data.totalCents + carriedFeeCents
       : quote.payLaterTotalCents;
   const choiceConsistent = !choiceApplies || (
     latestChoice!.baseSubtotalCents === quote.baseSubtotalCents
     && latestChoice!.resultingTotalCents
       === latestChoice!.baseSubtotalCents + latestChoice!.processingFeeCents
   );
-  return { quote, expectedTotalCents, choiceConsistent, cardFeeMissing };
+  return { quote, expectedTotalCents, choiceApplies, choiceConsistent, cardFeeMissing };
 }
 
 export function paymentChoiceQuoteForSelection(

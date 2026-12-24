@@ -423,6 +423,7 @@ describe("Square payment repository", () => {
       ...registration(),
       waitlistEntry: { status: "PROMOTED" },
       paymentChoiceOperations: [],
+      payments: [],
     };
     client.registration.findUnique.mockResolvedValue(promoted);
 
@@ -1323,16 +1324,42 @@ describe("a promoted registration whose total changed after its quote", () => {
     });
   });
 
-  it("adds the card fee to the balance when a payment already locked the card choice", async () => {
+  const paid = { amount: "82.70", isDeposit: false, createdAt: new Date("2026-08-01T13:00:00.000Z"), refunds: [] };
+  const amendmentKeepingFee = {
+    createdAt: new Date("2026-08-02T12:00:00.000Z"),
+    afterSnapshot: { pricingSnapshot: { currency: "USD", subtotalCents: 9_000, processingFeeCents: 0, totalCents: 9_000, choiceCardFeeCents: 270 } },
+  };
+
+  it("charges the added amount and its card fee after an amendment to a paid registration", async () => {
+    const checkout = await checkoutFor({ totalAmount: 92.70, operations: [amendmentKeepingFee], payments: [paid] });
+    expect(checkout).toMatchObject({ state: "READY", balanceCents: 1_000 });
+    const charge = checkout as { amountCents: number; surchargeCents: number };
+    expect(charge.surchargeCents).toBeGreaterThan(0);
+    expect(charge.amountCents).toBe(1_000 + charge.surchargeCents);
+  });
+
+  it("asks staff to look when an amendment left out a fee that had been paid", async () => {
+    const checkout = await checkoutFor({ totalAmount: 90, operations: [amendment], payments: [paid] });
+    expect(checkout).toMatchObject({ state: "FORM_UNAVAILABLE" });
+  });
+
+  it("adds the card fee to the balance when the choice lost its fee before any card payment", async () => {
     const checkout = await checkoutFor({
       totalAmount: 90,
       operations: [amendment],
-      payments: [{ amount: "82.70", isDeposit: false, refunds: [] }],
+      payments: [{ ...paid, amount: "20.00", createdAt: new Date("2026-08-03T12:00:00.000Z") }],
     });
-    expect(checkout).toMatchObject({ state: "READY", balanceCents: 730 });
+    expect(checkout).toMatchObject({ state: "READY", balanceCents: 7_000 });
+    const charge = checkout as { amountCents: number; surchargeCents: number };
+    expect(charge.amountCents).toBe(7_000 + charge.surchargeCents);
+    expect(charge.surchargeCents).toBeGreaterThan(0);
+  });
+
+  it("lets a registration with a payment and no choice pay the rest by card with the fee", async () => {
+    const checkout = await checkoutFor({ totalAmount: 80, paymentChoiceOperations: [], payments: [{ ...paid, amount: "20.00" }] });
+    expect(checkout).toMatchObject({ state: "READY", balanceCents: 6_000, paymentChoice: { locked: true, selected: null } });
     const charge = checkout as { amountCents: number; surchargeCents: number };
     expect(charge.surchargeCents).toBeGreaterThan(0);
-    expect(charge.amountCents).toBe(730 + charge.surchargeCents);
   });
 
   it("still asks staff to look at a total nothing explains", async () => {

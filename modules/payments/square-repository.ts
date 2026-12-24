@@ -139,6 +139,7 @@ const checkoutRegistrationSelect = {
     where: { status: "SUCCEEDED" as const },
     select: {
       amount: true,
+      createdAt: true,
       isDeposit: true,
       paymentAttempt: { select: { surchargeCents: true, duplicateReason: true } },
       refunds: {
@@ -275,13 +276,20 @@ export function checkoutFromRegistration(
   const promotedQuote = promotedBasis?.quote ?? null;
   // The total less staff adjustments (meal charges included) and card fees already paid must be what the latest pricing
   // and choice explain. The amount charged is always the current balance, never a quoted figure.
+  const totalBeforeChangesCents = promotedBasis
+    ? moneyToCents(registration.totalAmount)
+      - (registration.adjustments ?? []).reduce((sum, adjustment) => sum + adjustment.amountCents, 0)
+      - sumAppliedSurchargeCents(registration.payments)
+    : 0;
+  // A fee paid on a card choice that a later amendment left out of the total needs staff: the balance would be short.
+  const paidFeeDropped = Boolean(promotedBasis?.cardFeeMissing) && registration.payments.some(
+    (payment) => payment.createdAt < registration.operations[0]!.createdAt,
+  );
   const promotedChoiceConsistent = Boolean(
     promotedBasis
     && promotedBasis.choiceConsistent
-    && moneyToCents(registration.totalAmount)
-      - (registration.adjustments ?? []).reduce((sum, adjustment) => sum + adjustment.amountCents, 0)
-      - sumAppliedSurchargeCents(registration.payments)
-      === promotedBasis.expectedTotalCents
+    && !paidFeeDropped
+    && totalBeforeChangesCents === promotedBasis.expectedTotalCents
   );
   const paymentStarted = registration.paymentAttempts.length > 0
     || registration.payments.length > 0;
@@ -325,19 +333,22 @@ export function checkoutFromRegistration(
   // surcharge the card path always charged — computed on what is actually
   // being run through the card, which is the outstanding balance.
   //
-  // A promoted waitlist registration is excluded because it already owns this
-  // decision: its payment choice re-prices the total and records the fee as an
-  // operation, and it asserts the total still matches that record. Two things
-  // writing one total is how a registration ends up disagreeing with itself,
-  // so a promoted registrant adds the fee by switching their choice to card,
-  // not by being surcharged here.
-  const surchargeCents = !submission
-    || (promotedWaitlist ? !(promotedBasis?.cardFeeMissing && paymentStarted) : paymentSelection.cardSelected)
+  // A promoted waitlist registration owns this decision: its payment choice re-prices the total and records the fee as
+  // an operation, so before any payment it adds the fee by choosing card. Once a payment has locked the choice, the fee
+  // is added here to whatever the total does not already carry it for.
+  const promotedSurchargeBaseCents = () => {
+    if (!paymentStarted) return 0;
+    if (!latestPaymentChoice || promotedBasis?.cardFeeMissing) return balanceCents;
+    if (latestPaymentChoice.choice !== "CARD" || promotedBasis?.choiceApplies) return 0;
+    // An amendment kept the chosen fee: only what was added beyond the choice has none yet.
+    return Math.min(balanceCents, Math.max(totalBeforeChangesCents - latestPaymentChoice.resultingTotalCents, 0));
+  };
+  const surchargeBaseCents = promotedWaitlist
+    ? promotedSurchargeBaseCents()
+    : paymentSelection.cardSelected ? 0 : balanceCents;
+  const surchargeCents = !submission || surchargeBaseCents <= 0
     ? 0
-    : cardSurchargeForBalance(
-        submission.formVersion.definition,
-        balanceCents,
-      );
+    : cardSurchargeForBalance(submission.formVersion.definition, surchargeBaseCents);
   // A fixed reservation deposit (#415), offered only while none is recorded and the registration did not price the
   // card fee into its total. A promoted-waitlist registration owns its own payment choice and is never offered one.
   const parsedDefinition = submission && !promotedWaitlist
@@ -402,7 +413,8 @@ export function checkoutFromRegistration(
         : "This registration is not currently eligible for online payment.",
     };
   }
-  if (promotedWaitlist && !effectiveChoice) {
+  // With a payment already taken the choice can no longer be made, so the rest is paid by card with its fee.
+  if (promotedWaitlist && !effectiveChoice && !paymentStarted) {
     return {
       ...base,
       state: "CHOICE_REQUIRED",

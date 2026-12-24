@@ -57,6 +57,7 @@ export { storedRegistrationResponses };
 import { cancelMealSelectionsForAttendees, plannedAttendeeMealCredit, syncFormMealSelections } from "@/modules/meals/selection-repository";
 import { MealError } from "@/modules/meals/errors";
 import { appliedCardSurchargeCents } from "@/modules/payments/applied-surcharge";
+import { carriedChoiceCardFeeCents } from "@/modules/payments/payment-choice-domain";
 import { isCardFeeDeferred, withoutDeferredCardFee } from "@/modules/payments/online-card-fee";
 import { lockRegistrationLodging, recomputeChurchShare } from "@/modules/lodging/preferences-service";
 import { issuesOnChangedAnswers, sameAnswer, splitUnconfiguredAnswers } from "@/modules/registrations/amendment-answers";
@@ -345,6 +346,11 @@ const amendmentRegistrationInclude = {
     orderBy: { createdAt: "asc" as const },
   },
   promoCodeRedemption: true,
+  paymentChoiceOperations: {
+    orderBy: { sequence: "desc" as const },
+    take: 1,
+    select: { choice: true, processingFeeCents: true, createdAt: true },
+  },
   operations: {
     where: { type: "AMENDMENT" as const },
     orderBy: { createdAt: "desc" as const },
@@ -1570,7 +1576,16 @@ async function prepareAmendment(
     attendeeIds: removedAttendees.map((attendee) => attendee.id),
     registrationStatus: registration.status,
   });
-  const newTotalCents = Math.max(pricedCalculation.totalCents + adjustmentsCents + appliedFeesCents + mealCreditCents, 0);
+  // A promoted registration's chosen card fee stays in the total once a payment has been taken on it.
+  const latestChoice = registration.paymentChoiceOperations?.[0];
+  const latestAmendment = registration.operations[0];
+  const choiceCardFeeCents = netPaidCents > 0 && !pricedCalculation.processingFeeCents
+    ? carriedChoiceCardFeeCents(pricingSnapshot)
+      || (latestChoice?.choice === "CARD" && (!latestAmendment || latestChoice.createdAt > latestAmendment.createdAt)
+        ? latestChoice.processingFeeCents
+        : 0)
+    : 0;
+  const newTotalCents = Math.max(pricedCalculation.totalCents + choiceCardFeeCents + adjustmentsCents + appliedFeesCents + mealCreditCents, 0);
   if (newTotalCents < netPaidCents) {
     throw new RegistrationAmendmentError(
       "PAYMENT_ADJUSTMENT_REQUIRED",
@@ -1589,6 +1604,8 @@ async function prepareAmendment(
   ));
   const nextPricingSnapshot = {
     ...pricingSnapshot,
+    // Set each time: the previous amendment's figure never carries over by itself.
+    ...(choiceCardFeeCents > 0 || "choiceCardFeeCents" in pricingSnapshot ? { choiceCardFeeCents } : {}),
     lineItems: pricedCalculation.lineItems,
     preDiscountSubtotalCents:
       "preDiscountSubtotalCents" in pricedCalculation

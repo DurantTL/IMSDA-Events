@@ -1,5 +1,6 @@
 import "server-only";
 
+import { carriedChoiceCardFeeCents, choiceCardFeeInTotalCents } from "@/modules/payments/payment-choice-domain";
 import { createHash } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
@@ -48,14 +49,14 @@ const registrationSelect = {
   event: { select: { name: true, startsAt: true, endsAt: true, timezone: true, location: true, billingMode: true, attendeeTypes: { orderBy: { sortOrder: "asc" as const }, select: { code: true, label: true } } } },
   location: { select: { name: true, address: true } },
   publicFormSubmission: { select: { formVersionId: true, responses: true, pricingSnapshot: true, formVersion: { select: { definition: true } } } },
-  operations: { where: { type: "AMENDMENT" as const }, orderBy: { createdAt: "desc" as const }, take: 1, select: { afterSnapshot: true } },
+  operations: { where: { type: "AMENDMENT" as const }, orderBy: { createdAt: "desc" as const }, take: 1, select: { afterSnapshot: true, createdAt: true } },
   attendees: {
     orderBy: [{ position: "asc" as const }, { createdAt: "asc" as const }],
     // The profile snapshot is read only for the person's name and the age the registration saved; never a birth date.
     select: { profileSnapshot: true, formResponses: true, person: { select: { firstName: true, lastName: true } } },
   },
   // A promoted waitlist registration records its card fee here and leaves the pricing snapshot alone (as the cancellation policy reads it).
-  paymentChoiceOperations: { orderBy: { sequence: "desc" as const }, take: 1, select: { processingFeeCents: true } },
+  paymentChoiceOperations: { orderBy: { sequence: "desc" as const }, take: 1, select: { processingFeeCents: true, createdAt: true } },
   payments: { where: { status: "SUCCEEDED" as const }, select: { amount: true, refunds: { where: { status: "SUCCEEDED" as const }, select: { amount: true } } } },
   clubRegistration: { select: { teamName: true, organization: { select: { name: true } } } },
   groupRegistration: { select: { id: true } },
@@ -167,6 +168,10 @@ export async function loadRegistrationPdfSource(
   const paidCents = registration.payments.reduce((sum, payment) => sum + cents(payment.amount) - payment.refunds.reduce((refunded, refund) => refunded + cents(refund.amount), 0), 0);
   const churchBilled = registration.event.billingMode === "DEFERRED_ORGANIZATION_INVOICE" && !registration.groupRegistration;
   const clubName = registration.clubRegistration?.organization.name ?? null;
+  // An amendment being made has no operation row yet: its pricing says which chosen fee it keeps.
+  const choiceFeeCents = overrides.pricingSnapshot
+    ? carriedChoiceCardFeeCents(overrides.pricingSnapshot) || undefined
+    : choiceCardFeeInTotalCents({ latestAmendment: registration.operations[0], latestChoice: registration.paymentChoiceOperations[0] });
   const source: RegistrationPdfSource = {
     eventName: registration.event.name,
     eventDates: formatMessageDateRange(registration.event.startsAt, registration.event.endsAt, { timeZone: registration.event.timezone }),
@@ -189,7 +194,7 @@ export async function loadRegistrationPdfSource(
       billingNote: billingNoteOf(definition),
       rosterEnabled: getAttendeeRosterConfig(definition).enabled,
       attendeeNames: attendees.map((attendee) => attendee.name),
-      ...(typeof registration.paymentChoiceOperations[0]?.processingFeeCents === "number" ? { choiceFeeCents: registration.paymentChoiceOperations[0].processingFeeCents } : {}),
+      ...(typeof choiceFeeCents === "number" ? { choiceFeeCents } : {}),
     }),
   };
   return { source, formVersionId: submission.formVersionId, timezone: registration.event.timezone, eventName: registration.event.name, clubName, registrantName };
