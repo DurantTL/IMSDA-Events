@@ -18,7 +18,8 @@ import {
   schoolDetailFieldKeysFor,
   viewerCanSeeSchoolDetails,
   clubFormClubLabel,
-  actsThroughUnionRole,
+  unionRoleCannotFill,
+  UNION_CANNOT_FILL_MESSAGE,
   viewerCanRevealBirthDates,
   viewerCanRevealSensitive,
   viewerCanSeeClub,
@@ -160,8 +161,8 @@ export async function saveClubFormSubmission(viewer: ClubFormsViewer, input: Sav
   // School type and church membership (#1668): a saver who cannot see them (a Clubs Administrator acting as director)
   // neither changes nor erases them. Their incoming values are ignored and the stored ones are carried forward below.
   // Someone acting as director through the Union Admin role (#2365) can't see health answers, so can't fill in a form that has them.
-  if (actsThroughUnionRole(leader) && template.sensitiveFieldKeys.length > 0) {
-    throw new ClubFormError("FORBIDDEN", "This form has private answers that the Union Admin role can't open. The club's director or deputy fills it in.");
+  if (unionRoleCannotFill(leader, template.sensitiveFieldKeys)) {
+    throw new ClubFormError("FORBIDDEN", UNION_CANNOT_FILL_MESSAGE);
   }
   const unseenKeys: ReadonlySet<string> = viewerCanSeeSchoolDetails(viewer, input.organizationId) ? new Set() : new Set(schoolDetailFieldKeysFor(template.key));
   const answers = sanitizeClubFormAnswers(definition, input.answers);

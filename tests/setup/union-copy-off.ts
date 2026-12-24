@@ -9,4 +9,5 @@ vi.mock("@/modules/access/union-copy", async (importOriginal) => ({
   isUnionCopy: async () => false,
   unionAdministratorFromGrant: async () => false,
   hasActiveUnionAdministratorGrant: async () => false,
+  eventAdminOpensClubFormAnswers: async () => true,
 }));

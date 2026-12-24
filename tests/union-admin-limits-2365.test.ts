@@ -10,16 +10,18 @@ const state = vi.hoisted(() => ({
   healthMemberships: [] as Array<{ eventId: string; permissions: string[] }>,
   actAs: null as null | Record<string, unknown>,
   rosterActor: null as null | Record<string, unknown>,
+  grantRow: null as null | { id: string; revokedAt: Date | null },
+  formMemberships: null as null | Array<Record<string, unknown>>,
 }));
 
 const prisma = vi.hoisted(() => {
   const client: Record<string, unknown> = {
     platformSettings: { findUnique: async () => ({ unionCopyEnabled: state.unionCopy }) },
-    unionAdministratorGrant: { findFirst: async () => (state.unionGrant ? { id: "g1" } : null), findUnique: async () => null },
+    unionAdministratorGrant: { findFirst: async () => (state.unionGrant ? { id: "g1" } : null), findUnique: async () => state.grantRow },
     clubsAdministratorGrant: { findFirst: async () => (state.ownClubsGrant ? { id: "c1" } : null) },
     youthAdministratorGrant: { findFirst: async () => null },
     user: { findUnique: async () => ({ id: "union", email: "union@example.test", globalRole: null, attendeeAccount: { email: "union.home@example.test" } }) },
-    eventMembership: { findMany: async () => state.healthMemberships, findUnique: async () => null },
+    eventMembership: { findMany: async () => state.formMemberships ?? state.healthMemberships, findUnique: async () => null },
     event: { findMany: async () => [], findUnique: async () => ({ audience: "GENERAL", isBillingContainer: false }) },
     organization: { findUnique: async () => ({ type: "CLUB", isActive: true, clubKind: "PATHFINDER" }) },
     clubInvite: { findUnique: async () => ({ id: "inv_1", status: "PENDING", organizationId: "club_1" }) },
@@ -59,8 +61,8 @@ vi.mock("next/navigation", () => ({
 
 import HealthImportPage from "@/app/(workspace)/admin/clubs/health-import/page";
 import { requireMayApproveForEmails, UNION_OWN_REQUEST_MESSAGE, UNION_ROLE_HANDOUT_MESSAGE } from "@/modules/access/union-role-limits";
-import { restrictedFieldKeys, viewerCanRevealBirthDates, viewerCanRevealSensitive, type ClubFormsViewer } from "@/modules/club-forms/domain";
-import { staffClubFormsAccess } from "@/modules/club-forms/access";
+import { restrictedFieldKeys, unionRoleCannotFill, viewerCanRevealBirthDates, viewerCanRevealSensitive, type ClubFormsViewer } from "@/modules/club-forms/domain";
+import { resolveStaffViewer, staffClubFormsAccess } from "@/modules/club-forms/access";
 import { saveClubFormSubmission } from "@/modules/club-forms/submissions";
 import { createClubTeamInvite, updateClubInvite } from "@/modules/club-imports/invites";
 import { importClubs } from "@/modules/club-imports/repository";
@@ -80,6 +82,8 @@ beforeEach(() => {
   state.ownClubsGrant = false;
   state.healthMemberships = [];
   state.actAs = null;
+  state.grantRow = null;
+  state.formMemberships = null;
   state.rosterActor = { ...acting, viaUnionAdministrator: true };
 });
 
@@ -128,11 +132,50 @@ describe("club forms and the Union Admin role (#2365)", () => {
     expect(restrictedFieldKeys(viewer, "club_1", template)).toEqual(expect.arrayContaining(["health_notes", "birth_date"]));
   });
 
-  it("keeps sensitive answers for a real Event Admin assignment only", () => {
+  it("gives a union-only person no sensitive answers, whatever they administer", () => {
     const memberships = [{ role: "EVENT_ADMIN", event: { timezone: "America/Chicago", endsAt: new Date("2099-01-01T00:00:00Z") } }];
     expect(staffClubFormsAccess(staff, [], new Date(), true, true).sensitiveAnswers).toBe(false);
     expect(staffClubFormsAccess(staff, memberships, new Date(), true, true).sensitiveAnswers).toBe(false);
     expect(staffClubFormsAccess(staff, [], new Date(), true, false).sensitiveAnswers).toBe(true);
+  });
+
+  describe("an Event Admin assignment alone", () => {
+    const assignment = [{ role: "EVENT_ADMIN", event: { timezone: "America/Chicago", endsAt: new Date("2099-01-01T00:00:00Z") } }];
+    const sensitive = async () => (await resolveStaffViewer())?.sensitiveAnswers;
+    beforeEach(() => { state.formMemberships = assignment; state.unionGrant = false; });
+
+    it("opens sensitive answers as before on a copy that is not a union's", async () => {
+      state.unionCopy = false;
+      expect(await sensitive()).toBe(true);
+    });
+
+    it("opens none on a union's copy, for a staff login with no grant of its own", async () => {
+      expect(await sensitive()).toBe(false);
+    });
+
+    it.each([["a union's copy", true], ["a copy with the setting off", false]])("opens none after a removed grant on %s", async (_name, unionCopy) => {
+      state.unionCopy = unionCopy;
+      state.grantRow = { id: "g1", revokedAt: new Date("2026-12-01T00:00:00Z") };
+      expect(await sensitive()).toBe(false);
+    });
+
+    it("opens none with the setting off while the grant row is still there", async () => {
+      state.unionCopy = false;
+      state.grantRow = { id: "g1", revokedAt: null };
+      expect(await sensitive()).toBe(false);
+    });
+
+    it("leaves their own Clubs Administrator grant reading them", async () => {
+      state.ownClubsGrant = true;
+      state.grantRow = { id: "g1", revokedAt: null };
+      expect(await sensitive()).toBe(true);
+    });
+  });
+
+  it("does not offer an acting director a form with private fields", () => {
+    expect(unionRoleCannotFill(leader, ["health_notes"])).toBe(true);
+    expect(unionRoleCannotFill(leader, [])).toBe(false);
+    expect(unionRoleCannotFill({ ...leader, actor: acting }, ["health_notes"])).toBe(false);
   });
 
   it("does not let an acting director save a form with private answers", async () => {

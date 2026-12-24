@@ -93,6 +93,9 @@ export function InvitePerson({ scope, unionCopy = false, limitedRoles = false, e
     setOpen(true);
   }
 
+  // Someone who may not hand out roles has nothing to tick: clubs is then the only access (#2365).
+  const noAccessChoices = !full && limitedRoles;
+
   function validate(): FieldErrors {
     const found: FieldErrors = {};
     if (name.trim().length < 2) found.name = "Enter the person's name.";
@@ -102,7 +105,10 @@ export function InvitePerson({ scope, unionCopy = false, limitedRoles = false, e
     if (clubs.some((row) => !row.organizationId)) found.clubs = "Choose a club for each club row, or remove the row.";
     else if (new Set(clubs.map((row) => `${row.organizationId}:${row.role}`)).size !== clubs.length) found.clubs = "Each club role can be chosen once.";
     if (areaCoordinator && ministries.length === 0) found.ministries = "Choose at least one ministry: Pathfinder, Adventurer or both.";
-    if (!systemAdmin && !clubsAdministrator && !youthAdministrator && !unionAdministrator && !areaCoordinator && events.length === 0 && clubs.length === 0) found.access = "Choose at least one kind of access.";
+    if (!systemAdmin && !clubsAdministrator && !youthAdministrator && !unionAdministrator && !areaCoordinator && events.length === 0 && clubs.length === 0) {
+      if (noAccessChoices) found.clubs = "Add a club and choose a role.";
+      else found.access = "Choose at least one kind of access.";
+    }
     return found;
   }
 
@@ -208,6 +214,7 @@ export function InvitePerson({ scope, unionCopy = false, limitedRoles = false, e
                   <EmailInput autoComplete="off" error={errors.email} errorId="invite-email-error" id="invite-email" label="Email" maxLength={MAX_EMAIL_LENGTH} onValueChange={setEmail} value={email} />
                 </label>
 
+                {noAccessChoices ? null : (
                 <fieldset {...fieldErrorProps("invite-access-error", errors.access)} id="invite-access">
                   <legend>Access to give</legend>
                   {full ? (
@@ -257,6 +264,7 @@ export function InvitePerson({ scope, unionCopy = false, limitedRoles = false, e
                   )}
                   <FieldError id="invite-access-error">{errors.access}</FieldError>
                 </fieldset>
+                )}
 
                 {areaCoordinator ? (
                   <fieldset {...fieldErrorProps("invite-ministries-error", errors.ministries)} id="invite-ministries">

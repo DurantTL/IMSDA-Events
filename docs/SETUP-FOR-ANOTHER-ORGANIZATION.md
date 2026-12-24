@@ -269,7 +269,13 @@ A Union Admin can:
 A Union Admin does not get Platform settings, roles or integrations, and does
 not open club health records. The role also does not give club director, deputy,
 registrar or Area Coordinator roles by hand, does not approve the person's own
-club request, and does not show private answers or birth dates on club forms. On an event, health information and invoice
+club request, and does not show private answers or birth dates on club forms.
+
+**Private answers on club forms.** On a union's copy, being an event's Event
+Admin does not open the health, conduct or contact answers on club forms, for
+anyone. Only system administrators and people with their own Clubs Administrator
+role read them. The same stays true, even with the setting off, for anyone who has
+ever been a Union Admin. On an event, health information and invoice
 finalizing still need a system administrator to grant them, as for any Event
 Admin. An event they create also records them as its Event Admin, and that
 assignment stays if the role is later removed.

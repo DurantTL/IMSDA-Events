@@ -7,7 +7,7 @@ import { ClubFormSubmissionView } from "@/components/club-form-submission-view";
 import { CancelClubFormDeletionRequestButton, RequestClubFormDeletionButton } from "@/components/club-form-deletion-request";
 import { DeleteClubFormSubmissionButton, PrintFormButton } from "@/components/club-forms-actions";
 import { getDeletionRequestForSubmission } from "@/modules/club-forms/deletion-requests";
-import { clubMayDeleteSubmission } from "@/modules/club-forms/domain";
+import { UNION_CANNOT_FILL_MESSAGE, unionRoleCannotFill, clubMayDeleteSubmission } from "@/modules/club-forms/domain";
 import { clubFormAllowsClubKind } from "@/modules/club-forms/definitions";
 import { clubLeaderViewerFromAccess } from "@/modules/club-forms/access";
 import { isClubFormsRole } from "@/modules/club-forms/domain";
@@ -50,7 +50,8 @@ export default async function ClubFormSubmissionPage({
   const deletionRequest = askable ? await getDeletionRequestForSubmission(viewer, organizationId, submissionId) : null;
 
   // A form that has been switched off is read-only: only new fills and links are blocked, so the past stays visible.
-  const editable = submission.status === "DRAFT" && submission.template.enabled && clubFormAllowsClubKind(submission.template.key, access.club.clubKind);
+  const editable = submission.status === "DRAFT" && submission.template.enabled && clubFormAllowsClubKind(submission.template.key, access.club.clubKind)
+    && !unionRoleCannotFill(viewer, submission.template.sensitiveFieldKeys);
   if (edit && editable) {
     const [definition, rosterMembers] = await Promise.all([withLiveDirectory(submission.template.definition), listRosterChoices(organizationId)]);
     return (
@@ -107,6 +108,7 @@ export default async function ClubFormSubmissionPage({
       {deletionRequest?.status === "DECLINED" && (
         <p className="inline-notice error" data-testid="deletion-declined" role="status">Your request to delete this form was declined: {deletionRequest.decisionNote}</p>
       )}
+      {submission.status === "DRAFT" && unionRoleCannotFill(viewer, submission.template.sensitiveFieldKeys) && <p className="inline-notice" role="status">{UNION_CANNOT_FILL_MESSAGE}</p>}
       <ClubFormSubmissionView submission={submission} />
     </div>
   );

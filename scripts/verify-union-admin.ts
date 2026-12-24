@@ -6,6 +6,8 @@
  *   Clubs Administrator work without the club role hand-out; no health permission from any virtual membership.
  * - Acting as a director: the act-as is marked as a Union Admin's and its audit rows name the role, with no request
  *   context to remember it.
+ * - Club form answers: on a union's copy, and after a grant has been removed, an Event Admin assignment alone opens no
+ *   sensitive answers, for a second staff login too.
  * - Revoke: the access and the marks are gone on the next lookup.
  * Uses fictitious rows it creates and removes itself, and restores the union setting it found.
  *
@@ -33,6 +35,7 @@ const sysAdminId = id("sysadmin");
 const generalEventId = id("general");
 const billingEventId = id("billing");
 const clubId = id("orgclub");
+const secondId = id("second");
 const sessionId = id("session");
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -58,6 +61,8 @@ async function main() {
   const { requireMayApproveForEmails, requireMayHandOutClubRoles } = await import("../modules/access/union-role-limits");
   const { setUnionCopyEnabled } = await import("../modules/access/union-copy-switch");
   const { findActiveMembership } = await import("../modules/events/repository");
+  const { eventAdminOpensClubFormAnswers } = await import("../modules/access/union-copy");
+  const { staffClubFormsAccess } = await import("../modules/club-forms/access");
   const { actAsActor } = await import("../modules/organizations/access");
   const { actAsClubDirector, resolveActiveActAs } = await import("../modules/organizations/staff-act-as");
 
@@ -67,6 +72,7 @@ async function main() {
     await prisma.user.createMany({
       data: [
         { id: unionId, email: `${P}-union@example.test`, displayName: "Union Check Staff" },
+        { id: secondId, email: `${P}-second@example.test`, displayName: "Union Check Second Login" },
         { id: sysAdminId, email: `${P}-sysadmin@example.test`, displayName: "Union Check System Admin", globalRole: "SYSTEM_ADMIN" },
       ],
     });
@@ -101,6 +107,22 @@ async function main() {
     assert(await refused(() => requireMayApproveForEmails(unionId, [`${P}-union@example.test`])), "on: an own request can't be approved");
     await requireMayApproveForEmails(unionId, [`${P}-someone@example.test`]);
     await requireMayHandOutClubRoles(sysAdminId);
+
+    // ---- Club form answers ----
+    await prisma.eventMembership.createMany({ data: [unionId, secondId].map((userId) => ({ eventId: generalEventId, userId, role: "EVENT_ADMIN" as const })) });
+    const formAnswers = async (userId: string) => {
+      const memberships = await prisma.eventMembership.findMany({ where: { userId, status: "ACTIVE", role: "EVENT_ADMIN" }, select: { role: true, event: { select: { timezone: true, endsAt: true } } } });
+      return staffClubFormsAccess({ globalRole: null }, memberships, new Date("2028-10-01T00:00:00Z"), false, false, await eventAdminOpensClubFormAnswers(userId)).sensitiveAnswers;
+    };
+    assert(!(await formAnswers(secondId)), "on: a second staff login added as Event Admin reads no sensitive answers");
+    await setUnionCopyEnabled(false, sysAdminId);
+    assert(await formAnswers(secondId), "off: an Event Admin with no grant row reads them as before");
+    await prisma.unionAdministratorGrant.update({ where: { userId: unionId }, data: { revokedAt: new Date() } });
+    assert(!(await formAnswers(unionId)), "off: a removed grant with a leftover Event Admin row reads none");
+    await setUnionCopyEnabled(true, sysAdminId);
+    assert(!(await formAnswers(unionId)), "on: a removed grant with a leftover Event Admin row reads none");
+    await prisma.unionAdministratorGrant.update({ where: { userId: unionId }, data: { revokedAt: null } });
+    await prisma.eventMembership.deleteMany({ where: { userId: { in: [unionId, secondId] } } });
 
     // ---- Acting as a director, outside any request context ----
     const now = new Date();

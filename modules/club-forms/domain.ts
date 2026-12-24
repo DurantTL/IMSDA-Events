@@ -358,10 +358,10 @@ export type ClubFormActor =
  *   Built only by `currentTltFormsViewer` (never a staff act-as). Birth dates stay Restricted.
  * - STAFF: conference staff, which is only system administrators, Clubs
  *   Administrators and Event Admins of a current event (Caleb, 2026-09-29 and
- *   2026-10-26). Read-only. They read the sensitive answers (health, conduct,
- *   physician, emergency contacts), but only a system administrator or Clubs
- *   Administrator reads full birth dates (ADR 0005 Addendum A). Someone working as a Clubs Administrator only through
- *   the Union Admin role (#2365, `viaUnionAdministrator`) reads neither: sensitive answers only as a real Event Admin.
+ *   2026-10-26). Read-only. Who reads the sensitive answers (health, conduct,
+ *   physician, emergency contacts) is `staffClubFormsAccess`'s `sensitiveAnswers`; only a system administrator or
+ *   Clubs Administrator reads full birth dates (ADR 0005 Addendum A). Someone working as a Clubs Administrator only
+ *   through the Union Admin role (#2365, `viaUnionAdministrator`) reads neither.
  */
 export type ClubFormsViewer =
   | { kind: "CLUB_LEADER"; organizationId: string; actor: ClubFormActor }
@@ -384,6 +384,14 @@ export function isTltFormTemplateKey(key: string | undefined | null): key is Tlt
 /** A staff act-as as a club's director that rests only on the Union Admin role (#2365). */
 export function actsThroughUnionRole(viewer: ClubFormsViewer) {
   return viewer.kind === "CLUB_LEADER" && viewer.actor.kind === "STAFF_ACTING" && viewer.actor.viaUnionAdministrator === true;
+}
+
+export const UNION_CANNOT_FILL_MESSAGE =
+  "This form has private answers that the Union Admin role can't open. The club's director or deputy fills it in.";
+
+/** A form an acting director can't fill in or edit, because they could not see its private answers. */
+export function unionRoleCannotFill(viewer: ClubFormsViewer, sensitiveFieldKeys: readonly string[]) {
+  return sensitiveFieldKeys.length > 0 && actsThroughUnionRole(viewer);
 }
 
 export function viewerCanSeeClub(viewer: ClubFormsViewer, organizationId: string | null) {
@@ -429,7 +437,7 @@ export function clubFormClubLabel(organizationName: string | null | undefined, u
 export function viewerCanRevealSensitive(viewer: ClubFormsViewer, organizationId: string | null, templateKey?: string) {
   if (viewer.kind === "TLT_DIRECTOR") return isTltFormTemplateKey(templateKey);
   if (viewer.kind === "CLUB_LEADER") return organizationId !== null && viewer.organizationId === organizationId && !actsThroughUnionRole(viewer);
-  // System administrators, Clubs Administrators and current Event Admins read these (#1225).
+  // Which staff read these is decided by `staffClubFormsAccess` (#1225, #2365).
   return viewer.kind === "STAFF" && viewer.sensitiveAnswers;
 }
 

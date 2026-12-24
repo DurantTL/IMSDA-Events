@@ -26,3 +26,15 @@ export async function hasActiveUnionAdministratorGrant(userId: string, client: C
   const grant = await client.unionAdministratorGrant.findFirst({ where: { userId, revokedAt: null }, select: { id: true } });
   return grant ? isUnionCopy(client) : false;
 }
+
+/**
+ * Whether an Event Admin assignment alone opens club forms' sensitive answers for this person (#2365). Not on a union's
+ * copy, and not for anyone who has ever held a Union Admin grant, removed or not: there only system administrators and
+ * people with their own Clubs Administrator grant read them. A copy that is not a union's, and a person with no grant
+ * row, are unaffected.
+ */
+export async function eventAdminOpensClubFormAnswers(userId: string, client: Client = getPrisma()): Promise<boolean> {
+  if (await isUnionCopy(client)) return false;
+  const grant = await client.unionAdministratorGrant.findUnique({ where: { userId }, select: { id: true } });
+  return !grant;
+}
