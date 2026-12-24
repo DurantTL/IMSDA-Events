@@ -314,11 +314,12 @@ export function PeopleWorkspace({
   const [lifecycleAction, setLifecycleAction] = useState<LifecycleAction | null>(null);
   // The optional staff note in the lifecycle dialog; the dialog's field is uncontrolled, so each opening starts blank.
   const lifecycleReasonRef = useRef("");
-  // Meal limits and stock a promotion or reactivation would go over; the next Confirm continues anyway.
-  const [overLimits, setOverLimits] = useState<string[]>([]);
+  // Meal limits and stock a promotion or reactivation would go over, for the registration and action asked about; the
+  // next Confirm continues anyway.
+  const [limitWarning, setLimitWarning] = useState<{ key: string; lines: string[] } | null>(null);
   const edits = useEditedForms();
   const { mark } = edits;
-  useEffect(() => { lifecycleReasonRef.current = ""; setOverLimits([]); mark("lifecycleNote", false); }, [lifecycleAction, mark]);
+  useEffect(() => { lifecycleReasonRef.current = ""; mark("lifecycleNote", false); }, [lifecycleAction, mark]);
   const [operationDraft, setOperationDraft] = useState<RegistrationOperationDraft | null>(null);
   // Unsaved work in the open registration: the contact form, the add-attendee form, an attendee's email edit and the
   // transfer or substitution details (each against what it opened with; a phone is compared from its own value), a transfer
@@ -531,6 +532,9 @@ export function PeopleWorkspace({
     }
   }
 
+  const limitWarningKey = `${selected?.id}:${lifecycleAction}`;
+  const overLimits = limitWarning?.key === limitWarningKey ? limitWarning.lines : [];
+
   async function updateLifecycle() {
     if (!selected || !lifecycleAction) return;
     setSaving(true);
@@ -548,7 +552,7 @@ export function PeopleWorkspace({
       const result = await response.json();
       if (!response.ok) {
         if (result.error === "ADMISSION_LIMITS_EXCEEDED") {
-          setOverLimits((result.details?.overLimits ?? []) as string[]);
+          setLimitWarning({ key: limitWarningKey, lines: (result.details?.overLimits ?? []) as string[] });
           return;
         }
         throw new Error(result.message ?? "Unable to update this registration.");
@@ -562,6 +566,7 @@ export function PeopleWorkspace({
       }));
       setSelected(updated);
       setLifecycleAction(null);
+      setLimitWarning(null);
       const actionNotice = {
         cancel: "Registration cancelled and its reserved capacity was released.",
         reactivate: "Registration reactivated after a fresh capacity check.",
@@ -1211,7 +1216,7 @@ export function PeopleWorkspace({
                     confirmLabel={`${registrationLifecycleLabel(lifecycleAction, `${selected.accountHolder.firstName} ${selected.accountHolder.lastName}`)}${overLimits.length > 0 ? " anyway" : ""}`}
                     destructive={lifecycleAction === "cancel"}
                     error={error}
-                    onCancel={() => { setLifecycleAction(null); setError(""); }}
+                    onCancel={() => { setLifecycleAction(null); setLimitWarning(null); setError(""); }}
                     onConfirm={() => void updateLifecycle()}
                     open
                     title={lifecycleAction === "cancel" ? `${registrationLifecycleLabel("cancel", `${selected.accountHolder.firstName} ${selected.accountHolder.lastName}`)}?` : lifecycleCopy[lifecycleAction].title}

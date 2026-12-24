@@ -1330,8 +1330,9 @@ describe("a promoted registration whose total changed after its quote", () => {
       payments: [{ amount: "82.70", isDeposit: false, refunds: [] }],
     });
     expect(checkout).toMatchObject({ state: "READY", balanceCents: 730 });
-    expect(checkout?.surchargeCents).toBeGreaterThan(0);
-    expect(checkout?.amountCents).toBe(730 + (checkout?.surchargeCents ?? 0));
+    const charge = checkout as { amountCents: number; surchargeCents: number };
+    expect(charge.surchargeCents).toBeGreaterThan(0);
+    expect(charge.amountCents).toBe(730 + charge.surchargeCents);
   });
 
   it("still asks staff to look at a total nothing explains", async () => {
