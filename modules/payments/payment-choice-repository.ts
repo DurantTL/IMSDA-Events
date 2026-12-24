@@ -91,6 +91,11 @@ const choiceRegistrationSelect = {
       createdAt: true,
     },
   },
+  // A shared coach's seat moving to or from this team changes the total without an amendment.
+  ledgerEntries: {
+    where: { sourceType: "SHARED_COACH_SEAT" as const },
+    select: { createdAt: true, amountCents: true },
+  },
   // The newest amendment's pricing replaces the submission's.
   operations: {
     where: { type: "AMENDMENT" as const },
@@ -227,6 +232,7 @@ async function choosePromotedWaitlistPaymentInTransaction(
         submissionPricingSnapshot: submission.pricingSnapshot,
         latestAmendment: registration.operations?.[0] ?? null,
         latestChoice: latest,
+        seatChanges: registration.ledgerEntries,
       })
     : null;
   const preservedQuote = basis?.quote ?? null;

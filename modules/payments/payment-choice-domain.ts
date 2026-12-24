@@ -109,8 +109,9 @@ export function choiceCardFeeInTotalCents(input: {
 /**
  * What a promoted registration's payment stands on now: the quote from its latest pricing (the newest amendment's, else
  * the submission's) and the total, before adjustments and applied card fees, that pricing and the latest choice explain.
- * A card choice made before an amendment no longer has its fee in the total: `cardFeeMissing`. Null when the pricing or
- * payment settings cannot be read.
+ * A card choice made before an amendment no longer has its fee in the total: `cardFeeMissing`. A shared coach's seat that
+ * moved to or from this registration since that pricing (`seatChanges`) changes the subtotal without an amendment. Null
+ * when the pricing or payment settings cannot be read.
  */
 export function promotedWaitlistPaymentBasis(input: {
   definition: unknown;
@@ -123,15 +124,24 @@ export function promotedWaitlistPaymentBasis(input: {
     processingFeeCents: number;
     resultingTotalCents: number;
   } | null;
+  seatChanges?: ReadonlyArray<{ createdAt: Date; amountCents: number }>;
 }) {
   const { latestAmendment, latestChoice } = input;
   const amended = waitlistPricingSnapshotSchema.extend({
     totalCents: z.number().int().safe().nonnegative().max(maximumStoredCents),
     processingFeeCents: z.number().int().safe().nonnegative().max(maximumStoredCents).optional(),
   }).safeParse((latestAmendment?.afterSnapshot as { pricingSnapshot?: unknown } | null)?.pricingSnapshot);
+  const submitted = waitlistPricingSnapshotSchema.safeParse(input.submissionPricingSnapshot);
+  const pricing = amended.success ? amended.data : submitted.success ? submitted.data : null;
+  if (!pricing) return null;
+  // Seat changes the latest pricing does not hold, up to a given time.
+  const seatChangeCents = (after: Date | null, upTo?: Date) => (input.seatChanges ?? []).reduce((total, change) => (
+    (!after || change.createdAt > after) && (!upTo || change.createdAt <= upTo) ? total + change.amountCents : total
+  ), 0);
+  const pricedAt = amended.success ? latestAmendment!.createdAt : null;
   const quote = promotedWaitlistPaymentQuote(
     input.definition,
-    amended.success ? amended.data : input.submissionPricingSnapshot,
+    { ...pricing, subtotalCents: Math.max(pricing.subtotalCents + seatChangeCents(pricedAt), 0) },
   );
   if (!quote) return null;
   const choiceApplies = Boolean(
@@ -149,12 +159,12 @@ export function promotedWaitlistPaymentBasis(input: {
     && !(amended.success && amended.data.processingFeeCents),
   );
   const expectedTotalCents = choiceApplies
-    ? latestChoice!.resultingTotalCents
+    ? latestChoice!.resultingTotalCents + seatChangeCents(latestChoice!.createdAt)
     : amended.success
-      ? amended.data.totalCents + carriedFeeCents
+      ? amended.data.totalCents + carriedFeeCents + seatChangeCents(pricedAt)
       : quote.payLaterTotalCents;
   const choiceConsistent = !choiceApplies || (
-    latestChoice!.baseSubtotalCents === quote.baseSubtotalCents
+    latestChoice!.baseSubtotalCents === pricing.subtotalCents + seatChangeCents(pricedAt, latestChoice!.createdAt)
     && latestChoice!.resultingTotalCents
       === latestChoice!.baseSubtotalCents + latestChoice!.processingFeeCents
   );

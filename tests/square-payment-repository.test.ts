@@ -1355,6 +1355,14 @@ describe("a promoted registration whose total changed after its quote", () => {
     expect(charge.surchargeCents).toBeGreaterThan(0);
   });
 
+  it("accepts a total changed by a shared coach seat since the latest pricing", async () => {
+    const checkout = await checkoutFor({
+      totalAmount: 97.70,
+      ledgerEntries: [{ createdAt: new Date("2026-08-02T00:00:00.000Z"), amountCents: 1_500 }],
+    });
+    expect(checkout).toMatchObject({ state: "READY", amountCents: 9_770 });
+  });
+
   it("lets a registration with a payment and no choice pay the rest by card with the fee", async () => {
     const checkout = await checkoutFor({ totalAmount: 80, paymentChoiceOperations: [], payments: [{ ...paid, amount: "20.00" }] });
     expect(checkout).toMatchObject({ state: "READY", balanceCents: 6_000, paymentChoice: { locked: true, selected: null } });

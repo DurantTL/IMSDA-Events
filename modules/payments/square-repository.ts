@@ -163,6 +163,11 @@ const checkoutRegistrationSelect = {
   },
   // Staff adjustments, meal charges and amendments can change a promoted registration's total after its quote.
   adjustments: { select: { amountCents: true } },
+  // A shared coach's seat moving to or from this team changes the total without an amendment.
+  ledgerEntries: {
+    where: { sourceType: "SHARED_COACH_SEAT" as const },
+    select: { createdAt: true, amountCents: true },
+  },
   operations: {
     where: { type: "AMENDMENT" as const },
     orderBy: { createdAt: "desc" as const },
@@ -271,6 +276,7 @@ export function checkoutFromRegistration(
         submissionPricingSnapshot: submission.pricingSnapshot,
         latestAmendment: registration.operations?.[0] ?? null,
         latestChoice: latestPaymentChoice,
+        seatChanges: registration.ledgerEntries,
       })
     : null;
   const promotedQuote = promotedBasis?.quote ?? null;

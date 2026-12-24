@@ -969,14 +969,14 @@ async function main() {
     assert(await totalCents(fixture.registrationId) === 20_330, `the paid card fee stays in the total, got ${await totalCents(fixture.registrationId)}`);
     assert(await balanceCents(fixture.registrationId) === 10_000, "the balance is the added amount");
     const view = await getAttendeeSquareCheckout(access(fixture), { configuration });
-    assert(view && view.state === "READY" && view.balanceCents === 10_000 && view.surchargeCents === 330 && view.amountCents === 10_330, `the added amount is charged with its fee, got ${JSON.stringify(view && { state: view.state, balance: view.balanceCents, fee: view.surchargeCents, amount: view.amountCents })}`);
+    assert(view && "balanceCents" in view && view.state === "READY" && view.balanceCents === 10_000 && view.surchargeCents === 330 && view.amountCents === 10_330, `the added amount is charged with its fee, got ${JSON.stringify(view)}`);
     const { loadRegistrationFacts } = await import("../modules/cancellation-policy/repository");
     const { loadRegistrationPdfSource } = await import("../modules/registration-pdf/repository");
     const cancellation = await loadRegistrationFacts(amendEvent, fixture.registrationId);
     const fees = JSON.stringify(cancellation.facts).match(/"label":"Card processing fee[^"]*"/g) ?? [];
     assert(fees.length === 1 && !JSON.stringify(cancellation.facts).includes("not itemized"), `cancellation facts list the fee once, got ${JSON.stringify(cancellation.facts)}`);
     const pdf = await loadRegistrationPdfSource(prisma, amendEvent, fixture.registrationId);
-    const pdfLines = pdf && pdf.source.fees.kind === "AMOUNTS" ? pdf.source.fees.lines : [];
+    const pdfLines = pdf?.source.fees?.kind === "AMOUNTS" ? pdf.source.fees.lines : [];
     assert(pdfLines.filter((line) => /processing/i.test(line.label)).length === 1 && !pdfLines.some((line) => line.label === "Other charges and adjustments"), `the PDF lists the fee once, got ${JSON.stringify(pdfLines)}`);
     console.log("ok  an amendment after a card payment leaves the paid fee in place and charges the added amount");
   }
