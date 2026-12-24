@@ -28,11 +28,14 @@ async function postHandler(request: Request, context: RouteContext) {
     if (!form) throw new FormUploadError("FILE_TOO_LARGE");
     const file = form.get("file");
     const fieldKey = form.get("fieldKey");
-    if (!(file instanceof File) || typeof fieldKey !== "string" || fieldKey.length > 100) {
+    // Who the file is for, on a question asked of each person (#2361). Checked against this link's registration.
+    const attendeeId = form.get("attendeeId");
+    if (!(file instanceof File) || typeof fieldKey !== "string" || fieldKey.length > 100 || (attendeeId !== null && (typeof attendeeId !== "string" || attendeeId.length > 100))) {
       return uploadJson({ error: "INVALID_REQUEST", message: "Choose a file and try again." }, 400, checked.rateLimit);
     }
     const fields = await addRegistrantUpload(checked.access, {
       fieldKey,
+      attendeeId,
       bytes: new Uint8Array(await file.arrayBuffer()),
       claimedType: file.type,
       fileName: file.name,

@@ -117,6 +117,9 @@ export const FORM_UPLOAD_ROLE_CHOICES: readonly EventRole[] = eventRoles.filter(
 /** The most files one registration may keep for one field. */
 export const FORM_UPLOAD_MAX_FILES_PER_FIELD = 3;
 
+/** The most bytes one registration may keep across all its questions and people (#2361). */
+export const FORM_UPLOAD_MAX_BYTES_PER_REGISTRATION = 100 * 1024 * 1024;
+
 /** How long an access link lasts. */
 export const FORM_UPLOAD_ACCESS_SECONDS = 60;
 
@@ -136,6 +139,8 @@ export type FormUploadErrorCode =
   | "FILE_TYPE_NOT_ALLOWED"
   | "UPLOAD_NOT_FOUND"
   | "TOO_MANY_FILES"
+  | "REGISTRATION_STORAGE_FULL"
+  | "ATTENDEE_NOT_FOUND"
   | "FILE_REJECTED"
   | "SCAN_UNAVAILABLE"
   | "UPLOAD_KEPT"
@@ -162,6 +167,8 @@ export const formUploadMessages: Record<FormUploadErrorCode, string> = {
   ACCESS_EXPIRED: "That link has expired. Ask for a new one.",
   ACCESS_INVALID: "That link isn't valid.",
   TOO_MANY_FILES: `You can add up to ${FORM_UPLOAD_MAX_FILES_PER_FIELD} files here. Remove one before adding another.`,
+  REGISTRATION_STORAGE_FULL: "This registration has reached 100 MB of files. Remove one before adding another.",
+  ATTENDEE_NOT_FOUND: "That person isn't on this registration. Reload the page and try again.",
   FILE_REJECTED: "That file didn't pass the safety check, so it wasn't saved.",
   SCAN_UNAVAILABLE: "Files can't be checked right now. Try again later.",
   UPLOAD_KEPT: "That file can't be removed here. Contact the event team.",

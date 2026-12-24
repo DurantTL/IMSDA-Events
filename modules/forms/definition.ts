@@ -461,8 +461,8 @@ export const formFieldSchema = z.object({
     context.addIssue({ code: "custom", path: ["information"], message: "Only an information block carries information text." });
   }
   if (field.type === "FILE") {
-    if (field.required || field.scope !== "REGISTRATION" || field.conditional || field.conditionalGroup || field.optionalWhen || field.options.length > 0 || field.optionSource || field.priceCents !== undefined || field.choicePricesCents || field.attendeeTypePricesCents || field.latePricing || field.pricingWindows || field.basePricingLabel || field.creditCentsPerUnit !== undefined || field.capUnitsAtAttendeeCount || field.ageBounds || field.autoDate || field.availabilityMode || field.choiceLimits || field.memberColumns) {
-      context.addIssue({ code: "custom", path: ["type"], message: "A file upload is asked once for the whole registration, is always optional and carries no choices, price or show-when rule." });
+    if (field.required || field.conditional || field.conditionalGroup || field.optionalWhen || field.options.length > 0 || field.optionSource || field.priceCents !== undefined || field.choicePricesCents || field.attendeeTypePricesCents || field.latePricing || field.pricingWindows || field.basePricingLabel || field.creditCentsPerUnit !== undefined || field.capUnitsAtAttendeeCount || field.ageBounds || field.autoDate || field.availabilityMode || field.choiceLimits || field.memberColumns) {
+      context.addIssue({ code: "custom", path: ["type"], message: "A file upload is always optional and carries no choices, price or show-when rule." });
     }
   }
   if (field.type === "SIGNATURE") {

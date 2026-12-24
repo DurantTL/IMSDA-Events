@@ -15,14 +15,14 @@ const definition = (field: Record<string, unknown>) => ({
 });
 
 describe("the file question (#151)", () => {
-  it("is accepted on a registration form, once per registration and optional", () => {
+  it("is accepted on a registration form, once per registration or of each person, and optional", () => {
     expect(registrationFormDefinitionSchema.safeParse(definition(file)).success).toBe(true);
+    expect(registrationFormDefinitionSchema.safeParse(definition({ ...file, scope: "ATTENDEE" })).success).toBe(true);
     expect(isUnansweredField(file)).toBe(true);
   });
 
   it.each([
     ["required", { required: true }],
-    ["asked of each person", { scope: "ATTENDEE" }],
     ["priced", { priceCents: 100 }],
     ["shown by a rule", { conditional: { fieldKey: "full_name", operator: "NOT_EMPTY", value: "" } }],
   ])("is refused when %s", (_name, patch) => {
