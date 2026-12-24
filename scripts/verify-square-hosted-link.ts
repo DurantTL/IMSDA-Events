@@ -35,6 +35,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { createOpaqueToken, hashOpaqueToken } from "../modules/access/tokens";
 import { createFakeSquare } from "./support/fake-square";
+import { saveDuringHeldEdit } from "./support/held-edit";
 import { assertLocalDatabase } from "./support/local-only-guard";
 import { fillBlankSyntheticEnv } from "./support/synthetic-env";
 import {
@@ -979,6 +980,17 @@ async function main() {
     const pdfLines = pdf?.source.fees?.kind === "AMOUNTS" ? pdf.source.fees.lines : [];
     assert(pdfLines.filter((line) => /processing/i.test(line.label)).length === 1 && !pdfLines.some((line) => line.label === "Other charges and adjustments"), `the PDF lists the fee once, got ${JSON.stringify(pdfLines)}`);
     console.log("ok  an amendment after a card payment leaves the paid fee in place and charges the added amount");
+
+    // A shirt-size save that arrives during another edit of the same answers keeps both.
+    await prisma.event.update({ where: { id: amendEvent }, data: { collectsShirtSizes: true } });
+    const seated = await prisma.registrationAttendee.findMany({ where: { registrationId: fixture.registrationId }, select: { id: true } });
+    const token = await tokenFor(fixture);
+    const { confirmPublicRegistrationShirtSizes } = await import("../modules/public-access/repository");
+    const answers = await saveDuringHeldEdit(prisma, { registrationId: fixture.registrationId, attendeeId: seated[0]!.id }, () => (
+      confirmPublicRegistrationShirtSizes(token, { attendees: seated.map((row) => ({ attendeeId: row.id, shirtSize: "Adult M" })) } as never)
+    ));
+    assert(answers.held_note === "kept" && answers.shirt_size === "Adult M", `both edits are kept, got ${JSON.stringify(answers)}`);
+    console.log("ok  a shirt-size save during another edit keeps both");
   }
 
   console.log("Square hosted link verification passed.");

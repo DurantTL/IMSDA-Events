@@ -10,6 +10,7 @@
 import { loadEnvConfig } from "@next/env";
 import { randomUUID } from "node:crypto";
 import { PrismaClient, RegistrationFormStatus } from "@prisma/client";
+import { saveDuringHeldEdit } from "./support/held-edit";
 
 loadEnvConfig(process.cwd());
 // Synthetic values for this run only, when none are configured.
@@ -227,6 +228,18 @@ async function main() {
   await expectCode(review.decideSubmission({ eventId }, waiting.id, { decision: "DECLINE", revision: waiting.revision, reason: "Synthetic override reason" }, conferenceActor, now), "NOT_POSSIBLE", "a change waiting for the director can't be overridden");
   assert(await seated() === 2, "the approved child stays on the registration");
   console.log("ok  changes: contact applies at once, name waits, no override while waiting");
+
+  // A contact answer saved while another edit of the registered answers is in progress keeps both.
+  const { applyContactAnswers } = await import("../modules/parent-signups/apply");
+  const childId = (await prisma.clubParentSubmission.findUniqueOrThrow({ where: { id: addedItem.id }, select: { rosterMemberId: true } })).rosterMemberId!;
+  const registered = await findPlacement(registeredClub, eventId, childId);
+  assert(registered?.kind === "REGISTRATION", "the added child is on the submitted registration");
+  const owner = await prisma.registrationAttendee.findUniqueOrThrow({ where: { id: registered.attendeeId }, select: { registrationId: true } });
+  const answers = await saveDuringHeldEdit(prisma, { registrationId: owner.registrationId, attendeeId: registered.attendeeId }, () => (
+    applyContactAnswers(registeredClub, eventId, childId, { child_phone: "(515) 555-0103" })
+  ));
+  assert(answers.held_note === "kept" && answers.child_phone === "(515) 555-0103", `both edits are kept, got ${JSON.stringify(answers)}`);
+  console.log("ok  a contact answer saved during another edit keeps both");
 
   // An archived event (#159): the parent's private link still shows the sign-up, and nothing changes.
   await prisma.event.update({ where: { id: eventId }, data: { archivedAt: now } });
