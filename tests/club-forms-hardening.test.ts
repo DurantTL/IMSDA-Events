@@ -47,6 +47,7 @@ describe("the passenger list print (#610)", () => {
       version: 1,
       hiddenFieldKeys: [] as string[],
       enabled: true,
+      fillMode: "CLUB" as const,
     },
     organization: { id: "club-a", name: "Example Pathfinders" },
     clubYear: "2026-27",

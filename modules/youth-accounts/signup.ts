@@ -8,7 +8,7 @@ import { beginAttendeeSignUp, normalizeAttendeeEmail } from "@/modules/attendee-
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { openBirthDateOrNull } from "@/modules/club-rosters/birth-dates";
 import { canonicalEmail, normalizeYouthCode, youthAgeProblem } from "@/modules/youth-accounts/domain";
-import { eligibleTltWhere, verifiedYouthAccountWhere } from "@/modules/youth-accounts/director";
+import { eligibleYouthWhere, verifiedYouthAccountWhere } from "@/modules/youth-accounts/director";
 import { queueYouthParentEmail } from "@/modules/youth-accounts/email";
 import { YouthAccountError, invalidYouthCode } from "@/modules/youth-accounts/errors";
 
@@ -35,7 +35,7 @@ export async function findUsableYouthCode(typed: string, now = new Date()) {
   });
   if (!code || code.usedAt || code.revokedAt || code.expiresAt <= now) throw invalidYouthCode();
   const member = await prisma.clubRosterMember.findFirst({
-    where: { id: code.rosterMemberId, ...eligibleTltWhere(code.organizationId, now) },
+    where: { id: code.rosterMemberId, ...eligibleYouthWhere(code.organizationId, now) },
     select: { personId: true, sealedBirthDate: true, person: { select: { firstName: true, lastName: true } }, organization: { select: { name: true, isActive: true } } },
   });
   const birthDate = openBirthDateOrNull(member?.sealedBirthDate ?? null);
@@ -80,7 +80,7 @@ export async function beginYouthSignUp(input: z.infer<typeof youthSignUpSchema>,
       switchedOffAt: null,
     };
     const parentMessageId = await prisma.$transaction(async (tx) => {
-      // A sign-up a parent has refused stays with that TLT.
+      // A sign-up a parent has refused stays with that youth.
       const earlier = await tx.youthAccount.findUnique({ where: { accountId: signUp.accountId }, select: { personId: true, firstDeclinedAt: true } });
       if (earlier?.firstDeclinedAt && earlier.personId !== code.personId) throw invalidYouthCode();
       const row = await tx.youthAccount.upsert({

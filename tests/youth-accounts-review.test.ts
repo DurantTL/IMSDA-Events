@@ -86,7 +86,7 @@ import { createDirectorGrant, grantClubTeamRole } from "@/modules/organizations/
 import { anonymizePerson } from "@/modules/people/anonymization";
 import { syncYouthAccountBirthDate } from "@/modules/youth-accounts/birth-date-sync";
 import {
-  getYouthAccountPanel,
+  eligibleYouthWhere, getYouthAccountPanel,
   removeUnapprovedYouthAccount,
   restartYouthApproval,
   switchOffYouthAccountAsDirector,
@@ -208,7 +208,7 @@ describe("parent address comparison", () => {
     ["someone@example.test", true],
   ])("shows the director %s and flags a mismatch: %s", async (parentEmail, mismatch) => {
     db("clubRosterMember.findMany").mockResolvedValue([{
-      id: "m", personId: "person-1", sealedBirthDate: "sealed", attendeeType: "YOUTH", isTlt: true,
+      id: "m", personId: "person-1", sealedBirthDate: "sealed", attendeeType: "YOUTH", isTlt: true, organization: { clubKind: "PATHFINDER" },
       person: { firstName: "Sample", lastName: "Teen" }, parents: [{ email: "Mom@example.test" }], guardians: [],
     }]);
     db("youthAccountCode.findMany").mockResolvedValue([]);
@@ -216,6 +216,46 @@ describe("parent address comparison", () => {
     const rows = await getYouthAccountPanel("club-1");
     expect(rows?.[0]?.account).toMatchObject({ parentEmail, parentEmailMismatch: mismatch });
     expect(db("youthAccount.findMany").mock.calls[0][0].where).toEqual({ personId: { in: ["person-1"] } });
+  });
+});
+
+describe("Pathfinders who are not TLTs", () => {
+  const youth = (clubKind: string) => ({
+    id: "m", personId: "person-1", sealedBirthDate: "sealed", attendeeType: "YOUTH", isTlt: false, reportedAge: null, organization: { clubKind },
+    person: { firstName: "Sample", lastName: "Teen" }, parents: [], guardians: [],
+  });
+  const panel = async (clubKind: string, birthDate: string) => {
+    mocks.birth.mockReturnValue(birthDate);
+    db("clubRosterMember.findMany").mockResolvedValue([youth(clubKind)]);
+    db("youthAccountCode.findMany").mockResolvedValue([]);
+    db("youthAccount.findMany").mockResolvedValue([]);
+    return getYouthAccountPanel("club-1");
+  };
+
+  it("lists a Pathfinder aged 13 to 17 for a code", async () => {
+    await expect(panel("PATHFINDER", "2012-05-17")).resolves.toMatchObject([{ rosterMemberId: "m", ageProblem: null }]);
+  });
+
+  it("leaves out one under 13, and youth of other clubs", async () => {
+    await expect(panel("PATHFINDER", "2017-05-17")).resolves.toEqual([]);
+    await expect(panel("ADVENTURER", "2012-05-17")).resolves.toEqual([]);
+  });
+
+  it("skips a reported child's age when there is no birth date", async () => {
+    mocks.birth.mockReturnValue(null);
+    db("youthAccountCode.findMany").mockResolvedValue([]);
+    db("youthAccount.findMany").mockResolvedValue([]);
+    db("clubRosterMember.findMany").mockResolvedValue([{ ...youth("PATHFINDER"), reportedAge: 9 }]);
+    await expect(getYouthAccountPanel("club-1")).resolves.toEqual([]);
+    db("clubRosterMember.findMany").mockResolvedValue([{ ...youth("PATHFINDER"), reportedAge: 14 }]);
+    await expect(getYouthAccountPanel("club-1")).resolves.toHaveLength(1);
+  });
+
+  it("asks the roster for TLTs and Pathfinder club youth only", () => {
+    expect(eligibleYouthWhere("club-1", new Date("2027-03-01T18:00:00Z"))).toMatchObject({
+      attendeeType: "YOUTH",
+      OR: [{ isTlt: true }, { organization: { is: { clubKind: "PATHFINDER" } } }],
+    });
   });
 });
 

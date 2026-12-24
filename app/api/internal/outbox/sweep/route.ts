@@ -58,6 +58,7 @@ import {
 } from "@/modules/operations/sweep-heartbeat";
 import type { JobSummary } from "@/modules/operations/sweep-heartbeat-repository";
 import { withRequestContext } from "@/lib/request-context";
+import { deleteExpiredClubFormFiles } from "@/modules/club-forms/files";
 import { deleteExpiredFormUploads } from "@/modules/form-uploads/repository";
 import { deleteExpiredEventPhotos } from "@/modules/event-photos/repository";
 import { applyAttendeeToolRetention } from "@/modules/attendee-event-retention/sweep";
@@ -137,6 +138,11 @@ async function postHandler(request: Request) {
       logError("The form upload retention sweep failed after a successful outbox sweep", error);
       return null;
     });
+    // Files on conference club forms (#2361): files of an ended club year or a deleted form. Counts only.
+    const clubFormFileRetention = await deleteExpiredClubFormFiles().catch((error) => {
+      logError("The club form file retention sweep failed after a successful outbox sweep", error);
+      return null;
+    });
     // Attendee event photos (#314): rows and files are deleted 90 days after the event ends. Counts only. Its failure must
     // not make a successful outbox sweep look failed, but it does count against the retention clean-up row below.
     const eventPhotoRetention = await deleteExpiredEventPhotos().catch((error) => {
@@ -162,6 +168,8 @@ async function postHandler(request: Request) {
       publicMetricsRetention !== null &&
       formUploadRetention !== null &&
       formUploadRetention.remaining === 0 &&
+      clubFormFileRetention !== null &&
+      clubFormFileRetention.remaining === 0 &&
       eventPhotoRetention !== null &&
       eventPhotoRetention.remaining === 0 &&
       eventToolRetention !== null &&
@@ -171,7 +179,7 @@ async function postHandler(request: Request) {
       "retention clean-up",
       retentionSucceeded,
       retentionSucceeded
-        ? { community: communityRetention.removedPosts, alertFeed: alertFeedRetention, analytics: publicMetricsRetention, formUploads: formUploadRetention.deleted, eventPhotos: eventPhotoRetention.deleted, ...eventToolRetention, ...clubChatRetention }
+        ? { community: communityRetention.removedPosts, alertFeed: alertFeedRetention, analytics: publicMetricsRetention, formUploads: formUploadRetention.deleted, clubFormFiles: clubFormFileRetention.deleted, eventPhotos: eventPhotoRetention.deleted, ...eventToolRetention, ...clubChatRetention }
         : undefined,
     );
     // Fetched eAdventist lists nobody saved (#246) hold officer contact details: cleared after a day.

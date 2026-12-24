@@ -14,6 +14,7 @@ export const saveSubmissionSchema = z.object({
   subjectName: z.string().trim().max(120).optional(),
   answers,
   submit: z.boolean(),
+  removeFileIds: z.array(z.string().trim().min(1).max(80)).max(60).optional(),
 }).strict();
 
 export const createLinkSchema = z.object({

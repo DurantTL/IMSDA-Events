@@ -71,7 +71,7 @@ export function YouthAccountsSwitch({ initial }: { initial: YouthAccountsSwitchS
       <div className="section-heading">
         <div>
           <p className="eyebrow"><Users aria-hidden="true" size={14} /> Young members</p>
-          <h2 id="youth-accounts-switch-heading">TLT youth accounts</h2>
+          <h2 id="youth-accounts-switch-heading">Youth accounts</h2>
         </div>
       </div>
       <label className={styles.check}>
@@ -79,7 +79,7 @@ export function YouthAccountsSwitch({ initial }: { initial: YouthAccountsSwitchS
         <span>Youth accounts are {state.enabled ? "on" : "off"}</span>
       </label>
       <p className={`field-help ${styles.help}`}>
-        Off by default. When on, a club director can give a TLT aged 13 to 17 a code to make their own account, which works only after a parent approves it. Turning this off stops all youth accounts until it is on again.
+        Off by default. When on, a club director can give a Pathfinder or TLT aged 13 to 17 a code to make their own account, which works only after a parent approves it. Turning this off stops all youth accounts until it is on again.
       </p>
       {state.setAt && <p className={`field-help ${styles.help}`}>Last changed {formatInConferenceTime(state.setAt, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}.</p>}
       {state.enabled && matched.length > 0 && (

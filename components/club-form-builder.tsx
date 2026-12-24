@@ -73,9 +73,10 @@ const typeLabels: Record<string, string> = {
   DATE: "Date",
   NUMBER: "Number",
   ADDRESS: "Address",
+  FILE: "File upload",
 };
 // Club forms do not use calculated fields.
-const clubFieldTypes = formFieldTypes.filter((type) => type !== "CALCULATED" && type !== "ACKNOWLEDGMENT" && type !== "SIGNATURE");
+const clubFieldTypes = [...formFieldTypes.filter((type) => type !== "CALCULATED" && type !== "ACKNOWLEDGMENT" && type !== "SIGNATURE"), "FILE" as const];
 
 const operatorLabels: Record<string, string> = {
   EQUALS: "is",
@@ -519,7 +520,10 @@ function FieldEditor({
             </div>
           )}
 
-          <fieldset className="form-stack">
+          {field.type === "FILE" && (
+            <p className="field-help">People can add up to 3 PDF or picture files here, 10 MB each. It is always optional. Only the club&apos;s director or deputy and system administrators can open them, and they are deleted after the club year. Never ask for medical or insurance documents. Outing slips and open applications can&apos;t take files.</p>
+          )}
+          {field.type !== "FILE" && <fieldset className="form-stack">
             <legend>Show only when</legend>
             {field.conditionalGroup && (
               <div className="form-stack" data-testid="club-form-group-rule">
@@ -556,11 +560,11 @@ function FieldEditor({
                 </>
               )}
             </div>}
-          </fieldset>
+          </fieldset>}
 
           <fieldset className="form-stack">
             <legend>Settings</legend>
-            <label className="checkbox-row"><input checked={field.required} onChange={(event) => flag("required", event.target.checked)} type="checkbox" /> Required</label>
+            {field.type !== "FILE" && <label className="checkbox-row"><input checked={field.required} onChange={(event) => flag("required", event.target.checked)} type="checkbox" /> Required</label>}
             {field.type === "DATE" && (
               <label className="checkbox-row">
                 <input checked={field.autoDate === "TODAY"} onChange={(event) => edit((s) => updateField(s, field.id, { autoDate: event.target.checked ? "TODAY" : undefined }))} type="checkbox" /> Fill in today&apos;s date automatically (read-only on a private link; a director can change it)

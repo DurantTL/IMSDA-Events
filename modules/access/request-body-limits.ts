@@ -53,6 +53,35 @@ export async function readFormDataWithLimit(request: Request, maxBytes: number):
   return limited.formData();
 }
 
+/**
+ * As `readFormDataWithLimit`, for large multipart posts: the parser reads the counted stream directly, so the body is not
+ * gathered into a second copy first.
+ */
+export async function readFormDataStreamingWithLimit(request: Request, maxBytes: number): Promise<FormData | null> {
+  const declared = request.headers.get("content-length");
+  if (declared !== null && Number.isFinite(Number(declared)) && Number(declared) > maxBytes) return null;
+  if (!request.body) throw new TypeError("The request has no body.");
+  let received = 0;
+  let tooLarge = false;
+  const counted = request.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      received += chunk.byteLength;
+      if (received > maxBytes) {
+        tooLarge = true;
+        controller.error(new Error("The request body is too large."));
+        return;
+      }
+      controller.enqueue(chunk);
+    },
+  }));
+  try {
+    return await new Response(counted, { headers: { "content-type": request.headers.get("content-type") ?? "" } }).formData();
+  } catch (error) {
+    if (tooLarge) return null;
+    throw error;
+  }
+}
+
 /** Default cap for a small JSON form body. */
 export const DEFAULT_JSON_BODY_MAX_BYTES = 64 * 1024;
 

@@ -111,6 +111,7 @@
     "test:ledger-shadow": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-ledger-shadow.ts",
     "test:staff-invitations": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-staff-invitations.ts",
     "test:club-forms": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-club-forms.ts",
+    "test:club-form-uploads": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-club-form-uploads.ts",
     "test:health-records": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-health-records.ts",
     "test:online-sessions": "tsx --require ./scripts/support/allow-server-only.cjs scripts/test-online-sessions.ts",
     "test:key-rotation": "tsx --require ./scripts/support/allow-server-only.cjs scripts/test-key-rotation.ts",

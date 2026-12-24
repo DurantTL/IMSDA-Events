@@ -35,6 +35,10 @@ the question's "each person" setting from the published form and refuses a perso
 
 A file is kept through the year the event ends in and then deleted by the scheduled sweep, unless it is on a hold.
 
+## Conference club forms
+
+Club forms take files too, with their own access and retention rules: see "File uploads" in `modules/club-forms/README.md`.
+
 ## Storage, scanning and backup
 
 Files are stored with the other event files under `ASSET_STORAGE_DIR` (in `form-uploads/`), so they are backed up and

@@ -28,7 +28,7 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("remove"), youthAccountId: id }).strict(),
 ]);
 
-/** A director or deputy, for their own club's TLTs only. */
+/** A director or deputy, for their own club's teens only. */
 async function postHandler(request: Request, context: { params: Promise<{ organizationId: string }> }) {
   const originError = rejectCrossOriginRequest(request);
   if (originError) return originError;

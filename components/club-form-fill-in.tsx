@@ -2,6 +2,7 @@
 
 import { SubmitButton } from "@/components/submit-button";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ClubFormFileQuestion, type SavedClubFormFile } from "@/components/club-form-file-question";
 import { HoneypotField } from "@/components/honeypot-field";
 import { SecurityCheck, type SecurityCheckConfig, type SecurityCheckHandle } from "@/components/security-check/security-check";
 import { SubmitRetryNotice } from "@/components/submit-retry-notice";
@@ -53,6 +54,8 @@ type Props = {
   } | null;
   /** Public open application only (#1399): from `securityCheckConfigForPage()`; null while Turnstile is off. */
   securityCheck?: SecurityCheckConfig;
+  /** Files already saved on the draft being edited (#2361). File questions are only in `definition` when they take files. */
+  savedFiles?: SavedClubFormFile[];
 } & (
   | {
     mode: "club";
@@ -126,7 +129,20 @@ export function ClubFormFillIn(props: Props) {
     subjectName: props.mode === "club" ? props.initialSubjectName ?? "" : "",
   });
   const current = { answers, rosterMemberId, subjectName };
-  const dirty = !doneMessage && clubFormIsDirty(current, saved);
+  // File questions (#2361): the chosen files and the saved ones taken off, sent with the next save or submit.
+  const [chosenFiles, setChosenFiles] = useState<Record<string, File[]>>({});
+  const [removedFileIds, setRemovedFileIds] = useState<string[]>([]);
+  const newFiles = Object.entries(chosenFiles).flatMap(([key, files]) => files.map((file) => ({ key, file })));
+  const filesChanged = newFiles.length > 0 || removedFileIds.length > 0;
+  const dirty = !doneMessage && (filesChanged || clubFormIsDirty(current, saved));
+  /** JSON as before, or one multipart request when there are files to send. */
+  const withFiles = (payload: Record<string, unknown>) => {
+    if (newFiles.length === 0) return payload;
+    const body = new FormData();
+    body.set("payload", JSON.stringify(payload));
+    for (const { key, file } of newFiles) body.append(`file:${key}`, file, file.name);
+    return body;
+  };
   const allowNavigation = useUnsavedChangesGuard(dirty, clubFormUnsavedMessage);
   // The site was restarting (#1263): the answers stay in the form and Try again re-sends them with the same key.
   const [siteUpdating, setSiteUpdating] = useState<string | false>(false);
@@ -230,16 +246,18 @@ export function ClubFormFillIn(props: Props) {
     setNotice("");
     setSiteUpdating(false);
     lastSubmitRef.current = submit;
+    const upload = newFiles.length > 0 ? { timeoutMs: 180_000 } : {};
     try {
       const response = props.mode === "club"
-        ? await submitJson(`/api/attendee/clubs/${encodeURIComponent(props.organizationId)}/forms/submissions`, {
+        ? await submitJson(`/api/attendee/clubs/${encodeURIComponent(props.organizationId)}/forms/submissions`, withFiles({
           templateKey: props.templateKey,
           submissionId: savedId,
           rosterMemberId: rosterMemberId || null,
           subjectName: rosterMemberId ? undefined : subjectName || undefined,
           answers,
           submit,
-        })
+          ...(removedFileIds.length > 0 ? { removeFileIds: removedFileIds } : {}),
+        }), upload)
         : props.mode === "open"
           // The open application carries a key the server dedupes on, so a quiet retry is safe.
           ? await submitJson(`/api/public/club-form-applications/${encodeURIComponent(props.templateKey)}`, {
@@ -249,7 +267,7 @@ export function ClubFormFillIn(props: Props) {
             answers,
             website,
           }, { idempotent: true, init: { headers: check.current?.headers() } })
-          : await submitJson(`/api/public/${props.madeForm ? "club-made-forms" : "club-forms"}/${encodeURIComponent(props.token)}`, { answers });
+          : await submitJson(`/api/public/${props.madeForm ? "club-made-forms" : "club-forms"}/${encodeURIComponent(props.token)}`, withFiles({ answers }), upload);
       if (response.unavailable) {
         if (props.mode === "open") check.current?.settle();
         setSiteUpdating(unavailableMessage(response));
@@ -289,6 +307,13 @@ export function ClubFormFillIn(props: Props) {
         return;
       }
       setSavedId(result.submission?.id);
+      // The saved files have ids now: reopen the draft so the list shows what is stored.
+      if (filesChanged && result.submission?.id) {
+        allowNavigation();
+        const reopen = [props.doneHref, "submissions", `${result.submission.id}?edit=1`].join("/");
+        window.location.assign(reopen);
+        return;
+      }
       setNotice(savedMessage("Submit it when you are ready."));
     } catch {
       if (props.mode === "open") check.current?.settle();
@@ -404,7 +429,17 @@ export function ClubFormFillIn(props: Props) {
             )}
             {fieldRuns(fields).map((run, runIndex) => {
               const inputs = run.fields.map((field) => (
-                <FieldInput
+                field.type === "FILE" ? (
+                  <ClubFormFileQuestion
+                    chosen={chosenFiles[field.key] ?? []}
+                    field={field}
+                    key={field.id}
+                    lang={definition.language}
+                    onChoose={(files) => setChosenFiles((current) => ({ ...current, [field.key]: files }))}
+                    onRemoveSaved={(id) => setRemovedFileIds((current) => [...current, id])}
+                    saved={(props.savedFiles ?? []).filter((file) => file.fieldKey === field.key && !removedFileIds.includes(file.id))}
+                  />
+                ) : <FieldInput
                   answers={answers}
                   field={field}
                   isSensitive={sensitive.has(field.key)}
