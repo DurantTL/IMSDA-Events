@@ -14,7 +14,7 @@ import type { ClubCapabilities } from "@/modules/organizations/director-grants-d
 import { activeRegistrationStatuses, calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { BackgroundCheckOperationError } from "@/modules/background-checks/errors";
 import { directorMatchKey, nameWords } from "@/modules/background-checks/director-match";
-import { describeIssues, isMarkedNonDriver } from "@/modules/background-checks/issues";
+import { describeIssues, hasLapsedScreeningItem, isMarkedNonDriver } from "@/modules/background-checks/issues";
 import {
   ageFromAnswer,
   attendeeIsAdult,
@@ -2508,6 +2508,68 @@ export async function currentCheckStateForPerson(personId: string, now = new Dat
   // A roster import's "!" (expiring soon) is current everywhere else, but not for the one place a check blocks (#833).
   if (check?.complianceStatus === "FLAGGED") return "FLAGGED";
   return backgroundCheckState(check, calendarDateInEventTimeZone(now, "America/Chicago"));
+}
+
+/**
+ * One person's screening (including child-protection training) as pass, fail or no record, and nothing
+ * else: no dates, marks or notes leave here. A pass needs a current check and no lapsed screening or training item. A list
+ * row joined to this person by its name alone never gives a pass; it can still give a fail.
+ */
+export async function screeningStandingForPerson(personId: string, now = new Date()): Promise<"PASS" | "FAIL" | "NO_RECORD"> {
+  const prisma = getPrisma();
+  const person = await prisma.person.findUnique({
+    where: { id: personId },
+    select: {
+      firstName: true,
+      lastName: true,
+      ...personEmailSelect,
+      backgroundCheckMatch: { select: { matchedBy: true, entry: { select: { identityKey: true, expiresOn: true, complianceStatus: true, issuesNote: true } } } },
+    },
+  });
+  if (!person) return "NO_RECORD";
+  const match = person.backgroundCheckMatch;
+  // A name-only match seen again on a later upload is relabelled IDENTITY; the remembered row still marks it.
+  const byNameOnly = match?.matchedBy === "NAME_ONLY"
+    || (match?.matchedBy === "IDENTITY" && (await rememberedMatchesFor(prisma, [match.entry.identityKey])).has(match.entry.identityKey));
+  let check: (StoredCheck & { issuesNote?: string | null }) | null = person.backgroundCheckMatch?.entry ?? null;
+  if (!check) {
+    const found = await lookupUncachedChecks(prisma, [{
+      personId,
+      firstName: person.firstName,
+      lastName: person.lastName,
+      emails: personEmails(person),
+      birthDates: [],
+      sites: [],
+    }], now);
+    check = found.get(personId) ?? null;
+  }
+  const today = calendarDateInEventTimeZone(now, "America/Chicago");
+  const state = backgroundCheckState(check, today);
+  if (state === "MISSING") return "NO_RECORD";
+  if (state !== "CURRENT" || hasLapsedScreeningItem(check?.issuesNote, today)) return "FAIL";
+  return byNameOnly ? "NO_RECORD" : "PASS";
+}
+
+/**
+ * Ages and birth dates this person's registrations answered, for adults-only features. Each is read as of today: an age
+ * answered at an event counts the full years since. An unreadable birth date answer is reported as under age.
+ */
+export async function registrationShowsMinor(personIds: string[], now = new Date()) {
+  if (personIds.length === 0) return false;
+  const rows = await getPrisma().registrationAttendee.findMany({
+    where: { personId: { in: personIds } },
+    select: { profileSnapshot: true, formResponses: true, event: { select: { startsAt: true } } },
+  });
+  const today = calendarDateInEventTimeZone(now, "America/Chicago");
+  return rows.some((row) => {
+    const responses = (row.formResponses ?? {}) as Record<string, unknown>;
+    const birthDate = formBirthDate(responses);
+    if (birthDate) return (ageOn(birthDate, today) ?? 0) < ADULT_AGE;
+    const age = attendeeAge((row.profileSnapshot ?? {}) as { ageOnEventDate?: unknown }, responses, today);
+    if (age === null) return false;
+    const elapsed = Math.max(0, Math.floor((now.getTime() - row.event.startsAt.getTime()) / (365.25 * 86_400_000)));
+    return age + elapsed < ADULT_AGE;
+  });
 }
 
 /**

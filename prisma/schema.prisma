@@ -1367,6 +1367,12 @@ model AttendeeProfileChange {
  * normalised and is only load-bearing once `emailVerifiedAt` is set.
  */
 model AttendeeAccount {
+  clubChatMemberships ClubChatMembership[]
+  clubChatMessages    ClubChatMessage[]
+  clubChatReactions   ClubChatReaction[]
+  clubChatReports     ClubChatReport[]
+  clubChatJoinRequests ClubChatJoinRequest[]
+  clubChatAcceptances ClubChatAgreementAcceptance[]
   eventPhotos EventPhoto[]
   eventPhotoTakedowns EventPhotoTakedown[]
   id                 String                @id @default(cuid())
@@ -2228,6 +2234,12 @@ model PlatformSettings {
   spanishPagesEnabled        Boolean            @default(false)
   spanishPagesSetAt          DateTime?
   spanishPagesSetByUserId    String?
+  /// Standing club group chat for adults (docs/CLUB-GROUP-CHAT.md). OFF by default. Each change is audited.
+  clubChatEnabled            Boolean            @default(false)
+  clubChatSetAt              DateTime?
+  clubChatSetByUserId        String?
+  /// Who declined or removed people write to. Null means the default text (`modules/club-chat/domain.ts`).
+  clubChatAppealText         String?
   /// Alerts to a Discord channel (#2048). The channel webhook address is a secret: it is sealed with `lib/secret-box.ts`
   /// (purpose `discord-alert-webhook`), never read back to a browser, and never written to a log or an audit row.
   /// `discordWebhookLast4` is the last 4 characters of the address, the only part ever shown.
@@ -16011,4 +16023,155 @@ model OrganizationOfficer {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
+}
+
+/// A standing club group (not an event's attendee group). Created, filled and closed by conference staff only. Staff user
+/// ids are plain strings: the audit log holds who did what.
+model ClubChatGroup {
+  id                String    @id @default(cuid())
+  name              String
+  description       String    @default("")
+  /// The club role that lets someone in must be in a club of this ministry.
+  ministry          ClubKind  @default(PATHFINDER)
+  announcementsOnly Boolean   @default(false)
+  /// A closed group is read-only for its members.
+  closedAt          DateTime?
+  createdByUserId   String
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  memberships  ClubChatMembership[]
+  messages     ClubChatMessage[]
+  joinRequests ClubChatJoinRequest[]
+}
+
+/// Approval to be in one group. It never grants access by itself: the eligibility rules are checked on every request.
+model ClubChatMembership {
+  id              String             @id @default(cuid())
+  groupId         String
+  accountId       String
+  /// The person record staff chose for this member; age and screening are judged against it.
+  personId        String
+  /// The account's email when staff approved it; a change ends access until they approve again.
+  accountEmail    String
+  role            ClubChatMemberRole @default(MEMBER)
+  addedByUserId   String
+  addedAt         DateTime           @default(now())
+  removedAt       DateTime?
+  removedByUserId String?
+  leftAt          DateTime?
+  mutedAt         DateTime?
+  lastReadAt      DateTime?
+
+  group   ClubChatGroup   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  account AttendeeAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, accountId])
+  @@index([accountId])
+}
+
+model ClubChatMessage {
+  id              String    @id @default(cuid())
+  groupId         String
+  authorAccountId String
+  replyToId       String?
+  /// Emptied when the author deletes the message. No copy is kept.
+  body            String
+  createdAt       DateTime  @default(now())
+  deletedAt       DateTime?
+  /// Hidden from members by conference staff.
+  hiddenAt        DateTime?
+  hiddenByUserId  String?
+  pinnedAt        DateTime?
+
+  group     ClubChatGroup      @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  author    AttendeeAccount    @relation(fields: [authorAccountId], references: [id], onDelete: Cascade)
+  replyTo   ClubChatMessage?   @relation("ClubChatReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies   ClubChatMessage[]  @relation("ClubChatReplies")
+  reactions ClubChatReaction[]
+  reports   ClubChatReport[]
+
+  @@index([groupId, createdAt])
+  @@index([authorAccountId])
+}
+
+model ClubChatReaction {
+  id        String   @id @default(cuid())
+  messageId String
+  accountId String
+  reaction  String
+  createdAt DateTime @default(now())
+
+  message ClubChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  account AttendeeAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, accountId, reaction])
+  @@index([accountId])
+}
+
+model ClubChatReport {
+  id                String                @id @default(cuid())
+  messageId         String
+  reporterAccountId String
+  reason            CommunityReportReason
+  detail            String?
+  status            CommunityReportStatus @default(OPEN)
+  resolvedAt        DateTime?
+  resolvedByUserId  String?
+  createdAt         DateTime              @default(now())
+
+  message  ClubChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  reporter AttendeeAccount @relation(fields: [reporterAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, reporterAccountId])
+  @@index([status, createdAt])
+}
+
+/// A request to join a group. It holds no personal data of its own and never grants access.
+model ClubChatJoinRequest {
+  id              String                @id @default(cuid())
+  groupId         String
+  accountId       String
+  status          ClubChatRequestStatus @default(PENDING)
+  requestedAt     DateTime              @default(now())
+  decidedAt       DateTime?
+  decidedByUserId String?
+
+  group   ClubChatGroup   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  account AttendeeAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, accountId])
+  @@index([accountId])
+  @@index([status, requestedAt])
+}
+
+/// One saved version of the usage agreement. Until staff save one, the built-in text is version 1.
+model ClubChatAgreement {
+  version         Int      @id
+  body            String
+  createdByUserId String
+  createdAt       DateTime @default(now())
+}
+
+/// Who accepted which version of the usage agreement, and when.
+model ClubChatAgreementAcceptance {
+  id         String   @id @default(cuid())
+  accountId  String
+  version    Int
+  acceptedAt DateTime @default(now())
+
+  account AttendeeAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, version])
+}
+
+enum ClubChatRequestStatus {
+  PENDING
+  APPROVED
+  DECLINED
+}
+
+enum ClubChatMemberRole {
+  MEMBER
+  ADMIN
 }

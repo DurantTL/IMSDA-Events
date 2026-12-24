@@ -17,6 +17,7 @@ import { accountSignOutMode, otherWorkspaceContextsForAttendee } from "@/modules
 import { isStaffSessionTimedOutForLinkedAttendee } from "@/modules/account-merge/staff-timeout";
 import { exhibitorNavFlags } from "@/modules/exhibitor-leads/account-repository";
 import { hasNetworkingTab } from "@/modules/networking/account-repository";
+import { hasClubChatTab } from "@/modules/club-chat/tab";
 import { listInvitesForAccount } from "@/modules/club-imports/invites";
 import { listAccountBannerAnnouncements } from "@/modules/communications/account-banner";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
@@ -109,6 +110,11 @@ export default async function AccountPortalLayout({ children }: { children: Reac
     ? await hasNetworkingTab(chromeAccount).catch(() => false)
     : false;
 
+  // Club groups: only for an eligible adult who is in one. A failed lookup hides the tab.
+  const clubGroups = chromeAccount && social && via === "attendee"
+    ? await hasClubChatTab(chromeAccount.id).catch(() => false)
+    : false;
+
   const items = accountPortalNavItems({
     hasAccount: Boolean(chromeAccount),
     directedClubCount: clubs.length,
@@ -117,6 +123,7 @@ export default async function AccountPortalLayout({ children }: { children: Reac
     actingRole: acting?.role ?? null,
     ...exhibitorTabs,
     networking,
+    clubGroups,
     leaderDirectory: canViewLeaderDirectory({ enabled: leaderDirectorySwitch, directedRoles: clubs.map((club) => club.role), areaCoordinator }),
   });
   const workspaceMenuItems = workspaceMenuNavItems(items, acting?.role ?? null);

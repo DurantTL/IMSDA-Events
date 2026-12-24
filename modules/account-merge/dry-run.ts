@@ -119,7 +119,8 @@ const STAFF_AUTHORED = authoredRelations("User", [
 ]);
 const ATTENDEE_AUTHORED = authoredRelations("AttendeeAccount", [
   "sessions", "tokens", "passkeys", "stepUpCodes", "identities", "messages",
-  "communityParticipations", "communityNotifications", "clubDirectorGrants",
+  "communityParticipations", "communityNotifications", "clubDirectorGrants", "clubChatMemberships",
+  "clubChatJoinRequests", "clubChatAcceptances",
   "coordinatedLocations", "acceptedClubInvites", "acceptedAreaCoordinatorInvites",
 ]);
 

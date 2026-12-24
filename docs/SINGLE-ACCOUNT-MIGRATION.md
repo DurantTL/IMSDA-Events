@@ -67,7 +67,7 @@ Two kinds of reference are **not** columns:
 | **S2** | Attendee sign-in and session tables (`AttendeeAccount`) | unchanged | `AttendeeCredential.disabledAt` set for people with staff access (reversible); nothing else | retire after the rollback window |
 | **R** | Role grants: event memberships (User), club director, Area Coordinator, location coordinator, accepted club invite (AttendeeAccount) | unchanged | untouched; roles stay on their side and are read through the link | repoint the staff-side rows |
 | **L** | Person links (`UserPersonLink`, `AttendeeAccountPersonLink`) | unchanged | a mismatch between the two blocks the pair | keep one |
-| **C** | Attendee-owned content: community participation, posts, reports, reactions, notifications; outbox recipients | unchanged | untouched | repoint `accountId` columns |
+| **C** | Attendee-owned content: community participation, posts, reports, reactions, notifications; club group memberships, messages, reactions and reports; outbox recipients | unchanged | untouched | repoint `accountId` columns |
 | **U** | Actor column pointing at `User`, with FK | unchanged | untouched; history keeps its original actor | rewrite id to survivor |
 | **Un** | Actor column pointing at `User`, plain string, no FK | unchanged | untouched | rewrite id; no database help |
 | **A** | Actor column pointing at `AttendeeAccount`, with FK | unchanged | untouched | rewrite id to survivor |
@@ -156,6 +156,20 @@ resolver helper in slice (b) should expose so no page reads the two columns sepa
 | CommunityReaction | `accountId` | AttendeeAccount | FK, Cascade, required | C (one row per post and account: drop duplicates before repointing) |
 | CommunityNotification | `recipientAccountId` | AttendeeAccount | FK, Cascade, required | C |
 | CommunityNotification | `actorAccountId` | AttendeeAccount | FK, Cascade, required | C |
+| ClubChatMembership | `accountId` | AttendeeAccount | FK, Cascade, required | C (one row per group and account: drop duplicates before repointing) |
+| ClubChatMessage | `authorAccountId` | AttendeeAccount | FK, Cascade, required | C |
+| ClubChatReaction | `accountId` | AttendeeAccount | FK, Cascade, required | C (drop duplicates before repointing) |
+| ClubChatReport | `reporterAccountId` | AttendeeAccount | FK, Cascade, required | C (one row per message and account: drop duplicates before repointing) |
+| ClubChatJoinRequest | `accountId` | AttendeeAccount | FK, Cascade, required | C (one row per group and account: drop duplicates before repointing) |
+| ClubChatAgreementAcceptance | `accountId` | AttendeeAccount | FK, Cascade, required | C (one row per account and version: drop duplicates before repointing) |
+| ClubChatGroup | `createdByUserId` | User | string, no FK, required | Un |
+| ClubChatMembership | `addedByUserId` | User | string, no FK, required | Un |
+| ClubChatMembership | `removedByUserId` | User | string, no FK, optional | Un |
+| ClubChatMessage | `hiddenByUserId` | User | string, no FK, optional | Un |
+| ClubChatReport | `resolvedByUserId` | User | string, no FK, optional | Un |
+| ClubChatJoinRequest | `decidedByUserId` | User | string, no FK, optional | Un |
+| ClubChatAgreement | `createdByUserId` | User | string, no FK, required | Un |
+| PlatformSettings | `clubChatSetByUserId` | User | string, no FK, optional | Un |
 | AuditLog | `actorUserId` | User | FK, SetNull, optional | U |
 | ImportRun | `startedByUserId` | User | FK, default(Restrict), required | U |
 | RegistrationForm | `createdByUserId` | User | FK, default(Restrict), required | U |

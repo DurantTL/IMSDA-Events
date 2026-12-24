@@ -25,7 +25,7 @@ const letters = (value: string) => value.normalize("NFKD").toLowerCase().replace
 const nameFields = ["firstName", "lastName", "displayName"];
 
 /** Every name the account has gone by: editing the profile does not end a match. */
-function accountNames(account: MatchAccount, history: NameChange[]) {
+export function accountNames(account: MatchAccount, history: NameChange[]) {
   const values = (field: "firstName" | "lastName" | "displayName") =>
     [account[field], ...history.filter((change) => change.field === field).map((change) => change.oldValue)].filter((value): value is string => Boolean(value));
   const full = values("firstName").flatMap((firstName) => values("lastName").map((lastName) => formatPersonName({ firstName, lastName })));
