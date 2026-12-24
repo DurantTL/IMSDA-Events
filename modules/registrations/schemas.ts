@@ -30,7 +30,6 @@ const registrationEditableFields = {
   /** Judged against the stored phone by `updateRegistration`, not here (#871). */
   phone: z.string().trim().max(40),
   attendeeType: registrationFields.attendeeType,
-  totalAmountCents: registrationFields.totalAmountCents,
 };
 
 export const registrationUpdateSchema = z.strictObject(registrationEditableFields).partial().refine(

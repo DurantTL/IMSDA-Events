@@ -95,7 +95,6 @@ a gap shows on the Ledger check page. Any other database error rolls back the ch
 | Card fee added or taken back (`payments/square-repository.ts`) | `CARD_SURCHARGE` | the payment attempt, or the refund |
 | Card or pay later after a waitlist promotion (`payments/payment-choice-repository.ts`) | `PAYMENT_CHOICE` | the choice operation |
 | A person moving between clubs (`club-transfers/repository.ts`) | `MEMBER_TRANSFER` | move and registration |
-| Staff editing the total (`registrations/repository.ts`) | `STAFF_TOTAL_EDIT` | a new id |
 | Import updating a registration (`imports/repository.ts`) | `IMPORT_UPDATE` | the import record |
 
 `tests/ledger-append-only-guard.test.ts` fails if a module writes `totalAmount` without importing the ledger.

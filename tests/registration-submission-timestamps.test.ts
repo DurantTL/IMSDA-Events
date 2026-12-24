@@ -139,7 +139,7 @@ describe("registration submission timestamps", () => {
     const edited = await updateRegistration(
       "event-1",
       "registration-1",
-      { totalAmountCents: 12_500 },
+      { firstName: "Synthetic" },
       "user-1",
     );
 
@@ -154,7 +154,7 @@ describe("registration submission timestamps", () => {
     const firstEdit = await updateRegistration(
       "event-1",
       "registration-1",
-      { totalAmountCents: 12_500 },
+      { firstName: "Synthetic" },
       "user-1",
     );
     const secondEdit = await updateRegistration(

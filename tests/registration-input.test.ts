@@ -35,6 +35,8 @@ describe("registration input validation", () => {
     expect(() => registrationUpdateSchema.parse({ status: "CONFIRMED" })).toThrow();
     expect(() => registrationUpdateSchema.parse({ phone: "555-0199", status: "CANCELLED" })).toThrow();
     expect(registrationUpdateSchema.parse({ phone: " 555-0199 " })).toEqual({ phone: "555-0199" });
+    // A total changes through pricing and finance adjustments, not through this edit.
+    expect(() => registrationUpdateSchema.parse({ phone: "555-0199", totalAmountCents: 100 })).toThrow();
   });
 
   it("validates an attendee added to a party", () => {
