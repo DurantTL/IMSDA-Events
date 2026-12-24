@@ -221,7 +221,7 @@ describe("parent address comparison", () => {
 
 describe("Pathfinders who are not TLTs", () => {
   const youth = (clubKind: string) => ({
-    id: "m", personId: "person-1", sealedBirthDate: "sealed", attendeeType: "YOUTH", isTlt: false, organization: { clubKind },
+    id: "m", personId: "person-1", sealedBirthDate: "sealed", attendeeType: "YOUTH", isTlt: false, reportedAge: null, organization: { clubKind },
     person: { firstName: "Sample", lastName: "Teen" }, parents: [], guardians: [],
   });
   const panel = async (clubKind: string, birthDate: string) => {
@@ -239,6 +239,16 @@ describe("Pathfinders who are not TLTs", () => {
   it("leaves out one under 13, and youth of other clubs", async () => {
     await expect(panel("PATHFINDER", "2017-05-17")).resolves.toEqual([]);
     await expect(panel("ADVENTURER", "2012-05-17")).resolves.toEqual([]);
+  });
+
+  it("skips a reported child's age when there is no birth date", async () => {
+    mocks.birth.mockReturnValue(null);
+    db("youthAccountCode.findMany").mockResolvedValue([]);
+    db("youthAccount.findMany").mockResolvedValue([]);
+    db("clubRosterMember.findMany").mockResolvedValue([{ ...youth("PATHFINDER"), reportedAge: 9 }]);
+    await expect(getYouthAccountPanel("club-1")).resolves.toEqual([]);
+    db("clubRosterMember.findMany").mockResolvedValue([{ ...youth("PATHFINDER"), reportedAge: 14 }]);
+    await expect(getYouthAccountPanel("club-1")).resolves.toHaveLength(1);
   });
 
   it("asks the roster for TLTs and Pathfinder club youth only", () => {

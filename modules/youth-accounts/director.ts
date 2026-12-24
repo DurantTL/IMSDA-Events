@@ -268,6 +268,7 @@ export async function getYouthAccountPanel(organizationId: string, now = new Dat
         sealedBirthDate: true,
         attendeeType: true,
         isTlt: true,
+        reportedAge: true,
         organization: { select: { clubKind: true } },
         person: { select: { firstName: true, lastName: true } },
         parents: contactEmails,
@@ -308,6 +309,9 @@ export async function getYouthAccountPanel(organizationId: string, now = new Dat
       if (!eligible || all.some((account) => account.account.status === "ACTIVE")) continue;
       // A whole Pathfinder club is mostly under 13: only TLTs are listed when their age rules them out.
       if (!member.isTlt && (ageProblem === "UNDER_13" || ageProblem === "ADULT")) continue;
+      // Imported rosters may hold only an age as reported. It can be a year old, so leave a margin below 13.
+      const reported = ageProblem === "NO_BIRTH_DATE" ? member.reportedAge : null;
+      if (!member.isTlt && reported !== null && (reported < 12 || reported >= 18)) continue;
     }
     const name = member.person ? formatPersonName(member.person) : "Name not available";
     const onRoster = [...member.parents, ...member.guardians].flatMap((contact) => (contact.email ? [canonicalEmail(contact.email)] : []));
