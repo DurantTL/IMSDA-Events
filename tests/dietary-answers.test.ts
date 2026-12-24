@@ -23,9 +23,11 @@ describe("food allergy and diet answers", () => {
     expect(dietaryFromResponses({ food_allergies: "Synthetic sesame", dietary_needs: "x".repeat(900) })).toMatch(/^Synthetic sesame; x{500}$/);
   });
 
-  it("reads dietary_restrictions when there is no dietary_needs answer", () => {
+  it("reads dietary_restrictions alongside dietary_needs", () => {
     expect(dietaryFromResponses({ food_allergies: "None", dietary_restrictions: "Vegan" })).toBe("Vegan");
-    expect(dietaryFromResponses({ dietary_needs: "Vegan", dietary_restrictions: "Vegan" })).toBe("Vegan");
+    expect(dietaryFromResponses({ dietary_needs: ["None"], dietary_restrictions: "Synthetic peanut" })).toBe("Synthetic peanut");
+    expect(dietaryFromResponses({ dietary_needs: ["Vegan"], dietary_restrictions: "Synthetic peanut" })).toBe("Vegan; Synthetic peanut");
+    expect(dietaryFromResponses({ dietary_needs: "Vegan", dietary_restrictions: "vegan" })).toMatch(/^vegan$/i);
   });
 
   it("uses the form's choice labels", () => {

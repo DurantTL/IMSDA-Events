@@ -5,8 +5,8 @@
 import { choiceDisplayLabel, registrationFormDefinitionSchema } from "@/modules/forms/definition";
 
 /**
- * Allergies first, so they lead the text and survive any shortening. `dietary_restrictions` is the other name for the
- * diet question, read only when `dietary_needs` has no answer, as the attendee list takes one of the two.
+ * Allergies first, so they lead the text and survive any shortening. `dietary_restrictions` is another name for the
+ * diet question; a form can carry both, so both are read.
  */
 export const FOOD_ANSWER_KEYS: readonly string[] = ["food_allergies", "dietary_needs", "dietary_restrictions"];
 
@@ -35,7 +35,8 @@ export function answerLabelsFrom(definition: unknown): AnswerLabels {
 }
 
 /**
- * One person's answers to `keys`, joined with "; " and using the form's choice labels. Empty when nothing was
+ * One person's answers to `keys`, joined with "; " and using the form's choice labels. A repeated answer (ignoring
+ * case) appears once, and "None"-type answers are left out when there is a real one. Empty when nothing was
  * answered. `maxPerAnswer` shortens each answer on its own, so a long one never pushes another out.
  */
 export function readFoodAnswers(
@@ -56,8 +57,8 @@ export function readFoodAnswers(
       .join("; ");
     return options.maxPerAnswer ? text.slice(0, options.maxPerAnswer) : text;
   };
-  return (options.keys ?? FOOD_ANSWER_KEYS)
-    .map((key) => (key === "dietary_restrictions" && answerText("dietary_needs") ? "" : answerText(key)))
-    .filter(Boolean)
-    .join("; ");
+  const parts = (options.keys ?? FOOD_ANSWER_KEYS).flatMap((key) => answerParts(answerText(key)));
+  const unique = [...new Map(parts.map((part) => [part.toLowerCase(), part])).values()];
+  const real = unique.filter((part) => !NO_DIETARY_NEEDS.test(part));
+  return (real.length ? real : unique).join("; ");
 }
