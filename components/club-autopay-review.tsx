@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormMessage } from "@/components/form-message";
@@ -17,6 +17,11 @@ export function ClubAutopayReview({ charges }: { charges: UnansweredCharge[] }) 
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState("");
   const [error, setError] = useState("");
+  // The closed row and its button go away, so keyboard focus moves to the result.
+  const result = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (done) result.current?.focus();
+  }, [done]);
 
   async function close(charge: UnansweredCharge) {
     setError("");
@@ -41,7 +46,9 @@ export function ClubAutopayReview({ charges }: { charges: UnansweredCharge[] }) 
 
   return (
     <>
-      <FormMessage alwaysMounted message={error || done} tone={error ? "error" : "success"} />
+      <div ref={result} tabIndex={-1}>
+        <FormMessage alwaysMounted message={error || done} tone={error ? "error" : "success"} />
+      </div>
       {charges.length > 0 && (
         <section aria-labelledby="unanswered-charges">
           <h2 className={styles.rowTitle} id="unanswered-charges">Automatic charges with no answer</h2>
@@ -50,7 +57,7 @@ export function ClubAutopayReview({ charges }: { charges: UnansweredCharge[] }) 
             {charges.map((charge) => (
               <li className={styles.row} key={charge.attemptId}>
                 <h3 className={styles.rowTitle} translate="no">{charge.clubName}</h3>
-                <p className={styles.meta}>{`${company(charge)}: ${formatCents(charge.amountCents)}, sent ${sent(charge)}`}</p>
+                <p className={styles.meta}>{`${company(charge)}: ${formatCents(charge.amountCents)}, sent ${sent(charge)} Central`}</p>
                 <p className={styles.meta}>Reference <span translate="no">{charge.attemptId}</span></p>
                 <div className={styles.actions}>
                   <button aria-label={`Confirm not charged: ${charge.clubName}, ${formatCents(charge.amountCents)}`} className="secondary-button" disabled={busy} onClick={() => setConfirm(charge)} type="button">Confirm not charged</button>

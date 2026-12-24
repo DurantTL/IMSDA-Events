@@ -137,7 +137,7 @@ export function createSquareClubCardProcessor(options: { fetcher?: Fetcher } = {
     }
     if (!response.ok) {
       const retryable = retryableStatus(response.status);
-      throw new SquareAdapterError(retryable ? "SQUARE_REQUEST_UNCERTAIN" : "SQUARE_REQUEST_REJECTED", "Square did not accept the request.", retryable, providerError(body).code);
+      throw new SquareAdapterError(retryable ? "SQUARE_REQUEST_UNCERTAIN" : "SQUARE_REQUEST_REJECTED", "Square did not accept the request.", retryable, providerError(body).code, providerError(body).category);
     }
     return record(body);
   }
@@ -181,7 +181,8 @@ export function createSquareClubCardProcessor(options: { fetcher?: Fetcher } = {
       } catch (error) {
         const code = error instanceof SquareAdapterError ? error.providerCode ?? "REJECTED" : "";
         if (!(error instanceof SquareAdapterError) || error.retryable || request.repeat || code.startsWith("IDEMPOTENCY")) return { kind: "UNKNOWN" };
-        return SQUARE_CARD_REFUSALS.has(code) ? { kind: "REFUSED", code } : { kind: "NOT_SENT", code };
+        const card = error.providerCategory === "PAYMENT_METHOD_ERROR" || SQUARE_CARD_REFUSALS.has(code);
+        return card ? { kind: "REFUSED", code } : { kind: "NOT_SENT", code };
       }
       const payment = record(body.payment);
       const id = typeof payment.id === "string" ? payment.id : "";

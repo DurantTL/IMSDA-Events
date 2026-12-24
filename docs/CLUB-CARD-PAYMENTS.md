@@ -128,7 +128,8 @@ new Square permission is asked for, no card is saved and nothing is charged.
 - **Refused:** only the card's own refusal counts. It is tried once more 3 days later. Then charging stops for that part,
   the payer is emailed an ordinary pay link and the director and deputies are told.
 - **Other errors** (our keys, permissions, a request the company will not accept): staff are alerted, the payer is not
-  told the card failed, no try is used up and it is tried again the next day.
+  told the card failed, no try is used up and it is tried again the next day. After 3 such sends the part goes back to its
+  pay link, the director is told and staff are alerted.
 - **Late:** a part more than 7 days past its due date is not charged; its pay link is emailed and the director is told.
 - **Pay link already sent:** a part whose pay link was emailed (switch off, card not yet saved) is never charged
   automatically afterwards.
@@ -140,6 +141,10 @@ new Square permission is asked for, no card is saved and nothing is charged.
   charged**; the payer then gets a pay link.
 - **Removing the card:** after charging stops, the saved card is disabled (Square) or detached (Stripe) by the next
   sweep. A disconnected account can no longer be reached, so its cards stay with the payment company.
+- **Cards that can stay at the company:** a card can be saved there but never recorded here (Stripe keeps it when the
+  checkout completes even if setting up then fails; Square can create the customer or card before a later step fails), and
+  the company can refuse to remove one, after which this site drops its reference. This site never charges such a card. The
+  church can remove it under Customers in its own Square or Stripe dashboard.
 - **Stopping:** the link in the payer's emails (`/pay/club/stop/<token>`, a button on the page), the director's "Stop
   automatic charges", cancelling the plan, or disconnecting the account. A charge already sent may still go through.
 - **Emails:** confirmation with the schedule, a receipt for each automatic charge, and decline notices. The ordinary due and

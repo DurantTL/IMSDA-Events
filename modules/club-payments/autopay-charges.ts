@@ -13,6 +13,7 @@ import {
   AUTOPAY_CHARGE_CAP,
   AUTOPAY_ITEM_BATCH,
   AUTOPAY_MAX_LATE_DAYS,
+  AUTOPAY_MAX_NOT_SENT,
   AUTOPAY_MAX_TRIES,
   AUTOPAY_NOT_SENT_PREFIX,
   AUTOPAY_RESEND_AFTER_MS,
@@ -133,7 +134,7 @@ export async function runClubAutopay(options: Options = {}): Promise<ClubAutopay
       const attempts = await prisma.clubCardPaymentAttempt.findMany({
         where: { chargeId: item.chargeId, autopayId: item.autopay.id },
         orderBy: { createdAt: "asc" },
-        select: { status: true, completedAt: true, createdAt: true, activeChargeKey: true, failureCode: true },
+        select: { id: true, status: true, completedAt: true, createdAt: true, activeChargeKey: true, failureCode: true },
       });
       if (attempts.some((attempt) => attempt.activeChargeKey)) continue;
       const failed = attempts.filter((attempt) => attempt.status === "FAILED" || attempt.status === "CANCELED");
@@ -142,6 +143,13 @@ export async function runClubAutopay(options: Options = {}): Promise<ClubAutopay
       const refused = failed.filter((attempt) => !attempt.failureCode?.startsWith(AUTOPAY_NOT_SENT_PREFIX));
       if (refused.length >= AUTOPAY_MAX_TRIES) {
         if (await giveUp(item, "DECLINED", now, messageIds)) result.gaveUp += 1;
+        continue;
+      }
+      if (notSent.length >= AUTOPAY_MAX_NOT_SENT) {
+        if (await giveUp(item, "NOT_ACCEPTED", now, messageIds)) {
+          result.gaveUp += 1;
+          await alertClubPaymentNeedsReview({ attemptId: notSent[notSent.length - 1]!.id, reason: "AUTOMATIC_CHARGE_GIVEN_UP" });
+        }
         continue;
       }
       if (item.dueDate < oldest) {
@@ -185,13 +193,15 @@ async function removeStoppedCards(processorFor: ProcessorFor, haveTime: () => bo
   const prisma = getPrisma();
   const stopped = await prisma.clubAutopay.findMany({
     where: { status: "STOPPED", providerCardId: { not: null }, connection: { status: { not: "DISCONNECTED" } } },
-    orderBy: { stoppedAt: "asc" },
+    // Least recently tried first, so rows that keep failing never fill every batch.
+    orderBy: [{ companyTriedAt: { sort: "asc", nulls: "first" } }, { stoppedAt: "asc" }],
     take: AUTOPAY_CARD_REMOVAL_CAP,
     select: { id: true, organizationId: true, connectionId: true, provider: true, providerCardId: true, connection: { select: { providerAccountId: true, sealedAccessToken: true } } },
   });
   for (const autopay of stopped) {
     if (!haveTime()) return;
     try {
+      await prisma.clubAutopay.updateMany({ where: { id: autopay.id }, data: { companyTriedAt: new Date() } });
       if (await prisma.clubCardPaymentAttempt.count({ where: { autopayId: autopay.id, activeChargeKey: { not: null } } })) continue;
       const processor = processorFor(autopay.provider);
       if (!processor?.removeCard || !autopay.connection.providerAccountId || !autopay.providerCardId) continue;

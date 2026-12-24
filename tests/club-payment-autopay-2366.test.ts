@@ -71,6 +71,8 @@ function sorted(rows: Row[], orderBy: Row | Row[] | undefined) {
   return [...rows].sort((a, b) => {
     for (const [key, direction] of keys) {
       if (a[key] === b[key]) continue;
+      // Empty values first, as `nulls: "first"` asks.
+      if (a[key] == null || b[key] == null) return a[key] == null ? -1 : 1;
       return (a[key] < b[key] ? -1 : 1) * (direction === "desc" ? -1 : 1);
     }
     return 0;
@@ -84,7 +86,7 @@ async function duplicate(): Promise<never> {
 
 const defaults: Record<string, () => Row> = {
   attempts: () => ({ status: "PROCESSING", createdAt: new Date(), completedAt: null, providerPaymentId: null, providerStatus: null, failureCode: null, requestCount: 1, autopayId: null }),
-  autopays: () => ({ status: "PENDING", createdAt: new Date(), linkVersion: 1, providerCustomerId: null, providerCardId: null, cardLabel: null, stoppedAt: null, stopReason: null }),
+  autopays: () => ({ status: "PENDING", createdAt: new Date(), linkVersion: 1, providerCustomerId: null, providerCardId: null, cardLabel: null, companyTriedAt: null, stoppedAt: null, stopReason: null }),
   items: () => ({ declineNoticeAt: null, gaveUpAt: null, gaveUpReason: null }),
   outbox: () => ({ status: "PENDING" }),
   charges: () => ({ status: "OPEN", payTokenHash: null, dueEmailSentAt: null, lateReminderSentAt: null, cancelledAt: null }),
@@ -204,7 +206,7 @@ import { processClubCardWebhook } from "@/modules/club-payments/charge-webhook";
 import { AUTOPAY_CONSENT_VERSION, consentText } from "@/modules/club-payments/autopay-domain";
 import { autopayStopLinks } from "@/modules/club-payments/autopay-link";
 import { runClubAutopay } from "@/modules/club-payments/autopay-charges";
-import { autopayAvailability, autopayOffer, loadAutopayStopView, loadPlanAutopays, stopAutopayByToken, stopPlanAutopayAsDirector } from "@/modules/club-payments/autopay-repository";
+import { autopayAvailability, autopayCoveredDate, autopayOffer, loadAutopayStopView, loadPlanAutopays, stopAutopayByToken, stopPlanAutopayAsDirector } from "@/modules/club-payments/autopay-repository";
 import { finishAutopaySetups } from "@/modules/club-payments/autopay-setup";
 import { createSquareClubCardProcessor, type ChargeSavedRequest, type ChargeSavedResult, type ClubCardProcessor } from "@/modules/club-payments/card-adapter";
 import { startClubCardPayment } from "@/modules/club-payments/charge-checkout";
@@ -877,5 +879,75 @@ describe("after charging stops", () => {
     expect(removeCard).toHaveBeenCalledTimes(1);
     expect(removeCard).toHaveBeenCalledWith({ accessToken: "synthetic-token", accountId: "acct-a", cardId: "card-1" });
     expect(db.autopays[0]!.providerCardId).toBeNull();
+  });
+});
+
+describe("Square card refusals", () => {
+  const charge = { accessToken: "synthetic-token", accountId: "acct", locationId: "loc", customerId: "cust", cardId: "card", amountCents: 3121, idempotencyKey: "key-1", referenceId: "attempt-1", note: "Test Club A" };
+  const refusing = (error: Row) => createSquareClubCardProcessor({ fetcher: (async () => new Response(JSON.stringify({ errors: [error] }), { status: 400 })) as unknown as typeof fetch });
+
+  it("counts any payment method error, and the listed codes, as the card's refusal", async () => {
+    expect(await refusing({ category: "PAYMENT_METHOD_ERROR", code: "SOME_NEW_CARD_CODE" }).chargeSaved!(charge)).toEqual({ kind: "REFUSED", code: "SOME_NEW_CARD_CODE" });
+    for (const code of ["VOICE_FAILURE", "ACCOUNT_UNUSABLE", "UNSUPPORTED_CARD_BRAND", "EXPIRATION_FAILURE"]) {
+      expect(await refusing({ code }).chargeSaved!(charge)).toEqual({ kind: "REFUSED", code });
+    }
+    expect(await refusing({ category: "INVALID_REQUEST_ERROR", code: "NOT_FOUND" }).chargeSaved!(charge)).toEqual({ kind: "NOT_SENT", code: "NOT_FOUND" });
+  });
+});
+
+describe("a company that keeps refusing the request", () => {
+  it("is asked three times, then the part goes back to its pay link and staff are alerted", async () => {
+    answer = () => ({ kind: "NOT_SENT", code: "UNAUTHORIZED" });
+    await active();
+    for (const day of [SECOND, "2027-03-06", "2027-03-07", "2027-03-08", "2027-03-09"]) await run(day);
+    expect(sends).toHaveLength(3);
+    expect(db.items[0]).toMatchObject({ gaveUpReason: "NOT_ACCEPTED" });
+    expect(db.alerts).toHaveLength(4);
+    expect(emails("CLUB_AUTOPAY_DIRECTOR")[0]!.bodyTextSnapshot).toContain("will be emailed a link to pay");
+    expect(await sendDueClubPaymentPlanEmails({ now: at("2027-03-09") })).toMatchObject({ dueSent: 1 });
+  });
+});
+
+describe("batches with rows that keep failing", () => {
+  const filler = (status: string, index: number): Row => ({
+    id: `stuck-${index}`, organizationId: "club-a", planId: `stuck-plan-${index}`, connectionId: "conn-a", provider: "SQUARE", status, setupAttemptId: `stuck-attempt-${index}`,
+    providerCardId: status === "STOPPED" ? `stuck-card-${index}` : null, companyTriedAt: null, stoppedAt: at("2026-12-01"), createdAt: at("2026-12-01"), consentedAt: PAY_DAY, payerEmail: null, linkVersion: 1,
+  });
+
+  it("still removes a later card", async () => {
+    await active();
+    for (let index = 0; index < 10; index += 1) db.autopays.push(filler("STOPPED", index));
+    await stopAutopayByToken(autopayStopLinks.token(db.autopays[0] as never));
+    const removed: string[] = [];
+    const removeCard = async ({ cardId }: { cardId: string }) => {
+      if (cardId.startsWith("stuck")) throw new Error("synthetic outage");
+      removed.push(cardId);
+    };
+    for (let index = 0; index < 2; index += 1) await runClubAutopay({ now: at(SECOND), processorFor: () => ({ ...processor, removeCard }) });
+    expect(removed).toEqual(["card-1"]);
+  });
+
+  it("still saves a later card", async () => {
+    const planId = await makePlan();
+    await payWithConsent(planId);
+    confirm(db.attempts[0]!);
+    for (let index = 0; index < 10; index += 1) {
+      db.autopays.push(filler("PENDING", index));
+      db.attempts.push({ id: `stuck-attempt-${index}`, status: "PROCESSING", activeChargeKey: `stuck-${index}` });
+    }
+    await finishAutopaySetups({ now: PAY_DAY, processorFor });
+    await finishAutopaySetups({ now: PAY_DAY, processorFor });
+    expect(db.autopays[0]!.status).toBe("ACTIVE");
+  });
+});
+
+describe("the pay page while a retry waits", () => {
+  it("shows the day the card is tried again", async () => {
+    answer = () => ({ kind: "REFUSED", code: "CARD_DECLINED" });
+    await active();
+    const chargeId = db.items[0]!.chargeId;
+    expect(await autopayCoveredDate(chargeId)).toBe(SECOND);
+    await run(SECOND);
+    expect(await autopayCoveredDate(chargeId)).toBe("2027-03-08");
   });
 });

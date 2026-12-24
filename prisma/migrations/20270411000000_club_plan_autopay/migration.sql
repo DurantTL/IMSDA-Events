@@ -27,6 +27,7 @@ CREATE TABLE "ClubAutopay" (
     "consentVersion" INTEGER NOT NULL,
     "consentText" TEXT NOT NULL,
     "consentedAt" TIMESTAMP(3) NOT NULL,
+    "companyTriedAt" TIMESTAMP(3),
     "linkVersion" INTEGER NOT NULL DEFAULT 1,
     "stoppedAt" TIMESTAMP(3),
     "stopReason" TEXT,

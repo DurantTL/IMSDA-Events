@@ -10,6 +10,7 @@ import {
   clubAutopayEnabled,
   consentText,
   providerCanAutopay,
+  retryDate,
   type ConsentItem,
 } from "@/modules/club-payments/autopay-domain";
 import { autopayStopLinks } from "@/modules/club-payments/autopay-link";
@@ -106,11 +107,18 @@ export async function recordAutopayConsent(
   }, db);
 }
 
-/** Whether this part will be charged automatically, and when. */
+/** Whether this part will be charged automatically, and when: the retry day after a refused card. */
 export async function autopayCoveredDate(chargeId: string): Promise<string | null> {
   if (!clubAutopayEnabled()) return null;
-  const item = await getPrisma().clubAutopayItem.findFirst({ where: { chargeId, gaveUpAt: null, autopay: { status: "ACTIVE" } }, select: { dueDate: true } });
-  return item?.dueDate ?? null;
+  const item = await getPrisma().clubAutopayItem.findFirst({ where: { chargeId, gaveUpAt: null, autopay: { status: "ACTIVE" } }, select: { dueDate: true, autopayId: true } });
+  if (!item) return null;
+  const attempts = await getPrisma().clubCardPaymentAttempt.findMany({
+    where: { chargeId, autopayId: item.autopayId, status: { in: ["FAILED", "CANCELED"] } },
+    orderBy: { createdAt: "asc" },
+    select: { completedAt: true, failureCode: true },
+  });
+  const refused = attempts.filter((attempt) => !attempt.failureCode?.startsWith(AUTOPAY_NOT_SENT_PREFIX)).at(-1);
+  return refused?.completedAt ? retryDate(refused.completedAt) : item.dueDate;
 }
 
 /* ------------------------------ The stop link ------------------------------ */

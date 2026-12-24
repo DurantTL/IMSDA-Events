@@ -15,12 +15,14 @@ const PAYER_REASONS: Record<Exclude<PayLinkReason, "DECLINED">, string> = {
   AMOUNT_CHANGED: "because the total is no longer what you agreed to",
   TOO_LATE: "because it could not be charged in the week after it was due",
   UNCONFIRMED: "because an earlier try was never completed",
+  NOT_ACCEPTED: "because the payment company would not accept the charge",
 };
 const DIRECTOR_REASONS: Record<PayLinkReason, string> = {
   DECLINED: "The card was refused twice.",
   AMOUNT_CHANGED: "The total is no longer what the payer agreed to.",
   TOO_LATE: "It could not be charged within a week of its due date.",
   UNCONFIRMED: "Conference staff confirmed an unanswered charge was not made.",
+  NOT_ACCEPTED: "The payment company would not accept the charge request, and conference staff have been alerted.",
 };
 
 const stopLines = (stopUrl: string) => ["To stop future automatic charges, open this link:", "", stopUrl];
@@ -109,7 +111,7 @@ export function autopayDirectorEmail(input: { clubName: string; description: str
       "",
       `Automatic charging stopped for payment ${input.sequence} of ${input.partCount}, ${formatCents(input.amountCents)}, of the plan for: ${input.description}. ${DIRECTOR_REASONS[input.reason]}`,
       "",
-      "The payer has been emailed a link to pay. You can see the plan here:",
+      "The payer will be emailed a link to pay, as soon as the club can take card payments. You can see the plan here:",
       "",
       input.chargesUrl,
       ...signOff(input.clubName, input.productName),

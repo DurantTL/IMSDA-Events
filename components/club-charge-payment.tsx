@@ -314,7 +314,7 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
             <div aria-labelledby={`${cardId}-label`} className={styles.cardFields} id={cardId} />
           </div>
         )}
-        {offer && view.autopayResume && <p className={styles.help}>You chose automatic charges. To keep them, tick the box and use the same email address. If you do not, that payment page is closed and a new one is opened.</p>}
+        {offer && view.autopayResume && <p className={styles.help}>Automatic charges were chosen for this payment. To keep them, tick the box and use the same email address. If you do not, that payment page is closed and a new one is opened.</p>}
         {offer && (
           <label className={styles.check}>
             <input checked={autopay} disabled={phase === "SENDING"} onChange={(event) => { setAutopay(event.target.checked); pendingPayment.current = null; }} type="checkbox" />

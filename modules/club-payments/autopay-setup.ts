@@ -31,7 +31,8 @@ export async function finishAutopaySetups(options: { attemptId?: string; now?: D
   const prisma = getPrisma();
   const pending = await prisma.clubAutopay.findMany({
     where: { status: "PENDING", ...(options.attemptId ? { setupAttemptId: options.attemptId } : {}) },
-    orderBy: { createdAt: "asc" },
+    // Least recently tried first, so rows that keep failing never fill every batch.
+    orderBy: [{ companyTriedAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }],
     take: SETUP_BATCH,
     select: {
       id: true,
@@ -55,6 +56,7 @@ export async function finishAutopaySetups(options: { attemptId?: string; now?: D
   for (const autopay of pending) {
     if (options.haveTime && !options.haveTime()) break;
     try {
+      await prisma.clubAutopay.updateMany({ where: { id: autopay.id }, data: { companyTriedAt: new Date() } });
       const attempt = await prisma.clubCardPaymentAttempt.findUnique({ where: { id: autopay.setupAttemptId }, select: { status: true, failureCode: true, providerPaymentId: true } });
       if (attempt?.status === "PROCESSING") continue;
       // Not paid, or paid into something staff must look at: nothing is saved.
