@@ -5,7 +5,7 @@ import { ClubTeamError } from "@/modules/club-teams/errors";
 import { getTeamSettings } from "@/modules/club-teams/settings-repository";
 import { sharedCoachSeatChanges, type SharedCoachRow } from "@/modules/club-teams/shared-coach-seats-domain";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { calculateRosterTotal, registrationFormDefinitionSchema } from "@/modules/forms/definition";
+import { AttendeeTypeAnswerError, calculateRosterTotal, registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { appendLedgerEntry, staffLedgerActor } from "@/modules/ledger/entries";
 import { amendmentDeltaEntry, ledgerActor, systemActor, type LedgerActor } from "@/modules/ledger/domain";
 
@@ -77,13 +77,21 @@ function pricedTotalCents(
   registration.attendees.forEach((attendee, index) => {
     if (!counted.has(attendee.id)) unpriced.add(index);
   });
-  return calculateRosterTotal(
-    parsed.data,
-    registrationResponses,
-    registration.attendees.map((attendee) => record(attendee.formResponses)),
-    pricingDate,
-    unpriced,
-  ).totalCents;
+  try {
+    return calculateRosterTotal(
+      parsed.data,
+      registrationResponses,
+      registration.attendees.map((attendee) => record(attendee.formResponses)),
+      pricingDate,
+      unpriced,
+    ).totalCents;
+  } catch (error) {
+    if (!(error instanceof AttendeeTypeAnswerError)) throw error;
+    throw new ClubTeamError(
+      "SHARED_COACH_ANSWER",
+      `Team registration ${registration.confirmationCode} has an attendee-type answer that needs correcting. Correct it there, then try again.`,
+    );
+  }
 }
 
 const reconcileRegistrationSelect = {

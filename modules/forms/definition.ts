@@ -2010,6 +2010,29 @@ export function resolveFieldPrices(field: Pick<RegistrationFormField, "priceCent
   };
 }
 
+export class AttendeeTypeAnswerError extends TypeError {
+  constructor() {
+    super("The attendee-type answer must be text.");
+    this.name = "AttendeeTypeAnswerError";
+  }
+}
+
+/** Whether a one-choice field's answer can change what is charged, directly or by showing or hiding another question. */
+export function choiceAffectsPrice(definition: RegistrationFormDefinition, field: RegistrationFormField) {
+  if (
+    field.optionSource === "ATTENDEE_TYPES"
+    || field.priceCents !== undefined
+    || field.choicePricesCents !== undefined
+    || field.latePricing !== undefined
+    || field.pricingWindows !== undefined
+    || definition.payment?.paymentMethodFieldKey === field.key
+  ) return true;
+  return definition.sections.some((section) => section.fields.some((other) => (
+    other.conditional?.fieldKey === field.key
+    || other.conditionalGroup?.conditions.some((condition) => condition.fieldKey === field.key)
+  )));
+}
+
 /**
  * The flat price, or the price for the attendee's type when the field has one for it. A type with no entry (or a
  * deactivated one) pays the flat price, as does a person who has not answered yet. A given answer that is not text is an
@@ -2017,7 +2040,7 @@ export function resolveFieldPrices(field: Pick<RegistrationFormField, "priceCent
  */
 export function priceForAttendeeType(resolved: { priceCents: number | undefined; attendeeTypePricesCents?: Record<string, number> | undefined }, attendeeTypeCode: unknown): number | undefined {
   if (resolved.attendeeTypePricesCents && typeof attendeeTypeCode !== "string" && hasValue(attendeeTypeCode)) {
-    throw new TypeError("The attendee-type answer must be text.");
+    throw new AttendeeTypeAnswerError();
   }
   if (typeof attendeeTypeCode === "string" && resolved.attendeeTypePricesCents && Object.hasOwn(resolved.attendeeTypePricesCents, attendeeTypeCode)) {
     return resolved.attendeeTypePricesCents[attendeeTypeCode];
@@ -2372,7 +2395,8 @@ export function validateTestResponses(
     /**
      * The answers already stored (#855). A phone, email, number or date the
      * person did not change is not re-checked, so an old answer that fails
-     * today's rules never blocks saving the rest of the record.
+     * today's rules never blocks saving the rest of the record. A one-choice
+     * answer that is not text is kept the same way only when it cannot change a price.
      */
     previousResponses?: Record<string, unknown>;
   } = {},
@@ -2394,6 +2418,14 @@ export function validateTestResponses(
         continue;
       }
       if (!hasValue(value)) continue;
+      // An old stored one-choice answer that is not text and cannot change a price may stay while it is unchanged.
+      if (
+        (field.type === "SELECT" || field.type === "RADIO")
+        && typeof value !== "string"
+        && options.previousResponses !== undefined
+        && JSON.stringify(value) === JSON.stringify(options.previousResponses[field.key])
+        && !choiceAffectsPrice(definition, field)
+      ) continue;
       if ((field.type === "TEXT" || field.type === "LONG_TEXT" || field.type === "EMAIL" || field.type === "PHONE" || field.type === "DATE" || field.type === "SELECT" || field.type === "RADIO") && typeof value !== "string") {
         issues.push({ fieldId: field.id, key: field.key, message: `${fieldDisplayLabel(field)} must be text.` });
         continue;

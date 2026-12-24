@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   calculateRosterTotal,
   priceForAttendeeType,
   registrationFormDefinitionSchema,
   validateTestResponses,
 } from "@/modules/forms/definition";
+import { reportNonTextChoiceAnswers } from "@/modules/forms/non-text-choice-report";
 import { preparePublicRegistration } from "@/modules/forms/public-domain";
 import { issuesOnChangedAnswers } from "@/modules/registrations/amendment-answers";
 
@@ -70,6 +71,27 @@ describe("one-choice answers", () => {
 
   it("raises when pricing is given a non-text type answer", () => {
     expect(() => calculateRosterTotal(definition, {}, [{ attendee_type: ["CHILD"] }])).toThrow("must be text");
+  });
+
+  it("lets an unchanged stored answer that changes no price stay, but not one that does", () => {
+    const stored = { attendee_type: ["CHILD"], shirt: ["1"] };
+    const issueKeys = (answers: Record<string, unknown>) => validateTestResponses(definition, answers, {}, "ATTENDEE", { ignoredFieldKeys: ["first_name", "last_name"], previousResponses: stored }).issues.map((issue) => issue.key);
+    expect(issueKeys(stored)).toEqual(["attendee_type"]);
+    expect(issueKeys({ ...stored, shirt: ["Red, large"] })).toEqual(["attendee_type", "shirt"]);
+  });
+
+  it("reports stored non-text answers by registration id and count only", async () => {
+    const findMany = vi.fn().mockResolvedValue([{
+      id: "registration-1",
+      attendees: [{ formResponses: { attendee_type: ["CHILD"], shirt: 1 } }, { formResponses: { attendee_type: "ADULT", shirt: "" } }],
+      operations: [],
+      publicFormSubmission: { responses: {}, formVersion: { definition } },
+    }]);
+
+    await expect(reportNonTextChoiceAnswers({ registration: { findMany } } as never)).resolves.toEqual({
+      scanned: 1,
+      rows: [{ registrationId: "registration-1", answers: 2, priceAffecting: 1 }],
+    });
   });
 
   it("charges the flat price while the type is not answered yet", () => {

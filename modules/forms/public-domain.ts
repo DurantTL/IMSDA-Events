@@ -5,6 +5,7 @@ import { sanitizeAddressInput } from "@/modules/forms/address";
 import {
   calculateFormTotal,
   answerIsGiven,
+  choiceAffectsPrice,
   calculateRosterTotal,
   getAttendeeRosterConfig,
   getAvailabilityMode,
@@ -77,6 +78,7 @@ export type PublicRegistrationIssue = {
     | "ATTENDEE_NAME_REQUIRED"
     | "ATTENDEE_COUNT_INVALID"
     | "ATTENDEE_TYPE_INVALID"
+    | "PRICED_ANSWER_INVALID"
     | "RESPONSIBLE_ADULT_REQUIRED"
     | "RESPONSIBLE_ADULT_INVALID"
     | "ACKNOWLEDGMENT_NOT_AUTHORIZED"
@@ -420,23 +422,36 @@ function mapValidationIssues(
 }
 
 /**
- * A given attendee-type answer that is not text is reported as `ATTENDEE_TYPE_INVALID`, which an amendment never excuses
- * as already stored, and is left out of the estimate, which is not saved while the issue stands.
+ * A one-choice answer that is not text and can change a price is reported under a code an amendment never excuses as
+ * already stored. An attendee-type answer of that kind is also left out of the estimate, which is not saved while the
+ * issue stands.
  */
-function holdBackNonTextAttendeeType(
+function holdBackNonTextChoices(
   definition: RegistrationFormDefinition,
   responses: Record<string, unknown>,
   issues: PublicRegistrationIssue[],
 ) {
-  const key = formFields(definition).find((field) => field.optionSource === "ATTENDEE_TYPES")?.key;
-  if (!key || typeof responses[key] === "string" || !answerIsGiven(responses[key]) || !issues.some((issue) => issue.key === key)) {
-    return { pricingResponses: responses, issues };
-  }
+  const priced = new Map(formFields(definition)
+    .filter((field) => (
+      (field.type === "SELECT" || field.type === "RADIO")
+      && typeof responses[field.key] !== "string"
+      && answerIsGiven(responses[field.key])
+      && choiceAffectsPrice(definition, field)
+    ))
+    .map((field) => [field.key, field]));
+  const reported = issues.filter((issue) => priced.has(issue.key));
+  if (reported.length === 0) return { pricingResponses: responses, issues };
   const pricingResponses = { ...responses };
-  delete pricingResponses[key];
+  for (const issue of reported) {
+    if (priced.get(issue.key)!.optionSource === "ATTENDEE_TYPES") delete pricingResponses[issue.key];
+  }
   return {
     pricingResponses,
-    issues: issues.map((issue): PublicRegistrationIssue => (issue.key === key ? { ...issue, code: "ATTENDEE_TYPE_INVALID" } : issue)),
+    issues: issues.map((issue): PublicRegistrationIssue => {
+      const field = priced.get(issue.key);
+      if (!field) return issue;
+      return { ...issue, code: field.optionSource === "ATTENDEE_TYPES" ? "ATTENDEE_TYPE_INVALID" : "PRICED_ANSWER_INVALID" };
+    }),
   };
 }
 
@@ -501,7 +516,7 @@ export function preparePublicRegistration(
           message: "This form accepts one attendee and does not accept a separate roster.",
         })]
       : [];
-    const checkedType = holdBackNonTextAttendeeType(definition, normalized.responses, mapValidationIssues(validation.issues, null));
+    const checkedType = holdBackNonTextChoices(definition, normalized.responses, mapValidationIssues(validation.issues, null));
     const calculation = calculateFormTotal(definition, checkedType.pricingResponses, pricingDate);
     const issues = [
       ...normalized.issues,
@@ -595,7 +610,7 @@ export function preparePublicRegistration(
       normalized.responses,
       attendeeIndex,
     );
-    const checkedType = holdBackNonTextAttendeeType(definition, normalized.responses, mapValidationIssues(validation.issues, attendeeIndex));
+    const checkedType = holdBackNonTextChoices(definition, normalized.responses, mapValidationIssues(validation.issues, attendeeIndex));
     attendeePricingResponses.push(checkedType.pricingResponses);
     issues.push(
       ...normalized.issues,

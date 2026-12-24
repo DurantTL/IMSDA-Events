@@ -300,6 +300,28 @@ describe("reconcileSharedCoachSeats (#2080)", () => {
     expect(mocks.writeAuditLog).not.toHaveBeenCalled();
   });
 
+  it("names the team registration whose attendee-type answer needs correcting", async () => {
+    const typed = registrationFormDefinitionSchema.parse({
+      ...definition,
+      sections: [{
+        ...definition.sections[0]!,
+        fields: definition.sections[0]!.fields.map((field) => field.key === "attendee_type"
+          ? { ...field, optionSource: "ATTENDEE_TYPES", choicePricesCents: undefined }
+          : field).concat({ id: "f_fee", key: "fee", label: "Fee", helpText: "", type: "CALCULATED", scope: "ATTENDEE", required: false, options: [], priceCents: 1000, attendeeTypePricesCents: { COACH: 1500 } }),
+      }],
+    });
+    const stored = { ...kid("k1"), responses: { attendee_type: ["Pathfinder"] } };
+    const teams = [{ id: "reg-2", submittedAt: "2026-11-02T10:00:00Z", totalCents: 1000, attendees: [stored, coachOn("c2", false)] }];
+    const tx = reconcileTx(teams);
+    const found = teamRow(teams[0]!);
+    found.publicFormSubmission.formVersion.definition = typed;
+    tx.registration.findMany.mockResolvedValue([found]);
+
+    await expect(reconcileSharedCoachSeats(tx as never, { eventId: "event-1", organizationId: "club-1" }))
+      .rejects.toMatchObject({ name: "ClubTeamError", code: "SHARED_COACH_ANSWER", message: expect.stringContaining("CODE-reg-2") });
+    expect(tx.registration.update).not.toHaveBeenCalled();
+  });
+
   it("changes nothing when every coach already counts once", async () => {
     const tx = reconcileTx([
       { id: "reg-1", submittedAt: "2026-11-01T10:00:00Z", totalCents: 3500, attendees: [kid("k1"), kid("k2"), coachOn("c1", true)] },
