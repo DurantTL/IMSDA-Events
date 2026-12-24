@@ -133,7 +133,7 @@ export function YouthAccountPanel({ organizationId, rows, signUpAddress }: { org
           );
         })}
       </ul>
-      <ListPager label="Youth accounts pages" noun="teens" nounOne="teen" onPage={setPage} slice={slice} />
+      <ListPager label="Youth accounts pages" noun="teens" nounOne="teen" onPage={(next) => { setPage(next); setResult(null); }} slice={slice} />
       {result && !resultRow && <FormMessage message={result.message} tone={result.tone} />}
       {confirmDialog}
     </section>
