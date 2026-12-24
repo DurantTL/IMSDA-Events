@@ -646,8 +646,9 @@ export const publicManageBudgets = {
   pass: { client: 3000, token: 600, clientToken: 300 },
   // Joining an online session (#86): a whole crowd may press Join at the same minute, often from one campus address.
   join: { client: 3000, token: 600, clientToken: 300 },
-  // Adding or removing a file on a private registration (#151): each add can carry up to 10 MB.
-  upload: { client: 30, token: 20, clientToken: 15 },
+  // Adding or removing a file on a private registration (#151): each add can carry up to 10 MB. Sized for a party adding
+  // a file or two for each of 20 people in one sitting (#2361); what is kept is capped at 100 MB a registration.
+  upload: { client: 120, token: 80, clientToken: 60 },
 } as const;
 
 export async function checkPublicManageRateLimit(

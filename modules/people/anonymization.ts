@@ -9,6 +9,7 @@ import { removeProfilePhotosForPerson } from "@/modules/profile-photos/repositor
 import { removeMemberPhotosForPerson } from "@/modules/profile-photos/member-photos";
 import { markEventPhotosForRemoval, removeMarkedEventPhotos } from "@/modules/event-photos/erasure";
 import { removeClubFormFilesForPerson } from "@/modules/club-forms/files";
+import { removeClubChatPushForPerson } from "@/modules/club-chat/push-removal";
 import { removeFormUploadsForPerson } from "@/modules/form-uploads/repository";
 import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/disclosure-matrix";
 
@@ -96,6 +97,7 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
     // Contact cards this person shared with exhibitors (#87), found before the email is cleared below.
     await clearExhibitorLeadsForPerson(tx, person.id);
     await clearNetworkingForPerson(tx, person.id);
+    await removeClubChatPushForPerson(tx, person.id);
     // The guard on anonymizedAt makes two racing requests write once.
     const changed = await tx.person.updateMany({
       where: { id: person.id, anonymizedAt: null },

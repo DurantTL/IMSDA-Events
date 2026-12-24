@@ -4,13 +4,16 @@ import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { formatPersonName } from "@/lib/person-name";
 import { eventRoles } from "@/modules/access/permissions";
 import { ALLOWED_ASSET_TYPES, deleteAsset, safeDisplayName, writeStoredFile } from "@/modules/events/asset-storage";
 import { eventAssetResponse } from "@/modules/events/asset-response";
+import { FORMER_ATTENDEE_NAME, FORMER_OWNER, listUploadAttendees, uploadOwner } from "@/modules/form-uploads/attendees";
 import { createFormUploadAccessToken, verifyFormUploadAccessToken } from "@/modules/form-uploads/access-token";
 import { verifyFormUploadBytes } from "@/modules/form-uploads/verify";
 import { formUploadScanner, type FormUploadScanVerdict } from "@/modules/form-uploads/scan";
 import {
+  FORM_UPLOAD_MAX_BYTES_PER_REGISTRATION,
   FORM_UPLOAD_MAX_FILES_PER_FIELD,
   FormUploadError,
   fileQuestionBlock,
@@ -40,7 +43,7 @@ export { verifyFormUploadBytes };
 
 const PARTITION = "form-uploads";
 
-type FormFieldInDefinition = { field: FormUploadFieldFacts; sectionTitle: string };
+type FormFieldInDefinition = { field: FormUploadFieldFacts; sectionTitle: string; perPerson: boolean };
 
 function text(value: unknown) {
   return typeof value === "string" ? value : "";
@@ -70,7 +73,7 @@ function fieldsOfDefinition(definition: unknown): FormFieldInDefinition[] {
         ...(typeof raw.filterable === "boolean" ? { filterable: raw.filterable } : {}),
         ...(typeof raw.sensitive === "boolean" ? { sensitive: raw.sensitive } : {}),
       } satisfies FormUploadFieldFacts;
-      return [{ field, sectionTitle: text(section.title) }];
+      return [{ field, sectionTitle: text(section.title), perPerson: raw.scope === "ATTENDEE" }];
     });
   });
 }
@@ -99,7 +102,7 @@ async function requireNonHealthFormField(
   if (block) throw new FormUploadError("PURPOSE_PROTECTED", block);
   const fileField = found.find((entry) => entry.field.type === "FILE");
   if (!fileField) throw new FormUploadError("FIELD_NOT_FOUND");
-  return fileField.field;
+  return { ...fileField.field, perPerson: fileField.perPerson };
 }
 
 /** The published form's file-upload questions that do not read as health fields, in form order. */
@@ -111,7 +114,7 @@ export async function publishedFileFields(registrationFormId: string) {
   });
   return fieldsOfDefinition(version?.definition)
     .filter((entry) => entry.field.type === "FILE" && !formFieldIsHealthField(entry.field, entry.sectionTitle))
-    .map((entry) => entry.field);
+    .map((entry) => ({ ...entry.field, perPerson: entry.perPerson }));
 }
 
 /** Saves a field's upload setting (a staff action; the route checks MANAGE_FORMS first). Health purposes are refused and nothing is stored. */
@@ -191,6 +194,8 @@ export async function storeFormUpload(input: {
   registrationFormId: string;
   fieldKey: string;
   registrationId?: string | null;
+  /** Required for a question asked of each person (#2361), refused for any other. */
+  attendeeId?: string | null;
   upload: { bytes: Uint8Array; claimedType: string; fileName: string };
   uploadedByUserId?: string | null;
   now?: Date;
@@ -206,12 +211,30 @@ export async function storeFormUpload(input: {
   if ((PROTECTED_FORM_UPLOAD_PURPOSES as readonly string[]).includes(setting.purpose) || readsAsHealthDocument(setting.fieldKey, setting.fieldLabel)) {
     throw new FormUploadError("PURPOSE_PROTECTED");
   }
-  await requireNonHealthFormField(client, input.registrationFormId, input.fieldKey, ["PUBLISHED"]);
+  // Whether the question is asked of each person is the published form's say, never the caller's.
+  const { perPerson } = await requireNonHealthFormField(client, input.registrationFormId, input.fieldKey, ["PUBLISHED"]);
+  const attendeeId = input.attendeeId || null;
+  if (perPerson !== Boolean(attendeeId) || (attendeeId && !input.registrationId)) throw new FormUploadError("ATTENDEE_NOT_FOUND");
+  // The attendee must be on this registration, whatever id the browser sent.
+  const findAttendee = (db: Pick<typeof client, "registrationAttendee">) => db.registrationAttendee.findFirst({
+    where: { id: attendeeId!, registrationId: input.registrationId!, eventId: input.eventId },
+    select: { personId: true },
+  });
+  const attendee = attendeeId ? await findAttendee(client) : null;
+  if (attendeeId && !attendee) throw new FormUploadError("ATTENDEE_NOT_FOUND");
+  const attendeePersonId = attendee?.personId ?? null;
   const type = verifyFormUploadBytes(input.upload.bytes, input.upload.claimedType, setting);
+  // The file limit is per question, and per person for a question asked of each person (a substitute starts from none).
   const perField = input.registrationId
-    ? { eventId: input.eventId, registrationId: input.registrationId, registrationFormId: input.registrationFormId, fieldKey: input.fieldKey }
+    ? { eventId: input.eventId, registrationId: input.registrationId, registrationFormId: input.registrationFormId, fieldKey: input.fieldKey, attendeeId, attendeePersonId }
     : null;
-  if (perField && await client.formUpload.count({ where: perField }) >= FORM_UPLOAD_MAX_FILES_PER_FIELD) throw new FormUploadError("TOO_MANY_FILES");
+  const requireRoom = async (db: Pick<typeof client, "formUpload">) => {
+    if (!perField) return;
+    if (await db.formUpload.count({ where: perField }) >= FORM_UPLOAD_MAX_FILES_PER_FIELD) throw new FormUploadError("TOO_MANY_FILES");
+    const { _sum } = await db.formUpload.aggregate({ where: { eventId: perField.eventId, registrationId: perField.registrationId }, _sum: { byteSize: true } });
+    if ((_sum.byteSize ?? 0) + input.upload.bytes.byteLength > FORM_UPLOAD_MAX_BYTES_PER_REGISTRATION) throw new FormUploadError("REGISTRATION_STORAGE_FULL");
+  };
+  await requireRoom(client);
   const scan = await scanUpload(input.upload.bytes, type);
   const event = await client.event.findUnique({ where: { id: input.eventId }, select: { endsAt: true, timezone: true } });
   if (!event) throw new FormUploadError("FIELD_NOT_FOUND");
@@ -223,9 +246,11 @@ export async function storeFormUpload(input: {
   try {
     return await client.$transaction(async (tx) => {
       if (perField) {
-        // One upload at a time per registration, so requests sent together cannot pass the file limit.
+        // One upload at a time per registration, so requests sent together cannot pass the file or size limit.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`form-upload:${perField.registrationId}`}, 0))`;
-        if (await tx.formUpload.count({ where: perField }) >= FORM_UPLOAD_MAX_FILES_PER_FIELD) throw new FormUploadError("TOO_MANY_FILES");
+        await requireRoom(tx);
+        // Checked again here, so a person removed or substituted while the file was read gets nothing attached.
+        if (attendeeId && (await findAttendee(tx))?.personId !== attendeePersonId) throw new FormUploadError("ATTENDEE_NOT_FOUND");
       }
       const row = await tx.formUpload.create({
         data: {
@@ -233,6 +258,8 @@ export async function storeFormUpload(input: {
           registrationFormId: input.registrationFormId,
           fieldKey: input.fieldKey,
           registrationId: input.registrationId ?? null,
+          attendeeId,
+          attendeePersonId,
           purpose: setting.purpose,
           displayName: safeDisplayName(input.upload.fileName, type),
           contentType: type,
@@ -252,7 +279,7 @@ export async function storeFormUpload(input: {
         entityType: "FormUpload",
         entityId: row.id,
         summary: "A file was uploaded to a form field.",
-        metadata: { eventId: input.eventId, fieldKey: input.fieldKey, purpose: row.purpose, contentType: row.contentType, byteSize: row.byteSize, retentionYear: row.retentionYear, scan },
+        metadata: { eventId: input.eventId, fieldKey: input.fieldKey, ...(attendeeId ? { attendeeId } : {}), purpose: row.purpose, contentType: row.contentType, byteSize: row.byteSize, retentionYear: row.retentionYear, scan },
       }, tx);
       return row;
     });
@@ -292,19 +319,36 @@ export async function listRegistrationFormUploads(input: { eventId: string; regi
   const uploads = await client.formUpload.findMany({
     where: { eventId: input.eventId, registrationId: input.registrationId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, registrationFormId: true, fieldKey: true, displayName: true, byteSize: true, retentionYear: true, heldAt: true, createdAt: true },
+    select: { id: true, registrationFormId: true, fieldKey: true, attendeeId: true, attendeePersonId: true, displayName: true, byteSize: true, retentionYear: true, heldAt: true, createdAt: true },
   });
   if (uploads.length === 0) return { files: [], canHold: mayManageFormUploadHolds(input.actor) };
   const settings = await client.formUploadFieldSetting.findMany({
     where: { eventId: input.eventId, registrationFormId: { in: [...new Set(uploads.map((upload) => upload.registrationFormId))] } },
     select: { registrationFormId: true, fieldKey: true, fieldLabel: true, authorizedRoles: true },
   });
+  const attendees = uploads.some((upload) => upload.attendeeId) ? await listUploadAttendees(input) : [];
+  // Staff check anonymizations by hand, so each person who is gone is named: by their record, or as anonymized (#2361).
+  const formerIds = [...new Set(uploads.flatMap((upload) => (uploadOwner(upload, attendees) === FORMER_OWNER && upload.attendeePersonId ? [upload.attendeePersonId] : [])))];
+  const formerPeople = formerIds.length === 0 ? [] : await client.person.findMany({
+    where: { id: { in: formerIds } },
+    select: { id: true, firstName: true, lastName: true, anonymizedAt: true },
+  });
+  const personName = (upload: (typeof uploads)[number]) => {
+    if (!upload.attendeeId) return null;
+    const current = attendees.find((attendee) => attendee.id === uploadOwner(upload, attendees));
+    if (current) return current.name;
+    const former = formerPeople.find((person) => person.id === upload.attendeePersonId);
+    if (!former) return FORMER_ATTENDEE_NAME;
+    return `${former.anonymizedAt ? "Anonymized person" : formatPersonName(former)} (no longer on this registration)`;
+  };
   const files = uploads.flatMap((upload) => {
     const setting = settings.find((row) => row.registrationFormId === upload.registrationFormId && row.fieldKey === upload.fieldKey);
     if (!mayOpenFormUploads(input.actor, setting?.authorizedRoles ?? [])) return [];
     return [{
       id: upload.id,
       fieldLabel: setting?.fieldLabel ?? "Uploaded file",
+      // Null for a file of the whole registration (#2361).
+      personName: personName(upload),
       fileName: upload.displayName,
       byteSize: upload.byteSize,
       retentionYear: upload.retentionYear,
@@ -519,6 +563,23 @@ async function sharedByHistory(ids: string[], personId?: string) {
   return shared;
 }
 
+/** Registrations holding a file that was added for any of these people (#2361). */
+async function fileRegistrationIds(personIds: string[]) {
+  const rows = await getPrisma().formUpload.findMany({ where: { attendeePersonId: { in: personIds } }, select: { registrationId: true } });
+  return rows.flatMap((row) => (row.registrationId ? [row.registrationId] : []));
+}
+
+/**
+ * The files, among these, added for someone who is neither `personId` nor anonymized (#2361). They are never deleted
+ * automatically, whatever the registration's history says.
+ */
+async function otherPeoplesFiles(uploads: Array<{ attendeePersonId: string | null }>, personId?: string) {
+  const ids = [...new Set(uploads.flatMap((upload) => (upload.attendeePersonId && upload.attendeePersonId !== personId ? [upload.attendeePersonId] : [])))];
+  if (ids.length === 0) return () => false;
+  const anonymized = new Set((await getPrisma().person.findMany({ where: { id: { in: ids }, anonymizedAt: { not: null } }, select: { id: true } })).map((row) => row.id));
+  return (upload: { attendeePersonId: string | null }) => Boolean(upload.attendeePersonId) && upload.attendeePersonId !== personId && !anonymized.has(upload.attendeePersonId!);
+}
+
 /**
  * The registrations one person is or was on, split into those where their files may be deleted automatically and those
  * shared with someone who is not anonymized, now or in the past. A record merged with this person counts as someone else
@@ -526,7 +587,7 @@ async function sharedByHistory(ids: string[], personId?: string) {
  */
 async function registrationsOfPerson(personId: string) {
   const current = await registrationIds(registrationsInvolving({ id: personId }));
-  const involved = [...new Set([...current, ...await pastRegistrationIds(personId)])];
+  const involved = [...new Set([...current, ...await pastRegistrationIds(personId), ...await fileRegistrationIds([personId])])];
   if (involved.length === 0) return { involved, own: new Set<string>() };
   const onlyNow = await registrationIds({
     AND: [{ id: { in: involved } }, registrationsOnlyOf({ OR: [{ id: personId }, { anonymizedAt: { not: null } }] })],
@@ -576,14 +637,16 @@ export async function countFormUploadsForPerson(personId: string) {
   if (involved.length === 0) return counts;
   const uploads = await getPrisma().formUpload.findMany({
     where: { registrationId: { in: involved } },
-    select: { registrationId: true, heldAt: true },
+    select: { registrationId: true, attendeePersonId: true, heldAt: true },
   });
+  const anothers = await otherPeoplesFiles(uploads, personId);
+  const isShared = (upload: (typeof uploads)[number]) => !own.has(upload.registrationId!) || anothers(upload);
   for (const upload of uploads) {
-    if (!own.has(upload.registrationId!)) counts.onSharedRegistrations += 1;
+    if (isShared(upload)) counts.onSharedRegistrations += 1;
     else if (upload.heldAt !== null) counts.keptOnHold += 1;
     else counts.toDelete += 1;
   }
-  const toCheck = [...new Set(uploads.flatMap((upload) => (own.has(upload.registrationId!) ? [] : [upload.registrationId!])))];
+  const toCheck = [...new Set(uploads.flatMap((upload) => (isShared(upload) ? [upload.registrationId!] : [])))];
   if (toCheck.length > 0) {
     const rows = await getPrisma().registration.findMany({
       where: { id: { in: toCheck } },
@@ -601,7 +664,7 @@ export async function countFormUploadsForPerson(personId: string) {
 export async function countFormUploadsOnRegistrationsOf(personIds: string[]) {
   const current = await registrationIds(registrationsInvolving({ id: { in: personIds } }));
   const past = await Promise.all(personIds.map((id) => pastRegistrationIds(id)));
-  const involved = [...new Set([...current, ...past.flat()])];
+  const involved = [...new Set([...current, ...past.flat(), ...await fileRegistrationIds(personIds)])];
   return involved.length === 0 ? 0 : getPrisma().formUpload.count({ where: { registrationId: { in: involved } } });
 }
 
@@ -617,11 +680,12 @@ export async function removeFormUploadsForPerson(personId: string, actorUserId: 
     const { involved, own } = await registrationsOfPerson(personId);
     const uploads = involved.length === 0 ? [] : await getPrisma().formUpload.findMany({
       where: { registrationId: { in: involved } },
-      select: { ...uploadToDeleteSelect, registrationId: true, heldAt: true },
+      select: { ...uploadToDeleteSelect, registrationId: true, attendeePersonId: true, heldAt: true },
     });
+    const anothers = await otherPeoplesFiles(uploads, personId);
     const counts = { deleted: 0, keptOnHold: 0, failed: 0, onSharedRegistrations: 0 };
     for (const upload of uploads) {
-      if (!own.has(upload.registrationId!)) {
+      if (!own.has(upload.registrationId!) || anothers(upload)) {
         counts.onSharedRegistrations += 1;
       } else if (upload.heldAt !== null) {
         counts.keptOnHold += 1;
@@ -659,12 +723,13 @@ async function findAnonymizedPeopleUploads(limit: number): Promise<UploadToDelet
   const shared = await sharedByHistory(onlyNow);
   const ids = onlyNow.filter((id) => !shared.has(id));
   if (ids.length === 0) return [];
-  return getPrisma().formUpload.findMany({
+  const uploads = await getPrisma().formUpload.findMany({
     where: { heldAt: null, registrationId: { in: ids } },
     orderBy: { id: "asc" },
-    take: limit,
-    select: uploadToDeleteSelect,
+    select: { ...uploadToDeleteSelect, attendeePersonId: true },
   });
+  const anothers = await otherPeoplesFiles(uploads);
+  return uploads.filter((upload) => !anothers(upload)).slice(0, limit);
 }
 
 /** Uploads the sweep looks at in one query, and the most it looks at in one run. */

@@ -7,7 +7,7 @@ import { submitJson } from "@/lib/submit-json";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import styles from "./youth-accounts-switch.module.css";
 
-export type ClubChatSwitchState = { enabled: boolean; setAt: string | null };
+export type ClubChatSwitchState = { enabled: boolean; setAt: string | null; pushEnabled: boolean };
 
 /** The club groups switch on Platform settings. Saves at once; the server audits each change. */
 export function ClubChatSwitch({ initial }: { initial: ClubChatSwitchState }) {
@@ -15,6 +15,24 @@ export function ClubChatSwitch({ initial }: { initial: ClubChatSwitchState }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  async function changePush(pushEnabled: boolean) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await submitJson("/api/admin/platform-settings/club-chat", { pushEnabled }, { method: "PATCH", init: { cache: "no-store" } });
+      const body = response.body as { pushEnabled?: boolean; message?: string } | null;
+      if (!response.ok || typeof body?.pushEnabled !== "boolean") throw new Error(body?.message ?? "The switch could not be changed.");
+      const next = body.pushEnabled;
+      setState((current) => ({ ...current, pushEnabled: next }));
+      setNotice(next ? "Club group notifications are on." : "Club group notifications are off.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The switch could not be changed.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function change(enabled: boolean) {
     setBusy(true);
@@ -24,7 +42,8 @@ export function ClubChatSwitch({ initial }: { initial: ClubChatSwitchState }) {
       const response = await submitJson("/api/admin/platform-settings/club-chat", { enabled }, { method: "PATCH", init: { cache: "no-store" } });
       const body = response.body as { enabled?: boolean; setAt?: string; message?: string } | null;
       if (!response.ok || typeof body?.enabled !== "boolean") throw new Error(body?.message ?? "The switch could not be changed.");
-      setState({ enabled: body.enabled, setAt: body.setAt ?? null });
+      const next = { enabled: body.enabled, setAt: body.setAt ?? null };
+      setState((current) => ({ ...current, ...next }));
       setNotice(body.enabled ? "Club groups are on." : "Club groups are off.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The switch could not be changed.");
@@ -47,6 +66,13 @@ export function ClubChatSwitch({ initial }: { initial: ClubChatSwitchState }) {
       </label>
       <p className={`field-help ${styles.help}`}>
         Off by default. When on, Clubs Administrators can create groups and approve adult club leaders and staff who have passed screening (docs/CLUB-GROUP-CHAT.md).
+      </p>
+      <label className={styles.check}>
+        <input checked={state.pushEnabled} disabled={busy || !state.enabled} onChange={(event) => void changePush(event.target.checked)} type="checkbox" />
+        <span>Phone and browser notifications are {state.pushEnabled ? "on" : "off"}</span>
+      </label>
+      <p className={`field-help ${styles.help}`}>
+        Off by default, and works only while club groups is on. Each member chooses on each device. A notification says only that there is something new.
       </p>
       {state.enabled && <p><Link className="secondary-button" href="/admin/clubs/groups">Manage club groups</Link></p>}
       {state.setAt && <p className={`field-help ${styles.help}`}>Last changed {formatInConferenceTime(state.setAt, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}.</p>}

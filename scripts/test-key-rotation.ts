@@ -15,7 +15,7 @@
  *   item it left behind were recomputed together;
  * - a value sealed under a key that is not loaded is counted as unreadable and
  *   does not stop the run;
- * - every registered sealed column (all 22) has a synthetic row that is sealed under the old key and
+ * - every registered sealed column (all 24) has a synthetic row that is sealed under the old key and
  *   rotated, so a column missing from the rotation fails this script;
  * - rotation keeps each row's `updatedAt`, and a concurrent edit makes a write skip instead of being
  *   rolled back;
@@ -87,7 +87,7 @@ async function withoutChecks(work: (tx: Parameters<Parameters<typeof prisma.$tra
 
 /** The platform settings row has one fixed id, so the check borrows it and puts back what it found. */
 const PLATFORM_ID = "platform";
-let platformBefore: { sealedDiscordWebhook: string | null; discordWebhookLast4: string | null; sealedOpenAiKey: string | null; openAiKeyLast4: string | null } | null | undefined;
+let platformBefore: { sealedDiscordWebhook: string | null; discordWebhookLast4: string | null; sealedOpenAiKey: string | null; openAiKeyLast4: string | null; sealedClubChatPushPrivateKey: string | null } | null | undefined;
 async function restorePlatformRow() {
   if (platformBefore === undefined) return;
   if (platformBefore === null) await prisma.platformSettings.deleteMany({ where: { id: PLATFORM_ID } });
@@ -284,11 +284,12 @@ async function main() {
       });
       const sealedDiscord = secretBox.sealSecret("https://discord.com/api/webhooks/123456789012345678/synthetic-token-abcdefghijklmnop", "discord-alert-webhook");
       const sealedOpenAi = secretBox.sealSecret("sk-synthetic-rotation-key-0000000000", "openai-image-key");
-      platformBefore = await tx.platformSettings.findUnique({ where: { id: PLATFORM_ID }, select: { sealedDiscordWebhook: true, discordWebhookLast4: true, sealedOpenAiKey: true, openAiKeyLast4: true } });
+      const sealedPush = secretBox.sealSecret("synthetic-push-private-key", "club-chat-push-key");
+      platformBefore = await tx.platformSettings.findUnique({ where: { id: PLATFORM_ID }, select: { sealedDiscordWebhook: true, discordWebhookLast4: true, sealedOpenAiKey: true, openAiKeyLast4: true, sealedClubChatPushPrivateKey: true } });
       await tx.platformSettings.upsert({
         where: { id: PLATFORM_ID },
-        update: { sealedDiscordWebhook: sealedDiscord, discordWebhookLast4: "mnop", sealedOpenAiKey: sealedOpenAi, openAiKeyLast4: "0000" },
-        create: { id: PLATFORM_ID, sealedDiscordWebhook: sealedDiscord, discordWebhookLast4: "mnop", sealedOpenAiKey: sealedOpenAi, openAiKeyLast4: "0000" },
+        update: { sealedDiscordWebhook: sealedDiscord, discordWebhookLast4: "mnop", sealedOpenAiKey: sealedOpenAi, openAiKeyLast4: "0000", sealedClubChatPushPrivateKey: sealedPush },
+        create: { id: PLATFORM_ID, sealedDiscordWebhook: sealedDiscord, discordWebhookLast4: "mnop", sealedOpenAiKey: sealedOpenAi, openAiKeyLast4: "0000", sealedClubChatPushPrivateKey: sealedPush },
       });
       walletBefore = await tx.walletProviderSetting.findUnique({ where: { id: WALLET_ID }, select: { sealedCredentials: true } });
       const sealedWallet = secretBox.sealSecret("synthetic-wallet-credentials", `wallet-provider:${WALLET_ID}`);
@@ -358,7 +359,7 @@ async function main() {
 
     // Every registered column has a row that is readable and still on the old key.
     const everyColumn = await scanSealedColumns(store, { batchSize: 2 });
-    assert.equal(everyColumn.length, 23);
+    assert.equal(everyColumn.length, 24);
     for (const scan of everyColumn) assert.ok(scan.older >= 1, `${scan.label} has a synthetic row on the old key`);
 
     const dry = await rotateSealedColumns(store, { apply: false, columns: both, batchSize: 2 });

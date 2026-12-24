@@ -5,6 +5,7 @@ import { eventRoleText } from "@/modules/access/role-descriptions";
 import {
   FORM_UPLOAD_ALLOWED_TYPES,
   FORM_UPLOAD_MAX_BYTES,
+  FORM_UPLOAD_MAX_BYTES_PER_REGISTRATION,
   FORM_UPLOAD_MAX_FILES_PER_FIELD,
   FORM_UPLOAD_PURPOSES,
   FORM_UPLOAD_ROLE_CHOICES,
@@ -15,11 +16,11 @@ import { useLoadedBuilder } from "./builder-context";
 import type { UploadSetting } from "./builder-types";
 import styles from "./builder-file-upload.module.css";
 
-/** The patch when a field's type changes to a file upload: it is asked once, never required, and carries nothing else. */
+/** The patch when a field's type changes to a file upload: it is never required and carries nothing else. Who it is asked of stays. */
 export function fileTypePatch(nextType: RegistrationFormField["type"]): Partial<RegistrationFormField> {
   if (nextType !== "FILE") return {};
   return {
-    required: false, scope: "REGISTRATION", options: [], optionSource: undefined, optionLabels: undefined, optionDescriptions: undefined,
+    required: false, options: [], optionSource: undefined, optionLabels: undefined, optionDescriptions: undefined,
     minSelections: undefined, maxSelections: undefined, availabilityMode: undefined, choiceLimits: undefined, placeholder: undefined,
     priceCents: undefined, choicePricesCents: undefined, attendeeTypePricesCents: undefined, creditCentsPerUnit: undefined,
     capUnitsAtAttendeeCount: undefined, latePricing: undefined, pricingWindows: undefined, basePricingLabel: undefined,
@@ -145,7 +146,7 @@ export function BuilderFileUploadSettings({ field }: { field: RegistrationFormFi
         {/* Uncontrolled, so a part-typed "2." is not rewritten; keyed to reload when the stored value arrives. */}
         <input key={saved ? "saved" : "new"} type="number" min={0.1} max={FORM_UPLOAD_MAX_BYTES / megabyte} step="any" defaultValue={Math.round((setting.maxBytes / megabyte) * 100) / 100 || ""} onChange={(event) => change({ maxBytes: Math.round(Number(event.target.value) * megabyte) })} />
       </label>
-      <p className={styles.note}>Each registration can add up to {FORM_UPLOAD_MAX_FILES_PER_FIELD} files.</p>
+      <p className={styles.note}>{field.scope === "ATTENDEE" ? "Each person on a registration" : "Each registration"} can have up to {FORM_UPLOAD_MAX_FILES_PER_FIELD} files, and one registration up to {FORM_UPLOAD_MAX_BYTES_PER_REGISTRATION / megabyte} MB in all.</p>
       <button type="button" className="secondary-button" onClick={save}>{saving ? "Saving…" : "Save upload settings"}</button>
       <p className={status.failed ? "form-error" : styles.note} role="status">{status.text || (uploadDrafts[draftKey] ? "Not saved yet." : "")}</p>
     </fieldset>

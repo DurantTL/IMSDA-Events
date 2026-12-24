@@ -704,7 +704,7 @@ export function RegistrationAmendmentEditor({
             registration.attendees.find((candidate) => candidate.id === attendee.attendeeId)?.attendeeTypeDefinitionCode,
           );
           const visibleFields = attendeeDefinition.sections.flatMap((section) => section.fields)
-            .filter((field) => field.scope === "ATTENDEE" && field.type !== "CALCULATED" && isFieldVisible(field, merged));
+            .filter((field) => field.scope === "ATTENDEE" && field.type !== "CALCULATED" && field.type !== "FILE" && isFieldVisible(field, merged));
           // A person added here takes no promo code: codes are money, handled in Payments (#961).
           const hidesPromoCode = !attendee.attendeeId && visibleFields.some((field) => field.key === "promo_code");
           const firstName = valueString(attendee.responses.first_name);

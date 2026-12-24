@@ -41,6 +41,15 @@ export const chatReportReasonLabels: Record<(typeof chatReportReasons)[number], 
 const id = z.string().trim().min(1).max(100);
 const text = z.string().trim().min(1, "Write a message first.").max(MESSAGE_MAX, `Keep a message under ${MESSAGE_MAX} characters.`);
 
+/** Which new messages in a group alert a member's devices. ANNOUNCEMENTS means messages from group admins. */
+export const chatNotifyLevels = ["ALL", "ANNOUNCEMENTS", "OFF"] as const;
+export type ChatNotifyLevel = (typeof chatNotifyLevels)[number];
+export const chatNotifyLabels: Record<ChatNotifyLevel, string> = {
+  ALL: "All messages",
+  ANNOUNCEMENTS: "Only messages from group admins",
+  OFF: "Off",
+};
+
 export const memberChatActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("SEND"), body: text, replyToId: id.nullable().optional() }).strict(),
   z.object({ action: z.literal("REACT"), messageId: id, reaction: z.enum(chatReactionKeys), on: z.boolean() }).strict(),
@@ -49,6 +58,7 @@ export const memberChatActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("REPORT"), messageId: id, reason: z.enum(chatReportReasons), detail: z.string().trim().max(500).optional().default("") }).strict(),
   z.object({ action: z.literal("ANNOUNCEMENTS_ONLY"), on: z.boolean() }).strict(),
   z.object({ action: z.literal("MUTE"), muted: z.boolean() }).strict(),
+  z.object({ action: z.literal("NOTIFY"), level: z.enum(chatNotifyLevels) }).strict(),
   z.object({ action: z.literal("READ") }).strict(),
   z.object({ action: z.literal("LEAVE") }).strict(),
 ]);
@@ -72,6 +82,14 @@ export const staffChatActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("RESOLVE_REPORT"), reportId: id, status: z.enum(["RESOLVED", "DISMISSED"]) }).strict(),
 ]);
 export type StaffChatAction = z.infer<typeof staffChatActionSchema>;
+
+const pushEndpoint = z.string().max(1000);
+export const pushActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("SUBSCRIBE"), endpoint: pushEndpoint, p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}=?$/), auth: z.string().regex(/^[A-Za-z0-9_-]{22}(==)?$/) }).strict(),
+  z.object({ action: z.literal("CHECK"), endpoint: pushEndpoint }).strict(),
+  z.object({ action: z.literal("UNSUBSCRIBE"), endpoint: pushEndpoint }).strict(),
+]);
+export type PushAction = z.infer<typeof pushActionSchema>;
 
 /** What someone does on the Groups page before they are in a group. */
 export const joinChatActionSchema = z.discriminatedUnion("action", [

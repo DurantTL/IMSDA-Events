@@ -25,7 +25,7 @@ export function formatRegistrationKey(value: string) {
 
 /** Answers that only identify or place the person: the roster, or the director, owns them. */
 const OWNED_KEYS = ["first_name", "last_name", "full_name", "name", "attendee_name", "guest_name", "attendee_type", "gender", ROLE_FIELD_KEY, ALTERNATE_FIELD_KEY];
-const NOT_ANSWERABLE_TYPES = new Set(["ACKNOWLEDGMENT", "SIGNATURE", "CALCULATED", "MEMBER_LIST", "INFORMATION"]);
+const NOT_ANSWERABLE_TYPES = new Set(["ACKNOWLEDGMENT", "SIGNATURE", "CALCULATED", "MEMBER_LIST", "INFORMATION", "FILE"]);
 
 /**
  * The event form's per-attendee questions a parent may answer: not identity, age, birth date, role or gender (the

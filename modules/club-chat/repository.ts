@@ -13,6 +13,8 @@ import {
 import { hasAcceptedAgreement } from "@/modules/club-chat/agreement";
 import { clubChatAccountRefusal, clubChatEligibility } from "@/modules/club-chat/eligibility";
 import { chatNotFound, ClubChatError } from "@/modules/club-chat/errors";
+import { queueClubChatAlerts, removeUnusedPushSubscriptions } from "@/modules/club-chat/push";
+import { isClubChatPushEnabled } from "@/modules/club-chat/push-settings";
 import { isClubChatEnabled } from "@/modules/club-chat/switch";
 
 /**
@@ -273,6 +275,7 @@ export async function performMemberChatAction(accountId: string, groupId: string
       if (input.replyToId) await readable(input.replyToId);
       await prisma.clubChatMessage.create({ data: { groupId, authorAccountId: accountId, body: input.body, replyToId: input.replyToId ?? null } });
       await prisma.clubChatMembership.update({ where: { id: membership.id }, data: { lastReadAt: new Date() } });
+      queueClubChatAlerts({ groupId, authorAccountId: accountId, fromAdmin: admin });
       return;
     }
     case "REACT": {
@@ -333,6 +336,10 @@ export async function performMemberChatAction(accountId: string, groupId: string
     case "MUTE":
       await prisma.clubChatMembership.update({ where: { id: membership.id }, data: { mutedAt: input.muted ? now : null } });
       return;
+    case "NOTIFY":
+      if (!(await isClubChatPushEnabled())) throw chatNotFound();
+      await prisma.clubChatMembership.update({ where: { id: membership.id }, data: { notify: input.level } });
+      return;
     case "READ":
       await prisma.clubChatMembership.update({ where: { id: membership.id }, data: { lastReadAt: now } });
       return;
@@ -347,5 +354,6 @@ export async function performMemberChatAction(accountId: string, groupId: string
           metadata: { accountId, membershipId: membership.id },
         }, tx);
       });
+      await removeUnusedPushSubscriptions(accountId);
   }
 }

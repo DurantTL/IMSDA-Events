@@ -3,7 +3,8 @@ import { withThe, type Branding } from "@/modules/system-admin/branding-domain";
 /**
  * The installable web app for public and account pages (#1713). Like the staff saved app (#1567) it holds the brand name,
  * colors, icons and one fixed launch address, and nothing else: no record IDs, tokens, user data or query string.
- * It is not a service worker, offline cache or push setup: the saved app needs an internet connection.
+ * The manifest is no offline cache: the saved app needs an internet connection. Club group notifications use their own
+ * small worker (`public/club-push-worker.js`), which stores nothing.
  */
 export const SITE_MANIFEST_PATH = "/site.webmanifest";
 /** Where the saved app opens: a small route that sends each signed-in role to the right place (app/launch/route.ts). */

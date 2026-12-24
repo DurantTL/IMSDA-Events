@@ -39,7 +39,7 @@
 .chat .on { border-color: var(--imsda-gold); background: var(--imsda-gold-soft); color: var(--imsda-navy-deep); }
 .chat .primary, .chat .primary:hover:not(:disabled) { border-color: var(--imsda-gold); background: var(--imsda-gold); color: var(--imsda-navy-deep); }
 .chat .pill:active:not(:disabled), .chat .primary:active:not(:disabled) { transform: scale(0.96); }
-.chat .pill:disabled, .chat .primary:disabled { cursor: not-allowed; opacity: 0.6; }
+.chat .pill:disabled, .chat .primary:disabled, .chat [aria-disabled="true"] { cursor: not-allowed; opacity: 0.6; }
 .chat .pill:focus-visible, .chat .primary:focus-visible, .groupLink:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 
 .compose { display: grid; gap: 8px; }
