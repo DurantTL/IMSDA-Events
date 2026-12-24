@@ -457,10 +457,10 @@ export async function updateRosterMember(
     const finalType = input.attendeeType ?? member.attendeeType;
     // Classes already chosen count seats by the person's type, so a change that starts or stops seat use waits for them to be removed.
     if (consumesClassSeat(finalType) !== consumesClassSeat(member.attendeeType)) {
-      const eventName = await upcomingEventWithClassPlaces(tx, memberId, now);
+      const eventName = await upcomingEventWithClassPlaces(tx, organizationId, memberId, now);
       if (eventName) {
         const name = formatPersonName({ firstName: member.person?.firstName ?? "", lastName: member.person?.lastName ?? "" }) || "This person";
-        throw new RosterOperationError("CLASS_PLACES_HELD", `${name} has classes or waitlist places for ${eventName}. Remove their classes first, then change their type. If class choices have closed, ask the event team.`);
+        throw new RosterOperationError("CLASS_PLACES_HELD", `${name} has classes or waitlist places for ${eventName}. Remove those first, then change their type. If class choices have closed, ask a system administrator to remove them.`);
       }
     }
     // A photo is for adults only (#1640): a type that is no longer adult, or a birth date under 18, deletes it after the edit commits.

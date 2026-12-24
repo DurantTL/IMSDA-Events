@@ -5,17 +5,17 @@ import { classChangesEnded } from "@/modules/honors/locations";
 
 /**
  * Whether a class pick or waitlist place rests on whether this roster member uses a class seat (#359): the first event,
- * not yet ended, where they hold one. Changing between a type that uses a seat and one that doesn't is refused while
+ * not yet ended or archived, where they hold one on their club's registration. Changing between a type that uses a seat and one that doesn't is refused while
  * there is one, so seat counts stay right.
  *
  * The member's registrations are written to first (a change to nothing), as a class save does, so a save for the same
  * registration waits for this transaction, and this one waits for a save already running and then reads what it saved.
  */
-export async function upcomingEventWithClassPlaces(tx: Prisma.TransactionClient, memberId: string, now: Date) {
+export async function upcomingEventWithClassPlaces(tx: Prisma.TransactionClient, organizationId: string, memberId: string, now: Date) {
   const attendees = await tx.registrationAttendee.findMany({
     where: {
       profileSnapshot: { path: ["clubRosterMemberId"], equals: memberId },
-      registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } },
+      registration: { status: { in: ["SUBMITTED", "CONFIRMED"] }, clubRegistration: { organizationId }, event: { archivedAt: null } },
     },
     select: {
       id: true,

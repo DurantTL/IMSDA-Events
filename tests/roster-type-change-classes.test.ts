@@ -21,7 +21,7 @@ function client(options: { endsAt?: string; picks?: boolean; place?: boolean }) 
 }
 
 let tx: ReturnType<typeof client>;
-const check = () => upcomingEventWithClassPlaces(tx as never, "member-1", now);
+const check = () => upcomingEventWithClassPlaces(tx as never, "club-1", "member-1", now);
 beforeEach(() => { tx = client({}); });
 
 describe("classes held by a roster member", () => {
@@ -31,6 +31,13 @@ describe("classes held by a roster member", () => {
     tx = client({ place: true });
     await expect(check()).resolves.toBe("Honors Weekend");
     expect(tx.$executeRaw).toHaveBeenCalled();
+  });
+
+  it("looks only at the club's own registrations, on events that are not archived", async () => {
+    await check();
+    expect(tx.registrationAttendee.findMany.mock.calls[0]![0].where.registration).toEqual({
+      status: { in: ["SUBMITTED", "CONFIRMED"] }, clubRegistration: { organizationId: "club-1" }, event: { archivedAt: null },
+    });
   });
 
   it("finds nothing when none is held, or the event has ended", async () => {
