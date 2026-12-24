@@ -51,6 +51,12 @@ keys, reversed operations, expired staff sessions, and other server rejections
 remain visible as conflicts with explicit **Retry** and **Discard** controls.
 Discard only removes that device's saved retry; it never undoes server state.
 
+A check-in sent later carries its age (`savedAgoMs`, from the saved time; an
+age so a wrong device clock changes nothing). If the same person's arrival was
+undone after it was made, the server refuses it (`CHECK_IN_UNDONE_SINCE`)
+instead of creating a new arrival, and staff choose **Check in again** if the
+person is there. A request with no age behaves as before.
+
 Only the `CHECK_IN` action uses this queue. Undo remains an explicit online-only
 mutation, and payment actions are never queued. The implementation does not
 install a service worker or cache authenticated pages.

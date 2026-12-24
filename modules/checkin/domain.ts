@@ -5,6 +5,11 @@ export const checkInRequestSchema = z.strictObject({
   idempotencyKey: z.uuid(),
   /** Staff's typed reason for checking in an adult or staff member who isn't current with Sterling Volunteers (#874). */
   sterlingOverrideReason: z.string().trim().min(3).max(300).optional(),
+  /**
+   * For a check-in saved on a device and sent later: how long ago it was made. An age, not a clock time, so a device
+   * whose clock is wrong changes nothing and the time can never be in the future.
+   */
+  savedAgoMs: z.number().int().nonnegative().optional(),
 });
 
 export type CheckInRequest = z.infer<typeof checkInRequestSchema>;
@@ -18,6 +23,7 @@ export const offlineCheckInErrorCodeSchema = z.enum([
   "STERLING_CHECK_NEEDED",
   "IDEMPOTENCY_KEY_REUSED",
   "CHECK_IN_OPERATION_REVERSED",
+  "CHECK_IN_UNDONE_SINCE",
   "CHECK_IN_OPERATION_CONFLICT",
   "REQUEST_REJECTED",
 ]);
@@ -120,6 +126,14 @@ export function updateQueuedCheckIn(
   };
 }
 
+/** The body that sends a saved check-in. `immediate` is the first send, made as staff tap, which carries no age. */
+export function savedCheckInBody(item: OfflineCheckInQueueItem, immediate: boolean, now = Date.now()) {
+  return {
+    idempotencyKey: item.idempotencyKey,
+    ...(immediate ? {} : { savedAgoMs: Math.max(0, now - Date.parse(item.queuedAt)) }),
+  };
+}
+
 export function checkInQueueItemAfterOfflineRetry(
   item: OfflineCheckInQueueItem,
 ) {
@@ -149,6 +163,8 @@ export function offlineCheckInErrorMessage(code: OfflineCheckInErrorCode) {
       return "This saved retry key conflicts with another attendee. Discard it and start a new check-in.";
     case "CHECK_IN_OPERATION_REVERSED":
       return "This exact check-in was later undone. Discard it before starting a new check-in.";
+    case "CHECK_IN_UNDONE_SINCE":
+      return "Not checked in: their arrival was undone after this was saved. If they are here, choose Check in again.";
     case "CHECK_IN_OPERATION_CONFLICT":
       return "Another staff action changed this attendee at the same time. Retry to load the final result.";
     case "REQUEST_REJECTED":

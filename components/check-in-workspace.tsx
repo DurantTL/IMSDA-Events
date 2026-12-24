@@ -287,6 +287,7 @@ export function CheckInWorkspace({
     unreadableItemCount,
     processingKeys,
     requestCheckIn,
+    checkInAgain,
     requestSterlingOverrideCheckIn,
     heldAttendeeIds,
     syncNotice,
@@ -381,7 +382,9 @@ export function CheckInWorkspace({
     setMessage("");
 
     if (!arrival.checkedIn) {
-      const result = await requestCheckIn(arrival.id);
+      const result = queueByAttendee.get(arrival.id)?.lastErrorCode === "CHECK_IN_UNDONE_SINCE"
+        ? await checkInAgain(arrival.id)
+        : await requestCheckIn(arrival.id);
       // A balance is not a reason to refuse a check-in, but staff should see it in the one line they read (#1411).
       const owes = result.status === "CONFIRMED" && arrival.balanceCents > 0
         ? ` This registration still owes ${formatCents(arrival.balanceCents)}.`
@@ -553,6 +556,7 @@ export function CheckInWorkspace({
       sameRegistrationCount={arrivals.filter((item) => item.confirmationCode === selectedArrival.confirmationCode).length}
       savedAttempts={selectedSavedItem?.attempts}
       savedState={selectedSavedItem?.state}
+      savedUndoneSince={selectedSavedItem?.lastErrorCode === "CHECK_IN_UNDONE_SINCE"}
       undoPending={undoPendingId === selectedArrival.id}
     />
   ) : null;
@@ -805,23 +809,35 @@ export function CheckInWorkspace({
                     <p>{offlineCheckInErrorMessage(item.lastErrorCode)}</p>
                   </div>
                   <div className="check-in-queue-actions">
-                    <button
-                      className="secondary-button"
-                      disabled={
-                        !online
-                        || processing
-                        || unreadableItemCount > 0
-                      }
-                      onClick={() => void retryQueueItem(item.idempotencyKey)}
-                      type="button"
-                    >
-                      <RefreshCw
-                        aria-hidden="true"
-                        className={processing ? "is-spinning" : ""}
-                        size={15}
-                      />
-                      {processing ? (item.attempts === 0 ? "Confirming…" : "Retrying…") : "Retry"}
-                    </button>
+                    {item.lastErrorCode === "CHECK_IN_UNDONE_SINCE" ? (
+                      <button
+                        className="secondary-button"
+                        disabled={!canCheckIn || processing || unreadableItemCount > 0 || bulkBusyCode !== null}
+                        onClick={() => void checkInAgain(item.attendeeId).then((result) => setMessage(`${label}: ${result.message}`))}
+                        type="button"
+                      >
+                        <CheckCircle2 aria-hidden="true" size={15} />
+                        Check in again
+                      </button>
+                    ) : (
+                      <button
+                        className="secondary-button"
+                        disabled={
+                          !online
+                          || processing
+                          || unreadableItemCount > 0
+                        }
+                        onClick={() => void retryQueueItem(item.idempotencyKey)}
+                        type="button"
+                      >
+                        <RefreshCw
+                          aria-hidden="true"
+                          className={processing ? "is-spinning" : ""}
+                          size={15}
+                        />
+                        {processing ? (item.attempts === 0 ? "Confirming…" : "Retrying…") : "Retry"}
+                      </button>
+                    )}
                     <button
                       className="text-button danger-text"
                       disabled={processing}
@@ -972,6 +988,8 @@ export function CheckInWorkspace({
                     ? (savedItem && savedItem.attempts === 0 ? "Confirming…" : "Retrying…")
                     : arrival.checkedIn
                       ? online ? "Undo" : "Reconnect to undo"
+                      : savedItem?.lastErrorCode === "CHECK_IN_UNDONE_SINCE"
+                        ? "Check in again"
                       : savedItem?.state === "CONFLICT"
                         ? "Retry check-in"
                         : savedItem

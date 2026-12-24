@@ -17,6 +17,7 @@ import {
   mergeSterlingHeldIds,
   sterlingSyncDroppedNotice,
   queueItemForCheckIn,
+  savedCheckInBody,
   updateQueuedCheckIn,
   type OfflineCheckInErrorCode,
   type OfflineCheckInQueueItem,
@@ -158,6 +159,7 @@ export function useOfflineCheckInQueue({
 
   const submitQueueItem = useCallback(async (
     item: OfflineCheckInQueueItem,
+    { immediate = false }: { immediate?: boolean } = {},
   ): Promise<CheckInActionResult> => {
     if (
       storageReadBlockedRef.current
@@ -198,9 +200,7 @@ export function useOfflineCheckInQueue({
           method: "POST",
           cache: "no-store",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            idempotencyKey: item.idempotencyKey,
-          }),
+          body: JSON.stringify(savedCheckInBody(item, immediate)),
           signal: typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
             ? AbortSignal.timeout(CHECK_IN_REQUEST_TIMEOUT_MS)
             : undefined,
@@ -309,8 +309,19 @@ export function useOfflineCheckInQueue({
         message: "Saved on this device. It is queued, not confirmed.",
       };
     }
-    return submitQueueItem(item);
+    return submitQueueItem(item, { immediate: true });
   }, [submitQueueItem, upsertQueueItem]);
+
+  /**
+   * Staff's deliberate check-in of someone whose saved one was refused because their arrival was undone since: the
+   * old saved action is dropped and a new one is made now.
+   */
+  const checkInAgain = useCallback(async (attendeeId: string): Promise<CheckInActionResult> => {
+    for (const queued of queueRef.current.filter((entry) => entry.attendeeId === attendeeId)) {
+      discardQueueItem(queued.idempotencyKey);
+    }
+    return requestCheckIn(attendeeId);
+  }, [discardQueueItem, requestCheckIn]);
 
   /**
    * #874: checks in an adult or staff member who isn't current with Sterling Volunteers, with the reason
@@ -505,6 +516,7 @@ export function useOfflineCheckInQueue({
     unreadableItemCount,
     processingKeys,
     requestCheckIn,
+    checkInAgain,
     requestSterlingOverrideCheckIn,
     heldAttendeeIds,
     syncNotice: sterlingSyncDroppedNotice(syncDroppedCount),
