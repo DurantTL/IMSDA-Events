@@ -200,6 +200,19 @@ export async function findOrCreatePendingStaffUser(
   return { userId: user.id, email, credentialCreated, created };
 }
 
+/**
+ * An active event role needs two-step sign-in, which is checked at sign-in. So when a membership becomes active for
+ * someone with no confirmed authenticator, their open sessions end in the same transaction, as a Clubs Administrator
+ * grant does, and the next sign-in asks for the second step. A passkey alone doesn't count: without a role, a
+ * password sign-in doesn't ask for it. The actor's own session is never ended.
+ */
+async function endSessionsWithoutSecondStep(tx: MembershipClient, userId: string, actorUserId: string) {
+  if (userId === actorUserId) return;
+  const enrollment = await tx.userMfaEnrollment.findUnique({ where: { userId }, select: { status: true } });
+  if (enrollment?.status === "ACTIVE") return;
+  await tx.userSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+}
+
 /** Gives a staff login a role on an event (creating or reactivating its membership) and writes the audit entry. */
 export async function assignEventMembership(
   tx: MembershipClient,
@@ -220,6 +233,7 @@ export async function assignEventMembership(
   const membership = existing
     ? await tx.eventMembership.update({ where: { id: existing.id }, data: { role: input.role, status: "ACTIVE" } })
     : await tx.eventMembership.create({ data: { eventId, userId: user.userId, role: input.role, status: "ACTIVE" } });
+  if (existing?.status !== "ACTIVE") await endSessionsWithoutSecondStep(tx, user.userId, actorUserId);
 
   await writeAuditLog({
     eventId,
@@ -271,6 +285,7 @@ export async function updateStaffMembership(eventId: string, membershipId: strin
       await stripRegistrationOverrideAccess(tx, current, actorUserId, reason);
     }
     const updated = await tx.eventMembership.update({ where: { id: current.id }, data: input });
+    if (current.status !== "ACTIVE" && input.status === "ACTIVE") await endSessionsWithoutSecondStep(tx, current.userId, actorUserId);
     await writeAuditLog({
       eventId,
       actorUserId,

@@ -17,6 +17,8 @@ const client = {
   eventMembership: { findFirst: mocks.findFirst, findUnique: mocks.findUnique, count: mocks.count, update: mocks.update, create: mocks.create, findMany: mocks.findMany },
   user: { findUnique: mocks.userFindUnique, update: mocks.userUpdate },
   userSession: { updateMany: mocks.sessionUpdateMany },
+  // A confirmed authenticator, so only the health rules end sessions here.
+  userMfaEnrollment: { findUnique: async () => ({ status: "ACTIVE" }) },
   // The row lock (#167) returns the permissions of the membership the test loaded.
   $queryRaw: async () => {
     const loaded = [...mocks.findFirst.mock.results, ...mocks.findUnique.mock.results];

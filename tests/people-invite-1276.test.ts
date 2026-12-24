@@ -64,6 +64,7 @@ const client = {
   authCredential: { updateMany: mocks.credentialUpdateMany, create: vi.fn() },
   passwordResetToken: { updateMany: mocks.tokenUpdateMany },
   userSession: { updateMany: mocks.sessionUpdateMany },
+  userMfaEnrollment: { findUnique: async () => null },
   clubsAdministratorGrant: { findFirst: mocks.clubsGrantFindFirst, findUnique: vi.fn(async () => null), upsert: mocks.clubsGrantUpsert },
   youthAdministratorGrant: { findUnique: mocks.youthGrantFindUnique, update: mocks.youthGrantUpdate, upsert: mocks.youthGrantUpsert },
   unionAdministratorGrant: { findUnique: async () => null, update: vi.fn(), upsert: vi.fn() },
