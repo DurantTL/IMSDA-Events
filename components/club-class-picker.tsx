@@ -66,6 +66,8 @@ export function ClubClassPicker({
   const barPinned = usePinAfterScroll(introRef);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // The last save was refused because the saved picks had changed.
+  const [refusedStale, setRefusedStale] = useState(false);
   // The page re-reads after people are added, removed or edited, or a save is refused: take in what it now holds.
   const [source, setSource] = useState(initialWorkspace);
   if (initialWorkspace !== source) {
@@ -161,6 +163,7 @@ export function ClubClassPicker({
     setSaving(true);
     setError("");
     setNotice("");
+    setRefusedStale(false);
     setPicker((current) => ({ ...current, chooseAgain: "" }));
     try {
       // Only the people whose picks changed are sent, each with the picks they started from.
@@ -189,6 +192,7 @@ export function ClubClassPicker({
       const result = await response.json().catch(() => ({})) as { workspace?: ClassSelectionWorkspace; message?: string; error?: string };
       // The page is behind: read it again, so what is saved now shows.
       if (result.error === "SELECTIONS_CHANGED" || result.error === "ATTENDEE_NOT_FOUND") router.refresh();
+      setRefusedStale(result.error === "SELECTIONS_CHANGED");
       if (!response.ok || !result.workspace) throw new Error(result.message ?? "Class choices could not be saved.");
       setPicker({ workspace: result.workspace, selections: result.workspace.selections, chooseAgain: "" });
       setConfirmations({});
@@ -240,8 +244,9 @@ export function ClubClassPicker({
         </p>
       )}
       {notice && <div className="inline-notice success" role="status">{notice}</div>}
-      {error && <div className="inline-notice error" role="alert">{error}</div>}
-      {chooseAgain && <div className="inline-notice error" role="alert">{chooseAgain}</div>}
+      {/* After a refused save, one message: who to choose again for, once the saved picks have been read. */}
+      {error && !(refusedStale && chooseAgain) && <div className="inline-notice error" role="alert">{error}</div>}
+      {chooseAgain && <div className="inline-notice error" role="alert">{refusedStale ? "Nothing was saved. " : ""}{chooseAgain}</div>}
       {!workspace.open && <p className="public-manage-empty">Class choices are closed.</p>}
       {!workspace.open && setupBase && <ClubSetupHelp base={setupBase} context="class choices" id="classes-closed" />}
       <div className="club-class-grid">

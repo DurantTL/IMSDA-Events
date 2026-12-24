@@ -75,6 +75,16 @@ describe("class picker", () => {
     expect(mounted.container.textContent).toContain("Changed.");
   });
 
+  it("shows one message, with who to choose again for, after a refused save", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "SELECTIONS_CHANGED", message: "Changed." }), { status: 409 })));
+    mounted = await mount(createElement(Page, { first: workspace([person("a", "Alex")], {}) }));
+    await pick(0, "Knots");
+    await save();
+    await act(async () => { replace(workspace([person("a", "Alex")], { a: ["o1"] })); });
+    const alerts = [...mounted.container.querySelectorAll("[role=alert]")].map((item) => item.textContent);
+    expect(alerts).toEqual([expect.stringMatching(/^Nothing was saved\. .*Choose again for: Alex Sample \(Knots\)\.$/)]);
+  });
+
   it("sends the changed person with what they started from, and nobody else", async () => {
     const people = [person("a", "Alex"), person("b", "Bo"), person("c", "Cam")];
     const saved = workspace(people, { a: ["o1"], b: ["o1"], c: ["o2"] });
