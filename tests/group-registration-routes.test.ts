@@ -214,7 +214,7 @@ describe("private group manage routes (#650)", () => {
     mocks.setGroupClassesByToken.mockResolvedValue({ selections: {} });
     const saved = await classesPut(post({ selections: { "att-1": ["off-1"] } }, "PUT"), tokenCtx);
     expect(saved.status).toBe(200);
-    expect(mocks.setGroupClassesByToken).toHaveBeenCalledWith("synthetic-token", { "att-1": ["off-1"] });
+    expect(mocks.setGroupClassesByToken).toHaveBeenCalledWith("synthetic-token", { "att-1": ["off-1"] }, expect.any(Date), {});
 
     for (const [code, status] of [["CLASS_FULL", 409], ["CLUB_LIMIT_REACHED", 409], ["SELECTION_INVALID", 422], ["DEADLINE_PASSED", 410], ["NOT_REGISTERED", 404]] as const) {
       mocks.setGroupClassesByToken.mockRejectedValueOnce(new ClassSelectionError(code, "No."));

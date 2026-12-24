@@ -13,7 +13,7 @@ import { ClassRequirementNotes } from "@/components/class-requirement-notes";
 import { ClassWaitlistPanel } from "@/components/class-waitlist-panel";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { classChoiceReadiness, readinessSummaryText } from "@/modules/honors/class-readiness";
-import { attendeeTypeLabel as typeLabel, seatsNote, unavailableReason } from "@/modules/honors/class-picker-view";
+import { attendeeTypeLabel as typeLabel, mergeClassPicks, samePicks, seatsNote, unavailableReason } from "@/modules/honors/class-picker-view";
 import { honorsNoteKey } from "@/modules/honors/registration-picks";
 import { sortHonorSessions } from "@/modules/honors/session-order";
 import type { ClassSelectionWorkspace } from "@/modules/honors/enrollment-repository";
@@ -63,9 +63,32 @@ export function ClubClassPicker({
   const barPinned = usePinAfterScroll(introRef);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // Said when saved picks changed under an unsaved choice, so the person knows what to choose again.
+  const [chooseAgain, setChooseAgain] = useState("");
+  // The page re-reads after people are added, removed or edited, or a save is refused: take in what it now holds.
+  const [source, setSource] = useState(initialWorkspace);
+  if (initialWorkspace !== source) {
+    setSource(initialWorkspace);
+    takeWorkspace(initialWorkspace);
+  }
   // Picks not yet saved: warn before leaving the page. Order and empty entries do not count.
   const unsaved = picksKey(selections) !== picksKey(workspace.selections);
   useUnsavedChangesGuard(unsaved);
+
+  // A newer copy from the server: unsaved picks stay unless that person's saved picks changed.
+  function takeWorkspace(next: ClassSelectionWorkspace) {
+    const { selections: merged, replaced } = mergeClassPicks(workspace.selections, selections, next);
+    setWorkspace(next);
+    setSelections(merged);
+    if (replaced.length === 0) return;
+    const classNames = new Map([...workspace.offerings, ...next.offerings].map((offering) => [offering.id, offering.honorName]));
+    const people = replaced.map(({ attendeeId, offeringIds }) => {
+      const person = next.attendees.find((attendee) => attendee.id === attendeeId)!;
+      const names = offeringIds.map((id) => classNames.get(id)).filter(Boolean).join(", ");
+      return `${person.firstName} ${person.lastName}${names ? ` (${names})` : ""}`;
+    });
+    setChooseAgain(`Saved classes changed since you opened this page. What is saved now shows below. Choose again for: ${people.join("; ")}.`);
+  }
 
   const bySession = useMemo(() => {
     const groups = new Map<string, Offering[]>();
@@ -121,19 +144,9 @@ export function ClubClassPicker({
     });
   }
 
-  // The waitlist panel returns the whole workspace after a join, accept or decline (#831). A person whose saved classes changed
-  // (an accepted seat) takes the server's picks; everyone else keeps what is on screen, unsaved changes included.
+  // The waitlist panel returns the whole workspace after a join, accept or decline (#831).
   function applyWaitlistWorkspace(next: ClassSelectionWorkspace) {
-    setSelections((current) => {
-      const merged = { ...current };
-      for (const person of next.attendees) {
-        const before = (workspace.selections[person.id] ?? []).join();
-        const after = (next.selections[person.id] ?? []).join();
-        if (before !== after) merged[person.id] = next.selections[person.id] ?? [];
-      }
-      return merged;
-    });
-    setWorkspace(next);
+    takeWorkspace(next);
     // A waitlist accept or decline changes who still needs a class, so the page's own summary must follow.
     router.refresh();
   }
@@ -142,9 +155,12 @@ export function ClubClassPicker({
     setSaving(true);
     setError("");
     setNotice("");
+    setChooseAgain("");
     try {
+      // Only the people whose picks changed are sent, each with the picks they started from.
+      const changed = workspace.attendees.map((attendee) => attendee.id).filter((id) => !samePicks(selections[id], workspace.selections[id]));
       // Only what still applies: a tick or reason for a class that is no longer picked is dropped (#832).
-      const pickedNow = (attendeeId: string) => new Set(selections[attendeeId] ?? []);
+      const pickedNow = (attendeeId: string) => new Set(changed.includes(attendeeId) ? selections[attendeeId] ?? [] : []);
       const sentConfirmations = Object.fromEntries(Object.entries(confirmations)
         .map(([attendeeId, ids]) => [attendeeId, ids.filter((id) => pickedNow(attendeeId).has(id))] as const)
         .filter(([, ids]) => ids.length > 0));
@@ -157,13 +173,16 @@ export function ClubClassPicker({
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            selections,
+            selections: Object.fromEntries(changed.map((id) => [id, selections[id] ?? []])),
+            startedFrom: Object.fromEntries(changed.map((id) => [id, workspace.selections[id] ?? []])),
             ...(Object.keys(sentConfirmations).length > 0 ? { confirmations: sentConfirmations } : {}),
             ...(Object.keys(sentOverrides).length > 0 ? { overrides: sentOverrides } : {}),
           }),
         },
       );
-      const result = await response.json().catch(() => ({})) as { workspace?: ClassSelectionWorkspace; message?: string };
+      const result = await response.json().catch(() => ({})) as { workspace?: ClassSelectionWorkspace; message?: string; error?: string };
+      // The page is behind: read it again, so what is saved now shows.
+      if (result.error === "SELECTIONS_CHANGED" || result.error === "ATTENDEE_NOT_FOUND") router.refresh();
       if (!response.ok || !result.workspace) throw new Error(result.message ?? "Class choices could not be saved.");
       setWorkspace(result.workspace);
       setSelections(result.workspace.selections);
@@ -217,6 +236,7 @@ export function ClubClassPicker({
       )}
       {notice && <div className="inline-notice success" role="status">{notice}</div>}
       {error && <div className="inline-notice error" role="alert">{error}</div>}
+      {chooseAgain && <div className="inline-notice error" role="alert">{chooseAgain}</div>}
       {!workspace.open && <p className="public-manage-empty">Class choices are closed.</p>}
       {!workspace.open && setupBase && <ClubSetupHelp base={setupBase} context="class choices" id="classes-closed" />}
       <div className="club-class-grid">
@@ -287,7 +307,7 @@ export function ClubClassPicker({
       )}
       {workspace.open && (
         <div className={`club-sticky-bar${barPinned ? " is-pinned" : ""}`}>
-          <span className="field-help">{`${Object.values(selections).reduce((total, ids) => total + ids.length, 0)} classes chosen`}</span>
+          <span className="field-help">{`${workspace.attendees.reduce((total, attendee) => total + (selections[attendee.id]?.length ?? 0), 0)} classes chosen`}</span>
           <button className="primary-button" disabled={saving} onClick={save} type="button">
             <Save aria-hidden="true" size={16} /> {saving ? "Saving…" : "Save classes"}
           </button>

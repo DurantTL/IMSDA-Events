@@ -204,7 +204,7 @@ async function runDirector(club: Club, offerings: Offering[], index: number): Pr
       const choice = preferences.map((list) => list.find((offering) => !closed.has(offering.id)));
       if (choice.some((offering) => !offering)) break;
       const ids = choice.map((offering) => offering!.id);
-      const result = await timed("save", savePath, club.cookie, { method: "PUT", body: JSON.stringify({ selections: { [attendeeId]: ids } }) });
+      const result = await timed("save", savePath, club.cookie, { method: "PUT", body: JSON.stringify({ selections: { [attendeeId]: ids }, startedFrom: { [attendeeId]: [] } }) });
       if (result.status === 200) {
         placed = true;
         outcome.saved.set(attendeeId, ids);

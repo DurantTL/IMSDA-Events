@@ -652,7 +652,7 @@ function groupEditResult(response: unknown) {
  * enrollment rules and the group's own per-club limit. Returns the refreshed
  * class workspace.
  */
-export async function setGroupClassesByToken(token: string, selections: Record<string, string[]>, now = new Date()) {
+export async function setGroupClassesByToken(token: string, selections: Record<string, string[]>, now = new Date(), startedFrom?: Record<string, string[]>) {
   const loaded = await loadGroupByToken(token, now);
   if (!loaded) throw new GroupRegistrationError("REGISTRATION_NOT_FOUND", "This registration link is no longer valid.");
   // The location's own close applies to classes too, as it does to the people (#650 review).
@@ -665,6 +665,7 @@ export async function setGroupClassesByToken(token: string, selections: Record<s
     { groupContactPersonId: loaded.registration.accountHolderPersonId },
     selections,
     now,
+    startedFrom,
   );
 }
 

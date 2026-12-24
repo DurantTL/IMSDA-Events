@@ -47,6 +47,8 @@ export class ClassSelectionError extends Error {
       | "CLASS_FULL"
       | "CLUB_LIMIT_REACHED"
       | "SELECTION_CONFLICT"
+      // The saved picks are not the ones the person was looking at when they made this save.
+      | "SELECTIONS_CHANGED"
       // The class waitlist (#831).
       | "WAITLIST_NOT_NEEDED"
       | "ALREADY_WAITING"
@@ -394,8 +396,22 @@ export async function setClassSelections(
   selections: Record<string, string[]>,
   now = new Date(),
   waivers: RequirementWaiverInput = {},
+  startedFrom?: PicksStartedFrom,
 ) {
-  return setOwnerClassSelections({ kind: "club", organizationId }, eventId, actor, selections, now, waivers);
+  return setOwnerClassSelections({ kind: "club", organizationId }, eventId, actor, selections, now, waivers, startedFrom);
+}
+
+/**
+ * The picks each person had when the page making a save last read them, by registration attendee id. A save from a page
+ * passes it (empty when the page sent none), and is refused rather than replace picks that have changed since, or remove
+ * any pick it did not say it saw. Left out only by the server's own callers, which act on what they have just read.
+ */
+export type PicksStartedFrom = Record<string, string[]>;
+
+function samePicks(left: Iterable<string>, right: Iterable<string>) {
+  const a = new Set(left);
+  const b = new Set(right);
+  return a.size === b.size && [...a].every((id) => b.has(id));
 }
 
 /**
@@ -411,11 +427,12 @@ export async function setGroupClassSelections(
   actor: GroupClassActor,
   selections: Record<string, string[]>,
   now = new Date(),
+  startedFrom?: PicksStartedFrom,
 ) {
   // No director or roster stands behind a group's people, so nobody can confirm a level or honor record for them:
   // a class with a level or prerequisite is open to a group only when the person is shown to meet it (never today).
   // Staff override works only when acting as a club director, so there is no placement path for a group person yet (#832).
-  return setOwnerClassSelections({ kind: "group", registrationId }, eventId, actor, selections, now, {});
+  return setOwnerClassSelections({ kind: "group", registrationId }, eventId, actor, selections, now, {}, startedFrom);
 }
 
 async function setOwnerClassSelections(
@@ -425,6 +442,7 @@ async function setOwnerClassSelections(
   selections: Record<string, string[]>,
   now: Date,
   waivers: RequirementWaiverInput,
+  startedFrom?: PicksStartedFrom,
 ) {
   const prisma = getPrisma();
   const overridesGiven = Object.values(waivers.overrides ?? {}).some((byClass) => Object.keys(byClass).length > 0);
@@ -483,6 +501,18 @@ async function setOwnerClassSelections(
           // Only picks the club can see are replaced; a hidden pick is left as it is.
           const current = existing.filter((enrollment) => enrollment.registrationAttendeeId === attendeeId && offeringsById.has(enrollment.offeringId));
           const currentIds = new Set(current.map((enrollment) => enrollment.offeringId));
+          // Already as asked (a repeat after a lost reply, say) is fine whatever the page started from.
+          if (startedFrom && !samePicks(currentIds, offeringIds)) {
+            const seen = startedFrom[attendeeId];
+            if (seen ? !samePicks(currentIds, seen) : [...currentIds].some((id) => !offeringIds.includes(id))) {
+              throw new ClassSelectionError(
+                "SELECTIONS_CHANGED",
+                seen
+                  ? `Classes for ${formatPersonName(attendee)} changed since you opened this page, so nothing was saved. Check what is saved now, then choose again.`
+                  : "This page is out of date, so nothing was saved. Reload the page, then choose again.",
+              );
+            }
+          }
           const wrongSite = offeringIds.map((id) => otherSite.get(id)).find(Boolean);
           if (wrongSite) {
             throw new ClassSelectionError(
