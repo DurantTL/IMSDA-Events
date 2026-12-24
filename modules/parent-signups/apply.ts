@@ -1,6 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { logError } from "@/lib/logger";
 import { getPrisma } from "@/lib/prisma";
 import { clubAttendeeClientId, type ClubRegistrationEditInput } from "@/modules/club-registrations/domain";
@@ -508,6 +509,8 @@ export async function removeFromEvent(organizationId: string, eventId: string, m
   }
 }
 
+const DRAFT_WRITE_ATTEMPTS = 5;
+
 /** Contact answers (no price, no approval) written straight onto the person's existing answers. */
 export async function applyContactAnswers(organizationId: string, eventId: string, memberId: string, answers: Record<string, unknown>) {
   const supplied = withoutBlanks(answers);
@@ -515,19 +518,31 @@ export async function applyContactAnswers(organizationId: string, eventId: strin
   const placement = await findPlacement(organizationId, eventId, memberId);
   if (!placement) return;
   if (placement.kind === "REGISTRATION") {
-    await getPrisma().registrationAttendee.update({
-      where: { id: placement.attendeeId },
-      data: { formResponses: { ...placement.responses, ...supplied } as object },
+    await getPrisma().$transaction(async (tx) => {
+      // The registration row is locked so another edit of these answers waits, then they are read again and merged.
+      const [locked] = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`SELECT r."id" FROM "Registration" r JOIN "RegistrationAttendee" a ON a."registrationId" = r."id" WHERE a."id" = ${placement.attendeeId} FOR UPDATE OF r`);
+      if (!locked) return;
+      const attendee = await tx.registrationAttendee.findUniqueOrThrow({ where: { id: placement.attendeeId }, select: { formResponses: true } });
+      await tx.registrationAttendee.update({
+        where: { id: placement.attendeeId },
+        data: { formResponses: { ...recordFromJson(attendee.formResponses), ...supplied } as object },
+      });
+      await tx.registration.update({ where: { id: locked.id }, data: { updatedAt: new Date() } });
     });
     return;
   }
-  const draft = await getPrisma().clubRegistrationDraft.findUniqueOrThrow({
-    where: { eventId_organizationId_draftKey: { eventId, organizationId, draftKey: placement.draftKey } },
-    select: { attendeeResponses: true, revision: true },
-  });
-  const all = recordFromJson(draft.attendeeResponses);
-  await getPrisma().clubRegistrationDraft.updateMany({
-    where: { eventId, organizationId, draftKey: placement.draftKey, revision: draft.revision },
-    data: { attendeeResponses: { ...all, [memberId]: { ...placement.responses, ...supplied } } as object, revision: { increment: 1 } },
-  });
+  // A draft has a revision number instead: a save that lands in between is read again and merged.
+  for (let attempt = 0; attempt < DRAFT_WRITE_ATTEMPTS; attempt += 1) {
+    const draft = await getPrisma().clubRegistrationDraft.findUniqueOrThrow({
+      where: { eventId_organizationId_draftKey: { eventId, organizationId, draftKey: placement.draftKey } },
+      select: { attendeeResponses: true, revision: true },
+    });
+    const all = recordFromJson(draft.attendeeResponses);
+    const written = await getPrisma().clubRegistrationDraft.updateMany({
+      where: { eventId, organizationId, draftKey: placement.draftKey, revision: draft.revision },
+      data: { attendeeResponses: { ...all, [memberId]: { ...recordFromJson(all[memberId]), ...supplied } } as object, revision: { increment: 1 } },
+    });
+    if (written.count > 0) return;
+  }
+  throw new ParentSignupError("STALE", "The club's saved registration changed at the same time. Reload the page and save again.");
 }

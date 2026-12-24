@@ -69,6 +69,23 @@ describe("a child in a saved draft", () => {
   });
 });
 
+describe("a draft saved while a contact answer is being written", () => {
+  it("reads the draft again and writes onto the newer answers", async () => {
+    const { applyContactAnswers } = await import("@/modules/parent-signups/apply");
+    mocks.updateDraft.mockImplementationOnce(async () => {
+      mocks.draft.attendeeResponses = { ...mocks.draft.attendeeResponses, "member-1": { shirt_note: "Medium" } };
+      return { count: 0 };
+    });
+    await applyContactAnswers("club-1", "event-1", "member-1", { child_phone: "(515) 555-0100" });
+    expect(mocks.updateDraft).toHaveBeenCalledTimes(2);
+    expect(mocks.updateDraft).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        attendeeResponses: expect.objectContaining({ "member-1": { shirt_note: "Medium", child_phone: "(515) 555-0100" } }),
+      }),
+    }));
+  });
+});
+
 describe("a conference override", () => {
   it("is refused while a change waits for the director, so an approved child is never removed by it", async () => {
     mocks.submission = { id: "signup-1", revision: 2, status: "PENDING", decidedAt: new Date(), addedToEvent: true };
