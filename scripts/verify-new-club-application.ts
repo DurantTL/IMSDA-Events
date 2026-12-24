@@ -183,11 +183,12 @@ async function main() {
     assert(noticeRow.status !== "PENDING", "the notice left the outbox");
 
     // 3. Who can see and who can decide.
-    for (const viewer of ["SYSTEM_ADMIN", "AREA_COORDINATOR"] as const) {
+    const areaCoordinator = { kind: "AREA_COORDINATOR", clubKinds: ["PATHFINDER"] } as const;
+    for (const viewer of ["SYSTEM_ADMIN", areaCoordinator] as const) {
       const list = await repo.listNewClubApplications(viewer, now);
       const record = list.find((row) => row.id === first.id);
-      assert(record && record.director.email === directorEmail && record.attachment, `${viewer} sees the application, the director and the attachment`);
-      assert(await repo.getApplicationAttachment(viewer, first.id), `${viewer} can open the attachment`);
+      assert(record && record.director.email === directorEmail && record.attachment, `${typeof viewer === "string" ? viewer : viewer.kind} sees the application, the director and the attachment`);
+      assert(await repo.getApplicationAttachment(viewer, first.id), `${typeof viewer === "string" ? viewer : viewer.kind} can open the attachment`);
     }
     await expectRefused(() => repo.listNewClubApplications(null), (error) => (error as { status?: number }).status === 403, "an unknown viewer sees no applications");
     await expectRefused(() => repo.getApplicationAttachment(null, first.id), (error) => (error as { status?: number }).status === 403, "an unknown viewer can't open the attachment");
@@ -205,7 +206,7 @@ async function main() {
       select: { id: true },
     });
     await prisma.backgroundCheckMatch.create({ data: { personId: person.id, entryId: entry.id, matchedBy: "MANUAL" } });
-    const clear = (await repo.listNewClubApplications("AREA_COORDINATOR", now)).find((row) => row.id === first.id);
+    const clear = (await repo.listNewClubApplications(areaCoordinator, now)).find((row) => row.id === first.id);
     assert(clear?.sterling === "CLEAR" && !clear.sterlingNameMismatch && !clear.sterlingAmbiguous, "a director with a current Sterling Volunteers check shows Clear, unambiguously, under the same name");
     const stranger = await repo.submitNewClubApplication(application({ clubName: `${stamp} Mismatch`, directorName: "Someone Else", directorSignature: "Someone Else" }), { now });
     const mismatch = (await repo.listNewClubApplications("SYSTEM_ADMIN", now)).find((row) => row.id === stranger.id);

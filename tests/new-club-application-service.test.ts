@@ -65,6 +65,9 @@ const NOW = new Date("2026-10-08T15:00:00Z");
 const OPENED = NOW.getTime() - 60_000;
 const NOTIFY = "youth-assistant@imsda-events.test";
 
+const COORDINATOR = { kind: "AREA_COORDINATOR", clubKinds: ["PATHFINDER"] } as const;
+const matchesMinistry = (row: any, where: any) => !where.clubType || where.clubType.in.includes(row.clubType);
+
 function input(overrides: Record<string, unknown> = {}) {
   return newClubApplicationInputSchema.parse({
     clubName: "Synthetic Trailblazers",
@@ -134,11 +137,11 @@ function fakeDatabase() {
         return { id: row.id };
       }),
       findUnique: vi.fn(async ({ where }: any) => {
-        const row = applications.find((candidate) => candidate.id === where.id);
+        const row = applications.find((candidate) => candidate.id === where.id && matchesMinistry(candidate, where));
         return row ? applicationShape(row) : null;
       }),
       findMany: vi.fn(async ({ where }: any) => applications
-        .filter((row) => matchesStatus(row, where.status) && (!where.sponsoringChurchId || where.sponsoringChurchId.in.includes(row.sponsoringChurchId)))
+        .filter((row) => matchesMinistry(row, where) && matchesStatus(row, where.status) && (!where.sponsoringChurchId || where.sponsoringChurchId.in.includes(row.sponsoringChurchId)))
         .map(applicationShape)),
       updateMany: vi.fn(async ({ where, data }: any) => {
         const row = applications.find((candidate) => candidate.id === where.id && candidate.status === where.status);
@@ -339,12 +342,19 @@ describe("who can see applications and the attachment", () => {
     await expect(listNewClubApplications(null)).rejects.toMatchObject({ status: 403 });
     await expect(listNewClubApplications(undefined)).rejects.toBeInstanceOf(AccessDeniedError);
     await expect(getApplicationAttachment(null, db.applications[0].id)).rejects.toBeInstanceOf(AccessDeniedError);
-    for (const viewer of ["SYSTEM_ADMIN", "AREA_COORDINATOR"] as const) {
+    for (const viewer of ["SYSTEM_ADMIN", COORDINATOR] as const) {
       const [record] = await listNewClubApplications(viewer, NOW);
       expect(record).toMatchObject({ clubName: "Synthetic Trailblazers", director: { name: "Dana Director", email: "dana.director@example.test", homePhone: "(515) 555-0100" } });
       expect(record!.attachment).toMatchObject({ name: "Signed page.pdf", contentType: "application/pdf" });
       await expect(getApplicationAttachment(viewer, db.applications[0].id)).resolves.toMatchObject({ displayName: "Signed page.pdf", contentType: "application/pdf" });
     }
+  });
+
+  it("shows an Area Coordinator only the applications of their ministries", async () => {
+    const adventurers = { kind: "AREA_COORDINATOR", clubKinds: ["ADVENTURER"] } as const;
+    await expect(listNewClubApplications(adventurers, NOW)).resolves.toEqual([]);
+    await expect(getApplicationAttachment(adventurers, db.applications[0].id)).resolves.toBeNull();
+    await expect(listNewClubApplications(COORDINATOR, NOW)).resolves.toHaveLength(1);
   });
 
   it("returns nothing for an application with no attachment", async () => {
@@ -406,7 +416,7 @@ describe("the review flags", () => {
 
   it("says No record for a director matched to nobody", async () => {
     await submitNewClubApplication(input(), { now: NOW });
-    const [record] = await listNewClubApplications("AREA_COORDINATOR", NOW);
+    const [record] = await listNewClubApplications(COORDINATOR, NOW);
     expect(record!.sterling).toBe("NO_RECORD");
   });
 

@@ -34,7 +34,7 @@ export default async function AreaNewClubApplicationsPage() {
       <div className="public-manage-card">
         <CoordinatorSectionHeading eyebrow="Club coordination" title="New clubs" />
         <p className="field-help">
-          People who applied to start a new club. {NEW_CLUBS_DECISION_TEXT} Contact details and attachments are for your review and are not to be shared.
+          People who applied to start a new club in your ministries. {NEW_CLUBS_DECISION_TEXT} Contact details and attachments are for your review and are not to be shared.
         </p>
       </div>
       {applications === null ? (

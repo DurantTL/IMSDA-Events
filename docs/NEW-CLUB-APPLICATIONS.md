@@ -17,7 +17,7 @@ How a new club gets started in IMSDA Events. Decisions are Caleb's, recorded on 
 3. **Notification.** The address in **System settings, "New club application notifications"** is emailed the club name, church and
    director name with a link, and nothing else. Blank means no notice. No address is in code.
 4. **Review.** System administrators approve or decline. Area Coordinators see the queue and the attachment, view only (their
-   **New clubs** tab under Clubs). Each application shows the director's **Sterling Volunteers** status (Clear, Expiring soon, Not
+   **New clubs** tab under Clubs), and only the applications of the ministries on their grant. Each application shows the director's **Sterling Volunteers** status (Clear, Expiring soon, Not
    in compliance, No record), matched by email to an existing person or attendee account. It is a flag, not a block. Possible duplicates
    (same name at the same church, a church that already has a club, a twin application) are flagged.
    **Staff queue (#1589):** `/admin/clubs/applications` has three views in the address, `?status=waiting` (the default), `decided`
@@ -35,7 +35,7 @@ How a new club gets started in IMSDA Events. Decisions are Caleb's, recorded on 
 
 - `NewClubApplication`, `NewClubApplicationInvite` (token hash only; the link is minted when the email is delivered, like club form links).
 - The attachment is stored under the private asset storage root with a generated name, its type checked against its bytes, and is served
-  only as a download to system administrators and Area Coordinators (`/api/admin/club-applications/[id]/attachment`).
+  only as a download to system administrators, Clubs Administrators and Area Coordinators of the application's ministry (`/api/admin/club-applications/[id]/attachment`).
 - Audit rows hold ids only (`NEW_CLUB_APPLICATION_SUBMITTED`, `_APPROVED`, `_DECLINED`, `_INVITE_SENT`, `_INVITE_CANCELLED`, and the
   club's `ORGANIZATION_CREATED`). Names, addresses, phones, the note and the decline reason never go there.
 - The public submit is same-origin only (CSRF), rate limited per client and per director email, size capped, and bot checked with a hidden

@@ -12,7 +12,7 @@ vi.mock("server-only", () => ({}));
 const mocks = vi.hoisted(() => ({
   isClubsAdmin: vi.fn(),
   getCurrentSession: vi.fn(),
-  currentAreaCoordinatorViewerActive: vi.fn(),
+  currentAreaCoordinatorClubKinds: vi.fn(),
   decide: vi.fn(),
   submit: vi.fn(),
   getAttachment: vi.fn(),
@@ -29,7 +29,7 @@ vi.mock("@/modules/access/admin-roles", () => ({
   hasClubsAdministration: async (user: { id: string; globalRole?: string | null }) => user.globalRole === "SYSTEM_ADMIN" || mocks.isClubsAdmin(user.id),
 }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
-vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinatorViewerActive: mocks.currentAreaCoordinatorViewerActive }));
+vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinatorClubKinds: mocks.currentAreaCoordinatorClubKinds }));
 vi.mock("@/modules/access/request-security", () => ({
   rejectCrossOriginRequest: (request: Request) => (request.headers.get("origin") === "https://events.imsda.test" ? null : Response.json({ error: "INVALID_REQUEST_ORIGIN" }, { status: 403 })),
 }));
@@ -103,7 +103,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.isClubsAdmin.mockResolvedValue(false);
   mocks.getCurrentSession.mockResolvedValue({ user: null });
-  mocks.currentAreaCoordinatorViewerActive.mockResolvedValue(false);
+  mocks.currentAreaCoordinatorClubKinds.mockResolvedValue(null);
   mocks.submitLimit.mockResolvedValue(allowed);
   mocks.emailLimit.mockResolvedValue(allowed);
   mocks.linkLimit.mockResolvedValue(allowed);
@@ -254,7 +254,7 @@ describe("POST /api/admin/club-applications/[id]/decision", () => {
   });
 
   it("gives an Area Coordinator, who can read the queue, a 403", async () => {
-    mocks.currentAreaCoordinatorViewerActive.mockResolvedValue(true);
+    mocks.currentAreaCoordinatorClubKinds.mockResolvedValue(["PATHFINDER"]);
     const response = await post();
     expect(response.status).toBe(403);
     expect(mocks.decide).not.toHaveBeenCalled();
@@ -299,9 +299,9 @@ describe("GET /api/admin/club-applications/[id]/attachment", () => {
     expect(mocks.getAttachment).toHaveBeenCalledWith("SYSTEM_ADMIN", "app-1");
 
     mocks.getCurrentSession.mockResolvedValue({ user: null });
-    mocks.currentAreaCoordinatorViewerActive.mockResolvedValue(true);
+    mocks.currentAreaCoordinatorClubKinds.mockResolvedValue(["PATHFINDER"]);
     expect((await get()).status).toBe(200);
-    expect(mocks.getAttachment).toHaveBeenLastCalledWith("AREA_COORDINATOR", "app-1");
+    expect(mocks.getAttachment).toHaveBeenLastCalledWith({ kind: "AREA_COORDINATOR", clubKinds: ["PATHFINDER"] }, "app-1");
   });
 
   it("looks like a missing file to anyone else, without asking the database", async () => {
@@ -329,7 +329,7 @@ describe("POST /api/admin/club-applications/invites", () => {
   const post = (body: unknown = { email: "New.Director@Example.test" }) => sendInvite(new Request("https://events.imsda.test/api/admin/club-applications/invites", { method: "POST", headers: { ...origin, "content-type": "application/json" }, body: JSON.stringify(body) }));
 
   it("is for system administrators only", async () => {
-    mocks.currentAreaCoordinatorViewerActive.mockResolvedValue(true);
+    mocks.currentAreaCoordinatorClubKinds.mockResolvedValue(["PATHFINDER"]);
     expect((await post()).status).toBe(401);
     staff(null);
     expect((await post()).status).toBe(403);

@@ -217,7 +217,7 @@ describe("the repository's status argument and the single read", () => {
     const waiting = await actualRepository.listNewClubApplications("SYSTEM_ADMIN", NOW, "waiting");
     expect(waiting[0]!.duplicates.map((flag) => flag.kind)).toEqual(["CHURCH_HAS_CLUB"]);
     db.newClubApplication.findMany.mockClear();
-    const both = await actualRepository.listNewClubApplications("AREA_COORDINATOR", NOW);
+    const both = await actualRepository.listNewClubApplications({ kind: "AREA_COORDINATOR", clubKinds: ["PATHFINDER"] }, NOW);
     expect(db.newClubApplication.findMany.mock.calls.filter((call) => call[0].take !== undefined)).toHaveLength(2);
     expect(both.map((r) => r.status)).toEqual(["PENDING", "APPROVED"]);
   });
