@@ -13,26 +13,22 @@ import {
   type RosterSession,
 } from "@/modules/honors/roster-domain";
 import { formatPersonName } from "@/lib/person-name";
+import { FOOD_ANSWER_KEYS, readFoodAnswers, shownDietaryText } from "@/modules/registrations/dietary-answers";
 
 type Snapshot = { firstName?: string; lastName?: string; ageOnEventDate?: number | null; clubRosterMemberId?: string; temporaryAttendeeType?: "ADULT" | "YOUTH" | "UNDERAGE"; notPathfinder?: boolean };
 
-/** The attendee fields on a form version that ask about food or allergies. */
-function dietaryFieldKeys(definition: unknown) {
+/** The attendee fields on a form version that ask about food or allergies, with their choice labels. */
+function dietaryFields(definition: unknown) {
   const parsed = registrationFormDefinitionSchema.safeParse(definition);
-  if (!parsed.success) return [];
-  return parsed.data.sections
+  if (!parsed.success) return { keys: [], labels: {} };
+  const fields = parsed.data.sections
     .flatMap((section) => section.fields)
-    .filter((field) => field.scope === "ATTENDEE" && dietaryFieldPattern.test(`${field.label} ${field.key}`))
-    .map((field) => field.key);
+    .filter((field) => field.scope === "ATTENDEE" && (FOOD_ANSWER_KEYS.includes(field.key) || dietaryFieldPattern.test(`${field.label} ${field.key}`)));
+  return { keys: fields.map((field) => field.key), labels: Object.fromEntries(fields.map((field) => [field.key, field.optionLabels])) };
 }
 
-function dietaryAnswer(responses: unknown, keys: readonly string[]) {
-  if (!responses || typeof responses !== "object") return null;
-  const answers = keys
-    .map((key) => (responses as Record<string, unknown>)[key])
-    .filter((value): value is string => typeof value === "string" && value.trim() !== "")
-    .map((value) => value.trim().slice(0, 200));
-  return answers.length ? answers.join("; ") : null;
+function dietaryAnswer(responses: unknown, fields: ReturnType<typeof dietaryFields>) {
+  return shownDietaryText(readFoodAnswers(responses, { ...fields, maxPerAnswer: 200 })) || null;
 }
 
 /**
@@ -136,7 +132,7 @@ export async function getHonorRosterData(
   const typeByMember = new Map(members.map((member) => [member.id, member.attendeeType]));
 
   const attendees: RosterAttendee[] = clubRegistrations.flatMap((club) => {
-    const keys = options.includeDietary ? dietaryFieldKeys(club.registration.publicFormSubmission?.formVersion.definition) : [];
+    const fields = dietaryFields(options.includeDietary ? club.registration.publicFormSubmission?.formVersion.definition : null);
     return club.registration.attendees.map((attendee) => {
       const snapshot = attendee.profileSnapshot as Snapshot;
       return {
@@ -152,7 +148,7 @@ export async function getHonorRosterData(
         locationName: club.registration.location?.name ?? null,
         // For the system administrator's placement form (#962): whether class changes are closed for this person's site, as the server decides it.
         ...(options.includeAdminPlacementReasons ? { changesClosed: !classChangesOpen(event, club.registration.location, new Date()) } : {}),
-        dietary: options.includeDietary ? dietaryAnswer((attendee as { formResponses?: unknown }).formResponses, keys) : null,
+        dietary: options.includeDietary ? dietaryAnswer((attendee as { formResponses?: unknown }).formResponses, fields) : null,
       };
     });
   });

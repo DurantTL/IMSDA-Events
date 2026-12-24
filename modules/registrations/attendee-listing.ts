@@ -1,5 +1,6 @@
 import { DIRECTORY_NOT_LISTED_VALUE, choiceDisplayLabel, registrationFormDefinitionSchema, type RegistrationFormField } from "@/modules/forms/definition";
 import { attendeeAnswerRecord } from "@/modules/registrations/choice-answer-filter";
+import { NO_DIETARY_NEEDS, hasDietaryNeeds, shownDietaryText } from "@/modules/registrations/dietary-answers";
 import type { RegistrationRecord } from "@/modules/registrations/repository";
 import { toCsv } from "@/modules/reporting/csv";
 import { formatPersonName } from "@/lib/person-name";
@@ -177,12 +178,7 @@ function mealCategoryOfRow(fields: ResolvedListingFields, mealPreference: string
   return choices.length === 1 ? mealCategoryOf(choices[0]!) : "other";
 }
 
-export const NO_DIETARY_NEEDS = /^(?:none(?: needed| known)?|n\/?a|na|nope|no(?: (?:dietary )?(?:restrictions?|needs?))?|no (?:known )?(?:food )?allerg(?:y|ies)|nka|nkfa|neither|nil|nothing|-+|\.)\.?$/i;
-
-export function hasDietaryNeeds(text: string): boolean {
-  const parts = text.split(";").map((part) => part.replace(/\s+/g, " ").trim()).filter(Boolean);
-  return parts.length > 0 && parts.some((part) => !NO_DIETARY_NEEDS.test(part));
-}
+export { NO_DIETARY_NEEDS, hasDietaryNeeds };
 
 export type BuildListingOptions = {
   /** From `canViewDietaryDetails`. When false the Dietary needs column holds only Yes or No. */
@@ -233,16 +229,10 @@ export function buildAttendeeListingRows(registrations: readonly RegistrationRec
       // Food allergies (#1665) come first, then the diet choices; the kitchen counts each part on its own.
       const dietaryAnswer = [answer("allergy"), answer("dietary")].filter(Boolean).join("; ");
       const needs = hasDietaryNeeds(dietaryAnswer);
-      // The staff column leaves out "None"-style parts ("None; Vegan" reads "Vegan"); an all-"None" answer reads "None".
-      const shownNeeds = dietaryAnswer
-        .split(";")
-        .map((part) => part.replace(/\s+/g, " ").trim())
-        .filter((part) => part && !NO_DIETARY_NEEDS.test(part))
-        .join("; ");
       let dietaryNeeds = "";
       const dietaryField = fields.dietary ?? fields.allergy;
       if (dietaryField && (index === 0 || dietaryField.scope === "ATTENDEE")) {
-        dietaryNeeds = options.showDietaryDetails ? shownNeeds || (dietaryAnswer ? "None" : "") : needs ? "Yes" : "No";
+        dietaryNeeds = options.showDietaryDetails ? shownDietaryText(dietaryAnswer) : needs ? "Yes" : "No";
       }
       rows.push({
         registrationId: registration.id,

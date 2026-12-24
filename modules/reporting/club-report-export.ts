@@ -13,6 +13,7 @@ import {
   type ClubReportColumnKey,
   type ClubReportViewer,
 } from "@/modules/reporting/club-report-columns";
+import { answerLabelsFrom, readFoodAnswers, shownDietaryText } from "@/modules/registrations/dietary-answers";
 import { getClubEventRecords } from "@/modules/reporting/club-event-reports-repository";
 import { toCsv } from "@/modules/reporting/csv";
 import { AccessDeniedError } from "@/modules/access/authorization";
@@ -78,9 +79,10 @@ export async function requireCoordinatorClubEvent(eventId: string) {
 function dietaryTextByAttendee(registrations: Awaited<ReturnType<typeof getClubEventRecords>>["registrations"]) {
   const text = new Map<string, string>();
   for (const registration of registrations) {
+    const labels = answerLabelsFrom(registration.publicSubmission?.definition);
     for (const attendee of registration.attendees) {
-      const answer = attendee.responses?.dietary_needs;
-      if (typeof answer === "string" && answer.trim()) text.set(attendee.id, answer.trim());
+      const answer = shownDietaryText(readFoodAnswers(attendee.responses, { labels }));
+      if (answer) text.set(attendee.id, answer);
     }
   }
   return text;

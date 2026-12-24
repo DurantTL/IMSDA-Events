@@ -2,6 +2,7 @@ import { partnerClubName } from "@/modules/club-registrations/domain";
 import type { ClubAssignmentFields } from "@/modules/club-registrations/assignments";
 import { toCsv } from "@/modules/reporting/csv";
 import { formatPersonName } from "@/lib/person-name";
+import { hasDietaryNeeds, readFoodAnswers, type AnswerLabels } from "@/modules/registrations/dietary-answers";
 
 /**
  * Camporee reports (Q1, #411): camping coordinator summary, duties and
@@ -136,9 +137,6 @@ function textOrNumber(value: unknown): string {
   return textValue(value);
 }
 
-// Answers that mean "no dietary need", so they don't earn a ⚠.
-const NO_DIETARY_NEED = /^(none|no|n\/?a|nil|nothing|-+)\.?$/i;
-
 function textValue(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
@@ -189,6 +187,8 @@ export type BuildClubEventRecordInput = {
   amountOwedCents: number;
   pricingSnapshot: Record<string, unknown>;
   lateRateLabel: string | null;
+  /** The form's choice labels, so a "None" choice reads as one. */
+  answerLabels?: AnswerLabels;
   locationId?: string | null;
   locationName?: string | null;
 };
@@ -256,10 +256,7 @@ export function buildClubEventRecord(input: BuildClubEventRecordInput): ClubEven
       medicalPersonnel: boolValue(attendee.responses.medical_personnel),
       masterGuideInvestiture: boolValue(attendee.responses.master_guide_investiture),
       firstTimeCamper: boolValue(attendee.responses.first_time_camper),
-      hasDietaryNeed: (() => {
-        const answer = textValue(attendee.responses.dietary_needs);
-        return answer.length > 0 && !NO_DIETARY_NEED.test(answer);
-      })(),
+      hasDietaryNeed: hasDietaryNeeds(readFoodAnswers(attendee.responses, { labels: input.answerLabels })),
     })),
     amountOwedCents: input.amountOwedCents,
     lateRateApplied: lateRateFromPricingSnapshot(input.pricingSnapshot, input.lateRateLabel),
