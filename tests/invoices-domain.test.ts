@@ -91,7 +91,7 @@ describe("the invoice snapshot", () => {
     expect(made.snapshot.totals).toMatchObject({ registered: 5, checkedIn: 3, noShow: 2, billable: 3, amountDueCents: 7500 });
     const alpha = made.snapshot.lines[0]!;
     expect(alpha.people.map((entry) => [entry.attendeeId, entry.billable, entry.amountCents])).toEqual([["a1", true, 2500], ["a2", true, 2500], ["a3", false, null]]);
-    expect(made.snapshot.reconciliation).toEqual({ versionId: "recon-1", versionNumber: 1, ruleVersion: "attended-v1" });
+    expect(made.snapshot.reconciliation).toEqual({ versionId: "recon-1", versionNumber: 1, ruleVersion: "attended-v2" });
   });
 
   it("carries a per-club group on its own (one club, its church as the party)", () => {
