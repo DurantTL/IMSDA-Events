@@ -70,6 +70,7 @@
     "test:person-soft-merge": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-person-soft-merge.ts",
     "test:acknowledgments": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-acknowledgments.ts",
     "test:signatures": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-signatures.ts",
+    "test:square-payment-matching": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-square-payment-matching.ts",
     "test:square-hosted-link": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-square-hosted-link.ts",
     "test:pay-later-journey": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-pay-later-journey.ts",
     "test:cancellation-policy": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-cancellation-policy.ts",

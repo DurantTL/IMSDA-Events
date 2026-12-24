@@ -38,6 +38,9 @@ import {
   isActionable,
 } from "@/modules/payments/square-reconciliation";
 import { squareSubmissionNumbers } from "@/modules/payments/square-domain";
+import { findAttemptForSquarePayment } from "@/modules/payments/square-attempt-match";
+import { lockSquarePayment } from "@/modules/payments/square-payment-lock";
+import { runSerializableTransaction } from "@/modules/payments/serializable";
 
 loadEnvConfig(process.cwd());
 
@@ -62,6 +65,8 @@ function option(argv: string[], name: string) {
   if (!value || value.startsWith("--")) fail(`--${name} needs a value.`);
   return value;
 }
+
+const busy = () => new Error("Another payment changed this record at the same time. Run the command again.");
 
 function cents(value: Prisma.Decimal | number) {
   return Math.round(Number(value) * 100);
@@ -256,7 +261,29 @@ async function relink(
       console.log(`[skipped] ${paymentId} — the attachment carries no provider reference to move.`);
       continue;
     }
-    await prisma.$transaction(async (tx) => {
+    const refused = await runSerializableTransaction(async (tx) => {
+      await lockSquarePayment(tx, realReference);
+      const select = {
+        status: true,
+        amount: true,
+        externalReference: true,
+        registrationId: true,
+        paymentAttempt: { select: { id: true } },
+        refunds: { where: { status: { not: "FAILED" as const } }, select: { id: true } },
+      };
+      const attached = await tx.payment.findUnique({ where: { id: pair.attached.id }, select });
+      const sibling = await tx.payment.findUnique({ where: { id: pair.sibling.id }, select });
+      if (
+        !attached || !sibling
+        || attached.status === "VOIDED" || sibling.status !== "SUCCEEDED"
+        || attached.paymentAttempt
+        || attached.externalReference !== realReference
+        || sibling.externalReference !== pair.sibling.externalReference
+        || attached.registrationId !== sibling.registrationId
+        || cents(attached.amount) !== cents(sibling.amount)
+      ) return "the two payments changed while they were being checked";
+      // Voiding the attachment would drop its refunds from the balance.
+      if (attached.refunds.length > 0) return "the attached payment has refunds; finance must sort these out by hand";
       await tx.payment.update({
         where: { id: pair.sibling.id },
         data: { externalReference: realReference },
@@ -282,7 +309,12 @@ async function relink(
           },
         },
       });
-    });
+      return null;
+    }, busy, prisma);
+    if (refused) {
+      console.log(`[skipped] ${paymentId} \u2014 ${refused}. Nothing changed.`);
+      continue;
+    }
     console.log(`[relinked] ${pair.code} · ${formatCents(cents(pair.attached.amount))}`);
     console.log(`           ${pair.sibling.id} now carries ${realReference}`);
     console.log(`           ${pair.attached.id} voided`);
@@ -400,7 +432,31 @@ async function link(
       }
     }
 
-    await prisma.$transaction(async (tx) => {
+    const refused = await runSerializableTransaction(async (tx) => {
+      await lockSquarePayment(tx, provider.id);
+      // Everything that could now claim this Square payment is read again under its lock.
+      const current = await tx.payment.findUnique({
+        where: { id: existing.id },
+        select: { status: true, amount: true, externalReference: true, registrationId: true },
+      });
+      if (
+        !current
+        || current.status !== "SUCCEEDED"
+        || current.registrationId !== registration.id
+        || current.externalReference !== existing.externalReference
+        || cents(current.amount) !== provider.amountCents
+      ) return "the payment row changed while it was being checked";
+      const elsewhere = await tx.payment.findFirst({
+        where: { externalReference: provider.id, status: { not: "VOIDED" }, id: { not: existing.id } },
+        select: { id: true },
+      });
+      if (elsewhere) return `that Square payment is already on payment ${elsewhere.id}`;
+      if (await findAttemptForSquarePayment(tx, configuration.environment, provider)) {
+        return "it belongs to a card payment started on this site; attach it through Finance";
+      }
+      if (await tx.squareDuplicateCharge.findUnique({ where: { providerPaymentId: provider.id }, select: { id: true } })) {
+        return "it is held as a duplicate charge";
+      }
       await tx.payment.update({
         where: { id: existing.id },
         data: { externalReference: provider.id },
@@ -422,7 +478,12 @@ async function link(
           },
         },
       });
-    });
+      return null;
+    }, busy, prisma);
+    if (refused) {
+      console.log(`[skipped] ${registration.confirmationCode} \u2014 ${refused}. Nothing changed.`);
+      continue;
+    }
     console.log(`[linked]  ${registration.confirmationCode} · ${formatCents(provider.amountCents)}`);
     console.log(`          ${existing.id} now carries ${provider.id}`);
   }
@@ -508,6 +569,10 @@ async function autoLink(
 
   for (const finding of report.findings.filter(isActionable)) {
     const label = `${formatCents(finding.amountCents)} ${finding.providerPaymentId}`;
+    if (finding.code === "ATTEMPT_UNSETTLED") {
+      console.log(`[skip] ${label} \u2014 from a card payment started on this site. Attach it through Finance.`);
+      continue;
+    }
     // The payment note is only half the evidence. A payment-link or Square
     // Online checkout writes what was bought — usually the attendee's name —
     // onto the order's line items, and leaves the payment note generic.
@@ -759,7 +824,17 @@ async function voidPayment(
     fail("That payment was not attached by hand, so this cannot reverse it.");
   }
 
-  await prisma.$transaction(async (tx) => {
+  const refused = await runSerializableTransaction(async (tx) => {
+    if (payment.externalReference) await lockSquarePayment(tx, payment.externalReference);
+    const current = await tx.payment.findUnique({
+      where: { id: paymentId },
+      select: { status: true, externalReference: true, refunds: { where: { status: { not: "FAILED" } }, select: { id: true } } },
+    });
+    if (!current || current.status !== payment.status || current.externalReference !== payment.externalReference) {
+      return "the payment changed while it was being checked";
+    }
+    // A voided payment's refunds would stop counting too.
+    if (current.refunds.length > 0) return "it has refunds; finance must sort these out by hand";
     await tx.payment.update({
       where: { id: paymentId },
       data: { status: "VOIDED" },
@@ -780,7 +855,12 @@ async function voidPayment(
         },
       },
     });
-  });
+    return null;
+  }, busy, prisma);
+  if (refused) {
+    console.log(`Not voided: ${refused}. Nothing changed.`);
+    return;
+  }
   console.log(`Voided ${formatCents(cents(payment.amount))} on ${payment.registration.confirmationCode}.`);
   console.log("Balances count only successful payments, so this no longer counts as received.");
 }

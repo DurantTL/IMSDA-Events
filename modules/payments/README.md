@@ -198,6 +198,12 @@ environment, USD, never more than the payment, once per Square refund id). It
 queues no refund email. Running it again records nothing twice. Running
 `--apply` against Production is a person's decision.
 
+A payment with no attempt can already show the refund under another reference
+(the WR26 import stores `wr26:<id>`). Such a refund notice is stored for review
+with an urgent alert, and the tool lists it as `NEEDS_REVIEW` with the refunds
+already recorded. Compare them in Square. Only when it is a different refund:
+`npm run payments:ignored-refunds -- --apply --reviewed <refundId>`.
+
 ## Matching a payment by hand
 
 **Finance → Unmatched Square payments** lists every completed Square payment
@@ -223,6 +229,13 @@ The rules that keep it honest:
   Every transaction that records a Square payment id (staff and station
   matching, the webhook, checkout) first takes an advisory lock on that id
   (`square-payment-lock.ts`) and runs SERIALIZABLE.
+- A card payment started on this site is never attached as a second row. Matching
+  finds its attempt by Square payment id, reference (attempt id) or Pay on Square
+  order, and confirms it through the card payment's own path (surcharge,
+  receipt, deposit flag, duplicate rules) when the registration and amount agree.
+  Otherwise it is refused. In the other direction, the webhook and checkout adopt
+  a row already recorded for the same registration; one on another registration
+  is left alone and staff are alerted.
 - No receipt is sent. These payments are routinely weeks old, and a surprise
   receipt for money already paid causes more confusion than it settles.
 - Every attachment writes a `SQUARE_PAYMENT_MANUALLY_MATCHED` audit record
@@ -317,6 +330,11 @@ Two repairs follow from that:
   leaving the bad reference in place. Use it when the existing payment is
   genuinely unrelated. Reconciliation will keep reporting that Square payment
   as unrecorded, because as far as the database is concerned it still is.
+
+`--link`, `--relink` and `--void` take the Square payment id lock, run
+SERIALIZABLE and re-check the rows before writing. `--link` refuses an id already
+on another row, one belonging to a card payment started here, or one held as a
+duplicate charge. `--relink` and `--void` refuse a payment that has refunds.
 
 Both mark payments `VOIDED` rather than deleting them: balances count only
 successful payments, so the money stops counting while the history and its
