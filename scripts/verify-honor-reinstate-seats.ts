@@ -237,6 +237,8 @@ async function main() {
   assert((await seats(classT)) === 1, "the class is not over its limit");
   assert((await holds("tyouth", classU)) && (await seats(classU)) === 0, "a person who is now staff keeps the class without a seat");
   await assertNoOverfill("after a type change and reinstate");
+  const typeAudit = await prisma.auditLog.findFirstOrThrow({ where: { eventId, entityId: regOf("t1"), action: "REGISTRATION_REACTIVATED" }, select: { metadata: true } });
+  assert((typeAudit.metadata as { classPicksSeatUseChanged?: number }).classPicksSeatUseChanged === 2, "the lifecycle audit counts the picks whose seat use changed");
   console.log("ok  a reinstated registration's seats follow each person's current roster type");
 
   // ---- 4. Promotion from the registration waitlist, by staff
