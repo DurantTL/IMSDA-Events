@@ -1,5 +1,7 @@
 /**
- * Removes an account's second factor from the command line.
+ * Removes an account's second factor from the command line, or clears a sign-in that is
+ * waiting after a password reset removed the only second step (the way back when every
+ * system administrator is waiting).
  *
  * MFA is enforced at sign-in for administrators, which means a lost
  * authenticator with no recovery codes left is a locked-out account and there
@@ -44,17 +46,20 @@ async function main() {
   try {
     const user = await prisma.user.findUnique({
       where: { email },
-      select: { id: true, displayName: true, mfaEnrollment: { select: { id: true } } },
+      select: { id: true, displayName: true, mfaEnrollment: { select: { id: true } }, credential: { select: { secondStepHeldAt: true } } },
     });
     if (!user) usage(`No account exists for ${email}.`);
-    if (!user.mfaEnrollment) {
+    const held = Boolean(user.credential?.secondStepHeldAt);
+    if (!user.mfaEnrollment && !held) {
       console.log(`${email} has no authenticator enrolled. Nothing to remove.`);
       return;
     }
 
     await prisma.$transaction(async (tx) => {
       // Recovery codes cascade with the enrolment.
-      await tx.userMfaEnrollment.delete({ where: { id: user.mfaEnrollment!.id } });
+      await tx.userMfaEnrollment.deleteMany({ where: { userId: user.id } });
+      // A sign-in held after a password reset removed the passkeys may go on to set up two-step again.
+      await tx.authCredential.updateMany({ where: { userId: user.id }, data: { secondStepHeldAt: null } });
       // Any half-finished sign-in is retired, and so is every live session:
       // whoever reset this must not inherit a session that predates it.
       await tx.mfaChallenge.updateMany({
@@ -72,14 +77,14 @@ async function main() {
           entityType: "User",
           entityId: user.id,
           correlationId: randomUUID(),
-          summary: `The authenticator for ${email} was removed from the command line.`,
-          metadata: { email, viaScript: true, sessionsRevoked: true },
+          summary: `Two-step sign-in for ${email} was reset from the command line.`,
+          metadata: { email, viaScript: true, sessionsRevoked: true, signInHoldCleared: held },
         },
       });
     });
 
     console.log(`
-Removed the authenticator for ${user.displayName} <${email}>.
+Reset two-step sign-in for ${user.displayName} <${email}>.
 Every session for that account was signed out.
 
 If the account's role requires two-step sign-in it will be asked to enrol a new authenticator

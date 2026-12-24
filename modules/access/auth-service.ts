@@ -1,10 +1,10 @@
 import "server-only";
 
-import type { AccountTokenPurpose, GlobalRole } from "@prisma/client";
+import type { AccountTokenPurpose, GlobalRole, Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { hashPassword, spendPasswordCheck, verifyPassword } from "@/modules/access/passwords";
 import { createDatabaseSession, revokeDatabaseSession } from "@/modules/access/session-store";
-import { mfaGateFor, mfaSubjectFromUser } from "@/modules/access/mfa-rules";
+import { mfaGateFor, mfaSubjectFromUser, requiresMfa } from "@/modules/access/mfa-rules";
 import { unionAdministratorFromGrant } from "@/modules/access/union-copy";
 import { createOpaqueToken, hashOpaqueToken } from "@/modules/access/tokens";
 import { linkAttendeeSideAtActivation } from "@/modules/account-merge/staff-attendee-link";
@@ -46,7 +46,12 @@ export type PasswordAuthentication =
    * password alone can't finish sign-in, and it can't enrol an authenticator
    * either — that would let a phished password stand in for the passkey.
    */
-  | { outcome: "passkey_required"; userId: string };
+  | { outcome: "passkey_required"; userId: string }
+  /** A password reset removed the only second step: a system administrator has to reset two-step sign-in first. */
+  | { outcome: "two_step_reset_required"; userId: string };
+
+export const TWO_STEP_RESET_REQUIRED_MESSAGE =
+  "Your password was reset, which removed your passkeys. A system administrator must reset your two-step sign-in before you can sign in.";
 
 export async function authenticateWithPassword(
   email: string,
@@ -67,7 +72,7 @@ export async function authenticateWithPassword(
       mfaEnrollment: { select: { status: true } },
       passkeys: { where: { revokedAt: null }, select: { id: true }, take: 1 },
       credential: {
-        select: { id: true, passwordHash: true, failedAttempts: true, lockedUntil: true, disabledAt: true },
+        select: { id: true, passwordHash: true, failedAttempts: true, lockedUntil: true, disabledAt: true, secondStepHeldAt: true },
       },
     },
   });
@@ -98,6 +103,7 @@ type SignInFacts = {
   unionAdministratorGrant?: { revokedAt: Date | null } | null;
   mfaEnrollment: { status: "PENDING" | "ACTIVE" } | null;
   passkeys: ReadonlyArray<{ id: string }>;
+  credential?: { secondStepHeldAt?: Date | null } | null;
 };
 
 /**
@@ -117,6 +123,7 @@ async function finishPasswordSignIn(earlier: SignInFacts, userAgent: string | nu
     // A passkey is this account's second factor: sign in with it, not by
     // enrolling a new authenticator on the strength of the password (#429).
     if (gate.kind === "enrol" && facts.passkeys.length > 0) return { outcome: "passkey_required", userId: facts.id };
+    if (gate.kind === "enrol" && facts.credential?.secondStepHeldAt) return { outcome: "two_step_reset_required", userId: facts.id };
     if (gate.kind !== "not_required") return { outcome: "mfa", userId: facts.id, gate: gate.kind };
     return null;
   };
@@ -154,6 +161,7 @@ async function readSignInFacts(userId: string): Promise<SignInFacts | null> {
       unionAdministratorGrant: { select: { revokedAt: true } },
       mfaEnrollment: { select: { status: true } },
       passkeys: { where: { revokedAt: null }, select: { id: true }, take: 1 },
+      credential: { select: { secondStepHeldAt: true } },
     },
   });
 }
@@ -266,7 +274,7 @@ export async function checkStaffPasswordNoCount(email: string, password: string)
       mfaEnrollment: { select: { status: true } },
       passkeys: { where: { revokedAt: null }, select: { id: true }, take: 1 },
       credential: {
-        select: { id: true, passwordHash: true, failedAttempts: true, lockedUntil: true, disabledAt: true },
+        select: { id: true, passwordHash: true, failedAttempts: true, lockedUntil: true, disabledAt: true, secondStepHeldAt: true },
       },
     },
   });
@@ -465,7 +473,41 @@ export async function resetPassword(token: string, password: string) {
         summary: `Password reset revoked ${passkeys.count} staff passkey${passkeys.count === 1 ? "" : "s"}.`,
         metadata: { passkeysRevoked: passkeys.count },
       }, tx);
+      // Activation is the first password, not a reset.
+      if (activated.count === 0) await holdSignInWithoutSecondStep(tx, reset.userId, now);
     }
     return true;
   });
+}
+
+/**
+ * After a reset has removed someone's passkeys: if their account requires two-step sign-in and has no confirmed
+ * authenticator, the new password must not be enough to set up a new second step. Sign-in waits until a system
+ * administrator resets two-step sign-in (People & access, or `npm run admin:reset-mfa` on the server).
+ */
+async function holdSignInWithoutSecondStep(tx: Prisma.TransactionClient, userId: string, now: Date) {
+  const account = await tx.user.findUnique({
+    where: { id: userId },
+    select: {
+      globalRole: true,
+      memberships: { where: { status: "ACTIVE" }, select: { role: true } },
+      clubsAdministratorGrant: { select: { revokedAt: true } },
+      youthAdministratorGrant: { select: { revokedAt: true } },
+      unionAdministratorGrant: { select: { revokedAt: true } },
+      mfaEnrollment: { select: { status: true } },
+    },
+  });
+  if (!account || account.mfaEnrollment?.status === "ACTIVE") return;
+  if (!requiresMfa(mfaSubjectFromUser(account, await unionAdministratorFromGrant(account.unionAdministratorGrant, tx)))) return;
+  await tx.authCredential.update({ where: { userId }, data: { secondStepHeldAt: now } });
+  // A half-finished sign-in from before the reset ends with it.
+  await tx.mfaChallenge.updateMany({ where: { userId, consumedAt: null }, data: { consumedAt: now } });
+  await writeAuditLog({
+    actorUserId: userId,
+    action: "STAFF_SIGN_IN_HELD_FOR_TWO_STEP_RESET",
+    entityType: "User",
+    entityId: userId,
+    summary: "A password reset removed the only second step. Sign-in waits for a system administrator to reset two-step sign-in.",
+    metadata: {},
+  }, tx);
 }

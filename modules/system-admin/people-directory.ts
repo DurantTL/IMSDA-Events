@@ -37,8 +37,9 @@ export type PeopleRow = MergedPerson & {
   access: string[];
 };
 
-function staffChip(accountStatus: string, disabled: boolean): SignInChip {
+function staffChip(accountStatus: string, disabled: boolean, held: boolean): SignInChip {
   if (disabled) return { side: "Staff login", label: "Sign-in off", tone: "coral" };
+  if (held) return { side: "Staff login", label: "Needs two-step reset", tone: "coral" };
   if (accountStatus === "PENDING_ACTIVATION") return { side: "Staff login", label: "Not activated", tone: "gold" };
   return { side: "Staff login", label: "Active", tone: "green" };
 }
@@ -110,7 +111,7 @@ export async function loadPeopleRows(people: readonly MergedPerson[], scope: Peo
         id: true,
         globalRole: true,
         accountStatus: true,
-        credential: { select: { disabledAt: true } },
+        credential: { select: { disabledAt: true, secondStepHeldAt: true } },
         clubsAdministratorGrant: { select: { revokedAt: true } },
         unionAdministratorGrant: { select: { revokedAt: true } },
         _count: { select: { memberships: { where: { status: "ACTIVE" } } } },
@@ -140,7 +141,7 @@ export async function loadPeopleRows(people: readonly MergedPerson[], scope: Peo
     const signIn: SignInChip[] = [];
     if (person.staffId) kinds.push("Staff login");
     if (person.accountId) kinds.push("Website account");
-    if (full && user) signIn.push(staffChip(user.accountStatus, Boolean(user.credential?.disabledAt)));
+    if (full && user) signIn.push(staffChip(user.accountStatus, Boolean(user.credential?.disabledAt), Boolean(user.credential?.secondStepHeldAt)));
     if (full && account) signIn.push(accountChip(account.status, Boolean(account.disabledAt)));
     return {
       ...person,
@@ -243,6 +244,8 @@ export type PersonDetail = {
   staff: null | {
     status: string;
     signInDisabled: boolean;
+    /** Sign-in waits for a two-step reset after a password reset removed the passkeys. */
+    secondStepHeld: boolean;
     displayName: string;
     jobTitle: string;
     phone: string;
@@ -320,7 +323,7 @@ export async function getPersonDetail(
         bio: true,
         globalRole: true,
         accountStatus: true,
-        credential: { select: { disabledAt: true } },
+        credential: { select: { disabledAt: true, secondStepHeldAt: true } },
         clubsAdministratorGrant: { select: { revokedAt: true } },
         youthAdministratorGrant: { select: { revokedAt: true } },
         unionAdministratorGrant: { select: { revokedAt: true } },
@@ -376,6 +379,7 @@ export async function getPersonDetail(
     staff: full && user ? {
       status: user.accountStatus,
       signInDisabled: Boolean(user.credential?.disabledAt),
+      secondStepHeld: Boolean(user.credential?.secondStepHeldAt),
       displayName: user.displayName,
       jobTitle: user.jobTitle ?? "",
       phone: user.phone ?? "",
@@ -413,6 +417,16 @@ export async function getPersonDetail(
       }))
       : [],
   };
+}
+
+/** Staff logins waiting for a system administrator to reset two-step sign-in. Sign-ins that are off are left out. */
+export async function listSecondStepHeld(): Promise<Array<{ id: string; name: string }>> {
+  const users = await getPrisma().user.findMany({
+    where: { credential: { is: { secondStepHeldAt: { not: null }, disabledAt: null } } },
+    orderBy: { displayName: "asc" },
+    select: { id: true, displayName: true },
+  });
+  return users.map((user) => ({ id: user.id, name: user.displayName }));
 }
 
 export type EventOption = { id: string; name: string };

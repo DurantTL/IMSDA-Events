@@ -337,8 +337,9 @@ export async function applyGlobalRole(
 
   if (target.globalRole === "SYSTEM_ADMIN" && globalRole === null) {
     const remaining = await tx.user.count({
-      // Only an activated login whose sign-in is on can administer anything: an invited-but-never-activated one, or one whose sign-in is off (a cancelled invite), doesn't count.
-      where: { globalRole: "SYSTEM_ADMIN", accountStatus: "ACTIVE", id: { not: target.id }, NOT: { credential: { is: { disabledAt: { not: null } } } } },
+      // Only an activated login that can sign in can administer anything: an invited-but-never-activated one, one whose
+      // sign-in is off (a cancelled invite), or one waiting for a two-step reset doesn't count.
+      where: { globalRole: "SYSTEM_ADMIN", accountStatus: "ACTIVE", id: { not: target.id }, NOT: { credential: { is: { disabledAt: { not: null } } } }, AND: [{ NOT: { credential: { is: { secondStepHeldAt: { not: null } } } } }] },
     });
     if (remaining === 0) {
       throw new MembershipOperationError(

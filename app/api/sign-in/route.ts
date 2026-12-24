@@ -4,6 +4,7 @@ import { logError } from "@/lib/logger";
 import { countPublicMetric } from "@/modules/public-metrics/record";
 import { withRequestContext } from "@/lib/request-context";
 import { requireTurnstile, TURNSTILE_ACTIONS } from "@/modules/security/turnstile";
+import { TWO_STEP_RESET_REQUIRED_MESSAGE } from "@/modules/access/auth-service";
 import { issueMfaChallenge } from "@/modules/access/mfa-service";
 import { DEFAULT_POST_LOGIN_DESTINATION } from "@/modules/access/login-routing";
 import { resolvePostLoginDestination } from "@/modules/access/post-login-destination";
@@ -107,6 +108,10 @@ async function postHandler(request: Request) {
         error: "PASSKEY_REQUIRED",
         message: "This account signs in with a passkey. Choose “Sign in with a passkey”, or ask a system administrator to reset your two-step sign-in.",
       }, { status: 403 }), rateLimit);
+    }
+
+    if (outcome.kind === "two_step_reset_required") {
+      return applyRateLimitHeaders(Response.json({ error: "TWO_STEP_RESET_REQUIRED", message: TWO_STEP_RESET_REQUIRED_MESSAGE }, { status: 403 }), rateLimit);
     }
 
     if (outcome.kind === "mfa") {

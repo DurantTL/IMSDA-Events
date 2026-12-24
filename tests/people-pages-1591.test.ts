@@ -34,6 +34,7 @@ vi.mock("@/modules/system-admin/people-directory", () => ({
   listEventOptions: mocks.listEventOptions,
   listClubOptions: mocks.listClubOptions,
   getPersonDetail: mocks.getPersonDetail,
+  listSecondStepHeld: async () => [],
 }));
 vi.mock("@/modules/system-admin/person-communications", () => ({ loadPersonCommunications: async () => null }));
 vi.mock("@/modules/system-admin/pending-invites", () => ({

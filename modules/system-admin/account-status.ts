@@ -86,7 +86,7 @@ export async function setAccountDisabled(
             where: {
               globalRole: "SYSTEM_ADMIN",
               id: { not: targetUserId },
-              credential: { is: { disabledAt: null } },
+              credential: { is: { disabledAt: null, secondStepHeldAt: null } },
             },
           });
           const refusal = refusesAccountDisable({

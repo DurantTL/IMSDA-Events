@@ -1178,6 +1178,9 @@ model AuthCredential {
   failedAttempts    Int       @default(0)
   lockedUntil       DateTime?
   disabledAt        DateTime?
+  /// Set when a password reset removes the only second step of a login that requires one. Sign-in waits until a
+  /// system administrator resets two-step sign-in.
+  secondStepHeldAt  DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 

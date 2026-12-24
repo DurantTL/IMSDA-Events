@@ -1682,6 +1682,17 @@ docker compose exec app npm run admin:reset-mfa -- --email them@imsda.org
 That signs out every session for the account and requires a fresh enrolment on
 its next sign-in, because the role still demands one.
 
+### Sign-in waiting after a password reset
+
+A password reset removes passkeys. When that leaves a login that requires
+two-step sign-in with no authenticator, sign-in waits until a system
+administrator chooses **Reset staff two-step** on the person's page in **Staff
+and access** (the page lists who is waiting). If every system administrator is
+waiting, run the same `admin:reset-mfa` command above for one of them; it also
+clears the wait. That administrator then signs in, sets up two-step sign-in and
+resets the others. An authenticator app on each administrator account avoids
+the wait altogether.
+
 ## Troubleshooting a failed deploy
 
 ### `dependency failed to start: container ...-app-1 is unhealthy`

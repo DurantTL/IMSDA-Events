@@ -245,7 +245,9 @@ export function PersonAccess({
                     {person.staff.signInDisabled ? "Sign-in off" : person.staff.status === "ACTIVE" ? "Active" : "Not activated"}
                   </Chip>
                 </Fact>
-                <Fact label="Staff two-step sign-in">{person.staff.twoStep}</Fact>
+                <Fact label="Staff two-step sign-in">
+                  {person.staff.secondStepHeld ? <Chip tone="coral">Waiting for a two-step reset</Chip> : person.staff.twoStep}
+                </Fact>
                 <Fact label="Staff last sign-in">{when(person.staff.lastSignedInAt)}</Fact>
               </>
             ) : null}
@@ -281,6 +283,7 @@ export function PersonAccess({
                 bio: person.staff.bio,
                 signInDisabled: person.staff.signInDisabled,
                 twoStepOn: person.staff.twoStep !== "Not set up",
+                secondStepHeld: person.staff.secondStepHeld,
               }
               : null}
           />

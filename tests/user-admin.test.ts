@@ -24,6 +24,7 @@ const client = {
   user: { findUnique: mocks.userFindUnique, findFirst: mocks.userFindFirst, update: mocks.userUpdate },
   userMfaEnrollment: { deleteMany: mocks.mfaDeleteMany },
   userPasskey: { updateMany: mocks.userPasskeyUpdateMany },
+  authCredential: { updateMany: async () => ({ count: 0 }) },
   passwordResetToken: { updateMany: mocks.resetTokenUpdateMany },
   attendeeAccount: { findUnique: mocks.accountFindUnique, findFirst: mocks.accountFindFirst, update: mocks.accountUpdate },
   attendeeMfaEnrollment: { deleteMany: mocks.attendeeMfaDeleteMany },
