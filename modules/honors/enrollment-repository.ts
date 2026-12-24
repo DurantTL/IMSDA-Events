@@ -512,7 +512,8 @@ async function setOwnerClassSelections(
           const currentIds = new Set(current.map((enrollment) => enrollment.offeringId));
           // Already as asked (a repeat after a lost reply, say) is fine whatever the page started from.
           if (startedFrom && !samePicks(currentIds, offeringIds)) {
-            const seen = startedFrom[attendeeId];
+            // Only the classes this registration can see are compared; a pick at another site is not part of either side.
+            const seen = startedFrom[attendeeId]?.filter((id) => offeringsById.has(id));
             if (seen ? !samePicks(currentIds, seen) : [...currentIds].some((id) => !offeringIds.includes(id))) {
               throw new ClassSelectionError(
                 "SELECTIONS_CHANGED",
@@ -835,62 +836,63 @@ export async function getClassSelectionWorkspaceIfRegistered(organizationId: str
 
 export type RegistrationHonorsCatalog = Awaited<ReturnType<typeof getRegistrationHonorsCatalog>>;
 
-/** The club's registration as the event form's picks refer to it, or a refusal when there is none. */
-async function mapRegistrationPicks(organizationId: string, eventId: string, picks: Record<string, string[]>, confirmations: Record<string, string[]> = {}) {
-  const clubRegistration = await getPrisma().clubEventRegistration.findUnique({
-    where: { eventId_organizationId_teamKey: { eventId, organizationId, teamKey: "" } },
-    select: { registrationId: true, registration: { select: { attendees: { orderBy: { position: "asc" }, select: { id: true, profileSnapshot: true } } } } },
-  });
-  if (!clubRegistration) throw new ClassSelectionError("NOT_REGISTERED", "Register your club for this event before choosing classes.");
-  const attendees = clubRegistration.registration.attendees.map((attendee) => {
-    const snapshot = attendee.profileSnapshot as Snapshot & { clubGuestId?: string };
-    return { id: attendee.id, firstName: snapshot.firstName ?? "", lastName: snapshot.lastName ?? "", clubRosterMemberId: snapshot.clubRosterMemberId ?? null, clubGuestId: snapshot.clubGuestId ?? null };
+/** The registration as the event form's picks refer to it, or a refusal when there is none. */
+async function mapRegistrationPicks(owner: SeatOwner, eventId: string, picks: Record<string, string[]>, confirmations: Record<string, string[]> = {}) {
+  const select = { registrationId: true, registration: { select: { attendees: { orderBy: { position: "asc" as const }, select: { id: true, profileSnapshot: true } } } } };
+  const found = owner.kind === "club"
+    ? await getPrisma().clubEventRegistration.findUnique({ where: { eventId_organizationId_teamKey: { eventId, organizationId: owner.organizationId, teamKey: "" } }, select })
+    : await getPrisma().groupEventRegistration.findFirst({ where: { registrationId: owner.registrationId, eventId }, select: { ...select, billingPersonId: true } });
+  if (!found) throw new ClassSelectionError("NOT_REGISTERED", `Register your ${owner.kind} for this event before choosing classes.`);
+  const attendees = found.registration.attendees.map((attendee) => {
+    const snapshot = attendee.profileSnapshot as Snapshot & { clubGuestId?: string; groupAttendeeId?: string };
+    return { id: attendee.id, firstName: snapshot.firstName ?? "", lastName: snapshot.lastName ?? "", clubRosterMemberId: snapshot.clubRosterMemberId ?? null, clubGuestId: snapshot.clubGuestId ?? null, groupAttendeeId: snapshot.groupAttendeeId ?? null };
   });
   return {
-    registrationId: clubRegistration.registrationId,
+    registrationId: found.registrationId,
+    billingPersonId: (found as { billingPersonId?: string }).billingPersonId ?? null,
     attendees,
     ...picksByAttendeeId(picks, attendees),
     confirmations: picksByAttendeeId(confirmations, attendees).mapped,
   };
 }
 
-const unknownPersonMessage = "Someone you picked classes for isn't on your club's registration.";
+const unknownPersonMessage = (owner: SeatOwner) => `Someone you picked classes for isn't on your ${owner.kind}'s registration.`;
+/** Where the registrant chooses again: a club's event page, or a group contact's own registration page. */
+const chooseAgainAt = (owner: SeatOwner) => (owner.kind === "club" ? "under Classes below" : "from your registration page");
 
 /**
- * Saves the honors picked during registration, right after the registration
- * is submitted. The picks arrive keyed by the event form's client ids; they
- * are mapped to the saved attendees and saved under the same seat locks,
- * per-club limits, site, age and one-per-session rules as every other save,
- * except that a pick that does not fit is left out and reported while the rest
- * are saved. Returns how many classes were saved, and what was not.
+ * Saves the classes picked while registering, right after the registration commits. The picks arrive keyed by the event
+ * form's client ids; they are mapped to the saved attendees and saved under the same seat locks, per-owner limits, site,
+ * age and one-per-session rules as every other save, except that a pick that does not fit is left out and reported while
+ * the rest are saved. Returns how many classes were saved, and what was not.
  */
-export async function saveRegistrationHonorPicks(
-  organizationId: string,
+async function saveOwnerRegistrationPicks(
+  owner: SeatOwner,
   eventId: string,
-  actor: ClassSelectionActor,
+  actor: ClassSelectionActor | null,
   picks: Record<string, string[]>,
-  now = new Date(),
-  /** Classes the director confirmed the person meets, keyed like `picks` (#832). Staff overrides aren't taken at registration. */
+  now: Date,
   confirmations: Record<string, string[]> = {},
 ): Promise<{ saved: number; error?: string }> {
   if (Object.values(picks).every((ids) => ids.length === 0)) return { saved: 0 };
-  const { mapped, unknown, confirmations: mappedConfirmations } = await mapRegistrationPicks(organizationId, eventId, picks, confirmations);
+  const { mapped, unknown, billingPersonId, confirmations: mappedConfirmations } = await mapRegistrationPicks(owner, eventId, picks, confirmations);
   const skipped: SkippedPick[] = [];
-  await setOwnerClassSelections({ kind: "club", organizationId }, eventId, actor, mapped, now, { confirmations: mappedConfirmations }, undefined, skipped);
+  // A group has no account: its contact, named on the registration, is who is recorded.
+  await setOwnerClassSelections(owner, eventId, actor ?? { groupContactPersonId: billingPersonId! }, mapped, now, { confirmations: mappedConfirmations }, undefined, skipped);
   const saved = Object.values(mapped).reduce((total, ids) => total + ids.length, 0) - skipped.length;
-  const problems = [...skipped.map((pick) => pick.message), ...(unknown.length > 0 ? [unknownPersonMessage] : [])];
+  const problems = [...skipped.map((pick) => pick.message), ...(unknown.length > 0 ? [unknownPersonMessage(owner)] : [])];
   if (problems.length === 0) return { saved };
-  return { saved, error: `Your registration is saved, but not every class was. Not saved: ${problems.join(" ")} Choose again under Classes below.` };
+  return { saved, error: `Your registration is saved, but not every class was. Not saved: ${problems.join(" ")} Choose again ${chooseAgainAt(owner)}.` };
 }
 
 /**
  * For a repeat of an earlier submission, which saves nothing: says which of the
- * requested picks are not saved now, or null when all of them are.
+ * requested picks are not on the registration now, or null when all of them are.
  */
-export async function checkRegistrationHonorPicks(organizationId: string, eventId: string, picks: Record<string, string[]>) {
+async function checkOwnerRegistrationPicks(owner: SeatOwner, eventId: string, picks: Record<string, string[]>) {
   if (Object.values(picks).every((ids) => ids.length === 0)) return null;
   const prisma = getPrisma();
-  const { registrationId, attendees, mapped, unknown } = await mapRegistrationPicks(organizationId, eventId, picks);
+  const { registrationId, attendees, mapped, unknown } = await mapRegistrationPicks(owner, eventId, picks);
   const enrollments = await prisma.honorEnrollment.findMany({ where: { registrationId }, select: { registrationAttendeeId: true, offeringId: true } });
   const held = new Set(enrollments.map((row) => `${row.registrationAttendeeId}:${row.offeringId}`));
   const requested = Object.entries(mapped).flatMap(([attendeeId, ids]) => ids.map((offeringId) => ({ attendeeId, offeringId })));
@@ -900,7 +902,33 @@ export async function checkRegistrationHonorPicks(organizationId: string, eventI
   const people = new Map(attendees.map((attendee) => [attendee.id, attendee]));
   const problems = [
     ...missing.map((pick) => `${formatPersonName(people.get(pick.attendeeId)!)}, ${classNames.get(pick.offeringId) ?? "a class"}.`),
-    ...(unknown.length > 0 ? [unknownPersonMessage] : []),
+    ...(unknown.length > 0 ? [unknownPersonMessage(owner)] : []),
   ];
-  return { saved: requested.length - missing.length, error: `Your registration is saved, but these classes are not: ${problems.join(" ")} Choose them under Classes below.` };
+  return { saved: requested.length - missing.length, error: `Your registration is saved. These classes you picked aren't on it now: ${problems.join(" ")} You can check them ${chooseAgainAt(owner)}.` };
+}
+
+/** A club's registration-time save (#618). */
+export async function saveRegistrationHonorPicks(
+  organizationId: string,
+  eventId: string,
+  actor: ClassSelectionActor,
+  picks: Record<string, string[]>,
+  now = new Date(),
+  /** Classes the director confirmed the person meets, keyed like `picks` (#832). Staff overrides aren't taken at registration. */
+  confirmations: Record<string, string[]> = {},
+) {
+  return saveOwnerRegistrationPicks({ kind: "club", organizationId }, eventId, actor, picks, now, confirmations);
+}
+
+export async function checkRegistrationHonorPicks(organizationId: string, eventId: string, picks: Record<string, string[]>) {
+  return checkOwnerRegistrationPicks({ kind: "club", organizationId }, eventId, picks);
+}
+
+/** A "Group" registration's registration-time save (#650): the same save and report, with no one to confirm a requirement. */
+export async function saveGroupRegistrationHonorPicks(registrationId: string, eventId: string, picks: Record<string, string[]>, now = new Date()) {
+  return saveOwnerRegistrationPicks({ kind: "group", registrationId }, eventId, null, picks, now);
+}
+
+export async function checkGroupRegistrationHonorPicks(registrationId: string, eventId: string, picks: Record<string, string[]>) {
+  return checkOwnerRegistrationPicks({ kind: "group", registrationId }, eventId, picks);
 }

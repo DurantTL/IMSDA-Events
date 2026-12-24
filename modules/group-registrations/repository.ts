@@ -45,13 +45,14 @@ import {
   type GroupRegistrationEditInput,
 } from "@/modules/group-registrations/domain";
 import {
+  checkGroupRegistrationHonorPicks,
   ClassSelectionError,
   getGroupClassSelectionWorkspace,
   getRegistrationHonorsCatalog,
+  saveGroupRegistrationHonorPicks,
   setGroupClassSelections,
 } from "@/modules/honors/enrollment-repository";
 import { consumesClassSeat } from "@/modules/honors/enrollment-domain";
-import { picksByAttendeeId } from "@/modules/honors/registration-picks";
 import { toPublicSeatView } from "@/modules/honors/class-picker-view";
 import {
   amendRegistration,
@@ -203,40 +204,6 @@ export async function getGroupRegistrationExperience(eventSlug: string, now = ne
 
 export type GroupRegistrationExperience = Awaited<ReturnType<typeof getGroupRegistrationExperience>>;
 
-/**
- * Saves the classes picked while registering, right after the registration
- * commits, through the same enrollment rules as every other pick: seats, the
- * group's own per-club limit, site, age and one-per-session (#650).
- */
-export async function saveGroupHonorPicks(
-  registrationId: string,
-  eventId: string,
-  picks: Record<string, string[]>,
-  now = new Date(),
-) {
-  if (Object.values(picks).every((ids) => ids.length === 0)) return { saved: 0 };
-  const registration = await getPrisma().groupEventRegistration.findFirst({
-    where: { registrationId, eventId },
-    select: {
-      billingPersonId: true,
-      registration: { select: { attendees: { orderBy: { position: "asc" }, select: { id: true, profileSnapshot: true } } } },
-    },
-  });
-  if (!registration) throw new ClassSelectionError("NOT_REGISTERED", "Register your group for this event before choosing classes.");
-  const { mapped, unknown } = picksByAttendeeId(
-    picks,
-    registration.registration.attendees.map((attendee) => ({
-      id: attendee.id,
-      groupAttendeeId: typeof recordFromJson(attendee.profileSnapshot).groupAttendeeId === "string"
-        ? String(recordFromJson(attendee.profileSnapshot).groupAttendeeId)
-        : null,
-    })),
-  );
-  if (unknown.length > 0) throw new ClassSelectionError("ATTENDEE_NOT_FOUND", "That person isn't on your group's registration.");
-  await setGroupClassSelections(registrationId, eventId, { groupContactPersonId: registration.billingPersonId }, mapped, now);
-  return { saved: Object.values(mapped).reduce((total, ids) => total + ids.length, 0) };
-}
-
 const waitlistedHonorsMessage = "This group is waitlisted, so classes weren't saved. Pick classes after you're confirmed.";
 
 /**
@@ -264,21 +231,24 @@ export async function submitGroupRegistration(
     registered: (id) => { registrationId = id; },
     prepareAttendees: groupAttendeePreparer(),
   }, options.requestContext);
-  let honors: { saved: number } | { error: string } | null = null;
+  let honors: { saved: number; error?: string } | { error: string } | null = null;
   const picks = options.honorSelections ?? {};
   const settled = outcome as { replayed: boolean; waitlisted: boolean } | null;
   const createdId = registrationId as string | null;
-  // A replay never re-applies picks, and a waitlisted group holds no seats yet.
-  if (settled && createdId && !settled.replayed && Object.values(picks).some((ids) => ids.length > 0)) {
+  // A waitlisted group holds no seats yet.
+  if (settled && createdId && Object.values(picks).some((ids) => ids.length > 0)) {
     if (settled.waitlisted) {
       honors = { error: waitlistedHonorsMessage };
     } else {
       try {
-        honors = await saveGroupHonorPicks(createdId, event.id, picks, now);
+        // A replay of an earlier submission never re-applies picks; it reports what is saved now.
+        honors = settled.replayed
+          ? await checkGroupRegistrationHonorPicks(createdId, event.id, picks)
+          : await saveGroupRegistrationHonorPicks(createdId, event.id, picks, now);
       } catch (error) {
         honors = {
           error: error instanceof ClassSelectionError && error.code !== "NOT_REGISTERED"
-            ? error.message
+            ? `Your registration is saved, but your classes were not. ${error.message}`
             : "Your registration is saved, but the classes were not. Choose them from your registration page.",
         };
       }

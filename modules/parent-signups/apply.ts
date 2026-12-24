@@ -179,8 +179,9 @@ function attendeeIdFor(workspace: RegisteredWorkspace, memberId: string) {
   return attendee.attendeeId;
 }
 
-async function setClasses(organizationId: string, eventId: string, actor: ClubRegistrationActor, attendeeId: string, offeringIds: string[], now: Date, confirmed: string[] = []) {
-  await setClassSelections(organizationId, eventId, actor, { [attendeeId]: offeringIds }, now, { confirmations: { [attendeeId]: confirmed } });
+/** `from` is what the person held when this approval read it, so a class chosen since is never replaced. */
+async function setClasses(organizationId: string, eventId: string, actor: ClubRegistrationActor, attendeeId: string, from: string[], offeringIds: string[], now: Date, confirmed: string[] = []) {
+  await setClassSelections(organizationId, eventId, actor, { [attendeeId]: offeringIds }, now, { confirmations: { [attendeeId]: confirmed } }, { [attendeeId]: from });
 }
 
 type Person = { memberId: string; firstName: string; lastName: string; age: number };
@@ -208,7 +209,7 @@ async function applyToRegistration(
     if (!classesUsable || submission.classOfferingIds.length === 0) return [];
     const added = await registeredWorkspace(organizationId, eventId, teamKey, now);
     try {
-      await setClasses(organizationId, eventId, actor, attendeeIdFor(added, person.memberId), submission.classOfferingIds, now, options.confirmClassIds);
+      await setClasses(organizationId, eventId, actor, attendeeIdFor(added, person.memberId), [], submission.classOfferingIds, now, options.confirmClassIds);
     } catch (error) {
       // A full or unsuitable class leaves the sign-up waiting: the person comes off again.
       await amend(organizationId, eventId, actor, amendmentInput(added, { remove: person.memberId }), override, now);
@@ -221,7 +222,7 @@ async function applyToRegistration(
   const current = (await getPrisma().honorEnrollment.findMany({ where: { registrationAttendeeId: attendee.attendeeId }, select: { offeringId: true } })).map((row) => row.offeringId);
   const merged = mergeClassChoices(submission.classOfferingIds, current, submission.appliedClassOfferingIds, await classSessionKeys(eventId));
   const wantsClasses = classesUsable && !sameChoices(merged, current);
-  if (wantsClasses) await setClasses(organizationId, eventId, actor, attendee.attendeeId, merged, now, options.confirmClassIds);
+  if (wantsClasses) await setClasses(organizationId, eventId, actor, attendee.attendeeId, current, merged, now, options.confirmClassIds);
 
   const changed = attendee.firstName !== person.firstName
     || attendee.lastName !== person.lastName
@@ -231,7 +232,7 @@ async function applyToRegistration(
     try {
       await amend(organizationId, eventId, actor, amendmentInput(await registeredWorkspace(organizationId, eventId, teamKey, now), { responses: { [clientId]: { ...attendee.responses, ...answers } } }), override, now);
     } catch (error) {
-      if (wantsClasses) await setClasses(organizationId, eventId, actor, attendee.attendeeId, current, now, current);
+      if (wantsClasses) await setClasses(organizationId, eventId, actor, attendee.attendeeId, merged, current, now, current);
       throw error;
     }
   }
