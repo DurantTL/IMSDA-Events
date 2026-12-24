@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   rejectCrossOriginRequest: vi.fn(),
   submitClubRegistration: vi.fn(),
   saveRegistrationHonorPicks: vi.fn(),
+  checkRegistrationHonorPicks: vi.fn(),
   eventFindFirst: vi.fn(),
   rosterFindMany: vi.fn(),
   draftUpdate: vi.fn(),
@@ -43,7 +44,7 @@ vi.mock("@/modules/club-registrations/repository", async () => {
 });
 vi.mock("@/modules/honors/enrollment-repository", async () => {
   const actual = await vi.importActual<typeof import("@/modules/honors/enrollment-repository")>("@/modules/honors/enrollment-repository");
-  return { ...actual, saveRegistrationHonorPicks: mocks.saveRegistrationHonorPicks };
+  return { ...actual, saveRegistrationHonorPicks: mocks.saveRegistrationHonorPicks, checkRegistrationHonorPicks: mocks.checkRegistrationHonorPicks };
 });
 
 import { PUT as PUT_DRAFT } from "@/app/api/attendee/clubs/[organizationId]/events/[eventId]/draft/route";
@@ -75,6 +76,7 @@ beforeEach(() => {
   mocks.rejectCrossOriginRequest.mockReturnValue(null);
   mocks.submitClubRegistration.mockResolvedValue({ confirmationCode: "REG-1" });
   mocks.saveRegistrationHonorPicks.mockResolvedValue({ saved: 1 });
+  mocks.checkRegistrationHonorPicks.mockResolvedValue(null);
   mocks.eventFindFirst.mockResolvedValue({ id: "event-1", startsAt: new Date("2026-12-05T15:00:00Z") });
   mocks.rosterFindMany.mockResolvedValue([{ id: "m1" }, { id: "m2" }]);
   mocks.draftUpdate.mockResolvedValue({ updatedAt: new Date("2026-10-01T00:00:00Z"), revision: 2, lastSaveId: "save-00000001" });
@@ -118,7 +120,7 @@ describe("honors picked during club registration (#618)", () => {
     expect(response.status).toBe(201);
     await expect(response.json()).resolves.toMatchObject({
       confirmation: { confirmationCode: "REG-1" },
-      honors: { error: "Knots is full. Choose another class." },
+      honors: { error: "Your registration is saved, but your classes were not. Knots is full. Choose another class." },
     });
   });
 
@@ -139,6 +141,17 @@ describe("honors picked during club registration (#618)", () => {
     expect(response.status).toBe(201);
     expect(mocks.saveRegistrationHonorPicks).not.toHaveBeenCalled();
     await expect(response.json()).resolves.toMatchObject({ honors: null });
+  });
+
+  it("says on a replay which picks are not saved", async () => {
+    mocks.submitClubRegistration.mockImplementationOnce(async (...args: unknown[]) => {
+      (args[5] as { report: (outcome: { replayed: boolean; waitlisted: boolean }) => void }).report({ replayed: true, waitlisted: false });
+      return { confirmationCode: "REG-1" };
+    });
+    mocks.checkRegistrationHonorPicks.mockResolvedValueOnce({ saved: 0, error: "Classes are not saved." });
+    const response = await SUBMIT(request("POST", { ...submission, honorSelections: { "member:m1": ["knots"] } }), ctx);
+    expect(mocks.saveRegistrationHonorPicks).not.toHaveBeenCalled();
+    await expect(response.json()).resolves.toMatchObject({ honors: { saved: 0, error: "Classes are not saved." } });
   });
 
   it("tells a waitlisted club that its honors weren't saved, and takes no seats", async () => {

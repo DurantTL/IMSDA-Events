@@ -12,6 +12,7 @@ import {
   getClassSelectionWorkspaceIfRegistered,
   getRegistrationHonorsCatalog,
   saveRegistrationHonorPicks,
+  checkRegistrationHonorPicks,
 } from "@/modules/honors/enrollment-repository";
 import { seatsNote, toPublicSeatView, unavailableReason } from "@/modules/honors/class-picker-view";
 import {
@@ -242,22 +243,48 @@ describe("saving the honors picked while registering (#618)", () => {
     expect(db.$transaction).not.toHaveBeenCalled();
   });
 
-  it("still refuses another site's class, a full class, and a person who isn't on the registration", async () => {
+  it("leaves out another site's class, a full class, and a person who isn't on the registration, and says so", async () => {
     const other = database();
     await expect(saveRegistrationHonorPicks("club-1", "event-1", actor, { "member:member-1": ["birds-dm"] }, now))
-      .rejects.toMatchObject({ code: "SELECTION_INVALID", message: expect.stringContaining("isn't offered at your location, Camp Heritage 1") });
+      .resolves.toMatchObject({ saved: 0, error: expect.stringContaining("isn't offered at your location, Camp Heritage 1") });
     expect(other.created).toEqual([]);
 
-    // Seat counts are read again after the pick is added; over capacity refuses the save.
-    const full = database({ taken: [["knots-hr", 11]] });
-    full.db.honorEnrollment.groupBy.mockReset();
-    full.db.honorEnrollment.groupBy.mockResolvedValue([{ offeringId: "knots-hr", _count: { _all: 11 } }]);
+    const full = database();
+    full.db.honorEnrollment.groupBy.mockReset().mockResolvedValue([{ offeringId: "knots-hr", _count: { _all: 10 } }]);
     await expect(saveRegistrationHonorPicks("club-1", "event-1", actor, { "member:member-1": ["knots-hr"] }, now))
-      .rejects.toMatchObject({ code: "CLASS_FULL" });
+      .resolves.toMatchObject({ saved: 0, error: expect.stringContaining("Alex Youth, Knots at Heritage: the class is full.") });
+    expect(full.created).toEqual([]);
 
     database();
     await expect(saveRegistrationHonorPicks("club-1", "event-1", actor, { "member:stranger": ["knots-hr"] }, now))
-      .rejects.toMatchObject({ code: "ATTENDEE_NOT_FOUND" });
+      .resolves.toMatchObject({ saved: 0, error: expect.stringContaining("isn't on your club's registration") });
+  });
+
+  it("saves every pick that fits and names the ones that don't", async () => {
+    const { db, created } = database();
+    db.honorEnrollment.groupBy.mockReset().mockResolvedValue([{ offeringId: "knots-hr", _count: { _all: 10 } }]);
+    const result = await saveRegistrationHonorPicks(
+      "club-1", "event-1", actor,
+      { "member:member-1": ["knots-hr", "camp-shared"], "guest:guest-1": ["camp-shared"] },
+      now,
+    );
+    expect(result.saved).toBe(2);
+    expect(result.error).toContain("Knots at Heritage: the class is full.");
+    expect(result.error).not.toContain("Camping");
+    expect(created).toEqual([
+      expect.objectContaining({ offeringId: "camp-shared", registrationAttendeeId: "attendee-1" }),
+      expect.objectContaining({ offeringId: "camp-shared", registrationAttendeeId: "attendee-2" }),
+    ]);
+  });
+
+  it("says on a later check which requested picks are not saved", async () => {
+    const { db } = database();
+    db.honorEnrollment.findMany.mockResolvedValue([{ registrationAttendeeId: "attendee-1", offeringId: "camp-shared" }]);
+    const findUnique = db.clubEventRegistration.findUnique;
+    findUnique.mockResolvedValue({ ...(await findUnique()), registrationId: "registration-1" });
+    await expect(checkRegistrationHonorPicks("club-1", "event-1", { "member:member-1": ["camp-shared"] })).resolves.toBeNull();
+    await expect(checkRegistrationHonorPicks("club-1", "event-1", { "member:member-1": ["camp-shared", "knots-hr"] }))
+      .resolves.toMatchObject({ saved: 1, error: expect.stringContaining("Alex Youth, Knots at Heritage.") });
   });
 
   it("maps picks by roster member or extra person and reports strangers", () => {

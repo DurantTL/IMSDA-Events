@@ -408,6 +408,9 @@ export async function setClassSelections(
  */
 export type PicksStartedFrom = Record<string, string[]>;
 
+/** A pick left out of a save that keeps every pick that fits: who, which class, and why. */
+type SkippedPick = { attendeeId: string; offeringId: string; message: string };
+
 function samePicks(left: Iterable<string>, right: Iterable<string>) {
   const a = new Set(left);
   const b = new Set(right);
@@ -443,6 +446,11 @@ async function setOwnerClassSelections(
   now: Date,
   waivers: RequirementWaiverInput,
   startedFrom?: PicksStartedFrom,
+  /**
+   * Given, a pick that breaks a rule or has no seat is listed here and left out, and the rest are saved. Left out, any such
+   * pick refuses the whole save. Only for adding picks to people who have none, as at registration.
+   */
+  skipped?: SkippedPick[],
 ) {
   const prisma = getPrisma();
   const overridesGiven = Object.values(waivers.overrides ?? {}).some((byClass) => Object.keys(byClass).length > 0);
@@ -458,6 +466,7 @@ async function setOwnerClassSelections(
       await prisma.$transaction(async (tx) => {
         waitlistMessageIds = [];
         classChangesLogged = [];
+        if (skipped) skipped.length = 0;
         // One class change per registration at a time (#2071). The transaction runs at read committed, so this lock, not the
         // database's serializable check, keeps two changes for the same people from both passing the one-class-per-session
         // rule. It is a write that changes nothing. Writers that add a class for these people or move one they hold (staff
@@ -513,28 +522,41 @@ async function setOwnerClassSelections(
               );
             }
           }
-          const wrongSite = offeringIds.map((id) => otherSite.get(id)).find(Boolean);
+          const attendeeWaivers: RequirementWaivers = {
+            confirmed: new Set(waivers.confirmations?.[attendeeId] ?? []),
+            overrides: new Map(Object.entries(waivers.overrides?.[attendeeId] ?? {})),
+          };
+          // Picks that can't stand are listed and left out, one at a time, so the others are still saved.
+          let wantedIds = offeringIds;
+          if (skipped) {
+            wantedIds = [];
+            for (const offeringId of offeringIds) {
+              const elsewhere = otherSite.get(offeringId);
+              const problem = elsewhere
+                ? differentLocationMessage(elsewhere.honorName, registration.location?.name ?? null)
+                : selectionProblem(attendee, [...wantedIds, offeringId], offeringsById, currentIds, attendeeWaivers);
+              if (problem) skipped.push({ attendeeId, offeringId, message: `${formatPersonName(attendee)}, ${elsewhere?.honorName ?? offeringsById.get(offeringId)?.honorName ?? "a class"}: ${problem}` });
+              else wantedIds.push(offeringId);
+            }
+          }
+          const wrongSite = wantedIds.map((id) => otherSite.get(id)).find(Boolean);
           if (wrongSite) {
             throw new ClassSelectionError(
               "SELECTION_INVALID",
               `${formatPersonName(attendee)}: ${differentLocationMessage(wrongSite.honorName, registration.location?.name ?? null)}`.trim(),
             );
           }
-          const attendeeWaivers: RequirementWaivers = {
-            confirmed: new Set(waivers.confirmations?.[attendeeId] ?? []),
-            overrides: new Map(Object.entries(waivers.overrides?.[attendeeId] ?? {})),
-          };
-          const problem = selectionProblem(attendee, offeringIds, offeringsById, currentIds, attendeeWaivers);
+          const problem = selectionProblem(attendee, wantedIds, offeringsById, currentIds, attendeeWaivers);
           if (problem) {
             throw new ClassSelectionError("SELECTION_INVALID", `${formatPersonName(attendee)}: ${problem}`.trim());
           }
-          const wanted = new Set(offeringIds);
+          const wanted = new Set(wantedIds);
           const dropped = current.filter((enrollment) => !wanted.has(enrollment.offeringId));
           toDelete.push(...dropped.map((enrollment) => enrollment.id));
           // A seat a system administrator placed by hand (#962) is dropped like any pick when the director's list leaves it out; the audit names it.
           droppedPlacementIds.push(...dropped.filter((enrollment) => enrollment.adminPlacementReason !== null).map((enrollment) => enrollment.id));
           for (const enrollment of dropped) freedOfferingIds.add(enrollment.offeringId);
-          for (const offeringId of offeringIds) {
+          for (const offeringId of wantedIds) {
             if (currentIds.has(offeringId)) continue;
             // How the person got past a level or prerequisite rule, if they did, is recorded with the seat (#832).
             const resolution = requirementResolution(attendee, offeringsById.get(offeringId)!, attendeeWaivers);
@@ -598,9 +620,34 @@ async function setOwnerClassSelections(
         const gainingWithLine = gaining.filter((id) => lines.has(id));
         // Picking a class the person is waiting on, or holds an offer for, settles that place (#831). Such a place keeps its turn
         // in the line but is not offered and emailed a seat the same save takes for it.
-        const takenEntries = openEntries.filter((entry) => toCreate.some((row) => row.attendeeId === entry.registrationAttendeeId && row.offeringId === entry.offeringId));
+        let takenEntries = openEntries.filter((entry) => toCreate.some((row) => row.attendeeId === entry.registrationAttendeeId && row.offeringId === entry.offeringId));
         if (waitlistModule && gainingWithLine.length > 0) {
           waitlistMessageIds.push(...(await waitlistModule.promoteClassWaitlists(tx, eventId, gainingWithLine, now, new Set(takenEntries.map((entry) => entry.id)))).messageIds);
+        }
+        if (skipped && gaining.length > 0) {
+          // Seats go in the order picked, counted under the class locks; a pick with no seat left is listed and left out.
+          const before = await seatCounts(tx, eventId, owner, now, gaining);
+          const taken = new Map(gaining.map((id) => [id, (before.taken.get(id) ?? 0) + (before.reserved.get(id) ?? 0)]));
+          const ownerTaken = new Map(gaining.map((id) => [id, (before.clubTaken.get(id) ?? 0) + (before.clubReserved.get(id) ?? 0)]));
+          const kept = toCreate.filter((row) => {
+            if (!row.consumesSeat) return true;
+            const offering = { ...offeringsById.get(row.offeringId)!, ...lockedLimits.get(row.offeringId) };
+            const who = `${formatPersonName(attendeesById.get(row.attendeeId)!)}, ${offering.honorName}`;
+            const reason = taken.get(row.offeringId)! >= offering.capacity
+              ? "the class is full."
+              : offering.perClubLimit !== null && ownerTaken.get(row.offeringId)! >= offering.perClubLimit
+                ? `the class allows ${offering.perClubLimit} youth per ${owner.kind === "club" ? "club" : "group"}.`
+                : null;
+            if (reason) {
+              skipped.push({ attendeeId: row.attendeeId, offeringId: row.offeringId, message: `${who}: ${reason}` });
+              return false;
+            }
+            taken.set(row.offeringId, taken.get(row.offeringId)! + 1);
+            ownerTaken.set(row.offeringId, ownerTaken.get(row.offeringId)! + 1);
+            return true;
+          });
+          toCreate.splice(0, toCreate.length, ...kept);
+          takenEntries = takenEntries.filter((entry) => kept.some((row) => row.attendeeId === entry.registrationAttendeeId && row.offeringId === entry.offeringId));
         }
         if (takenEntries.length > 0) {
           await tx.honorClassWaitlistEntry.updateMany({
@@ -634,7 +681,8 @@ async function setOwnerClassSelections(
         // An offer held for someone else keeps its seat: it counts with the seats taken (#831).
         // Only the classes this save gains are checked, and only they are counted (#2071): they are locked above.
         const counts = await seatCounts(tx, eventId, owner, now, gaining);
-        for (const offeringId of gaining) {
+        // A class whose picks were all left out gains nothing, so there is nothing to check for it.
+        for (const offeringId of gaining.filter((id) => toCreate.some((row) => row.offeringId === id))) {
           const offering = { ...offeringsById.get(offeringId)!, ...lockedLimits.get(offeringId) };
           if ((counts.taken.get(offeringId) ?? 0) + (counts.reserved.get(offeringId) ?? 0) > offering.capacity) {
             throw new ClassSelectionError("CLASS_FULL", `${offering.honorName} is full. Choose another class.`);
@@ -787,12 +835,34 @@ export async function getClassSelectionWorkspaceIfRegistered(organizationId: str
 
 export type RegistrationHonorsCatalog = Awaited<ReturnType<typeof getRegistrationHonorsCatalog>>;
 
+/** The club's registration as the event form's picks refer to it, or a refusal when there is none. */
+async function mapRegistrationPicks(organizationId: string, eventId: string, picks: Record<string, string[]>, confirmations: Record<string, string[]> = {}) {
+  const clubRegistration = await getPrisma().clubEventRegistration.findUnique({
+    where: { eventId_organizationId_teamKey: { eventId, organizationId, teamKey: "" } },
+    select: { registrationId: true, registration: { select: { attendees: { orderBy: { position: "asc" }, select: { id: true, profileSnapshot: true } } } } },
+  });
+  if (!clubRegistration) throw new ClassSelectionError("NOT_REGISTERED", "Register your club for this event before choosing classes.");
+  const attendees = clubRegistration.registration.attendees.map((attendee) => {
+    const snapshot = attendee.profileSnapshot as Snapshot & { clubGuestId?: string };
+    return { id: attendee.id, firstName: snapshot.firstName ?? "", lastName: snapshot.lastName ?? "", clubRosterMemberId: snapshot.clubRosterMemberId ?? null, clubGuestId: snapshot.clubGuestId ?? null };
+  });
+  return {
+    registrationId: clubRegistration.registrationId,
+    attendees,
+    ...picksByAttendeeId(picks, attendees),
+    confirmations: picksByAttendeeId(confirmations, attendees).mapped,
+  };
+}
+
+const unknownPersonMessage = "Someone you picked classes for isn't on your club's registration.";
+
 /**
  * Saves the honors picked during registration, right after the registration
  * is submitted. The picks arrive keyed by the event form's client ids; they
- * are mapped to the saved attendees and handed to `setClassSelections`, so
- * seats, per-club limits, site, age and one-per-session rules are the same
- * ones every other save uses. Returns how many classes were saved.
+ * are mapped to the saved attendees and saved under the same seat locks,
+ * per-club limits, site, age and one-per-session rules as every other save,
+ * except that a pick that does not fit is left out and reported while the rest
+ * are saved. Returns how many classes were saved, and what was not.
  */
 export async function saveRegistrationHonorPicks(
   organizationId: string,
@@ -802,26 +872,35 @@ export async function saveRegistrationHonorPicks(
   now = new Date(),
   /** Classes the director confirmed the person meets, keyed like `picks` (#832). Staff overrides aren't taken at registration. */
   confirmations: Record<string, string[]> = {},
-) {
+): Promise<{ saved: number; error?: string }> {
   if (Object.values(picks).every((ids) => ids.length === 0)) return { saved: 0 };
+  const { mapped, unknown, confirmations: mappedConfirmations } = await mapRegistrationPicks(organizationId, eventId, picks, confirmations);
+  const skipped: SkippedPick[] = [];
+  await setOwnerClassSelections({ kind: "club", organizationId }, eventId, actor, mapped, now, { confirmations: mappedConfirmations }, undefined, skipped);
+  const saved = Object.values(mapped).reduce((total, ids) => total + ids.length, 0) - skipped.length;
+  const problems = [...skipped.map((pick) => pick.message), ...(unknown.length > 0 ? [unknownPersonMessage] : [])];
+  if (problems.length === 0) return { saved };
+  return { saved, error: `Your registration is saved, but not every class was. Not saved: ${problems.join(" ")} Choose again under Classes below.` };
+}
+
+/**
+ * For a repeat of an earlier submission, which saves nothing: says which of the
+ * requested picks are not saved now, or null when all of them are.
+ */
+export async function checkRegistrationHonorPicks(organizationId: string, eventId: string, picks: Record<string, string[]>) {
+  if (Object.values(picks).every((ids) => ids.length === 0)) return null;
   const prisma = getPrisma();
-  const clubRegistration = await prisma.clubEventRegistration.findUnique({
-    where: { eventId_organizationId_teamKey: { eventId, organizationId, teamKey: "" } },
-    select: { registration: { select: { attendees: { orderBy: { position: "asc" }, select: { id: true, profileSnapshot: true } } } } },
-  });
-  if (!clubRegistration) throw new ClassSelectionError("NOT_REGISTERED", "Register your club for this event before choosing classes.");
-  const { mapped, unknown } = picksByAttendeeId(
-    picks,
-    clubRegistration.registration.attendees.map((attendee) => {
-      const snapshot = attendee.profileSnapshot as { clubRosterMemberId?: string; clubGuestId?: string };
-      return { id: attendee.id, clubRosterMemberId: snapshot.clubRosterMemberId ?? null, clubGuestId: snapshot.clubGuestId ?? null };
-    }),
-  );
-  if (unknown.length > 0) throw new ClassSelectionError("ATTENDEE_NOT_FOUND", "That person isn't on your club's registration.");
-  const mappedConfirmations = picksByAttendeeId(confirmations, clubRegistration.registration.attendees.map((attendee) => {
-    const snapshot = attendee.profileSnapshot as { clubRosterMemberId?: string; clubGuestId?: string };
-    return { id: attendee.id, clubRosterMemberId: snapshot.clubRosterMemberId ?? null, clubGuestId: snapshot.clubGuestId ?? null };
-  })).mapped;
-  await setClassSelections(organizationId, eventId, actor, mapped, now, { confirmations: mappedConfirmations });
-  return { saved: Object.values(mapped).reduce((total, ids) => total + ids.length, 0) };
+  const { registrationId, attendees, mapped, unknown } = await mapRegistrationPicks(organizationId, eventId, picks);
+  const enrollments = await prisma.honorEnrollment.findMany({ where: { registrationId }, select: { registrationAttendeeId: true, offeringId: true } });
+  const held = new Set(enrollments.map((row) => `${row.registrationAttendeeId}:${row.offeringId}`));
+  const requested = Object.entries(mapped).flatMap(([attendeeId, ids]) => ids.map((offeringId) => ({ attendeeId, offeringId })));
+  const missing = requested.filter((pick) => !held.has(`${pick.attendeeId}:${pick.offeringId}`));
+  if (missing.length === 0 && unknown.length === 0) return null;
+  const classNames = new Map((await loadOfferings(prisma, eventId)).map((offering) => [offering.id, offering.honorName]));
+  const people = new Map(attendees.map((attendee) => [attendee.id, attendee]));
+  const problems = [
+    ...missing.map((pick) => `${formatPersonName(people.get(pick.attendeeId)!)}, ${classNames.get(pick.offeringId) ?? "a class"}.`),
+    ...(unknown.length > 0 ? [unknownPersonMessage] : []),
+  ];
+  return { saved: requested.length - missing.length, error: `Your registration is saved, but these classes are not: ${problems.join(" ")} Choose them under Classes below.` };
 }
