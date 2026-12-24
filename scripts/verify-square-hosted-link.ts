@@ -157,6 +157,10 @@ async function cleanup() {
     // The payment-choice ledger is append-only; event deletion is the one path allowed to remove it.
     await tx.$executeRaw`SELECT set_config('imsda.event_deletion', 'on', true)`;
     await tx.registrationPaymentChoiceOperation.deleteMany({ where: { eventId: startsWithP } });
+    // Amendment records are immutable by trigger; this script's own synthetic rows are removed with it off.
+    await tx.$executeRawUnsafe('ALTER TABLE "RegistrationOperation" DISABLE TRIGGER "RegistrationOperation_immutable"');
+    await tx.registrationOperation.deleteMany({ where: { eventId: startsWithP } });
+    await tx.$executeRawUnsafe('ALTER TABLE "RegistrationOperation" ENABLE TRIGGER "RegistrationOperation_immutable"');
     await tx.event.deleteMany({ where: { id: startsWithP } });
   });
   await prisma.person.deleteMany({ where: { id: startsWithP } });
@@ -966,6 +970,14 @@ async function main() {
     assert(await balanceCents(fixture.registrationId) === 10_000, "the balance is the added amount");
     const view = await getAttendeeSquareCheckout(access(fixture), { configuration });
     assert(view && view.state === "READY" && view.balanceCents === 10_000 && view.surchargeCents === 330 && view.amountCents === 10_330, `the added amount is charged with its fee, got ${JSON.stringify(view && { state: view.state, balance: view.balanceCents, fee: view.surchargeCents, amount: view.amountCents })}`);
+    const { loadRegistrationFacts } = await import("../modules/cancellation-policy/repository");
+    const { loadRegistrationPdfSource } = await import("../modules/registration-pdf/repository");
+    const cancellation = await loadRegistrationFacts(amendEvent, fixture.registrationId);
+    const fees = JSON.stringify(cancellation.facts).match(/"label":"Card processing fee[^"]*"/g) ?? [];
+    assert(fees.length === 1 && !JSON.stringify(cancellation.facts).includes("not itemized"), `cancellation facts list the fee once, got ${JSON.stringify(cancellation.facts)}`);
+    const pdf = await loadRegistrationPdfSource(prisma, amendEvent, fixture.registrationId);
+    const pdfLines = pdf && pdf.source.fees.kind === "AMOUNTS" ? pdf.source.fees.lines : [];
+    assert(pdfLines.filter((line) => /processing/i.test(line.label)).length === 1 && !pdfLines.some((line) => line.label === "Other charges and adjustments"), `the PDF lists the fee once, got ${JSON.stringify(pdfLines)}`);
     console.log("ok  an amendment after a card payment leaves the paid fee in place and charges the added amount");
   }
 
