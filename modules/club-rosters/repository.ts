@@ -419,6 +419,12 @@ export async function updateRosterMember(
   const result = await getPrisma().$transaction(async (tx) => {
     // An import fills blanks only (#842): hold the row, so what is read here is what is written over.
     if (options.onlyFillBlanks) await tx.$queryRaw`SELECT "id" FROM "ClubRosterMember" WHERE "id" = ${memberId} FOR UPDATE`;
+    // A type change can start or stop class seat use: hold the row, so a registration being brought back reads the type
+    // before or after the change, never during it. The person row comes first, the order a removal takes them.
+    else if (input.attendeeType !== undefined) {
+      await tx.$queryRaw`SELECT p."id" FROM "Person" p JOIN "ClubRosterMember" m ON m."personId" = p."id" WHERE m."id" = ${memberId} FOR NO KEY UPDATE OF p`;
+      await tx.$queryRaw`SELECT "id" FROM "ClubRosterMember" WHERE "id" = ${memberId} FOR NO KEY UPDATE`;
+    }
     const member = await findMember(tx, organizationId, memberId);
     if (options.onlyFillBlanks && (
       (input.birthDate !== undefined && member.sealedBirthDate !== null)
