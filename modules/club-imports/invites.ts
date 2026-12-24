@@ -706,7 +706,6 @@ async function requireInviteMayChangeRole(
   tx: Prisma.TransactionClient,
   invite: { role: ClubRole; source: string; sentAt: Date | null; organizationId: string; createdByUserId: string | null; createdByAccountId: string | null },
   held: ReadonlyArray<{ role: ClubRole; createdAt: Date }>,
-  now: Date,
 ) {
   const refuse = (message: string) => new ClubInviteError("INVITE_ROLE_NOT_ALLOWED", message);
   if (held.some((grant) => grant.role === "DIRECTOR")) {
@@ -787,7 +786,7 @@ export async function acceptClubInvite(inviteId: string, account: { id: string; 
     const startedGrants = current.filter((grant) => grant.effectiveFrom <= now);
     const sameRole = (startedGrants.length > 0 ? startedGrants : current).find((grant) => grant.role === invite.role);
     const replaced = sameRole ? [] : current;
-    if (replaced.length > 0) await requireInviteMayChangeRole(tx, invite, replaced, now);
+    if (replaced.length > 0) await requireInviteMayChangeRole(tx, invite, replaced);
 
     // Guarded before the grant is created: two concurrent accepts of the same invite can't both succeed.
     const guarded = await tx.clubInvite.updateMany({
