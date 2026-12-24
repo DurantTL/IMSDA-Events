@@ -1,3 +1,4 @@
+import { isUnionCopy } from "@/modules/access/union-copy";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import {
   buildReport,
@@ -140,6 +141,7 @@ export async function loadStaffRows(tx: ReadOnlyTransaction): Promise<StaffAccou
       globalRole: true,
       clubsAdministratorGrant: { select: { revokedAt: true } },
       youthAdministratorGrant: { select: { revokedAt: true } },
+      unionAdministratorGrant: { select: { revokedAt: true } },
       credential: { select: { disabledAt: true, lockedUntil: true } },
       mfaEnrollment: { select: { status: true, lockedUntil: true } },
       personLink: { select: { personId: true } },
@@ -161,6 +163,7 @@ export async function loadStaffRows(tx: ReadOnlyTransaction): Promise<StaffAccou
   });
   const activeByUser = new Map(activeMemberships.map((row) => [row.userId, row._count._all]));
 
+  const unionCopy = users.some((user) => user.unionAdministratorGrant && !user.unionAdministratorGrant.revokedAt) && (await isUnionCopy(tx));
   return users.map((user) => ({
     id: user.id,
     email: user.email,
@@ -168,6 +171,7 @@ export async function loadStaffRows(tx: ReadOnlyTransaction): Promise<StaffAccou
     globalRole: user.globalRole,
     clubsAdministrator: Boolean(user.clubsAdministratorGrant && !user.clubsAdministratorGrant.revokedAt),
     youthAdministrator: Boolean(user.youthAdministratorGrant && !user.youthAdministratorGrant.revokedAt),
+    unionAdministrator: unionCopy && Boolean(user.unionAdministratorGrant && !user.unionAdministratorGrant.revokedAt),
     credential: user.credential,
     mfa: mfaState(user.mfaEnrollment),
     mfaLockedUntil: user.mfaEnrollment?.lockedUntil ?? null,

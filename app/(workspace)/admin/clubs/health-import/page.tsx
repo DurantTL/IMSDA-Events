@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { HealthImportWorkspace } from "@/components/health-import-workspace";
 import { HealthPrivacyAcknowledgment } from "@/components/health-privacy-acknowledgment";
 import { hasClubsAdministration } from "@/modules/access/admin-roles";
+import { isUnionOnlyClubsAdministrator } from "@/modules/access/club-event-access";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { hasAcknowledgedHealthPrivacy } from "@/modules/health-records/acknowledgment";
 import { healthRecordsEnabled } from "@/modules/health-records/flag";
@@ -22,6 +23,8 @@ export default async function HealthImportPage() {
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
   if (!(await hasClubsAdministration(user))) redirect("/no-access");
+  // The Union Admin role (#2365) does not open health records.
+  if (user.globalRole !== "SYSTEM_ADMIN" && (await isUnionOnlyClubsAdministrator(user.id))) redirect("/no-access");
   const acknowledged = await hasAcknowledgedHealthPrivacy({ kind: "SYSTEM_ADMIN", userId: user.id });
   return (
     <>

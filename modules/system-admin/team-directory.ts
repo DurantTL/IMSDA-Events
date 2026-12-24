@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isUnionCopy } from "@/modules/access/union-copy";
 import { getPrisma } from "@/lib/prisma";
 
 /**
@@ -71,6 +72,7 @@ export async function getTeamDirectory(): Promise<TeamDirectory> {
       createdAt: true,
       credential: { select: { disabledAt: true } },
       clubsAdministratorGrant: { select: { revokedAt: true } },
+      unionAdministratorGrant: { select: { revokedAt: true } },
       mfaEnrollment: { select: { status: true } },
       sessions: {
         orderBy: { createdAt: "desc" },
@@ -87,6 +89,9 @@ export async function getTeamDirectory(): Promise<TeamDirectory> {
       },
     },
   });
+
+  const unionCopy = users.some((user) => user.unionAdministratorGrant && !user.unionAdministratorGrant.revokedAt) && (await isUnionCopy());
+  const unionAdministratorIds = new Set(unionCopy ? users.filter((user) => user.unionAdministratorGrant && !user.unionAdministratorGrant.revokedAt).map((user) => user.id) : []);
 
   const members: TeamDirectoryMember[] = users.map((user) => ({
     id: user.id,
@@ -126,6 +131,7 @@ export async function getTeamDirectory(): Promise<TeamDirectory> {
       !member.signInDisabled
       && member.globalRole === null
       && !member.clubsAdministrator
+      && !unionAdministratorIds.has(member.id)
       && !member.memberships.some((membership) => membership.status === "ACTIVE")
     )).length,
   };

@@ -1011,6 +1011,7 @@ model User {
   eventStaffingAssignments  EventStaffingAssignment[]
   clubsAdministratorGrant   ClubsAdministratorGrant?
   youthAdministratorGrant   YouthAdministratorGrant?
+  unionAdministratorGrant   UnionAdministratorGrant?
   siteContentEditorGrant    SiteContentEditorGrant?
   siteContentRevisionsCreated   SiteContentRevision[] @relation("SiteContentRevisionCreatedBy")
   siteContentRevisionsPublished SiteContentRevision[] @relation("SiteContentRevisionPublishedBy")
@@ -2243,6 +2244,11 @@ model PlatformSettings {
   spanishPagesEnabled        Boolean            @default(false)
   spanishPagesSetAt          DateTime?
   spanishPagesSetByUserId    String?
+  /// Marks this copy as a union's own copy (#2365). OFF by default. While off, the Union Admin role is not offered and
+  /// has no effect. Each change is audited.
+  unionCopyEnabled           Boolean            @default(false)
+  unionCopySetAt             DateTime?
+  unionCopySetByUserId       String?
   /// Standing club group chat for adults (docs/CLUB-GROUP-CHAT.md). OFF by default. Each change is audited.
   clubChatEnabled            Boolean            @default(false)
   clubChatSetAt              DateTime?
@@ -4064,6 +4070,23 @@ model ClubsAdministratorGrant {
 /// by system administrators; one row per staff user, kept after removal for the
 /// record. Read on every request, so a removal takes effect on the next one.
 model YouthAdministratorGrant {
+  id              String    @id @default(cuid())
+  userId          String    @unique
+  grantedByUserId String?
+  grantedAt       DateTime  @default(now())
+  revokedAt       DateTime?
+  revokedByUserId String?
+  updatedAt       DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([revokedAt])
+}
+
+/// A Union Admin (#2365), on a union's own copy only (`PlatformSettings.unionCopyEnabled`). Creates events, is Event
+/// Admin on every event and works as a Clubs Administrator. Given and taken away by system administrators; one row per
+/// staff user, kept after removal for the record. Read on every request.
+model UnionAdministratorGrant {
   id              String    @id @default(cuid())
   userId          String    @unique
   grantedByUserId String?

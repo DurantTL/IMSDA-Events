@@ -42,6 +42,8 @@ export type StaffNavigationInput = {
   siteContentEditor: boolean;
   /** An active Youth Admin who is not a system administrator (#1685). */
   youthDirectory?: boolean;
+  /** A union's Union Admin who is not a system administrator (#2365). */
+  unionAdministrator?: boolean;
   hasEvents: boolean;
   /** The event the page is in, with what the viewer may do in it. */
   selectedEvent?: {
@@ -87,6 +89,7 @@ export function buildStaffNavigation(input: StaffNavigationInput): StaffNavigati
     hasEvents: input.hasEvents,
     siteContentEditor,
     youthDirectory: Boolean(input.youthDirectory),
+    unionAdministrator: Boolean(input.unionAdministrator),
     healthImport: adminRoleView?.healthImport !== false,
     clubYear: requestedClubYear(search.get("year")),
     counts: adminRoleView?.counts ?? {},

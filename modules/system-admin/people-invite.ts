@@ -8,6 +8,8 @@ import { resolveClubsActor } from "@/modules/access/admin-roles";
 import { AccessDeniedError } from "@/modules/access/authorization";
 import { applyClubsAdministrator } from "@/modules/access/clubs-administrator";
 import { applyYouthAdministrator } from "@/modules/access/youth-administrator";
+import { applyUnionAdministrator } from "@/modules/access/union-administrator";
+import { isUnionCopy } from "@/modules/access/union-copy";
 import {
   applyGlobalRole,
   assignEventMembership,
@@ -57,6 +59,8 @@ const staffAccessShape = {
   clubsAdministrator: z.boolean().default(false),
   /** Youth Admin (#1685). The conference youth director is given this and Clubs Administrator together. */
   youthAdministrator: z.boolean().default(false),
+  /** Union Admin (#2365), on a union's own copy only. */
+  unionAdministrator: z.boolean().default(false),
   events: z.array(z.object({ eventId: idText, role: z.enum(eventRoles) }).strict()).max(20).default([]),
 };
 const familyAccessShape = {
@@ -73,11 +77,11 @@ function uniqueBy<T>(values: readonly T[], key: (value: T) => string) {
 const staffAccessSchema = z.object(staffAccessShape).strict();
 const accessSchema = z.object({ ...staffAccessShape, ...familyAccessShape }).strict();
 
-function refineAccess<T extends { systemAdmin: boolean; clubsAdministrator: boolean; youthAdministrator: boolean; events: Array<{ eventId: string }>; areaCoordinator?: boolean; areaCoordinatorMinistries?: string[]; clubs?: Array<{ organizationId: string; role: string }> }>(
+function refineAccess<T extends { systemAdmin: boolean; clubsAdministrator: boolean; youthAdministrator: boolean; unionAdministrator: boolean; events: Array<{ eventId: string }>; areaCoordinator?: boolean; areaCoordinatorMinistries?: string[]; clubs?: Array<{ organizationId: string; role: string }> }>(
   schema: z.ZodType<T>,
 ) {
   return schema
-    .refine((access) => access.systemAdmin || access.clubsAdministrator || access.youthAdministrator || access.areaCoordinator || access.events.length > 0 || (access.clubs?.length ?? 0) > 0, { message: "Choose at least one kind of access." })
+    .refine((access) => access.systemAdmin || access.clubsAdministrator || access.youthAdministrator || access.unionAdministrator || access.areaCoordinator || access.events.length > 0 || (access.clubs?.length ?? 0) > 0, { message: "Choose at least one kind of access." })
     .refine((access) => !access.areaCoordinator || access.areaCoordinatorMinistries === undefined || parseMinistriesInput(access.areaCoordinatorMinistries) !== null, { message: "Choose at least one ministry: Pathfinder, Adventurer or both." })
     .refine((access) => uniqueBy(access.events, (event) => event.eventId), { message: "Each event can be chosen once." })
     .refine((access) => uniqueBy(access.clubs ?? [], (club) => `${club.organizationId}:${club.role}`), { message: "Each club role can be chosen once." });
@@ -94,7 +98,7 @@ export type PeopleInviteInput = z.infer<typeof peopleInviteSchema>;
 type Access = PeopleInviteInput["access"];
 
 function hasStaffItems(access: StaffAccessInput) {
-  return access.systemAdmin || access.clubsAdministrator || access.youthAdministrator || access.events.length > 0;
+  return access.systemAdmin || access.clubsAdministrator || access.youthAdministrator || access.unionAdministrator || access.events.length > 0;
 }
 function hasFamilyItems(access: Pick<Access, "areaCoordinator" | "clubs">) {
   return access.areaCoordinator || access.clubs.length > 0;
@@ -108,8 +112,9 @@ async function requireSystemAdministratorActor(actorUserId: string) {
 }
 
 /** Every event and club the invite names must exist (clubs: active CLUB organizations). Nothing is written. */
-async function assertTargetsExist(access: Pick<Access, "events"> & Partial<Pick<Access, "clubs">>) {
+async function assertTargetsExist(access: Pick<Access, "events"> & Partial<Pick<Access, "clubs" | "unionAdministrator">>) {
   const prisma = getPrisma();
+  if (access.unionAdministrator && !(await isUnionCopy())) throw new PeopleInviteError("INVALID_ACCESS", "The Union Admin role is only for a union's own copy.");
   const eventIds = [...new Set(access.events.map((event) => event.eventId))];
   if (eventIds.length > 0) {
     const found = await prisma.event.findMany({ where: { id: { in: eventIds } }, select: { id: true } });
@@ -150,6 +155,7 @@ function staffGrantItems(access: StaffAccessInput): GrantItem[] {
     ...(access.systemAdmin ? [{ type: "sa" } as const] : []),
     ...(access.clubsAdministrator ? [{ type: "ca" } as const] : []),
     ...(access.youthAdministrator ? [{ type: "ya" } as const] : []),
+    ...(access.unionAdministrator ? [{ type: "ua" } as const] : []),
     ...access.events.map((event) => ({ type: "event", eventId: event.eventId, role: event.role }) as const),
   ];
 }
@@ -194,6 +200,7 @@ export async function createStaffLoginInvite(
       if (input.access.systemAdmin) await applyGlobalRole(tx, user.userId, actorUserId, "SYSTEM_ADMIN");
       if (input.access.clubsAdministrator) await applyClubsAdministrator(tx, user.userId, true, actorUserId);
       if (input.access.youthAdministrator) await applyYouthAdministrator(tx, user.userId, true, actorUserId);
+      if (input.access.unionAdministrator) await applyUnionAdministrator(tx, user.userId, true, actorUserId);
       for (const event of input.access.events) {
         await assignEventMembership(tx, event.eventId, actorUserId, user, { displayName, role: event.role });
       }

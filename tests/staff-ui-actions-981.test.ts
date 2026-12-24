@@ -34,7 +34,8 @@ describe("event setup pages sit in the staff workspace (#981 batch 3)", () => {
       expect(source).not.toContain("<h1");
       // The permission checks and redirects are unchanged, except the redirect names event creation (#1411).
       expect(source).toContain('redirect(await staffLoginRedirectPath())');
-      expect(source).toContain('user.globalRole !== "SYSTEM_ADMIN"');
+      // #2365 moved the rule into one helper: system administrators, and a union copy's Union Admin.
+      expect(source).toContain("!(await canCreateEvents(user))");
       expect(source).toContain('redirect("/no-access?from=event-setup")');
     }
   });

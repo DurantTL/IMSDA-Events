@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { hasActiveClubsAdministratorGrant, hasActiveYouthAdministratorGrant } from "@/modules/access/club-event-access";
+import { hasActiveUnionAdministratorGrant } from "@/modules/access/union-copy";
 import type { AuthenticatedUser } from "@/modules/access/authorization";
 import {
   ADMIN_ROLE_COOKIE_NAME,
@@ -59,10 +60,14 @@ export async function resolveAdminRoles(
       select: { eventId: true },
     }),
   ]);
+  // A Union Admin (#2365) is Event Admin on every event, so the Events view lists them all.
+  const eventAdminEventIds = user.globalRole !== "SYSTEM_ADMIN" && (await hasActiveUnionAdministratorGrant(user.id, client))
+    ? (await client.event.findMany({ where: { isBillingContainer: false }, select: { id: true } })).map((event) => event.id)
+    : memberships.map((membership) => membership.eventId);
   return {
     systemAdmin: user.globalRole === "SYSTEM_ADMIN",
     clubsAdministrator,
-    eventAdminEventIds: memberships.map((membership) => membership.eventId),
+    eventAdminEventIds,
   };
 }
 

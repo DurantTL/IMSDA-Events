@@ -47,8 +47,10 @@ const clubRoles = Object.keys(clubDirectorRoleLabels) as ClubRole[];
  * The one Invite a person button (#1276). Name, email and the access to give; the server decides which kind of invite
  * each piece needs. A Clubs Administrator is only offered Area Coordinator and club roles (the server refuses the rest).
  */
-export function InvitePerson({ scope, eventOptions, clubOptions }: {
+export function InvitePerson({ scope, unionCopy = false, eventOptions, clubOptions }: {
   scope: "full" | "clubs";
+  /** A union's own copy (#2365): only then is Union Admin offered. */
+  unionCopy?: boolean;
   eventOptions: readonly Option[];
   clubOptions: readonly Option[];
 }) {
@@ -61,6 +63,7 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
   const [systemAdmin, setSystemAdmin] = useState(false);
   const [clubsAdministrator, setClubsAdministrator] = useState(false);
   const [youthAdministrator, setYouthAdministrator] = useState(false);
+  const [unionAdministrator, setUnionAdministrator] = useState(false);
   const [areaCoordinator, setAreaCoordinator] = useState(false);
   const [ministries, setMinistries] = useState<ClubKindValue[]>(["PATHFINDER"]);
   const [events, setEvents] = useState<EventRow[]>([]);
@@ -71,7 +74,7 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
   const [result, setResult] = useState<InviteResult | null>(null);
   const titleId = useId();
   // Anything typed or chosen in the open invitation form, until it has been sent (#1452).
-  const dirty = open && !result && (name.trim() !== "" || email.trim() !== "" || systemAdmin || clubsAdministrator || youthAdministrator || areaCoordinator || events.length > 0 || clubs.length > 0);
+  const dirty = open && !result && (name.trim() !== "" || email.trim() !== "" || systemAdmin || clubsAdministrator || youthAdministrator || unionAdministrator || areaCoordinator || events.length > 0 || clubs.length > 0);
   useUnsavedChangesGuard(dirty, "This invitation has not been sent. Leave this page and discard it?");
   const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary, clearField: clearSummaryField } = useFormErrorSummary();
 
@@ -84,7 +87,7 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
   const dialogRef = useAccessibleDialog<HTMLElement>(open, close);
 
   function show() {
-    setName(""); setEmail(""); setSystemAdmin(false); setClubsAdministrator(false); setYouthAdministrator(false); setAreaCoordinator(false); setMinistries(["PATHFINDER"]);
+    setName(""); setEmail(""); setSystemAdmin(false); setClubsAdministrator(false); setYouthAdministrator(false); setUnionAdministrator(false); setAreaCoordinator(false); setMinistries(["PATHFINDER"]);
     setEvents([]); setClubs([]); setErrors({}); setFailure(""); setResult(null); clearSummary();
     setOpen(true);
   }
@@ -98,7 +101,7 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
     if (clubs.some((row) => !row.organizationId)) found.clubs = "Choose a club for each club row, or remove the row.";
     else if (new Set(clubs.map((row) => `${row.organizationId}:${row.role}`)).size !== clubs.length) found.clubs = "Each club role can be chosen once.";
     if (areaCoordinator && ministries.length === 0) found.ministries = "Choose at least one ministry: Pathfinder, Adventurer or both.";
-    if (!systemAdmin && !clubsAdministrator && !youthAdministrator && !areaCoordinator && events.length === 0 && clubs.length === 0) found.access = "Choose at least one kind of access.";
+    if (!systemAdmin && !clubsAdministrator && !youthAdministrator && !unionAdministrator && !areaCoordinator && events.length === 0 && clubs.length === 0) found.access = "Choose at least one kind of access.";
     return found;
   }
 
@@ -132,7 +135,7 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
           name: name.trim(),
           email: email.trim(),
           access: {
-            systemAdmin, clubsAdministrator, youthAdministrator, areaCoordinator,
+            systemAdmin, clubsAdministrator, youthAdministrator, unionAdministrator, areaCoordinator,
             ...(areaCoordinator ? { areaCoordinatorMinistries: CLUB_KINDS.filter((kind) => ministries.includes(kind)) } : {}),
             events: events.map(({ eventId, role }) => ({ eventId, role })),
             clubs: clubs.map(({ organizationId, role }) => ({ organizationId, role })),
@@ -231,6 +234,15 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
                         />
                         <span>Youth director<small>The conference youth director: gives {who} Youth Admin and Clubs Administrator together. Both need two-step sign-in.</small></span>
                       </label>
+                      {unionCopy ? (
+                        <>
+                          <label className={styles.check}>
+                            <input checked={unionAdministrator} onChange={(event) => setUnionAdministrator(event.target.checked)} type="checkbox" />
+                            <span>{systemRoleText.UNION_ADMIN.name}<small>{systemRoleText.UNION_ADMIN.summary}</small></span>
+                          </label>
+                          <RoleDetails role={systemRoleText.UNION_ADMIN} />
+                        </>
+                      ) : null}
                     </>
                   ) : null}
                   <label className={styles.check}>

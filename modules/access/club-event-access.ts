@@ -1,8 +1,9 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
-import { recordClubsAdministratorAccess, recordYouthAdministratorAccess } from "@/lib/clubs-administrator-access-record";
+import { recordClubsAdministratorAccess, recordUnionAdministratorAccess, recordUnionAdministratorActor, recordYouthAdministratorAccess } from "@/lib/clubs-administrator-access-record";
 import type { MembershipRecord } from "@/modules/access/authorization";
 import { rolePermissions } from "@/modules/access/permissions";
+import { hasActiveUnionAdministratorGrant } from "@/modules/access/union-copy";
 
 /**
  * Clubs Administrators on club events (#1643, Caleb, 2026-11-07: "They should be able to handle everything that is club
@@ -13,6 +14,11 @@ import { rolePermissions } from "@/modules/access/permissions";
  * never cached, so a revoke takes effect on the next request. Real memberships still apply: a Clubs Administrator
  * who is also staff on a club event keeps that membership's extra grants (health information, invoice finalizing) and
  * gets the EVENT_ADMIN role on top; on any other event only the real membership counts.
+ *
+ * Union Admins (#2365, `modules/access/union-copy.ts`: a union's copy only) hold the EVENT_ADMIN role's permission set on
+ * every event and count as a Clubs Administrator in the club areas. The role itself carries no health information and no
+ * invoice finalizing: those are only what a system administrator granted on their own assignment to that event, and the
+ * club health record areas ask `hasOwnClubsAdministratorGrant`, which a Union Admin grant does not satisfy.
  */
 
 /**
@@ -41,10 +47,28 @@ export const campHeritageEventWhere: Prisma.EventWhereInput = {
   ],
 };
 
-/** Whether this staff user holds an active (not revoked) Clubs Administrator grant (#1225). Read fresh on every call. */
-export async function hasActiveClubsAdministratorGrant(userId: string, client: Client = getPrisma()): Promise<boolean> {
+/** Whether this staff user holds an active Clubs Administrator grant of their own (not through the Union Admin role). */
+export async function hasOwnClubsAdministratorGrant(userId: string, client: Client = getPrisma()): Promise<boolean> {
   const grant = await client.clubsAdministratorGrant.findFirst({ where: { userId, revokedAt: null }, select: { id: true } });
   return Boolean(grant);
+}
+
+/**
+ * Whether this staff user may work as a Clubs Administrator: an active (not revoked) grant (#1225), or an active Union
+ * Admin (#2365). Read fresh on every call.
+ */
+export async function hasActiveClubsAdministratorGrant(userId: string, client: Client = getPrisma()): Promise<boolean> {
+  if (await hasOwnClubsAdministratorGrant(userId, client)) return true;
+  if (!(await hasActiveUnionAdministratorGrant(userId, client))) return false;
+  // Remembered for this request so audit rows name the role that was really used.
+  recordUnionAdministratorActor(userId);
+  return true;
+}
+
+/** Whether the only reason this person works as a Clubs Administrator is the Union Admin role (no club health records). */
+export async function isUnionOnlyClubsAdministrator(userId: string, client: Client = getPrisma()): Promise<boolean> {
+  if (!(await hasActiveUnionAdministratorGrant(userId, client))) return false;
+  return !(await hasOwnClubsAdministratorGrant(userId, client));
 }
 
 /** Whether this staff user holds an active (not revoked) Youth Admin grant (#1685). Read fresh on every call. */
@@ -84,6 +108,24 @@ export async function campHeritageEventIdsAdministeredAsYouthAdministrator(userI
   if (eventIds.length === 0 || !(await hasActiveYouthAdministratorGrant(userId, client))) return new Set();
   const events = await client.event.findMany({ where: { id: { in: [...eventIds] }, ...campHeritageEventWhere }, select: { id: true } });
   return new Set(events.map((event) => event.id));
+}
+
+/** The ids among `eventIds` this user administers through the Union Admin role (all of them); empty for anyone else. */
+export async function eventIdsAdministeredAsUnionAdministrator(userId: string, eventIds: readonly string[], client: Client = getPrisma()): Promise<Set<string>> {
+  if (eventIds.length === 0 || !(await hasActiveUnionAdministratorGrant(userId, client))) return new Set();
+  return new Set(eventIds);
+}
+
+/** The membership an active Union Admin holds on any event: EVENT_ADMIN, plus the extra grants of a real active membership. */
+export function unionAdministratorMembership(userId: string, eventId: string, real: MembershipRecord | null): MembershipRecord {
+  return {
+    eventId,
+    userId,
+    role: "EVENT_ADMIN",
+    status: "ACTIVE",
+    permissions: real?.status === "ACTIVE" ? real.permissions : [],
+    viaUnionAdministrator: true,
+  };
 }
 
 /**
@@ -154,6 +196,11 @@ export async function findEffectiveMembership(client: Client, userId: string, ev
   const atCampHeritage = (await campHeritageEventIdsAdministeredAsYouthAdministrator(userId, [eventId], client)).has(eventId);
   const withExtras = (membership: MembershipRecord): MembershipRecord => (atCampHeritage ? { ...membership, permissions: [...new Set([...membership.permissions, ...youthAdministratorExtraPermissions])] } : membership);
   if (realAdmin) return withExtras(real);
+  if (await hasActiveUnionAdministratorGrant(userId, client)) {
+    recordUnionAdministratorActor(userId);
+    recordUnionAdministratorAccess(userId, eventId);
+    return withExtras(unionAdministratorMembership(userId, eventId, real));
+  }
   if ((await hasActiveClubsAdministratorGrant(userId, client)) && (await isClubEvent(eventId, client))) {
     // Remembered for this request so the audit rows it writes for this event carry the role (no query at write time).
     recordClubsAdministratorAccess(userId, eventId);

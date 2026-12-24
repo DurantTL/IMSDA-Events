@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { isActiveClubsAdministrator, isActiveYouthAdministrator } from "@/modules/access/admin-roles";
+import { isUnionOnlyClubsAdministrator } from "@/modules/access/club-event-access";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { isSessionIdle } from "@/modules/access/session-store";
 
@@ -52,6 +53,8 @@ export type ActiveStaffActAs = {
   viaClubsAdministrator?: true;
   /** Set when the acting user is an active Youth Admin (#1685), so audit rows say so. Never set together with `viaClubsAdministrator`. */
   viaYouthAdministrator?: true;
+  /** Set when `viaClubsAdministrator` comes only from the Union Admin role (#2365), which never opens health records. */
+  healthExcluded?: true;
 };
 
 /**
@@ -66,7 +69,7 @@ async function staffSessionIsValid(
   actingUserId: string,
   now: Date,
   role: StaffActAsRole,
-): Promise<{ viaClubsAdministrator: boolean; viaYouthAdministrator: boolean } | null> {
+): Promise<{ viaClubsAdministrator: boolean; viaYouthAdministrator: boolean; healthExcluded: boolean } | null> {
   const session = await getPrisma().userSession.findUnique({
     where: { id: staffSessionId },
     select: {
@@ -83,15 +86,19 @@ async function staffSessionIsValid(
   // Everyone else is a Clubs Administrator, or a Youth Admin for an Area Coordinator act-as only (#1685). Each is read from the database now.
   let viaClubsAdministrator = false;
   let viaYouthAdministrator = false;
+  let healthExcluded = false;
   if (session.user.globalRole !== "SYSTEM_ADMIN") {
-    if (await isActiveClubsAdministrator(session.user.id)) viaClubsAdministrator = true;
+    if (await isActiveClubsAdministrator(session.user.id)) {
+      viaClubsAdministrator = true;
+      healthExcluded = await isUnionOnlyClubsAdministrator(session.user.id);
+    }
     else if (role === "AREA_COORDINATOR" && (await isActiveYouthAdministrator(session.user.id))) viaYouthAdministrator = true;
     else return null;
   }
   if (!session.user.credential || session.user.credential.disabledAt) return null;
   if (session.user.accountStatus !== "ACTIVE") return null;
   if (isSessionIdle(session.lastSeenAt, now)) return null;
-  return { viaClubsAdministrator, viaYouthAdministrator };
+  return { viaClubsAdministrator, viaYouthAdministrator, healthExcluded };
 }
 
 /**
@@ -116,7 +123,7 @@ export async function resolveActiveActAs(staffSessionId: string, now = new Date(
   }
   const valid = await staffSessionIsValid(staffSessionId, row.userId, now, row.role);
   if (!valid) return null;
-  if (valid.viaClubsAdministrator) return { ...row, viaClubsAdministrator: true };
+  if (valid.viaClubsAdministrator) return { ...row, viaClubsAdministrator: true, ...(valid.healthExcluded ? { healthExcluded: true as const } : {}) };
   return valid.viaYouthAdministrator ? { ...row, viaYouthAdministrator: true } : row;
 }
 
@@ -131,6 +138,8 @@ export type StaffActingContext = {
   viaClubsAdministrator?: true;
   /** Set when the acting user is an active Youth Admin (#1685), so audit rows say so. */
   viaYouthAdministrator?: true;
+  /** Set when `viaClubsAdministrator` comes only from the Union Admin role (#2365), which never opens health records. */
+  healthExcluded?: true;
 };
 
 /**
@@ -152,6 +161,7 @@ export async function currentStaffActingContext(): Promise<StaffActingContext | 
     expiresAt: active.expiresAt,
     ...(active.viaClubsAdministrator ? { viaClubsAdministrator: true as const } : {}),
     ...(active.viaYouthAdministrator ? { viaYouthAdministrator: true as const } : {}),
+    ...(active.healthExcluded ? { healthExcluded: true as const } : {}),
   };
 }
 

@@ -11,6 +11,7 @@ import { getYouthAccountsSwitch } from "@/modules/youth-accounts/switch";
 import { getClubChatPushSwitch } from "@/modules/club-chat/push-settings";
 import { getClubChatSwitch } from "@/modules/club-chat/switch";
 import { getSpanishPagesSwitch } from "@/modules/i18n/switch";
+import { getUnionCopySwitch } from "@/modules/access/union-copy-switch";
 import { getClubMemberPhotosSwitch } from "@/modules/profile-photos/switch";
 import { getDiscordAlertSettingsView } from "@/modules/operations/discord-alert-settings";
 import { getAiImageSettingsView } from "@/modules/image-generation/key-settings";
@@ -39,6 +40,7 @@ export default async function PlatformSettingsPage({ searchParams }: { searchPar
         initialLeaderDirectory={await getLeaderDirectorySwitch()}
         initialYouthAccounts={await getYouthAccountsSwitch()}
         initialSpanishPages={await getSpanishPagesSwitch()}
+        initialUnionCopy={await getUnionCopySwitch()}
         initialClubChat={{ ...await getClubChatSwitch(), ...await getClubChatPushSwitch() }}
         initialClubMemberPhotos={await getClubMemberPhotosSwitch()}
         initialDiscordAlerts={await getDiscordAlertSettingsView()}

@@ -6,6 +6,7 @@ import { AreaCoordinatorImport } from "@/components/area-coordinator-import";
 import { ActAsButton } from "@/components/act-as-button";
 import { AdminPageHeader } from "@/components/admin-page-header";
 import { InvitePerson } from "@/components/invite-person";
+import { isUnionCopy } from "@/modules/access/union-copy";
 import { sliceFromCount } from "@/lib/pagination";
 import styles from "@/components/people-directory.module.css";
 import { PeopleDirectory } from "@/components/people-directory";
@@ -43,7 +44,7 @@ export default async function PeopleAccessPage({
   const parsed = parsePeopleFilters(params, viewer.scope);
   const full = viewer.scope === "full";
   // Options are loaded first so an event or club the viewer cannot choose is dropped from the filter (#1321).
-  const [eventOptions, clubOptions] = await Promise.all([full ? listEventOptions() : [], listClubOptions()]);
+  const [eventOptions, clubOptions, unionCopy] = await Promise.all([full ? listEventOptions() : [], listClubOptions(), full ? isUnionCopy() : false]);
   const filters = keepKnownFilterIds(parsed, eventOptions, clubOptions);
   // Pending invites (#1276) show above the list when no role filter is on, and are the list when it is the only role (#1277).
   const pendingOnly = filters.roles.length === 1 && filters.roles[0].kind === "pending";
@@ -64,7 +65,7 @@ export default async function PeopleAccessPage({
           description: full
             ? "Everyone with a staff login or a website account, and what each person can reach."
             : "Club people: club directors and club staff, Area Coordinators and Clubs Administrators, and the club roles each one holds.",
-          primary: <InvitePerson clubOptions={clubOptions} eventOptions={eventOptions} scope={viewer.scope} />,
+          primary: <InvitePerson clubOptions={clubOptions} eventOptions={eventOptions} scope={viewer.scope} unionCopy={unionCopy} />,
           // One filled action (Invite a person) and one outlined button. The Area Coordinator import stays a quiet row under the title.
           secondary: (
             /* Both scopes (system administrator "full", Clubs Administrator "clubs") match the start route's `requireClubsAdministration` (Caleb, 2026-11-06). */

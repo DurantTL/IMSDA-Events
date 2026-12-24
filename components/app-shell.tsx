@@ -88,6 +88,7 @@ export function AppShell({
   adminRoleView = null,
   siteContentEditor = false,
   youthDirectory = false,
+  unionAdministrator = false,
 }: {
   attendeeAccountAvailable?: boolean;
   /** The default event was chosen automatically (#465): show the notice on pages without `?event=`. */
@@ -112,6 +113,8 @@ export function AppShell({
   siteContentEditor?: boolean;
   /** An active Youth Admin who is not a system administrator (#1685): adds the Youth directory to the Clubs area and to Find a page. */
   youthDirectory?: boolean;
+  /** A union's Union Admin who is not a system administrator (#2365): adds the Create event links. */
+  unionAdministrator?: boolean;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -159,6 +162,7 @@ export function AppShell({
     adminRoleView,
     siteContentEditor,
     youthDirectory,
+    unionAdministrator,
     hasEvents: events.length > 0,
     selectedEvent: selectedEvent ? { ...selectedEvent, clubFormsAccess: selectedEvent.clubFormsAccess } : undefined,
     eventlessProfile,
@@ -194,6 +198,7 @@ export function AppShell({
     clubsAdmin: held.includes("CLUBS_ADMIN") ? { healthImport: viewer.healthImport } : undefined,
     siteContentEditor,
     youthDirectory,
+    unionAdministrator,
   });
   const attendeePreviewHref = selectedEvent
     ? `/account/events/${encodeURIComponent(selectedEvent.slug)}?preview=staff`
@@ -331,11 +336,11 @@ export function AppShell({
           <GuardedLink className={styles.topLink} href={withCurrentEvent("/help", selectedEventId)} aria-label={helpHeaderLabel} aria-current={isHelpRoute ? "page" : undefined}>
             <LifeBuoy aria-hidden="true" size={18} /><span>{helpHeaderLabel}</span>
           </GuardedLink>
-          <StaffCreateMenu isSystemAdmin={isSystemAdmin} clubFormsAccess={isSystemAdmin || held.includes("CLUBS_ADMIN")} canManageForms={selectedPermissions.has("MANAGE_FORMS")} eventId={place.inEvent ? selectedEventId : ""} />
+          <StaffCreateMenu isSystemAdmin={isSystemAdmin} canCreateEvents={isSystemAdmin || unionAdministrator} clubFormsAccess={isSystemAdmin || held.includes("CLUBS_ADMIN")} canManageForms={selectedPermissions.has("MANAGE_FORMS")} eventId={place.inEvent ? selectedEventId : ""} />
           {isSystemAdmin && <AdminAttentionBell />}
           <StaffAccountMenu
             attendeePreviewHref={attendeePreviewHref}
-            createEventHref={createEventHrefFor(isSystemAdmin)}
+            createEventHref={createEventHrefFor(isSystemAdmin || unionAdministrator)}
             displayName={user.displayName}
             email={user.email}
             photoUrl={accountPhotoUrl}

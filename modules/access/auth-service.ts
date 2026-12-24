@@ -5,6 +5,7 @@ import { getPrisma } from "@/lib/prisma";
 import { hashPassword, spendPasswordCheck, verifyPassword } from "@/modules/access/passwords";
 import { createDatabaseSession, revokeDatabaseSession } from "@/modules/access/session-store";
 import { mfaGateFor, mfaSubjectFromUser } from "@/modules/access/mfa-rules";
+import { unionAdministratorFromGrant } from "@/modules/access/union-copy";
 import { createOpaqueToken, hashOpaqueToken } from "@/modules/access/tokens";
 import { linkAttendeeSideAtActivation } from "@/modules/account-merge/staff-attendee-link";
 import { writeAuditLog } from "@/modules/audit/audit-service";
@@ -62,6 +63,7 @@ export async function authenticateWithPassword(
       memberships: { where: { status: "ACTIVE" }, select: { role: true } },
       clubsAdministratorGrant: { select: { revokedAt: true } },
       youthAdministratorGrant: { select: { revokedAt: true } },
+      unionAdministratorGrant: { select: { revokedAt: true } },
       mfaEnrollment: { select: { status: true } },
       passkeys: { where: { revokedAt: null }, select: { id: true }, take: 1 },
       credential: {
@@ -93,6 +95,7 @@ type SignInFacts = {
   memberships: ReadonlyArray<{ role: string }>;
   clubsAdministratorGrant: { revokedAt: Date | null } | null;
   youthAdministratorGrant: { revokedAt: Date | null } | null;
+  unionAdministratorGrant?: { revokedAt: Date | null } | null;
   mfaEnrollment: { status: "PENDING" | "ACTIVE" } | null;
   passkeys: ReadonlyArray<{ id: string }>;
 };
@@ -107,9 +110,10 @@ type SignInFacts = {
  * created for an account that has become two-step-required.
  */
 async function finishPasswordSignIn(earlier: SignInFacts, userAgent: string | null): Promise<PasswordAuthentication | null> {
-  const gateFor = (facts: SignInFacts) => mfaGateFor(mfaSubjectFromUser(facts), facts.mfaEnrollment);
-  const earlierGate = gateFor(earlier);
-  const gateResult = (facts: SignInFacts, gate: ReturnType<typeof gateFor>): PasswordAuthentication | null => {
+  // The union's copy setting is read only for an account that holds a Union Admin grant (#2365).
+  const gateFor = async (facts: SignInFacts) => mfaGateFor(mfaSubjectFromUser(facts, await unionAdministratorFromGrant(facts.unionAdministratorGrant)), facts.mfaEnrollment);
+  const earlierGate = await gateFor(earlier);
+  const gateResult = (facts: SignInFacts, gate: ReturnType<typeof mfaGateFor>): PasswordAuthentication | null => {
     // A passkey is this account's second factor: sign in with it, not by
     // enrolling a new authenticator on the strength of the password (#429).
     if (gate.kind === "enrol" && facts.passkeys.length > 0) return { outcome: "passkey_required", userId: facts.id };
@@ -123,14 +127,14 @@ async function finishPasswordSignIn(earlier: SignInFacts, userAgent: string | nu
   // Fail closed: an account that vanished mid sign-in gets no session.
   const user = await readSignInFacts(earlier.id);
   if (!user) return null;
-  const fresh = gateResult(user, gateFor(user));
+  const fresh = gateResult(user, await gateFor(user));
   if (fresh) return fresh;
 
   const session = await createDatabaseSession(user.id, userAgent);
   // A grant can still commit between that read and the insert. Check once more; if the account has become
   // two-step-required, end the session just made and hand back the gate, so no password-only session escapes.
   const after = await readSignInFacts(user.id);
-  const afterGate = after ? gateResult(after, gateFor(after)) : null;
+  const afterGate = after ? gateResult(after, await gateFor(after)) : null;
   if (!after || afterGate) {
     await revokeDatabaseSession(session.token);
     return after ? afterGate : null;
@@ -147,6 +151,7 @@ async function readSignInFacts(userId: string): Promise<SignInFacts | null> {
       memberships: { where: { status: "ACTIVE" }, select: { role: true } },
       clubsAdministratorGrant: { select: { revokedAt: true } },
       youthAdministratorGrant: { select: { revokedAt: true } },
+      unionAdministratorGrant: { select: { revokedAt: true } },
       mfaEnrollment: { select: { status: true } },
       passkeys: { where: { revokedAt: null }, select: { id: true }, take: 1 },
     },
@@ -257,6 +262,7 @@ export async function checkStaffPasswordNoCount(email: string, password: string)
       memberships: { where: { status: "ACTIVE" }, select: { role: true } },
       clubsAdministratorGrant: { select: { revokedAt: true } },
       youthAdministratorGrant: { select: { revokedAt: true } },
+      unionAdministratorGrant: { select: { revokedAt: true } },
       mfaEnrollment: { select: { status: true } },
       passkeys: { where: { revokedAt: null }, select: { id: true }, take: 1 },
       credential: {

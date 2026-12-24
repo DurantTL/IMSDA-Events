@@ -8,7 +8,7 @@ import { wouldRemoveLastActiveEventAdmin } from "@/modules/access/membership-rul
 import { hashPassword } from "@/modules/access/passwords";
 import { createOpaqueToken } from "@/modules/access/tokens";
 import { rolePermissions } from "@/modules/access/permissions";
-import { campHeritageEventIdsAdministeredAsYouthAdministrator, clubEventIdsAdministeredAsClubsAdministrator, clubsAdministratorPermissions, youthAdministratorPermissions } from "@/modules/access/club-event-access";
+import { campHeritageEventIdsAdministeredAsYouthAdministrator, clubEventIdsAdministeredAsClubsAdministrator, clubsAdministratorPermissions, eventIdsAdministeredAsUnionAdministrator, youthAdministratorPermissions } from "@/modules/access/club-event-access";
 import { stripHealthAccess } from "@/modules/coordinator-health/membership-grants";
 import { stripInvoiceFinalizationAccess } from "@/modules/invoices/finalize-access";
 import { stripRegistrationOverrideAccess } from "@/modules/staff-registration-drafts/override-access";
@@ -63,6 +63,11 @@ export async function listActiveEventPermissionsForUser(
     const real = memberships.find((membership) => membership.eventId === eventId);
     byEvent.set(eventId, youthAdministratorPermissions([...(real?.permissions ?? []), ...(byEvent.get(eventId) ?? [])]) as EventPermission[]);
   }
+  // An active Union Admin (#2365) holds the EVENT_ADMIN set on every event.
+  for (const eventId of await eventIdsAdministeredAsUnionAdministrator(userId, eventIds)) {
+    const real = memberships.find((membership) => membership.eventId === eventId);
+    byEvent.set(eventId, [...new Set([...rolePermissions.EVENT_ADMIN, ...(real?.permissions ?? []), ...(byEvent.get(eventId) ?? [])])] as EventPermission[]);
+  }
   return byEvent;
 }
 
@@ -84,6 +89,7 @@ export async function listActiveEventRolesForUser(
   // An active Clubs Administrator is the event administrator of every club event (#1643).
   for (const eventId of await clubEventIdsAdministeredAsClubsAdministrator(userId, eventIds)) byEvent.set(eventId, "EVENT_ADMIN");
   for (const eventId of await campHeritageEventIdsAdministeredAsYouthAdministrator(userId, eventIds)) byEvent.set(eventId, "EVENT_ADMIN");
+  for (const eventId of await eventIdsAdministeredAsUnionAdministrator(userId, eventIds)) byEvent.set(eventId, "EVENT_ADMIN");
   return byEvent;
 }
 

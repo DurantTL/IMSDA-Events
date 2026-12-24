@@ -4,9 +4,8 @@ import { getPrisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { AccessDeniedError } from "@/modules/access/authorization";
-import { isActiveClubsAdministrator } from "@/modules/access/admin-roles";
 import { getCurrentSession } from "@/modules/access/current-session";
-import { campHeritageEventIdsForYouthHealth } from "@/modules/access/club-event-access";
+import { campHeritageEventIdsForYouthHealth, hasOwnClubsAdministratorGrant } from "@/modules/access/club-event-access";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { passkeysConfigured } from "@/modules/attendee-accounts/passkeys";
 import { ROSTER_UNLOCK_HOURS, RosterAccessError, requireRosterAccess } from "@/modules/club-rosters/access";
@@ -136,6 +135,11 @@ export async function requireHealthViewerForClub(organizationId: string, now = n
     throw error;
   });
   if (access.actor.kind === "STAFF_ACTING") {
+    // Acting as a director through the Union Admin role (#2365) never opens health records.
+    if (access.actor.healthExcluded) {
+      await auditRefusedAttendeeHealthAccess(refused);
+      throw new HealthRecordError("FORBIDDEN", "Health records need the health information permission.");
+    }
     return {
       kind: "SYSTEM_ADMIN",
       userId: access.actor.userId,
@@ -164,7 +168,7 @@ export async function requireStaffHealthViewer(target: HealthAccessTarget = {}):
   if (user.globalRole === "SYSTEM_ADMIN") return { kind: "SYSTEM_ADMIN", userId: user.id };
   // A Clubs Administrator (#1225, Caleb 2026-10-26) sees what a system administrator sees here: same view-only access,
   // reasons, break-glass and audit. Read from the database now, so a revoke applies at once.
-  if (await isActiveClubsAdministrator(user.id)) return { kind: "SYSTEM_ADMIN", userId: user.id, viaClubsAdministrator: true };
+  if (await hasOwnClubsAdministratorGrant(user.id)) return { kind: "SYSTEM_ADMIN", userId: user.id, viaClubsAdministrator: true };
   const memberships = await getPrisma().eventMembership.findMany({
     where: { userId: user.id, status: "ACTIVE", permissions: { has: "VIEW_HEALTH_INFORMATION" } },
     select: { eventId: true, permissions: true },

@@ -78,9 +78,9 @@ function Chip({ tone, children }: { tone?: "green" | "coral"; children: ReactNod
 
 // ---------------------------------------------------------------- System-wide
 
-type RoleKind = "system-administrator" | "clubs-administrator" | "youth-administrator" | "site-content-editor" | "area-coordinator" | "tlt-director";
+type RoleKind = "system-administrator" | "clubs-administrator" | "youth-administrator" | "union-administrator" | "site-content-editor" | "area-coordinator" | "tlt-director";
 
-const roleKeys = { "system-administrator": "SYSTEM_ADMIN", "clubs-administrator": "CLUBS_ADMIN", "youth-administrator": "YOUTH_ADMIN", "site-content-editor": "SITE_CONTENT_EDITOR", "area-coordinator": "AREA_COORDINATOR", "tlt-director": "AREA_COORDINATOR" } as const;
+const roleKeys = { "system-administrator": "SYSTEM_ADMIN", "clubs-administrator": "CLUBS_ADMIN", "youth-administrator": "YOUTH_ADMIN", "union-administrator": "UNION_ADMIN", "site-content-editor": "SITE_CONTENT_EDITOR", "area-coordinator": "AREA_COORDINATOR", "tlt-director": "AREA_COORDINATOR" } as const;
 
 const roleCopy: Record<RoleKind, { grantNote: string | null; revokeBody: string; noun: string }> = {
   "system-administrator": {
@@ -97,6 +97,11 @@ const roleCopy: Record<RoleKind, { grantNote: string | null; revokeBody: string;
     noun: systemRoleText.YOUTH_ADMIN.name,
     grantNote: "They sign in with a second step, and every export is recorded under their name.",
     revokeBody: "They lose the Youth directory and the Area Coordinator view on their next page. Nothing they exported is undone.",
+  },
+  "union-administrator": {
+    noun: systemRoleText.UNION_ADMIN.name,
+    grantNote: "They sign in with a second step, and every change is recorded under their name.",
+    revokeBody: "They lose Union Admin on their next page. Events they created keep them as staff until you remove them there. Nothing they did is undone.",
   },
   "site-content-editor": {
     noun: systemRoleText.SITE_CONTENT_EDITOR.name,
@@ -152,6 +157,10 @@ export function RoleToggle({ kind, on, name, userId, accountId }: {
       if (kind === "youth-administrator") {
         await callJson(`/api/admin/users/${encodeURIComponent(userId ?? "")}/youth-administrator`, { method: grant ? "PUT" : "DELETE" }, "That role could not be changed.");
         return grant ? `${name} is now a Youth Admin.` : `${name} is no longer a Youth Admin.`;
+      }
+      if (kind === "union-administrator") {
+        await callJson(`/api/admin/users/${encodeURIComponent(userId ?? "")}/union-administrator`, { method: grant ? "PUT" : "DELETE" }, "That role could not be changed.");
+        return grant ? `${name} is now a Union Admin.` : `${name} is no longer a Union Admin.`;
       }
       if (kind === "site-content-editor") {
         await callJson(`/api/admin/users/${encodeURIComponent(userId ?? "")}/site-content-editor`, { method: grant ? "PUT" : "DELETE" }, "That role could not be changed.");

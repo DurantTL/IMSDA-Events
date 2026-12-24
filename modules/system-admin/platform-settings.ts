@@ -281,7 +281,7 @@ export class PlatformSettingsError extends Error {
  * exactly these people. Staff with no second-step requirement still sign in
  * with a password alone, so they are not counted.
  */
-async function countPasskeyOnlyStaff(tx: Pick<ReturnType<typeof getPrisma>, "user">) {
+async function countPasskeyOnlyStaff(tx: Pick<ReturnType<typeof getPrisma>, "user">, unionCopy: boolean) {
   return tx.user.count({
     where: {
       accountStatus: "ACTIVE",
@@ -292,6 +292,7 @@ async function countPasskeyOnlyStaff(tx: Pick<ReturnType<typeof getPrisma>, "use
         { memberships: { some: { status: "ACTIVE" } } },
         { clubsAdministratorGrant: { is: { revokedAt: null } } },
         { youthAdministratorGrant: { is: { revokedAt: null } } },
+        ...(unionCopy ? [{ unionAdministratorGrant: { is: { revokedAt: null } } }] : []),
       ],
     },
   });
@@ -378,7 +379,7 @@ export async function updatePlatformSettings(
     // Any change, not only clearing: a passkey is bound to the domain it was
     // made for, so a new domain strands existing passkeys just the same.
     if (before?.passkeyRpId && before.passkeyRpId !== (input.passkeyRpId ?? null)) {
-      const stranded = await countPasskeyOnlyStaff(tx);
+      const stranded = await countPasskeyOnlyStaff(tx, before.unionCopyEnabled === true);
       if (stranded > 0) {
         throw new PlatformSettingsError(
           "PASSKEY_ONLY_STAFF_WOULD_BE_LOCKED_OUT",

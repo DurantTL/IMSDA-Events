@@ -14,6 +14,7 @@ import { checkAdminVerificationEmailRateLimit } from "@/modules/rate-limit/servi
 import { sendAccountRecoveryEmail } from "@/modules/communications/account-email-dispatch";
 import { applyClubsAdministrator } from "@/modules/access/clubs-administrator";
 import { applyYouthAdministrator } from "@/modules/access/youth-administrator";
+import { applyUnionAdministrator } from "@/modules/access/union-administrator";
 import { MembershipOperationError, applyGlobalRole } from "@/modules/access/membership-repository";
 import { deliverStaffActivation } from "@/modules/communications/staff-activation";
 import { sortAccounts, type AccountSort } from "@/modules/system-admin/account-sort";
@@ -229,6 +230,7 @@ export async function cancelStaffInvite(userId: string, actorUserId: string, now
     }
     await applyClubsAdministrator(tx, userId, false, actorUserId);
     await applyYouthAdministrator(tx, userId, false, actorUserId);
+    await applyUnionAdministrator(tx, userId, false, actorUserId);
     await writeAuditLog({
       actorUserId,
       action: "STAFF_INVITE_CANCELLED",

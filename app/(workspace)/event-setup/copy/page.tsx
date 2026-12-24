@@ -5,6 +5,7 @@ import { StepPage } from "@/components/page-templates/step-page";
 import { CopyFromPastEvent } from "@/components/copy-from-past-event";
 import { EventStartChoices } from "@/components/event-start-choices";
 import { getCurrentSession } from "@/modules/access/current-session";
+import { canCreateEvents } from "@/modules/events/authorization";
 import { listEventsForUser } from "@/modules/events/repository";
 import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 
@@ -13,7 +14,7 @@ export const metadata: Metadata = { title: "Copy from a past event", robots: { i
 export default async function CopyFromPastEventPage() {
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
-  if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access?from=event-setup");
+  if (!(await canCreateEvents(user))) redirect("/no-access?from=event-setup");
 
   // Newest first: the year you are most likely to copy is the last one.
   const events = (await listEventsForUser(user.id, true, { archived: "include" })).filter((event) => !event.isBillingContainer).reverse();

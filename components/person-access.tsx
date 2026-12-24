@@ -115,6 +115,22 @@ export function PersonAccess({
                 )}
             </Fact>
           ) : null}
+          {full && person.unionAdministrator !== null && person.unionAdministrator !== undefined ? (
+            <Fact label={systemRoleText.UNION_ADMIN.name}>
+              {!hasStaff ? <span className={styles.muted}>Needs a staff login</span>
+                : !person.systemAdministrator ? (
+                  <>
+                    <RoleToggle kind="union-administrator" name={name} on={person.unionAdministrator} userId={person.staffId!} />
+                    <span className={styles.note}>Creates events, runs every event and looks after every club.</span>
+                  </>
+                ) : (
+                  <>
+                    <OnOff on={person.unionAdministrator} />
+                    <span className={styles.note}>A system administrator can already do all of this.</span>
+                  </>
+                )}
+            </Fact>
+          ) : null}
           <Fact label={systemRoleText.SITE_CONTENT_EDITOR.name}>
             {!hasStaff ? <span className={styles.muted}>Needs a staff login</span>
               : full && !person.systemAdministrator ? (

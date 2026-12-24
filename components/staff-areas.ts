@@ -46,6 +46,8 @@ export type StaffAreaViewer = {
   siteContentEditor: boolean;
   /** An active Youth Admin who is not a system administrator (#1685): adds the Youth directory to the Clubs area. Showing it grants nothing; the page checks the role. */
   youthDirectory?: boolean;
+  /** A union's Union Admin who is not a system administrator (#2365): adds Create an event and Copy from a past event. */
+  unionAdministrator?: boolean;
   /** The health record import exists only while the Health Record feature is on (#1232). */
   healthImport: boolean;
   /** `?year=` the viewer picked, carried by the club pages that read it. */
@@ -101,6 +103,7 @@ type Gate = (viewer: StaffAreaViewer) => boolean;
 const sys: Gate = (v) => v.isSystemAdmin;
 const clubs: Gate = (v) => v.held.includes("CLUBS_ADMIN");
 const events: Gate = (v) => v.held.includes("EVENTS_ADMIN");
+const createsEvents: Gate = (v) => v.isSystemAdmin || Boolean(v.unionAdministrator);
 const eitherClubsOrSys: Gate = (v) => v.isSystemAdmin || v.held.includes("CLUBS_ADMIN");
 
 type ViewSpec = { href: string; label?: string; visible: Gate };
@@ -133,8 +136,8 @@ export const areaTabSpecs: Record<StaffArea, readonly TabSpec[]> = {
     { key: "all-events", destination: "/admin/events", visible: sys },
     { key: "event-administration", destination: eventsAdminHomeItem.href, visible: events },
     { key: "calendar", destination: "/admin/calendar", visible: sys },
-    { key: "create", destination: "/event-setup", visible: sys },
-    { key: "copy", destination: "/event-setup/copy", visible: sys },
+    { key: "create", destination: "/event-setup", visible: createsEvents },
+    { key: "copy", destination: "/event-setup/copy", visible: createsEvents },
     { key: "templates", destination: "/admin/event-templates", visible: sys },
     // Staff with only event tabs reach Archived events from the event bar; the tab is for the roles that manage events.
     { key: "archived", destination: "/archived-events", visible: (v) => v.isSystemAdmin || v.held.includes("EVENTS_ADMIN") },
