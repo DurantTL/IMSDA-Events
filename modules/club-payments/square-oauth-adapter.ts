@@ -1,6 +1,7 @@
 import "server-only";
 
 import { logWarn } from "@/lib/logger";
+import { clubAutopayEnabled, SQUARE_AUTOPAY_SCOPES } from "@/modules/club-payments/autopay-domain";
 import { cleanBusinessName, SQUARE_OAUTH_SCOPES } from "@/modules/club-payments/domain";
 import {
   ClubPaymentProviderError,
@@ -78,6 +79,17 @@ export function createSquareOAuthAdapter(options: { fetcher?: Fetcher; configura
     return { accessToken, refreshToken: text(body.refresh_token), expiresAt: expiry(body.expires_at) };
   }
 
+  /** What Square says this token may do. An answer we cannot read counts as not granted: connecting again asks anew. */
+  async function grantedAutopayScopes(accessToken: string): Promise<boolean> {
+    try {
+      const status = await call("/oauth2/token/status", { method: "POST", bearer: accessToken });
+      const scopes = Array.isArray(status.scopes) ? status.scopes : [];
+      return SQUARE_AUTOPAY_SCOPES.every((scope) => scopes.includes(scope));
+    } catch {
+      return false;
+    }
+  }
+
   return {
     provider: "SQUARE",
 
@@ -90,7 +102,8 @@ export function createSquareOAuthAdapter(options: { fetcher?: Fetcher; configura
       if (!configuration.configured) throw new ClubPaymentProviderError("NOT_CONFIGURED", "Square connections are not set up.");
       const url = new URL("/oauth2/authorize", configuration.apiUrl);
       url.searchParams.set("client_id", configuration.applicationId);
-      url.searchParams.set("scope", SQUARE_OAUTH_SCOPES.join(" "));
+      // The customer permissions are asked for only while automatic charging is switched on (#2366).
+      url.searchParams.set("scope", [...SQUARE_OAUTH_SCOPES, ...(clubAutopayEnabled() ? SQUARE_AUTOPAY_SCOPES : [])].join(" "));
       url.searchParams.set("session", "false");
       url.searchParams.set("state", state);
       url.searchParams.set("redirect_uri", configuration.redirectUri);
@@ -117,6 +130,7 @@ export function createSquareOAuthAdapter(options: { fetcher?: Fetcher; configura
       return {
         ...tokens,
         accountId,
+        ...(clubAutopayEnabled() ? { autopayScopes: await grantedAutopayScopes(tokens.accessToken) } : {}),
         locationId: text(profile.main_location_id),
         businessName: cleanBusinessName(profile.business_name),
       };

@@ -8,6 +8,7 @@ import { parseClubWebhook } from "@/modules/club-payments/charge-domain";
 import { processClubCardWebhook } from "@/modules/club-payments/charge-webhook";
 import { getSquareClubWebhookConfiguration } from "@/modules/club-payments/square-club-webhook-config";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
+import { finishAutopaySetups } from "@/modules/club-payments/autopay-setup";
 import { alertClubPaymentNeedsReview } from "@/modules/club-payments/charge-alerts";
 import { dispatchAlerts } from "@/modules/operations/alerting";
 import { squareWebhookPayloadHash, verifySquareWebhookSignature } from "@/modules/payments/square-domain";
@@ -66,6 +67,17 @@ async function postHandler(request: Request) {
         } catch (error) {
           // The outbox sweep retries it; the payment is already recorded.
           logError("A club payment receipt was queued but not delivered after the response.", error, { messageId });
+        }
+      });
+    }
+    if (result.paidAttemptId) {
+      const attemptId = result.paidAttemptId;
+      after(async () => {
+        try {
+          await finishAutopaySetups({ attemptId });
+        } catch (error) {
+          // The outbox sweep tries again; the payment is already recorded.
+          logError("Setting up automatic charges failed after a payment was confirmed.", error, { attemptId });
         }
       });
     }

@@ -14,6 +14,8 @@ import type { ClubWebhookPayment, ClubWebhookRefund, ParsedClubWebhook } from "@
  *   payment's id; the session's own id is kept as an alias because the attempt only knows the session until it is paid).
  * - A refund names its `payment_intent`. Only `succeeded` refunds count; the event type does not matter, so a created and
  *   an updated event of one refund add it once (the refund id is unique).
+ * - A payment intent is read only when it was made by automatic charging (#2366, `metadata.autopay`); it carries the
+ *   attempt's id as `metadata.attempt_id`. A checkout's own intent is left to the checkout events.
  * - Every other event type is read as "nothing to do".
  */
 
@@ -86,6 +88,24 @@ export function stripeSessionPayment(session: StripeCheckoutSession, accountId: 
   };
 }
 
+/** A payment intent's state in the shared words. A refused off-session charge goes back to needing a payment method. */
+export function stripeIntentStatus(status: string | null | undefined): string {
+  if (status === "succeeded") return "COMPLETED";
+  if (status === "canceled") return "CANCELED";
+  if (status === "requires_payment_method" || status === "requires_action" || status === "requires_confirmation") return "FAILED";
+  return "PENDING";
+}
+
+const intentSchema = z.object({
+  id: z.string().trim().min(1).max(255),
+  status: z.string().trim().min(1).max(40),
+  amount: z.number().int().safe(),
+  currency: z.string().trim().min(3).max(3),
+  metadata: z.record(z.string(), z.string()).nullish(),
+}).passthrough();
+
+const INTENT_EVENTS = new Set(["payment_intent.succeeded", "payment_intent.payment_failed", "payment_intent.canceled"]);
+
 const refundSchema = z.object({
   id: z.string().trim().min(1).max(255),
   status: z.string().trim().min(1).max(40).nullish(),
@@ -139,6 +159,19 @@ export function parseStripeClubWebhook(value: unknown, receivedAt = new Date()):
             // `completed` for a card is already paid; for a delayed method it is not yet.
             : session.payment_status === "paid" ? "COMPLETED" : "PENDING";
       payment = stripeSessionPayment(session, account, status);
+    }
+  } else if (INTENT_EVENTS.has(envelope.type)) {
+    const marked = object.metadata && typeof object.metadata === "object" && (object.metadata as Record<string, unknown>).autopay === "1";
+    if (marked) {
+      const intent = intentSchema.parse(object);
+      payment = {
+        id: intent.id,
+        status: envelope.type === "payment_intent.payment_failed" ? "FAILED" : stripeIntentStatus(intent.status),
+        amountCents: intent.amount,
+        currency: intent.currency.toUpperCase(),
+        locationId: account,
+        referenceId: intent.metadata?.attempt_id ?? null,
+      };
     }
   } else if (REFUND_EVENTS.has(envelope.type)) {
     const raw = refundSchema.parse(object);

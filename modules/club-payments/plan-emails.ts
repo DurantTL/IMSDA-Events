@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { logError } from "@/lib/logger";
 import { getPrisma } from "@/lib/prisma";
+import { clubAutopayEnabled } from "@/modules/club-payments/autopay-domain";
+import { autopayPayLinkEmail, CLUB_AUTOPAY_DECLINED_TEMPLATE_KEY, type PayLinkReason } from "@/modules/club-payments/autopay-email";
 import { createOpaqueToken, hashOpaqueToken } from "@/modules/access/tokens";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { writeAuditLog } from "@/modules/audit/audit-service";
@@ -57,6 +59,8 @@ function wantedParts(now: Date): Prisma.ClubChargeWhereInput {
     status: "OPEN",
     plan: { cancelledAt: null, payerEmail: { not: null } },
     cardAttempts: { none: { activeChargeKey: { not: null } } },
+    // A part that will be charged automatically gets no pay link (#2366). Stopped, failed or given up, it gets one again.
+    ...(clubAutopayEnabled() ? { autopayItems: { none: { gaveUpAt: null, autopay: { status: "ACTIVE" as const } } } } : {}),
     OR: [
       { dueEmailSentAt: null, dueDate: { lte: calendarDateIn(now) } },
       { dueEmailSentAt: { lte: new Date(now.getTime() - PLAN_REMINDER_AFTER_DAYS * 24 * 60 * 60 * 1000) }, lateReminderSentAt: null },
@@ -106,7 +110,9 @@ async function settleStuckPayments(now: Date): Promise<void> {
       charge: { planId: { not: null }, status: "OPEN", dueDate: { lte: calendarDateIn(now) }, plan: { cancelledAt: null } },
       OR: [
         { providerPaymentId: { not: null }, connection: { status: { not: "DISCONNECTED" } } },
-        { providerPaymentId: null, provider: { in: ["STRIPE", "PAYPAL"] } },
+
+        // Never an automatic charge (#2366): with no id it may still have gone through.
+        { providerPaymentId: null, provider: { in: ["STRIPE", "PAYPAL"] }, autopayId: null },
       ],
     },
     orderBy: { createdAt: "asc" },
@@ -174,7 +180,8 @@ export async function sendDueClubPaymentPlanEmails(options: { now?: Date } = {})
             dueEmailSentAt: true,
             description: true,
             amountCents: true,
-            plan: { select: { payerEmail: true, partCount: true } },
+            plan: { select: { payerEmail: true, partCount: true, autopayOffered: true } },
+            autopayItems: { where: { gaveUpAt: { not: null }, autopay: { status: "ACTIVE" } }, select: { gaveUpReason: true, autopay: { select: { payerEmail: true } } }, take: 1 },
           },
         });
         if (!charge?.plan?.payerEmail || !charge.planId || !charge.dueDate) return null;
@@ -187,8 +194,26 @@ export async function sendDueClubPaymentPlanEmails(options: { now?: Date } = {})
           data: { [column]: now, payTokenHash },
         });
         if (claimed.count === 0) return null;
-        const templateKey = kind === "DUE" ? CLUB_CHARGE_PLAN_DUE_TEMPLATE_KEY : CLUB_CHARGE_PLAN_REMINDER_TEMPLATE_KEY;
-        const content = clubChargePlanEmail({
+        // A part whose pay link goes out is never charged automatically afterwards, whatever happens to the switch or the
+        // permission (#2366).
+        if (charge.plan.autopayOffered) {
+          await tx.clubAutopayItem.updateMany({ where: { chargeId: part.id, gaveUpAt: null, autopay: { status: { in: ["PENDING", "ACTIVE"] } } }, data: { gaveUpAt: now, gaveUpReason: "PAY_LINK_SENT" } });
+        }
+        // Emails for a part automatic charging gave up on go to whoever agreed to the charges; the first one says why.
+        const consented = (charge as unknown as { autopayItems?: { gaveUpReason: PayLinkReason | "PAY_LINK_SENT" | null; autopay: { payerEmail: string | null } }[] }).autopayItems?.[0];
+        const reason = kind === "DUE" && consented?.gaveUpReason && consented.gaveUpReason !== "PAY_LINK_SENT" ? consented.gaveUpReason : null;
+        const templateKey = reason ? CLUB_AUTOPAY_DECLINED_TEMPLATE_KEY : kind === "DUE" ? CLUB_CHARGE_PLAN_DUE_TEMPLATE_KEY : CLUB_CHARGE_PLAN_REMINDER_TEMPLATE_KEY;
+        const content = reason ? autopayPayLinkEmail({
+          clubName,
+          description: charge.description,
+          amountCents: charge.amountCents,
+          sequence: charge.planSequence ?? 0,
+          partCount: charge.plan.partCount,
+          dueOn: formatLongDate(charge.dueDate),
+          payUrl: payUrlFor(token),
+          reason,
+          productName: branding.productName,
+        }) : clubChargePlanEmail({
           kind,
           clubName,
           description: charge.description,
@@ -204,7 +229,7 @@ export async function sendDueClubPaymentPlanEmails(options: { now?: Date } = {})
             eventId: null,
             templateKey,
             recipientKind: "ACCOUNT",
-            recipientEmail: charge.plan.payerEmail,
+            recipientEmail: consented?.autopay.payerEmail ?? charge.plan.payerEmail,
             recipientName: null,
             senderNameSnapshot: clubName.slice(0, 120),
             senderEmailSnapshot: sender.address,

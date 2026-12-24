@@ -2,6 +2,8 @@ import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { autopayAvailability } from "@/modules/club-payments/autopay-repository";
+import { stopClubAutopays } from "@/modules/club-payments/autopay-stop";
 import { addDays, calendarDateIn } from "@/modules/calendar/domain";
 import { assertCanMakeCharges, auditFields, ClubChargeError, whoColumns } from "@/modules/club-payments/charge-repository";
 import { PLAN_DUE_DAYS_MAX, splitPlanTotal, type CreateClubPaymentPlanInput } from "@/modules/club-payments/plan-domain";
@@ -26,6 +28,9 @@ export async function createClubPaymentPlan(
   const amounts = splitPlanTotal(input.totalCents, input.dueDates.length);
   const id = await getPrisma().$transaction(async (tx) => {
     await assertCanMakeCharges(tx, organizationId, input.rosterMemberId);
+    if (input.autopayOffered && !(await autopayAvailability(organizationId, tx)).available) {
+      throw new ClubChargeError("CARD_NOT_AVAILABLE", "Automatic charges can't be offered on this plan right now. Turn that box off and try again.");
+    }
     const plan = await tx.clubPaymentPlan.create({
       data: {
         organizationId,
@@ -35,6 +40,7 @@ export async function createClubPaymentPlan(
         payerPaysCardFee: input.payerPaysCardFee,
         payerEmail: input.payerEmail,
         partCount: amounts.length,
+        ...(input.autopayOffered ? { autopayOffered: true } : {}),
         createdByAccountId: who.accountId,
         createdByUserId: who.userId,
       },
@@ -85,7 +91,7 @@ export async function cancelUnpaidPlanParts(
   const who = whoColumns(actor);
   return getPrisma().$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "ClubPaymentPlan" WHERE "id" = ${planId} AND "organizationId" = ${organizationId} FOR UPDATE`;
-    const plan = await tx.clubPaymentPlan.findFirst({ where: { id: planId, organizationId }, select: { id: true } });
+    const plan = await tx.clubPaymentPlan.findFirst({ where: { id: planId, organizationId }, select: { id: true, autopayOffered: true } });
     if (!plan) throw new ClubChargeError("NOT_FOUND", "That payment plan could not be found.");
     const open = await tx.clubCharge.findMany({ where: { planId, organizationId, status: "OPEN" }, orderBy: { planSequence: "asc" }, select: { id: true } });
     let cancelled = 0;
@@ -115,6 +121,8 @@ export async function cancelUnpaidPlanParts(
     }
     await tx.clubPaymentPlan.update({ where: { id: planId }, data: { cancelledAt: now, ...(leftAlone === 0 ? { payerEmail: null } : {}) }, select: { id: true } });
     const audit = auditFields(actor);
+    // Cancelling a plan also ends any permission to charge for it (#2366).
+    if (plan.autopayOffered) await stopClubAutopays(tx, { planId, organizationId }, "PLAN_CANCELLED", now, audit);
     await writeAuditLog({
       ...("actorUserId" in audit ? { actorUserId: audit.actorUserId } : {}),
       action: "CLUB_PAYMENT_PLAN_CANCELLED",

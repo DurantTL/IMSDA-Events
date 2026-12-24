@@ -22,6 +22,8 @@ export class SquareAdapterError extends Error {
     message: string,
     public readonly retryable: boolean,
     public readonly providerCode: string | null = null,
+    /** Square's error category, for example PAYMENT_METHOD_ERROR. */
+    public readonly providerCategory: string | null = null,
   ) {
     super(message);
     this.name = "SquareAdapterError";
@@ -39,6 +41,7 @@ export function providerError(value: unknown) {
   const first = Array.isArray(body.errors) ? record(body.errors[0]) : {};
   return {
     code: typeof first.code === "string" ? first.code : null,
+    category: typeof first.category === "string" ? first.category : null,
     detail: typeof first.detail === "string"
       ? first.detail
       : "Square could not process this payment request.",

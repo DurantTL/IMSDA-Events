@@ -60,6 +60,9 @@ const CLUB_KEYS: MessageTemplateKey[] = [
   "CLUB_CHARGE_RECEIPT",
   "CLUB_CHARGE_PLAN_DUE",
   "CLUB_CHARGE_PLAN_REMINDER",
+  "CLUB_AUTOPAY_CONFIRMATION",
+  "CLUB_AUTOPAY_DECLINED",
+  "CLUB_AUTOPAY_DIRECTOR",
 ];
 
 describe("every template key has a header context and a why line (#1443)", () => {

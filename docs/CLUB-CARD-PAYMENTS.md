@@ -93,7 +93,8 @@ A **club charge** (`ClubCharge`) is one amount a club asks a payer for. It is ge
 
 A director or deputy can split an amount into 2 to 6 dated payments of at least $10 (`ClubPaymentPlan`), equal with leftover
 cents on the first. Each part is an ordinary `ClubCharge`, so paying, receipts, refunds and the ledger are unchanged. No card
-is saved and nothing is charged automatically.
+is saved and nothing is charged automatically unless automatic charges (below) are switched on, offered on the plan and
+chosen by the payer.
 
 - The outbox sweep (`modules/club-payments/plan-emails.ts`, from 8 a.m. Central, at most 100 emails a run) emails a part's
   pay link once its due date comes, and one reminder 7 days after that first email if it is still unpaid. Each email makes a
@@ -106,6 +107,67 @@ is saved and nothing is charged automatically.
 - Due dates may be at most a year ahead.
 - **Cancel unpaid payments** cancels every open part that has no payment being confirmed. Paid parts stay paid.
 - The payer's email address is cleared once no part is waiting to be paid.
+
+## Automatic charges (#2366)
+
+Off unless the server setting `CLUB_AUTOPAY_ENABLED` is exactly `true`. While it is off there is no box on the pay page, no
+new Square permission is asked for, no card is saved and nothing is charged.
+
+- **Offer:** the director ticks "Offer automatic card charges" on a new plan. Square and Stripe only, never PayPal.
+- **Consent:** while paying one part, the payer may tick an unticked box covering the unpaid parts due after that day. The
+  wording (version 1), the clause listing dates and amounts with any card fee, each charge id and total, and the time are kept
+  (`ClubAutopay`, `ClubAutopayItem`). One live record per plan. No card number is stored: only the payment company's customer
+  and card references and a short label such as "Visa ending 1111".
+- **Card saving:** after the opting-in payment is confirmed by the signed webhook, the card is saved (Square: a customer, then
+  a card from the completed payment; Stripe: the card saved by Checkout). If that fails the payment stands, the payer is
+  emailed, and pay links continue.
+- **Charging:** the outbox sweep (`modules/club-payments/autopay-charges.ts`, from 8 a.m. Central, a bounded number a run)
+  charges a part from the morning of its due date, only for the agreed amount, on the same connection, while the club can take
+  card payments. It uses the same attempt table as a manual payment (one active attempt per charge, the idempotency key
+  written before the provider is called), and only the signed webhook or the existing lookup marks it paid. No platform fee.
+- **Refused:** only the card's own refusal counts. It is tried once more 3 days later. Then charging stops for that part,
+  the payer is emailed an ordinary pay link and the director and deputies are told.
+- **Other errors** (our keys, permissions, a request the company will not accept): staff are alerted, the payer is not
+  told the card failed, no try is used up and it is tried again the next day. After 3 such sends the part goes back to its
+  pay link, the director is told and staff are alerted.
+- **Late:** a part more than 7 days past its due date is not charged; its pay link is emailed and the director is told.
+- **Pay link already sent:** a part whose pay link was emailed (switch off, card not yet saved) is never charged
+  automatically afterwards.
+- **No answer:** the part stays "payment being confirmed" and no new key is ever made. Stripe sends with the same key, and
+  the same stored request, are repeated only within 23 hours of the first try, and on a repeat only a card refusal is taken
+  as an answer. Square does not publish how long a key is kept, so a Square send that got no answer is never repeated.
+  After 23 hours it raises a review alert, and it is listed on **Admin > Club card payments**. A system administrator or
+  Clubs Administrator looks in the church's payment account and, only if the charge is not there, presses **Confirm not
+  charged**; the payer then gets a pay link.
+- **Removing the card:** after charging stops, the saved card is disabled (Square) or detached (Stripe) by the next
+  sweep. A disconnected account can no longer be reached, so its cards stay with the payment company.
+- **Cards that can stay at the company:** a card can be saved there but never recorded here (Stripe keeps it when the
+  checkout completes even if setting up then fails; Square can create the customer or card before a later step fails), and
+  the company can refuse to remove one, after which this site drops its reference. This site never charges such a card. The
+  church can remove it under Customers in its own Square or Stripe dashboard.
+- **Stopping:** the link in the payer's emails (`/pay/club/stop/<token>`, a button on the page), the director's "Stop
+  automatic charges", cancelling the plan, or disconnecting the account. A charge already sent may still go through.
+- **Emails:** confirmation with the schedule, a receipt for each automatic charge, and decline notices. The ordinary due and
+  reminder emails are held back for covered parts while charging is on.
+
+### Setting it up (a person does these)
+
+1. Apply the migration `20270412000000_club_plan_autopay`.
+2. In the Square developer app that owns club payments, no new webhook events are needed (`payment.created` and
+   `payment.updated` cover automatic charges).
+3. In Stripe, add `payment_intent.succeeded`, `payment_intent.payment_failed` and `payment_intent.canceled` to the
+   connected-account webhook endpoint at `/api/webhooks/stripe-club`, next to the events already listed below.
+4. Set `CLUB_AUTOPAY_ENABLED=true`.
+5. If `STRIPE_CONNECT_SECRET_KEY` is a restricted key, it also needs write access to PaymentIntents, Customers and
+   PaymentMethods, next to Checkout Sessions (write) and accounts and refunds (read). Confirm this in test mode: a key
+   without it raises the review alert instead of charging.
+6. A Square account connected before this setting was on lacks `CUSTOMERS_READ` and `CUSTOMERS_WRITE`. The director
+   disconnects and connects it again, and the conference approves the new connection. Pay links work until then. Disconnecting
+   also stops any automatic charges on the old connection.
+7. Test in sandbox / test mode first, with test cards only: make a plan with two parts and the offer ticked; pay the first
+   part with the box ticked; check the confirmation email and the saved card label; make the second part due today and run the
+   outbox sweep after 8 a.m. Central; check the charge shows paid only after the webhook, and the receipt; repeat with a test
+   card that declines on a later charge; try the stop link.
 
 ## Refunds and ledger lines (#2095)
 
@@ -209,7 +271,8 @@ card-fee choice, the pay link, refunds, ledger lines, who can do what) works the
 3. In **Developers > Webhooks**, add an endpoint at `APP_BASE_URL` + `/api/webhooks/stripe-club`, with **Listen to: Events on
    Connected accounts**, and subscribe it to exactly: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
    `checkout.session.async_payment_failed`, `checkout.session.expired`, `refund.created`, `refund.updated` and
-   `charge.refund.updated`. Copy the endpoint's **signing secret** (starts `whsec_`).
+   `charge.refund.updated`. For automatic charges (#2366, below) also subscribe `payment_intent.succeeded`,
+   `payment_intent.payment_failed` and `payment_intent.canceled`. Copy the endpoint's **signing secret** (starts `whsec_`).
 4. Set these server settings (`.env.example` lists them with empty values): `STRIPE_CONNECT_SECRET_KEY` (the platform's **test**
    secret key, `sk_test_...`, or a restricted key `rk_test_...` that can write Checkout Sessions and read accounts and
    refunds), `STRIPE_CONNECT_CLIENT_ID`, `STRIPE_CONNECT_WEBHOOK_SECRET` and, for real money only after approval,

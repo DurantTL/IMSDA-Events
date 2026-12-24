@@ -54,6 +54,8 @@ export const createClubPaymentPlanSchema = z.object({
     .int("Enter an amount like 100.00.")
     .max(CLUB_CHARGE_AMOUNT_MAX_CENTS, "That amount is too large. Check the decimal point."),
   payerPaysCardFee: createClubChargeSchema.shape.payerPaysCardFee,
+  /** The director's choice to offer automatic card charges (#2366). */
+  autopayOffered: z.boolean().optional(),
   rosterMemberId: createClubChargeSchema.shape.rosterMemberId,
   payerEmail: z.string().trim().toLowerCase().email("Enter a valid email address.").max(254, "That email address is too long."),
   dueDates: z.array(z.string().refine(isCalendarDate, "Choose a date."))

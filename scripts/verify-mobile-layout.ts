@@ -86,6 +86,7 @@ import { assertLocalDatabase, assertLocalUrl } from "./support/local-only-guard"
 import { phoneMaxWidthPx } from "../components/more-launcher-model";
 import { clubYearChoices } from "../modules/club-rosters/domain";
 import { reportableReportYears } from "../modules/club-reports/year-end-domain";
+import { autopayStopLinks } from "../modules/club-payments/autopay-link";
 import { defaultPublicClubFormsSettings } from "../modules/club-forms/public-index-settings-domain";
 
 loadEnvConfig(process.cwd());
@@ -248,6 +249,8 @@ const pages: PageSpec[] = [
   { name: "public-club-forms", path: "/clubs/forms", role: "visitor" },
   // The public open application (#1229): the club choice with Not listed, and the form.
   { name: "public-club-form-apply", path: "/clubs/forms/apply/club_tlt_application", role: "visitor", expectText: /TLT Application/i },
+  // #2366: the stop link for the audit club's automatic charges.
+  { name: "public-club-autopay-stop", path: `/pay/club/stop/${autopayStopLinks.token({ id: `${P}_autopay`, linkVersion: 1 })}`, role: "visitor", expectText: /Automatic charges/ },
   { name: "public-manage-invalid-link", path: `/manage/${P}-invalid-link-token-0123456789-abcdefghijklmnopqrstuvwxyz`, role: "visitor", allow404: true, expectText: /no longer active/i },
   { name: "public-unsubscribe-invalid-link", path: `/unsubscribe/${P}-invalid-link-token-0123456789-abcdefghijklmnopqrstuvwxyz`, role: "visitor", allow404: true, expectText: /unsubscribe link didn.t work/i },
   { name: "public-staff-invite-invalid-link", path: `/staff-invite/${P}-invalid-link-token-0123456789-abcdefghijklmnopqrstuvwxyz`, role: "visitor", allow404: true, expectText: /isn.t available/i },
@@ -2102,6 +2105,7 @@ async function cleanupSynthetic(prisma: PrismaClient) {
   await prisma.clubQuiz.deleteMany({ where: orgs });
   await prisma.clubLedgerEntry.deleteMany({ where: orgs });
   await prisma.clubCalendarItem.deleteMany({ where: orgs });
+  await prisma.clubCardPaymentAttempt.deleteMany({ where: orgs });
   await prisma.clubCharge.deleteMany({ where: orgs });
   await prisma.clubPaymentPlan.deleteMany({ where: orgs });
   await prisma.clubPaymentConnection.deleteMany({ where: orgs });
@@ -2538,6 +2542,30 @@ async function seedSynthetic(prisma: PrismaClient) {
       },
     });
   }
+  // #2366: the payer of that plan turned on automatic charges (shown on the Charges page and the stop page).
+  await prisma.clubPaymentPlan.update({ where: { id: paymentPlan.id }, data: { autopayOffered: true } });
+  await prisma.clubAutopay.upsert({
+    where: { id: `${P}_autopay` },
+    update: {},
+    create: {
+      id: `${P}_autopay`, organizationId: clubA, planId: paymentPlan.id, connectionId: `${P}_payment_connection`, provider: "SQUARE",
+      setupAttemptId: `${P}_autopay_setup`, livePlanKey: paymentPlan.id, status: "ACTIVE", cardLabel: "Visa ending 1111",
+      consentVersion: 1, consentText: "Synthetic consent wording", consentedAt: new Date(),
+      items: { create: [2, 3].map((sequence) => ({ chargeId: `${P}_plan_charge_${sequence}`, dueDate: `2027-0${sequence}-05`, totalCents: 3121 })) },
+    },
+  });
+  // #2366: an automatic charge that got no answer, listed for staff on the club card payments page.
+  const unansweredSince = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+  await prisma.clubCardPaymentAttempt.upsert({
+    where: { id: `${P}_autopay_unanswered` },
+    update: {},
+    create: {
+      id: `${P}_autopay_unanswered`, organizationId: clubA, chargeId: `${P}_plan_charge_2`, connectionId: `${P}_payment_connection`, provider: "SQUARE",
+      environment: "sandbox", providerAccountId: "synthetic-account", providerLocationId: "synthetic-location", amountCents: 3121, surchargeCents: 121,
+      clientIdempotencyKey: `${P}_autopay_client_key`, providerIdempotencyKey: `${P}_autopay_provider_key`, activeChargeKey: `${P}_plan_charge_2`,
+      autopayId: `${P}_autopay`, createdAt: unansweredSince, lastRequestedAt: unansweredSince,
+    },
+  });
   // #1691: club messages are switched on for the audit club (undone in cleanupSynthetic).
   await prisma.clubOptionalFeature.upsert({
     where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-messages" } },

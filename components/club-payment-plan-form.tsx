@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
@@ -29,7 +30,7 @@ const labelFor = (key: string) => key.startsWith("dueDates.")
   ? `Due date for payment ${Number(key.split(".")[1]) + 1}`
   : ({ description: "What the plan is for", totalCents: "Total", payerEmail: "Payer's email" } as Record<string, string>)[key] ?? "Payment plan";
 
-export function ClubPaymentPlanForm({ organizationId, roster, today }: { organizationId: string; roster: { id: string; name: string }[]; today: string }) {
+export function ClubPaymentPlanForm({ organizationId, roster, today, autopay }: { organizationId: string; roster: { id: string; name: string }[]; today: string; autopay?: { available: boolean; needsReconnect: boolean } }) {
   const router = useRouter();
   const [description, setDescription] = useState("");
   const [total, setTotal] = useState("");
@@ -38,12 +39,13 @@ export function ClubPaymentPlanForm({ organizationId, roster, today }: { organiz
   const [email, setEmail] = useState("");
   const [rosterMemberId, setRosterMemberId] = useState("");
   const [payerPaysCardFee, setPayerPaysCardFee] = useState(true);
+  const [autopayOffered, setAutopayOffered] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary, clearField } = useFormErrorSummary();
-  useUnsavedChangesGuard(description !== "" || total !== "" || email !== "" || rosterMemberId !== "" || dates.some(Boolean), "You have an unsaved payment plan. Leave this page and discard it?");
+  useUnsavedChangesGuard(description !== "" || total !== "" || email !== "" || rosterMemberId !== "" || autopayOffered || dates.some(Boolean), "You have an unsaved payment plan. Leave this page and discard it?");
 
   const cents = dollarsToCents(total);
   const latest = addDays(today, PLAN_DUE_DAYS_MAX);
@@ -75,6 +77,7 @@ export function ClubPaymentPlanForm({ organizationId, roster, today }: { organiz
       payerPaysCardFee,
       rosterMemberId,
       payerEmail: email,
+      autopayOffered: Boolean(autopay?.available) && autopayOffered,
       dueDates: Array.from({ length: count }, (_, index) => dates[index] ?? ""),
     };
     const checked = createClubPaymentPlanSchema.safeParse(body);
@@ -100,6 +103,7 @@ export function ClubPaymentPlanForm({ organizationId, roster, today }: { organiz
       setEmail("");
       setRosterMemberId("");
       setPayerPaysCardFee(true);
+      setAutopayOffered(false);
       setDone("Saved. Each pay link is emailed on the morning of its due date.");
       router.refresh();
     } catch (caught) {
@@ -161,6 +165,13 @@ export function ClubPaymentPlanForm({ organizationId, roster, today }: { organiz
         <input checked={payerPaysCardFee} onChange={(event) => setPayerPaysCardFee(event.target.checked)} type="checkbox" />
         <span>The payer pays the card fee on each payment. They see it added before they pay.</span>
       </label>
+      {autopay?.available && (
+        <label className={styles.check}>
+          <input checked={autopayOffered} onChange={(event) => setAutopayOffered(event.target.checked)} type="checkbox" />
+          <span>Offer automatic card charges. While paying one payment, the payer may choose to have the later ones charged on their due dates.</span>
+        </label>
+      )}
+      {autopay?.needsReconnect && <p className="inline-notice">To offer automatic card charges, disconnect Square on the <Link href={`/account/clubs/${organizationId}/card-payments`}>Card payments page</Link> and connect it again. The conference has to approve the new connection. Pay links keep working until then.</p>}
       {preview && (
         <ol aria-label="The payments" className={styles.parts}>
           {preview.map((amount, index) => (

@@ -235,6 +235,7 @@ const NOT_CHECKED_CENTRALLY: Record<string, string> = {
   "public/staff-invitations/[token]": "own gate",
   "public/information-forms": "own gate",
   "public/club-applications": "no event",
+  "public/club-autopay/[token]": "club money, not an event record",
   "public/club-charges/[token]": "club money, not an event record",
   "public/club-form-applications/[templateKey]": "no event",
   "public/club-forms/[token]": "club form, not an event record",

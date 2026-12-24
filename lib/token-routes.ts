@@ -45,8 +45,11 @@ export const tokenRoutePrefixes: readonly (readonly string[])[] = [
   ["pay", "square", "return"],
   ["api", "public", "square-return"],
   // A club charge's private pay link (#2094): `/pay/club/<token>` and the page's own API.
+  // The link that stops automatic charges (#2366): `/pay/club/stop/<token>`. The longer prefix comes first.
+  ["pay", "club", "stop"],
   ["pay", "club"],
   ["api", "public", "club-charges"],
+  ["api", "public", "club-autopay"],
   // A church's private constituency session link (#2047): `/constituency/<token>` and the page's own API.
   ["constituency"],
   ["api", "public", "constituency", "church"],

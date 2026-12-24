@@ -3,6 +3,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { calendarDateIn } from "@/modules/calendar/domain";
+import { clubAutopayEnabled } from "@/modules/club-payments/autopay-domain";
+import { autopayAvailability, loadPlanAutopays, type PlanAutopayView } from "@/modules/club-payments/autopay-repository";
 import { planTotals } from "@/modules/club-payments/plan-domain";
 import { getPrisma } from "@/lib/prisma";
 import { getServerEnv } from "@/lib/env";
@@ -25,6 +27,10 @@ import {
 } from "@/modules/club-payments/charge-domain";
 import { CARD_PAYMENTS_FEATURE_KEY, cardStateFor, type ClubPaymentCardState, type ClubPaymentProviderKey } from "@/modules/club-payments/domain";
 import { getLiveConnection, type ClubPaymentActor } from "@/modules/club-payments/repository";
+import { auditFields, ClubChargeError, whoColumns } from "@/modules/club-payments/charge-errors";
+
+export { auditFields, ClubChargeError, whoColumns };
+export type { ClubChargeErrorCode } from "@/modules/club-payments/charge-errors";
 import { reconcileStaleClubAttempts } from "@/modules/club-payments/charge-reconcile";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
@@ -39,39 +45,6 @@ import type { ClubCapabilities } from "@/modules/organizations/director-grants-d
  *
  * Card payment itself (the public page, the pay route and the signed webhook) is in `charge-checkout` and `charge-webhook`.
  */
-
-export type ClubChargeErrorCode =
-  | "NOT_FOUND"
-  | "WRONG_STATE"
-  | "CARD_NOT_AVAILABLE"
-  | "MEMBER_NOT_FOUND"
-  | "EMAIL_NOT_CONFIGURED"
-  | "PAYMENT_UNAVAILABLE"
-  | "PAYMENT_IN_PROGRESS"
-  | "PAYMENT_FAILED"
-  | "PAYMENT_UNCERTAIN"
-  | "DATE_IN_PAST"
-  | "DATE_TOO_FAR";
-
-export class ClubChargeError extends Error {
-  constructor(public readonly code: ClubChargeErrorCode, message: string) {
-    super(message);
-    this.name = "ClubChargeError";
-  }
-}
-
-export function whoColumns(actor: ClubPaymentActor) {
-  return "accountId" in actor ? { accountId: actor.accountId, userId: null } : { accountId: null, userId: actor.userId };
-}
-
-export function auditFields(actor: ClubPaymentActor) {
-  return "accountId" in actor
-    ? { metadata: { actorAttendeeAccountId: actor.accountId } as Record<string, string> }
-    : {
-      actorUserId: actor.userId,
-      metadata: { ...(actor.actAsId ? { actAsId: actor.actAsId } : {}), ...(actor.viaClubsAdministrator ? { actorRole: "CLUBS_ADMINISTRATOR" } : {}) } as Record<string, string>,
-    };
-}
 
 export function payUrlFor(token: string): string {
   return new URL(clubChargePayPath(token), getServerEnv().APP_BASE_URL).toString();
@@ -110,6 +83,9 @@ export type ClubPaymentPlanRow = {
   memberName: string | null;
   createdAt: string;
   cancelledAt: string | null;
+  /** Automatic charging (#2366): whether the director offered it, and the payer's permission if one reached a saved card. */
+  autopayOffered?: boolean;
+  autopay?: PlanAutopayView | null;
   /** The price paid (less refunds), what was refunded, and the price still waiting; cancelled parts are in none. */
   paidCents: number;
   refundedCents: number;
@@ -130,6 +106,8 @@ export type ClubChargesPage = {
   /** Today's date in Central time, the earliest due date a new plan may use. */
   today: string;
   roster: { id: string; name: string }[];
+  /** Whether a new plan may offer automatic charges (#2366), or needs Square connected again first. */
+  autopay?: { available: boolean; needsReconnect: boolean };
 };
 
 /**
@@ -164,6 +142,7 @@ export async function loadClubChargesPage(
         payerPaysCardFee: true,
         payerEmail: true,
         partCount: true,
+        autopayOffered: true,
         cancelledAt: true,
         createdAt: true,
         rosterMember: { select: { person: { select: { firstName: true, lastName: true } } } },
@@ -182,6 +161,7 @@ export async function loadClubChargesPage(
   const messageIds = planRows.flatMap((plan) => plan.charges.flatMap((part) => [part.dueEmailMessageId, part.lateReminderMessageId])).filter((id): id is string => Boolean(id));
   const messages = messageIds.length === 0 ? [] : await prisma.messageOutbox.findMany({ where: { id: { in: messageIds } }, select: { id: true, status: true, providerDeliveryStatus: true } });
   const messageById = new Map(messages.map((message) => [message.id, message]));
+  const autopays = await loadPlanAutopays(organizationId, planRows.filter((plan) => plan.autopayOffered).map((plan) => plan.id));
   const emailStatus = (messageId: string | null, at: Date | null) => planEmailStatus(messageId ? messageById.get(messageId) ?? null : null, at);
   return {
     state: cardStateFor(connection?.status ?? null),
@@ -200,6 +180,7 @@ export async function loadClubChargesPage(
         createdAt: plan.createdAt.toISOString(),
         cancelledAt: plan.cancelledAt ? plan.cancelledAt.toISOString() : null,
         ...planTotals(plan.charges),
+        ...(plan.autopayOffered ? { autopayOffered: true, autopay: autopays.get(plan.id) ?? null } : {}),
         parts: plan.charges.map((part) => ({
           ...toChargeRow(part),
           sequence: part.planSequence ?? 0,
@@ -210,6 +191,7 @@ export async function loadClubChargesPage(
       };
     }),
     today: calendarDateIn(now),
+    ...(clubAutopayEnabled() ? { autopay: await autopayAvailability(organizationId) } : {}),
     roster: members
       .flatMap((member) => (member.person ? [{ id: member.id, name: formatPersonName(member.person) }] : []))
       .sort((left, right) => left.name.localeCompare(right.name, "en-US")),

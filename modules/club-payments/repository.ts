@@ -18,6 +18,7 @@ import {
   clubPaymentTransitions,
 } from "@/modules/club-payments/domain";
 import { getClubPaymentAdapter } from "@/modules/club-payments/adapters";
+import { stopClubAutopays } from "@/modules/club-payments/autopay-stop";
 import { closeOpenPayPalOrders } from "@/modules/club-payments/paypal-expire";
 import { expireOpenStripeCheckouts } from "@/modules/club-payments/stripe-expire";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
@@ -280,6 +281,7 @@ async function recordConnection(organizationId: string, provider: ClubPaymentPro
           providerAccountId: details.accountId,
           providerLocationId: details.locationId,
           businessName: details.businessName,
+          ...(details.autopayScopes ? { autopayScopesGrantedAt: new Date() } : {}),
           sealedAccessToken: sealAccessToken(id, details.accessToken),
           sealedRefreshToken: details.refreshToken ? sealRefreshToken(id, details.refreshToken) : null,
           tokenExpiresAt: details.expiresAt,
@@ -352,6 +354,8 @@ export async function changeClubPaymentConnection(
     // Compare-and-set on the status read above, so two staff clicking at once cannot both win.
     const changed = await tx.clubPaymentConnection.updateMany({ where: { id: connectionId, status: current.status }, data });
     if (changed.count !== 1) throw new ClubPaymentError("WRONG_STATE", "That connection was just changed by someone else. Reload and try again.");
+    // A disconnected account is never charged again (#2366): every permission to charge it ends here.
+    if (action === "disconnect") await stopClubAutopays(tx, { connectionId }, "DISCONNECTED", now);
     await writeAuditLog({
       ...auditActor(actor),
       action: `CLUB_PAYMENT_${action.toUpperCase()}`,

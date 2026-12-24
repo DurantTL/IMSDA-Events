@@ -170,6 +170,8 @@ export const payClubChargeSchema = z.object({
   sourceId: z.string().trim().min(1, "Enter your card details.").max(512).optional(),
   requestKey: uuid,
   payerEmail: z.string().trim().toLowerCase().email("Enter an email address for your receipt.").max(254),
+  /** Set only when the payer ticks automatic charges (#2366): the wording they were shown, which the server checks. */
+  autopay: z.object({ version: z.number().int(), text: z.string().min(1).max(2000) }).strict().optional(),
 }).strict();
 /** The same request for a Square club, where the card token is required (the original 400 for a missing token). */
 export const squarePayClubChargeSchema = payClubChargeSchema.extend({ sourceId: z.string().trim().min(1, "Enter your card details.").max(512) });

@@ -93,6 +93,7 @@ const find = (rows: Record<string, any>[]) => ({ // eslint-disable-line @typescr
 const client = {
   clubPaymentConnection: find(state.connections),
   clubPaymentOAuthState: find(state.states),
+  clubAutopay: { findMany: async () => [] }, // #2366: disconnecting also stops automatic charges; none here.
   organization: { findUnique: async ({ where }: { where: { id: string } }) => orgRow(where.id) },
   clubOptionalFeature: { findUnique: async ({ where }: { where: { organizationId_featureKey: { organizationId: string } } }) => (state.features.has(where.organizationId_featureKey.organizationId) ? { id: "f" } : null) },
   attendeeMfaEnrollment: { findUnique: async () => ({ status: "ACTIVE" }) },

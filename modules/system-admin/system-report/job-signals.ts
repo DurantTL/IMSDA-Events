@@ -300,6 +300,17 @@ export function clubPaymentPlanEmailFields(key: string, run: JobRun, readAt: Dat
   return ranFields(key, run, c.failed > 0 ? "watch" : "ok", c.failed > 0 ? `${text} An email that failed is tried again on the next sweep.` : text);
 }
 
+export function clubAutopayFields(key: string, run: JobRun, readAt: Date): Fields {
+  const problem = runProblem(key, run, readAt, "the automatic club charges");
+  if (problem) return problem;
+  if (run.summary?.status === "OFF") return ranFields(key, run, "info", "Off. Automatic charges are not switched on (CLUB_AUTOPAY_ENABLED).");
+  const c = counts(run, ["setUp", "sent", "refused", "unknown", "gaveUp", "failed"]);
+  if (run.summary?.status === "NOT_DUE") return ranFields(key, run, "info", "Checked before 8 a.m. Central, when cards are not charged.");
+  if (run.summary?.status !== "RAN" || !c) return ranFields(key, run, "watch", COUNTS_MISSING);
+  const text = `${c.sent} ${c.sent === 1 ? "charge" : "charges"} sent, ${c.refused} refused, ${c.unknown} with no answer, ${c.gaveUp} handed back to pay links, ${c.setUp} cards saved, ${c.failed} failed.`;
+  return ranFields(key, run, c.failed > 0 || c.unknown > 0 ? "watch" : "ok", text);
+}
+
 /**
  * Sealed health copies. With health records switched off nothing new is sealed, which is a choice and not a problem, so
  * the row reads "Off" as a count-only note (never OK, never a warning). The sweep still deletes expired copies while off,

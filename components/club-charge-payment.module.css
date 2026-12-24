@@ -12,4 +12,9 @@
 .cardFields { min-height: 90px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .actions > :is(button, a) { min-height: 44px; }
+form > .help + .actions { margin-top: 12px; }
 .notice { margin: 0; }
+/* The automatic-charge box (#2366): the whole sentence is the tap target. */
+.check { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; margin-block: 8px; font-size: max(var(--type-staff-floor, 0px), 0.9375rem); }
+.check input { flex: none; width: 24px; height: 24px; margin: 2px 0 0; }
+.check span { overflow-wrap: anywhere; }

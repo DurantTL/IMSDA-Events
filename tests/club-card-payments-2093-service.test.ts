@@ -110,6 +110,7 @@ function table(rows: Row[], uniqueLive = false) {
 const client = {
   clubPaymentConnection: table(db.connections, true),
   clubPaymentOAuthState: table(db.states),
+  clubAutopay: { findMany: async () => [] }, // #2366: disconnecting also stops automatic charges; none here.
   organization: { findUnique: async ({ where, select }: { where: { id: string }; select?: Record<string, unknown> }) => (db.orgs[where.id] ? pick(db.orgs[where.id]!, select) : null) },
   clubOptionalFeature: {
     findUnique: async ({ where }: { where: { organizationId_featureKey: { organizationId: string; featureKey: string } } }) =>

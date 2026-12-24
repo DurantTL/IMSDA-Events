@@ -52,13 +52,30 @@ const HOSTED_PREFIXES: Record<"STRIPE" | "PAYPAL", string[]> = {
   PAYPAL: ["https://www.paypal.com/", "https://www.sandbox.paypal.com/"],
 };
 
+/** The consent sentence, word for word, with the club's name, dates and amounts kept from browser translation. */
+function ConsentWording({ clubName, text }: { clubName: string; text: string }) {
+  const listStart = "these dates: ";
+  const from = text.indexOf(listStart) + listStart.length;
+  const to = text.indexOf(". I can stop", from);
+  const name = text.indexOf(clubName);
+  if (name < 0 || from < listStart.length || to < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, name)}<span translate="no">{clubName}</span>{text.slice(name + clubName.length, from)}<span translate="no">{text.slice(from, to)}</span>{text.slice(to)}
+    </>
+  );
+}
+
 export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token: string; view: PublicChargeView; nonce?: string; returnedFrom?: string | null }) {
   const endpoint = `/api/public/club-charges/${encodeURIComponent(token)}`;
   const cardId = useId().replace(/:/g, "");
   const cardRef = useRef<SquareCard | null>(null);
   // The request key and the one-time card token travel together: an uncertain retry sends both unchanged, so it is the same
   // request to Square. Both are cleared only after a definite answer.
-  const pendingPayment = useRef<{ requestKey: string; sourceId: string } | null>(null);
+  const pendingPayment = useRef<{ requestKey: string; sourceId: string; autopay: boolean } | null>(null);
+  // Automatic charges (#2366): unticked until the payer ticks it. A retry of the same request keeps the first choice.
+  const [autopay, setAutopay] = useState(false);
+  const offer = view.autopay ?? null;
   const [paidHere, setPaidHere] = useState(false);
   const [sdkReady, setSdkReady] = useState(false);
   const [sdkFailed, setSdkFailed] = useState(false);
@@ -163,13 +180,13 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
       if (!pendingPayment.current) {
         if (hosted) {
           // Stripe and PayPal take the payment on their own page, so there is no card token to send.
-          pendingPayment.current = { requestKey: crypto.randomUUID(), sourceId: "" };
+          pendingPayment.current = { requestKey: crypto.randomUUID(), sourceId: "", autopay };
         } else {
           const tokenized = await cardRef.current!.tokenize();
           if (tokenized.status !== "OK" || !tokenized.token) {
             throw new Error(tokenized.errors?.find((entry) => entry.message)?.message ?? "Review the card details and try again.");
           }
-          pendingPayment.current = { requestKey: crypto.randomUUID(), sourceId: tokenized.token };
+          pendingPayment.current = { requestKey: crypto.randomUUID(), sourceId: tokenized.token, autopay };
         }
       }
       let response: Response;
@@ -177,7 +194,7 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
         response = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...(pendingPayment.current.sourceId ? { sourceId: pendingPayment.current.sourceId } : {}), requestKey: pendingPayment.current.requestKey, payerEmail: email.trim() }),
+          body: JSON.stringify({ ...(pendingPayment.current.sourceId ? { sourceId: pendingPayment.current.sourceId } : {}), requestKey: pendingPayment.current.requestKey, payerEmail: email.trim(), ...(offer && pendingPayment.current.autopay ? { autopay: { version: offer.version, text: offer.text } } : {}) }),
         });
       } catch {
         // No answer: Square may have the payment, so the same key and token are kept for the retry.
@@ -266,6 +283,7 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
   return (
     <section aria-label="Payment" className={styles.card}>
       {summary}
+      {view.autopayDate && <p className={`inline-notice ${styles.notice}`} role="status">{`This payment is set to be charged automatically on ${formatLongDate(view.autopayDate)}. You do not need to pay it now.`}</p>}
       {square && (
         <SquareScript
           id={`square-web-payments-club-${square.environment}`}
@@ -286,7 +304,7 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
             onValueChange={setEmail}
             value={email}
           />
-          <p className={styles.help} id="club-charge-email-help">{emailError || "Your receipt is sent here. It is not used for anything else."}</p>
+          <p className={styles.help} id="club-charge-email-help">{emailError || (offer && autopay ? "Your receipt, and emails about automatic charges with the link to stop them, are sent here." : "Your receipt is sent here. It is not used for anything else.")}</p>
         </div>
         {hosted ? (
           <p className={styles.help}>{continueAtHosted ? `Your payment is not finished yet. Continue on ${hostedName}'s secure page to pay. ` : `You will finish paying on ${hostedName}'s secure page. `}{`Your payment details go to ${hostedName}, not to this site.`}</p>
@@ -295,6 +313,13 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
             <span id={`${cardId}-label`}>Card</span>
             <div aria-labelledby={`${cardId}-label`} className={styles.cardFields} id={cardId} />
           </div>
+        )}
+        {offer && view.autopayResume && <p className={styles.help}>Automatic charges were chosen for this payment. To keep them, tick the box and use the same email address. If you do not, that payment page is closed and a new one is opened.</p>}
+        {offer && (
+          <label className={styles.check}>
+            <input checked={autopay} disabled={phase === "SENDING"} onChange={(event) => { setAutopay(event.target.checked); pendingPayment.current = null; }} type="checkbox" />
+            <span><ConsentWording clubName={view.clubName} text={offer.text} /></span>
+          </label>
         )}
         {sdkFailed && <p className="inline-notice error" role="alert">The card form could not load. Reload the page, or ask the club&apos;s director how else to pay.</p>}
         <div className={styles.actions}>
