@@ -13,6 +13,7 @@ import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import type { ClubTeamInvite } from "@/modules/club-imports/invites";
 import {
   clubAssignableRoles,
+  handOutClubRoles,
   clubDirectorRoleLabels,
 } from "@/modules/organizations/director-grants-domain";
 import type { ClubTeamMember } from "@/modules/organizations/director-grants-repository";
@@ -36,6 +37,7 @@ export function ClubTeamWorkspace({
   organizationId,
   viewerAccountId,
   canOpenPeople = false,
+  limitedRoles = false,
 }: {
   initialTeam: ClubTeamMember[];
   initialInvites: ClubTeamInvite[];
@@ -44,7 +46,9 @@ export function ClubTeamWorkspace({
   viewerAccountId: string | null;
   /** True only for conference staff acting as the club's director who may open Staff and access (#1277). A director signed in as themselves never sees the link. */
   canOpenPeople?: boolean;
+  limitedRoles?: boolean;
 }) {
+  const offeredRoles = handOutClubRoles(limitedRoles, clubAssignableRoles);
   const [team, setTeam] = useState(initialTeam);
   const [invites, setInvites] = useState(initialInvites);
   const [saving, setSaving] = useState(false);
@@ -248,15 +252,15 @@ export function ClubTeamWorkspace({
                 </label>
                 <label>
                   Role
-                  <select defaultValue="REGISTRAR" name="role">
-                    {clubAssignableRoles.map((role) => (
+                  <select defaultValue={offeredRoles[0]} name="role">
+                    {offeredRoles.map((role) => (
                       <option key={role} value={role}>{clubDirectorRoleLabels[role]}</option>
                     ))}
                   </select>
                 </label>
               </div>
               <ul className="field-help club-role-help">
-                {clubAssignableRoles.map((role) => (
+                {offeredRoles.map((role) => (
                   <li key={role}><strong>{clubRoleText[role].name}:</strong> {clubRoleText[role].summary}<RoleDetails role={clubRoleText[role]} /></li>
                 ))}
               </ul>

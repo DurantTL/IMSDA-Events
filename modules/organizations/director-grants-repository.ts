@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { requireMayHandOutClubRoles, UNION_LIMITED_CLUB_ROLES } from "@/modules/access/union-role-limits";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { createClubTeamInvite } from "@/modules/club-imports/invites";
 import { ACT_AS_OWN_ACCOUNT_MESSAGE, isActingAdminsOwnEmail } from "@/modules/organizations/act-as-own-account";
@@ -122,6 +123,8 @@ export async function createDirectorGrant(
       "The end date must be after the start date and in the future.",
     );
   }
+
+  if (UNION_LIMITED_CLUB_ROLES.includes(input.role)) await requireMayHandOutClubRoles(actorUserId);
 
   await serializable(async (tx) => {
     const club = await requireClub(tx, organizationId, { mustBeActive: true });
@@ -294,6 +297,7 @@ export async function grantClubTeamRole(
   if (await isActingAdminsOwnEmail(actor, input.email)) {
     throw new OrganizationOperationError("ACT_AS_OWN_ACCOUNT_NOT_ALLOWED", ACT_AS_OWN_ACCOUNT_MESSAGE);
   }
+  if ("userId" in actor && UNION_LIMITED_CLUB_ROLES.includes(input.role)) await requireMayHandOutClubRoles(actor.userId);
   const prisma = getPrisma();
   const account = await prisma.attendeeAccount.findUnique({
     where: { email: input.email },

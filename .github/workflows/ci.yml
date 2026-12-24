@@ -419,6 +419,8 @@ jobs:
       # Real-database check that a Clubs Administrator is the event administrator of every club event and only club events
       # (#1643): permissions, revoke at once, the event list, and the audit role marker.
       - run: npm run test:clubs-admin-club-events
+      # Real-database check of the Union Admin role (#2365): off, on, the health and finalizing limits, act-as audit, revoke.
+      - run: npm run test:union-admin
       - run: npm run test:event-lifecycle
       # Real-database check of PBE advancement inside one event (#945): 1st and 2nd per Area advance (a tie advances
       # both), staff overrides are audited with ids only and survive a recompute, the Conference list, results and

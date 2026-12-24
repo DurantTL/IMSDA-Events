@@ -2,6 +2,7 @@ import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
 import { isActiveClubsAdministrator } from "@/modules/access/admin-roles";
+import { isUnionOnlyClubsAdministrator } from "@/modules/access/club-event-access";
 import { AccessDeniedError, type AuthenticatedUser } from "@/modules/access/authorization";
 import { hasEventEnded } from "@/modules/events/lifecycle";
 import { getCurrentSession } from "@/modules/access/current-session";
@@ -21,7 +22,7 @@ import { currentStaffActingContext } from "@/modules/organizations/staff-act-as"
 function actorFromClubActor(actor: ClubActor): ClubFormActor {
   return actor.kind === "ATTENDEE"
     ? { kind: "ATTENDEE", accountId: actor.accountId }
-    : { kind: "STAFF_ACTING", userId: actor.userId, actAsId: actor.actAsId, ...(actor.viaClubsAdministrator ? { viaClubsAdministrator: true as const } : {}) };
+    : { kind: "STAFF_ACTING", userId: actor.userId, actAsId: actor.actAsId, ...actAsRoleMarks(actor) };
 }
 
 type OpenRosterAccess = Awaited<ReturnType<typeof requireRosterAccess>>;
@@ -95,7 +96,9 @@ export async function requireAreaCoordinatorViewer(organizationId?: string) {
  * communications, registration or finance roles, even with VIEW_SENSITIVE_DATA.
  * System administrators, Clubs Administrators (Caleb, 2026-10-26: they see what
  * a system administrator sees) and current Event Admins read the sensitive
- * answers (`sensitiveAnswers`); only a system administrator or a Clubs
+ * answers (`sensitiveAnswers`); someone who is a Clubs Administrator only
+ * through the Union Admin role (#2365, `unionOnly`) reads them only as a real
+ * Event Admin, and reads no birth dates. Only a system administrator or a Clubs
  * Administrator reads birth dates (`systemAdmin` / `clubsAdministrator`). The event model has no archived
  * state, so "current" is "has not ended" (`hasEventEnded`).
  */
@@ -107,10 +110,11 @@ export function staffClubFormsAccess(
   }>,
   now = new Date(),
   clubsAdministrator = false,
+  unionOnly = false,
 ): { isStaff: boolean; systemAdmin: boolean; clubsAdministrator: boolean; sensitiveAnswers: boolean } {
   if (user.globalRole === "SYSTEM_ADMIN") return { isStaff: true, systemAdmin: true, clubsAdministrator: false, sensitiveAnswers: true };
   const eventAdmin = memberships.some((membership) => membership.role === "EVENT_ADMIN" && !hasEventEnded(membership.event, now));
-  return { isStaff: eventAdmin || clubsAdministrator, systemAdmin: false, clubsAdministrator, sensitiveAnswers: eventAdmin || clubsAdministrator };
+  return { isStaff: eventAdmin || clubsAdministrator, systemAdmin: false, clubsAdministrator, sensitiveAnswers: eventAdmin || (clubsAdministrator && !unionOnly) };
 }
 
 /** Conference staff, or null for anyone else (including a signed-out visitor). */
@@ -124,9 +128,10 @@ export async function resolveStaffViewer(now = new Date()): Promise<Extract<Club
       where: { userId: user.id, status: "ACTIVE", role: "EVENT_ADMIN" },
       select: { role: true, event: { select: { timezone: true, endsAt: true } } },
     });
-  const access = staffClubFormsAccess(user, memberships, now, clubsAdministrator);
+  const unionOnly = clubsAdministrator && (await isUnionOnlyClubsAdministrator(user.id));
+  const access = staffClubFormsAccess(user, memberships, now, clubsAdministrator, unionOnly);
   return access.isStaff
-    ? { kind: "STAFF", userId: user.id, systemAdmin: access.systemAdmin, clubsAdministrator: access.clubsAdministrator, sensitiveAnswers: access.sensitiveAnswers }
+    ? { kind: "STAFF", userId: user.id, systemAdmin: access.systemAdmin, clubsAdministrator: access.clubsAdministrator, sensitiveAnswers: access.sensitiveAnswers, ...(unionOnly ? { viaUnionAdministrator: true as const } : {}) }
     : null;
 }
 

@@ -46,7 +46,7 @@ type OpenRosterAccess = Awaited<ReturnType<typeof requireRosterAccess>>;
 export function clubLeaderHealthViewerFromAccess(access: OpenRosterAccess): Extract<HealthViewer, { kind: "CLUB_LEADER" }> | null {
   if (!isClubFormsRole(access.club.role)) return null;
   // Acting as a director through the Union Admin role (#2365) never opens health information.
-  if (access.actor.kind === "STAFF_ACTING" && access.actor.healthExcluded) return null;
+  if (access.actor.kind === "STAFF_ACTING" && access.actor.viaUnionAdministrator) return null;
   return {
     kind: "CLUB_LEADER",
     organizationId: access.club.organizationId,

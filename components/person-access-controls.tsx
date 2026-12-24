@@ -19,7 +19,7 @@ import { eventRoles, rolePermissions, type EventRole } from "@/modules/access/pe
 import { roleLabel } from "@/modules/access/role-display";
 import { RoleDetails } from "@/components/role-details";
 import { systemRoleText } from "@/modules/access/role-descriptions";
-import { clubDirectorRoleLabels, type ClubRole } from "@/modules/organizations/director-grants-domain";
+import { clubDirectorRoleLabels, handOutClubRoles, type ClubRole } from "@/modules/organizations/director-grants-domain";
 import { CLUB_KINDS, type ClubKindValue } from "@/modules/organizations/club-kind";
 import styles from "./people-directory.module.css";
 
@@ -438,14 +438,15 @@ export function RevokeClubRole({ organizationId, grantId, clubName, roleName, na
 }
 
 /** Give a club role to this website account (`POST .../director-grants`, which finds the account by email). */
-export function AddClubRole({ accountEmail, name, clubs }: {
+export function AddClubRole({ accountEmail, name, clubs, limitedRoles = false }: {
   accountEmail: string;
   name: string;
   clubs: ReadonlyArray<{ id: string; name: string }>;
+  limitedRoles?: boolean;
 }) {
   const { busy, run, status } = useChange();
   const [organizationId, setOrganizationId] = useState("");
-  const [role, setRole] = useState<ClubRole>("DIRECTOR");
+  const [role, setRole] = useState<ClubRole>(handOutClubRoles(limitedRoles)[0]);
   const [reason, setReason] = useState("");
   // Unsaved once a club is chosen or a reason typed; the role starts on Director and stays where it was after an add, so it is not counted alone (#1468).
   useUnsavedChangesGuard(organizationId !== "" || reason !== "");
@@ -473,7 +474,7 @@ export function AddClubRole({ accountEmail, name, clubs }: {
       <label className={styles.field}>
         <span>Club role</span>
         <select onChange={(event) => setRole(event.target.value as ClubRole)} value={role}>
-          {(Object.keys(clubDirectorRoleLabels) as ClubRole[]).map((value) => <option key={value} value={value}>{clubDirectorRoleLabels[value]}</option>)}
+          {handOutClubRoles(limitedRoles).map((value) => <option key={value} value={value}>{clubDirectorRoleLabels[value]}</option>)}
         </select>
       </label>
       <label className={styles.field}>

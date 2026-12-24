@@ -2,7 +2,7 @@ import { parseTimelineFilters } from "@/modules/communications/timeline-domain";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { parseGrantParam, parsePeopleQuery, planGrantItems } from "@/modules/system-admin/people-directory-model";
+import { mayHandOutItem, parseGrantParam, parsePeopleQuery, planGrantItems } from "@/modules/system-admin/people-directory-model";
 import { PendingInvites } from "@/components/pending-invites";
 import { PersonAccess, PersonIdentity } from "@/components/person-access";
 import { DetailPage } from "@/components/page-templates/detail-page";
@@ -16,6 +16,7 @@ import { resolvePeopleViewer } from "@/modules/system-admin/people-access";
 import { PersonCommunicationsSection } from "@/components/person-communications";
 import { loadPersonCommunications } from "@/modules/system-admin/person-communications";
 import { getPersonDetail, listClubOptions, listEventOptions } from "@/modules/system-admin/people-directory";
+import { isUnionOnlyClubsAdministrator } from "@/modules/access/club-event-access";
 
 export const metadata: Metadata = { title: "Staff and access" };
 export const dynamic = "force-dynamic";
@@ -45,7 +46,9 @@ export default async function PersonAccessPage({
     // Invites addressed to this person's staff or website email (a Clubs Administrator never sees staff logins).
     listPendingInvites({ emails: [person.staffEmail, person.accountEmail].filter((email): email is string => Boolean(email)), scope: viewer.scope }),
   ]);
-  const grantRows = planGrantItems(grantItems, viewer.scope, {
+  const limitedRoles = await isUnionOnlyClubsAdministrator(viewer.user.id);
+  const offeredItems = limitedRoles ? grantItems.filter(mayHandOutItem) : grantItems;
+  const grantRows = planGrantItems(offeredItems, viewer.scope, {
     hasStaff: person.staffId !== null,
     hasAccount: person.accountId !== null,
     systemAdministrator: person.systemAdministrator,
@@ -96,6 +99,7 @@ export default async function PersonAccessPage({
           </div>
         ) : null}
         <PersonAccess
+          limitedRoles={limitedRoles}
           clubOptions={clubOptions}
           eventOptions={eventOptions}
           linkedEmailChangesTogether={full}

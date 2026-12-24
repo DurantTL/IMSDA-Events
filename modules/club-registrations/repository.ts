@@ -1564,7 +1564,7 @@ export async function amendClubRegistration(
    * `viaClubsAdministrator` (#1232): the acting staff member is a Clubs Administrator, for the name shown in the history.
    * `conferenceOverride` (#485): conference staff overriding a director's decision, recorded as staff, not as a director.
    */
-  actingAs: { viaClubsAdministrator?: boolean; conferenceOverride?: boolean } = {},
+  actingAs: { viaClubsAdministrator?: boolean; viaUnionAdministrator?: boolean; conferenceOverride?: boolean } = {},
 ) {
   const event = await requireClubEventForClub(organizationId, eventId);
   // Which of the club's registrations is being changed (#809): its team's key, the empty key on an event without teams.
@@ -1957,7 +1957,7 @@ export async function amendClubRegistration(
         ? { kind: "CLUB_DIRECTOR", attendeeAccountId: actor.accountId, displayName: account?.displayName ?? "Club director" }
         : actingAs.conferenceOverride
           ? { kind: "STAFF", id: actor.userId, displayName: "Conference staff" }
-          : { kind: "STAFF_ACTING_DIRECTOR", id: actor.userId, actAsId: actor.actAsId, displayName: actingAs.viaClubsAdministrator ? "A Clubs Administrator acting as director" : "A system administrator acting as director" },
+          : { kind: "STAFF_ACTING_DIRECTOR", id: actor.userId, actAsId: actor.actAsId, displayName: actingAs.viaUnionAdministrator ? "A Union Admin acting as director" : actingAs.viaClubsAdministrator ? "A Clubs Administrator acting as director" : "A system administrator acting as director" },
       now,
       engineOptions,
     );

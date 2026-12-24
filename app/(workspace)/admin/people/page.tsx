@@ -16,6 +16,7 @@ import { resolvePeopleViewer } from "@/modules/system-admin/people-access";
 import { listClubOptions, listEventOptions, searchPeople } from "@/modules/system-admin/people-directory";
 import { listPendingInvitesPage } from "@/modules/system-admin/pending-invites";
 import { keepKnownFilterIds, peopleFilterCount, parsePeopleFilters, parsePeoplePage, parsePeopleQuery } from "@/modules/system-admin/people-directory-model";
+import { isUnionOnlyClubsAdministrator } from "@/modules/access/club-event-access";
 
 export const metadata: Metadata = { title: "Staff and access" };
 export const dynamic = "force-dynamic";
@@ -65,7 +66,7 @@ export default async function PeopleAccessPage({
           description: full
             ? "Everyone with a staff login or a website account, and what each person can reach."
             : "Club people: club directors and club staff, Area Coordinators and Clubs Administrators, and the club roles each one holds.",
-          primary: <InvitePerson clubOptions={clubOptions} eventOptions={eventOptions} scope={viewer.scope} unionCopy={unionCopy} />,
+          primary: <InvitePerson limitedRoles={await isUnionOnlyClubsAdministrator(viewer.user.id)} clubOptions={clubOptions} eventOptions={eventOptions} scope={viewer.scope} unionCopy={unionCopy} />,
           // One filled action (Invite a person) and one outlined button. The Area Coordinator import stays a quiet row under the title.
           secondary: (
             /* Both scopes (system administrator "full", Clubs Administrator "clubs") match the start route's `requireClubsAdministration` (Caleb, 2026-11-06). */

@@ -74,6 +74,7 @@ export const systemRoleText: Record<SystemRoleKey, RoleText> = {
     cannot: [
       "Change platform settings, roles, accounts or integrations.",
       "Open health information, or finalize invoices, unless a system administrator gives that on an event.",
+      "Give club director, deputy, registrar or Area Coordinator roles, or approve their own club request.",
     ],
   },
   AREA_COORDINATOR: {

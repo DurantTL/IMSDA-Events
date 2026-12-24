@@ -2,6 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { getPrisma } from "@/lib/prisma";
+import { isUnionCopy } from "@/modules/access/union-copy";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import type { ClubFormsViewer } from "@/modules/club-forms/domain";
 import { ClubFormError } from "@/modules/club-forms/errors";
@@ -71,22 +72,29 @@ async function eligibleCoordinators(organizationId: string, now: Date) {
  * Conference staff a club can ask: an active, enabled login that holds a conference-level club role (a system
  * administrator or a Clubs Administrator). Event-only staff, such as check-in or read-only accounts, are not offered.
  */
-const staffWhere = {
+const staffWhere = async () => ({
   accountStatus: "ACTIVE" as const,
   AND: [
     { OR: [{ credential: null }, { credential: { disabledAt: null } }] },
-    { OR: [{ globalRole: "SYSTEM_ADMIN" as const }, { clubsAdministratorGrant: { is: { revokedAt: null } } }] },
+    {
+      OR: [
+        { globalRole: "SYSTEM_ADMIN" as const },
+        { clubsAdministratorGrant: { is: { revokedAt: null } } },
+        // A union copy's Union Admin works as a Clubs Administrator (#2365).
+        ...((await isUnionCopy()) ? [{ unionAdministratorGrant: { is: { revokedAt: null } } }] : []),
+      ],
+    },
   ],
-};
+});
 
 async function eligibleStaff() {
-  const users = await getPrisma().user.findMany({ where: staffWhere, orderBy: { displayName: "asc" }, take: 300, select: { id: true, displayName: true, jobTitle: true } });
+  const users = await getPrisma().user.findMany({ where: await staffWhere(), orderBy: { displayName: "asc" }, take: 300, select: { id: true, displayName: true, jobTitle: true } });
   return users.map((user) => ({ id: user.id, name: user.displayName, jobTitle: user.jobTitle }));
 }
 
 async function helperEligible(kind: MadeFormHelperKind, helperId: string, organizationId: string, now: Date): Promise<boolean> {
   const prisma = getPrisma();
-  if (kind === "STAFF") return Boolean(await prisma.user.findFirst({ where: { id: helperId, ...staffWhere }, select: { id: true } }));
+  if (kind === "STAFF") return Boolean(await prisma.user.findFirst({ where: { id: helperId, ...(await staffWhere()) }, select: { id: true } }));
   const kinds = await coordinatorMinistriesForAccount(helperId, now);
   if (kinds.length === 0) return false;
   return Boolean(await prisma.organization.findFirst({ where: { id: organizationId, ...areaClubWhere(kinds) }, select: { id: true } }));

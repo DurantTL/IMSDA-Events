@@ -9,6 +9,7 @@ import { AccessDeniedError } from "@/modules/access/authorization";
 import { applyClubsAdministrator } from "@/modules/access/clubs-administrator";
 import { applyYouthAdministrator } from "@/modules/access/youth-administrator";
 import { applyUnionAdministrator } from "@/modules/access/union-administrator";
+import { requireMayHandOutClubRoles, UNION_LIMITED_CLUB_ROLES } from "@/modules/access/union-role-limits";
 import { isUnionCopy } from "@/modules/access/union-copy";
 import {
   applyGlobalRole,
@@ -260,6 +261,9 @@ export async function invitePerson(actorUserId: string, input: PeopleInviteInput
   // A Clubs Administrator sending any staff-side item is refused before anything is read or written.
   if (staffItems && !actor.systemAdmin) {
     throw new AccessDeniedError("Only a system administrator can give system administrator, Clubs Administrator, Youth Admin or event access.", 403, "PERMISSION_DENIED");
+  }
+  if (access.areaCoordinator || access.clubs.some((club) => UNION_LIMITED_CLUB_ROLES.includes(club.role))) {
+    await requireMayHandOutClubRoles(actorUserId);
   }
   await assertTargetsExist(access);
 

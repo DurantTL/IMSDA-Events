@@ -153,7 +153,7 @@ describe("a union's copy (#2365)", () => {
   it("opens no club health records through the role", () => {
     const access = { club: { organizationId: "club_1", role: "DIRECTOR" }, actor: { kind: "STAFF_ACTING", userId: "union", actAsId: "a1", viaClubsAdministrator: true } };
     expect(clubLeaderHealthViewerFromAccess(access as never)).toMatchObject({ kind: "CLUB_LEADER" });
-    expect(clubLeaderHealthViewerFromAccess({ ...access, actor: { ...access.actor, healthExcluded: true } } as never)).toBeNull();
+    expect(clubLeaderHealthViewerFromAccess({ ...access, actor: { ...access.actor, viaUnionAdministrator: true } } as never)).toBeNull();
   });
 
   it("requires two-step sign-in", () => {

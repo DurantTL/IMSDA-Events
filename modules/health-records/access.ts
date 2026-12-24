@@ -136,7 +136,7 @@ export async function requireHealthViewerForClub(organizationId: string, now = n
   });
   if (access.actor.kind === "STAFF_ACTING") {
     // Acting as a director through the Union Admin role (#2365) never opens health records.
-    if (access.actor.healthExcluded) {
+    if (access.actor.viaUnionAdministrator) {
       await auditRefusedAttendeeHealthAccess(refused);
       throw new HealthRecordError("FORBIDDEN", "Health records need the health information permission.");
     }

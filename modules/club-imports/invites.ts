@@ -7,6 +7,7 @@ import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
 import { loadInviteContacts } from "@/modules/communications/invite-contacts";
 import { resolveClubsActor } from "@/modules/access/admin-roles";
+import { requireMayHandOutClubRoles, UNION_LIMITED_CLUB_ROLES } from "@/modules/access/union-role-limits";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { ACT_AS_OWN_ACCOUNT_MESSAGE, isActingAdminsOwnEmail } from "@/modules/organizations/act-as-own-account";
 import { neutralizePlaceholders } from "@/modules/club-applications/email";
@@ -292,6 +293,8 @@ export async function updateClubInvite(
 ) {
   const prisma = getPrisma();
   const invite = await prisma.clubInvite.findUnique({ where: { id: inviteId }, select: { id: true, status: true, organizationId: true } });
+  // A new email address is a new person for the role; cancelling stays open.
+  if (!("cancel" in change)) await requireMayHandOutClubRoles(actorUserId);
   if (!invite) throw new ClubInviteError("INVITE_NOT_FOUND", "That invite could not be found.");
   if (invite.status !== "PENDING" && invite.status !== "SENT") {
     throw new ClubInviteError("INVITE_NOT_OPEN", "That invite was already accepted or cancelled.");
@@ -368,6 +371,7 @@ export async function createClubTeamInvite(
   if (await isActingAdminsOwnEmail(actor, input.email)) {
     throw new ClubInviteError("INVITE_OWN_ACCOUNT", ACT_AS_OWN_ACCOUNT_MESSAGE);
   }
+  if ("userId" in actor && UNION_LIMITED_CLUB_ROLES.includes(input.role)) await requireMayHandOutClubRoles(actor.userId);
   if (!isAccountEmailConfigured()) {
     throw new ClubInviteError("EMAIL_NOT_CONFIGURED", "Account email isn't set up on this server, so invites can't be sent yet.");
   }

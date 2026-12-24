@@ -64,6 +64,14 @@ export function clubRoleIsAssignableByClub(role: ClubRole) {
   return (clubAssignableRoles as readonly ClubRole[]).includes(role);
 }
 
+/**
+ * The club roles a form offers. `limited` is for someone who may not hand out
+ * director, deputy or registrar (#2365); the server checks every save.
+ */
+export function handOutClubRoles(limited: boolean, roles: readonly ClubRole[] = Object.keys(clubDirectorRoleLabels) as ClubRole[]): ClubRole[] {
+  return limited ? roles.filter((role) => role === "REPORTER") : [...roles];
+}
+
 export type DirectorGrantStatus = "SCHEDULED" | "ACTIVE" | "ENDED" | "REVOKED";
 
 export const directorGrantStatusLabels: Record<DirectorGrantStatus, string> = {

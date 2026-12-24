@@ -7,6 +7,7 @@ import {
 import { isActiveClubsAdministrator, isActiveYouthAdministrator } from "@/modules/access/admin-roles";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { getPrisma } from "@/lib/prisma";
+import { isUnionOnlyClubsAdministrator } from "@/modules/access/club-event-access";
 
 export async function requireSystemAdministrator(
   deniedMessage = "System administrator access is required to manage clubs and churches.",
@@ -73,9 +74,11 @@ export async function requireClubOrganizationAdministration(
   return user;
 }
 
-/** The actor shape the act-as functions take: marks a Clubs Administrator so the audit entry says so (#1232). */
-export function actAsActor(user: ClubAdministrationUser): { id: string; viaClubsAdministrator?: true } {
-  return user.globalRole === "SYSTEM_ADMIN" ? { id: user.id } : { id: user.id, viaClubsAdministrator: true };
+/** The actor shape the act-as functions take: marks a Clubs Administrator, or a Union Admin (#2365), so the audit entry says so (#1232). */
+export async function actAsActor(user: ClubAdministrationUser): Promise<{ id: string; viaClubsAdministrator?: true; viaUnionAdministrator?: true }> {
+  if (user.globalRole === "SYSTEM_ADMIN") return { id: user.id };
+  const unionOnly = await isUnionOnlyClubsAdministrator(user.id);
+  return { id: user.id, viaClubsAdministrator: true, ...(unionOnly ? { viaUnionAdministrator: true as const } : {}) };
 }
 
 /**
@@ -83,9 +86,12 @@ export function actAsActor(user: ClubAdministrationUser): { id: string; viaClubs
  * active Youth Admin. Returns the audit marks for the role (none for a system administrator), or null when the user
  * holds none of them. A Clubs Administrator who is also a Youth Admin is labelled a Clubs Administrator.
  */
-export async function staffClubExportMarks(user: ClubAdministrationUser): Promise<{ viaClubsAdministrator?: true; viaYouthAdministrator?: true } | null> {
+export async function staffClubExportMarks(user: ClubAdministrationUser): Promise<{ viaClubsAdministrator?: true; viaYouthAdministrator?: true; viaUnionAdministrator?: true } | null> {
   if (user.globalRole === "SYSTEM_ADMIN") return {};
-  if (await isActiveClubsAdministrator(user.id)) return { viaClubsAdministrator: true };
+  if (await isActiveClubsAdministrator(user.id)) {
+    const { viaUnionAdministrator } = await actAsActor(user);
+    return { viaClubsAdministrator: true, ...(viaUnionAdministrator ? { viaUnionAdministrator } : {}) };
+  }
   if (await isActiveYouthAdministrator(user.id)) return { viaYouthAdministrator: true };
   return null;
 }
@@ -108,10 +114,10 @@ export async function requireStaffClubExport(
  */
 export async function requireAreaCoordinatorActAs(
   deniedMessage = "Clubs Administrator, Youth Admin or system administrator access is required.",
-): Promise<{ id: string; viaClubsAdministrator?: true; viaYouthAdministrator?: true }> {
+): Promise<{ id: string; viaClubsAdministrator?: true; viaYouthAdministrator?: true; viaUnionAdministrator?: true }> {
   const user = requireAuthenticatedUser(await getCurrentSession());
   if (user.globalRole === "SYSTEM_ADMIN") return { id: user.id };
-  if (await isActiveClubsAdministrator(user.id)) return { id: user.id, viaClubsAdministrator: true };
+  if (await isActiveClubsAdministrator(user.id)) return actAsActor(user);
   if (await isActiveYouthAdministrator(user.id)) return { id: user.id, viaYouthAdministrator: true };
   throw new AccessDeniedError(deniedMessage, 403, "PERMISSION_DENIED");
 }

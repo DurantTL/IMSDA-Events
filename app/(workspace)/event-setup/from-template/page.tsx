@@ -56,6 +56,7 @@ export default async function StartFromTemplatePage({ searchParams }: { searchPa
         templates={templates}
         featureDefaults={featureDefaults}
         calendarPrefill={prefill?.ok ? { entryId: prefill.entry.id, title: prefill.entry.title, startsOn: prefill.entry.startsOn, endsOn: prefill.entry.endsOn } : undefined}
+        canManageTemplates={user.globalRole === "SYSTEM_ADMIN"}
       />
     </FormPage>
   );

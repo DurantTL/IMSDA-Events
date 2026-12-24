@@ -14,7 +14,7 @@ import { systemRoleText } from "@/modules/access/role-descriptions";
 import { eventRoles, type EventRole } from "@/modules/access/permissions";
 import { roleLabel } from "@/modules/access/role-display";
 import { CLUB_KINDS, type ClubKindValue } from "@/modules/organizations/club-kind";
-import { clubDirectorRoleLabels, type ClubRole } from "@/modules/organizations/director-grants-domain";
+import { clubDirectorRoleLabels, handOutClubRoles, type ClubRole } from "@/modules/organizations/director-grants-domain";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import styles from "./people-directory.module.css";
 import { EmailInput } from "@/components/email-input";
@@ -47,10 +47,11 @@ const clubRoles = Object.keys(clubDirectorRoleLabels) as ClubRole[];
  * The one Invite a person button (#1276). Name, email and the access to give; the server decides which kind of invite
  * each piece needs. A Clubs Administrator is only offered Area Coordinator and club roles (the server refuses the rest).
  */
-export function InvitePerson({ scope, unionCopy = false, eventOptions, clubOptions }: {
+export function InvitePerson({ scope, unionCopy = false, limitedRoles = false, eventOptions, clubOptions }: {
   scope: "full" | "clubs";
   /** A union's own copy (#2365): only then is Union Admin offered. */
   unionCopy?: boolean;
+  limitedRoles?: boolean;
   eventOptions: readonly Option[];
   clubOptions: readonly Option[];
 }) {
@@ -245,11 +246,15 @@ export function InvitePerson({ scope, unionCopy = false, eventOptions, clubOptio
                       ) : null}
                     </>
                   ) : null}
-                  <label className={styles.check}>
-                    <input checked={areaCoordinator} onChange={(event) => setAreaCoordinator(event.target.checked)} type="checkbox" />
-                    <span>{systemRoleText.AREA_COORDINATOR.name}<small>{systemRoleText.AREA_COORDINATOR.summary}</small></span>
-                  </label>
-                  <RoleDetails role={systemRoleText.AREA_COORDINATOR} />
+                  {limitedRoles ? null : (
+                    <>
+                      <label className={styles.check}>
+                        <input checked={areaCoordinator} onChange={(event) => setAreaCoordinator(event.target.checked)} type="checkbox" />
+                        <span>{systemRoleText.AREA_COORDINATOR.name}<small>{systemRoleText.AREA_COORDINATOR.summary}</small></span>
+                      </label>
+                      <RoleDetails role={systemRoleText.AREA_COORDINATOR} />
+                    </>
+                  )}
                   <FieldError id="invite-access-error">{errors.access}</FieldError>
                 </fieldset>
 
@@ -312,7 +317,7 @@ export function InvitePerson({ scope, unionCopy = false, eventOptions, clubOptio
                       <label className={styles.field}>
                         <span>Role at club {index + 1}</span>
                         <select onChange={(event) => setClubs(clubs.map((entry) => entry.key === row.key ? { ...entry, role: event.target.value as ClubRole } : entry))} value={row.role}>
-                          {clubRoles.map((value) => <option key={value} value={value}>{clubDirectorRoleLabels[value]}</option>)}
+                          {handOutClubRoles(limitedRoles, clubRoles).map((value) => <option key={value} value={value}>{clubDirectorRoleLabels[value]}</option>)}
                         </select>
                       </label>
                       <button aria-label={`Remove club ${index + 1}`} className="secondary-button" onClick={() => setClubs(clubs.filter((entry) => entry.key !== row.key))} type="button">Remove</button>
@@ -320,7 +325,7 @@ export function InvitePerson({ scope, unionCopy = false, eventOptions, clubOptio
                   ))}
                   <FieldError id="invite-clubs-error">{errors.clubs}</FieldError>
                   <div>
-                    <button className="secondary-button" onClick={() => { setClubs([...clubs, { key: nextKey, organizationId: "", role: "DIRECTOR" }]); setNextKey(nextKey + 1); }} type="button">Add a club</button>
+                    <button className="secondary-button" onClick={() => { setClubs([...clubs, { key: nextKey, organizationId: "", role: handOutClubRoles(limitedRoles, clubRoles)[0] }]); setNextKey(nextKey + 1); }} type="button">Add a club</button>
                   </div>
                 </fieldset>
 

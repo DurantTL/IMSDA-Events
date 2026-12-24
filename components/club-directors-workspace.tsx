@@ -12,6 +12,7 @@ import { clubRoleText } from "@/modules/access/role-descriptions";
 import { Ban, UserCog, UserPlus } from "lucide-react";
 import {
   clubDirectorRoleLabels,
+  handOutClubRoles,
   directorGrantStatusLabels,
   type DirectorGrantStatus,
 } from "@/modules/organizations/director-grants-domain";
@@ -63,12 +64,14 @@ function dateInputToIso(value: FormDataEntryValue | null) {
 export function ClubDirectorsWorkspace({
   club,
   initialGrants,
+  limitedRoles = false,
   canOpenPeople = false,
   linkCurrentOnly = false,
   canEditName = false,
 }: {
   club: { id: string; name: string; isActive: boolean; clubKind?: string | null };
   initialGrants: DirectorGrantRecord[];
+  limitedRoles?: boolean;
   /** Whether the viewer may open Staff and access (#1277): each person then links to their page. The server decides again. */
   canOpenPeople?: boolean;
   /** Link only grants that are current or starting later: a Clubs Administrator opens club people only (#1804). */
@@ -198,7 +201,7 @@ export function ClubDirectorsWorkspace({
           className="panel form-stack"
           onChange={(event) => {
             const data = new FormData(event.currentTarget);
-            setGrantTyped(["email", "effectiveFrom", "effectiveTo", "reason"].some((name) => String(data.get(name) ?? "").trim() !== "") || data.get("role") !== "DIRECTOR");
+            setGrantTyped(["email", "effectiveFrom", "effectiveTo", "reason"].some((name) => String(data.get(name) ?? "").trim() !== "") || data.get("role") !== handOutClubRoles(limitedRoles)[0]);
           }}
           onSubmit={addDirector}
         >
@@ -215,9 +218,9 @@ export function ClubDirectorsWorkspace({
             </label>
             <label>
               Role
-              <select defaultValue="DIRECTOR" name="role">
-                {Object.entries(clubDirectorRoleLabels).map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
+              <select defaultValue={handOutClubRoles(limitedRoles)[0]} name="role">
+                {handOutClubRoles(limitedRoles).map((value) => (
+                  <option key={value} value={value}>{clubDirectorRoleLabels[value]}</option>
                 ))}
               </select>
             </label>

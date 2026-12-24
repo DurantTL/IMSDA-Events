@@ -478,7 +478,7 @@ export function buildRoleWhere(filters: PeopleFilters, scope: PeopleScope, now =
  * A role in a club that has been made inactive still counts, on purpose: the person still holds a club role, and the
  * Clubs Administrator needs to find them to end it.
  */
-export function clubPeopleWhere(now = new Date()): Required<PeopleRoleWhere> {
+export function clubPeopleWhere(now = new Date(), unionCopy = false): Required<PeopleRoleWhere> {
   const account = {
     OR: [
       { areaCoordinatorGrant: { is: { revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } } },
@@ -495,7 +495,14 @@ export function clubPeopleWhere(now = new Date()): Required<PeopleRoleWhere> {
   };
   return {
     account,
-    staff: { OR: [{ clubsAdministratorGrant: { is: { revokedAt: null } } }, { attendeeAccount: { is: account } }] },
+    staff: {
+      OR: [
+        { clubsAdministratorGrant: { is: { revokedAt: null } } },
+        // On a union's copy a Union Admin works as a Clubs Administrator (#2365).
+        ...(unionCopy ? [{ unionAdministratorGrant: { is: { revokedAt: null } } }] : []),
+        { attendeeAccount: { is: account } },
+      ],
+    },
   };
 }
 
@@ -597,6 +604,11 @@ export type GrantPlanPerson = {
   /** Clubs with a current or scheduled role, with the role. */
   clubRoles: ReadonlyArray<{ organizationId: string; role: string }>;
 };
+
+/** Whether someone who may only give reporter roles (#2365) may save this item. */
+export function mayHandOutItem(item: GrantItem): boolean {
+  return item.type !== "ac" && (item.type !== "club" || item.role === "REPORTER");
+}
 
 /**
  * The "Chosen in the invite" rows for one viewer. A Clubs Administrator never sees (or saves) staff-side items. An

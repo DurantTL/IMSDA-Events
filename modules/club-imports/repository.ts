@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { refreshBackgroundCheckMatchesSafely } from "@/modules/background-checks/refresh-after-write";
+import { requireMayHandOutClubRoles } from "@/modules/access/union-role-limits";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { rosterClassProblem, rosterIsTltFor } from "@/modules/club-rosters/domain";
 import {
@@ -447,6 +448,8 @@ async function importOne(item: ClubImportItem, actorUserId: string, now: Date): 
 }
 
 export async function importClubs(items: ClubImportItem[], actorUserId: string, now = new Date()) {
+  // An import row can carry director and deputy invites (#2365): refused as a whole, before anything is written.
+  if (items.some((item) => item.invites.length > 0)) await requireMayHandOutClubRoles(actorUserId);
   const results: ClubImportResult[] = [];
   for (const item of items) results.push(await importOne(item, actorUserId, now));
   return results;

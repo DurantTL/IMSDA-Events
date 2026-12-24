@@ -14,6 +14,7 @@ import { CreationFeaturesStep } from "@/components/creation-features-step";
 import type { CreationFeatures } from "@/modules/event-features/creation";
 
 type StartFromTemplateProps = {
+  canManageTemplates?: boolean;
   templates: EventTemplateRecord[];
   /** What each template starts the event with, for the features step (#965). Null for a template that cannot be applied. */
   featureDefaults?: Record<string, TemplateFeatureDefaults | null>;
@@ -32,7 +33,7 @@ function slugFromName(value: string) {
     .slice(0, 80);
 }
 
-export function StartFromTemplate({ templates, featureDefaults = {}, calendarPrefill }: StartFromTemplateProps) {
+export function StartFromTemplate({ templates, featureDefaults = {}, calendarPrefill, canManageTemplates = true }: StartFromTemplateProps) {
   // Archived templates never appear. A template with no published version is listed
   // but cannot be chosen yet (#617): starters are added as drafts and need publishing.
   const applicable = templates.filter((template) => template.canApply);
@@ -121,7 +122,9 @@ export function StartFromTemplate({ templates, featureDefaults = {}, calendarPre
   if (templates.length === 0) {
     return (
       <p className="inline-notice" role="status">
-        There are no event templates yet. Open <Link href="/admin/event-templates">Event templates</Link> and choose <strong>Add starter templates</strong>, then publish the one you want.
+        {canManageTemplates
+          ? <>There are no event templates yet. Open <Link href="/admin/event-templates">Event templates</Link> and choose <strong>Add starter templates</strong>, then publish the one you want.</>
+          : "There are no event templates yet. Ask a system administrator to add and publish one."}
       </p>
     );
   }
@@ -160,11 +163,13 @@ export function StartFromTemplate({ templates, featureDefaults = {}, calendarPre
         </div>
         {applicable.length === 0 ? (
           <p className="inline-notice" role="status">
-            None of these templates is published yet. Open <Link href="/admin/event-templates">Event templates</Link>, edit the one you want, and publish it. Starter templates are added there with <strong>Add starter templates</strong>.
+            {canManageTemplates
+              ? <>None of these templates is published yet. Open <Link href="/admin/event-templates">Event templates</Link>, edit the one you want, and publish it. Starter templates are added there with <strong>Add starter templates</strong>.</>
+              : "None of these templates is published yet. Ask a system administrator to publish one."}
           </p>
         ) : null}
         {selectedTemplate?.description ? <p>{selectedTemplate.description}</p> : null}
-        <p className="field-help">The new event starts with a copy of the published version, so later template edits do not change it. Manage templates in <Link href="/admin/event-templates">Event templates</Link>.</p>
+        <p className="field-help">The new event starts with a copy of the published version, so later template edits do not change it. {canManageTemplates ? <>Manage templates in <Link href="/admin/event-templates">Event templates</Link>.</> : "A system administrator manages the templates."}</p>
 
         <div className="form-grid two-column">
           <div>

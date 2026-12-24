@@ -35,6 +35,7 @@ export function ClubInvitesWorkspace({
   club,
   emptyText,
   draftHref = "/admin/clubs/leaders?status=draft",
+  limitedRoles = false,
 }: {
   invites: ClubInviteRecord[];
   emailConfigured: boolean;
@@ -46,6 +47,8 @@ export function ClubInvitesWorkspace({
   emptyText: string;
   /** The Draft view with the club and role filters the list has now. */
   draftHref?: string;
+  /** Hides changing who an invite goes to (#2365). */
+  limitedRoles?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -166,9 +169,11 @@ export function ClubInvitesWorkspace({
                     <Send aria-hidden="true" size={13} /> Resend
                   </button>
                 )}
-                <button aria-label={`Change email for ${invite.name || invite.email}`} className="secondary-button" disabled={busy} onClick={() => changeEmail(invite)} type="button">
-                  <Pencil aria-hidden="true" size={13} />
-                </button>
+                {limitedRoles ? null : (
+                  <button aria-label={`Change email for ${invite.name || invite.email}`} className="secondary-button" disabled={busy} onClick={() => changeEmail(invite)} type="button">
+                    <Pencil aria-hidden="true" size={13} />
+                  </button>
+                )}
                 <button aria-label={`Cancel invite for ${invite.name || invite.email}`} className="secondary-button" disabled={busy} onClick={() => cancel(invite)} type="button">
                   <Ban aria-hidden="true" size={13} />
                 </button>

@@ -61,6 +61,7 @@ export function PersonAccess({
   eventOptions,
   clubOptions,
   linkedEmailChangesTogether,
+  limitedRoles = false,
 }: {
   person: PersonDetail;
   scope: "full" | "clubs";
@@ -68,6 +69,7 @@ export function PersonAccess({
   eventOptions: ReadonlyArray<{ id: string; name: string }>;
   clubOptions: ReadonlyArray<{ id: string; name: string }>;
   linkedEmailChangesTogether: boolean;
+  limitedRoles?: boolean;
 }) {
   const hasStaff = person.staffId !== null;
   const hasAccount = person.accountId !== null;
@@ -121,7 +123,7 @@ export function PersonAccess({
                 : !person.systemAdministrator ? (
                   <>
                     <RoleToggle kind="union-administrator" name={name} on={person.unionAdministrator} userId={person.staffId!} />
-                    <span className={styles.note}>Creates events, runs every event and looks after every club.</span>
+                    <span className={styles.note}>{person.unionAdministratorDormant ? "This copy is not set as a union's, so this role does nothing now." : "Creates events, runs every event and looks after every club."}</span>
                   </>
                 ) : (
                   <>
@@ -147,10 +149,10 @@ export function PersonAccess({
           </Fact>
           <Fact label={systemRoleText.AREA_COORDINATOR.name}>
             {hasAccount
-              ? (
+              ? limitedRoles && !person.areaCoordinator ? <OnOff on={false} /> : (
                 <>
                   <RoleToggle accountId={person.accountId!} kind="area-coordinator" name={name} on={person.areaCoordinator} />
-                  {person.areaCoordinator ? (
+                  {person.areaCoordinator && !limitedRoles ? (
                     <AreaCoordinatorMinistries accountId={person.accountId!} ministries={person.areaCoordinatorMinistries ?? ["PATHFINDER"]} name={name} />
                   ) : null}
                 </>
@@ -221,7 +223,7 @@ export function PersonAccess({
             ))}
           </ul>
         )}
-        {hasAccount && person.accountEmail ? <AddClubRole accountEmail={person.accountEmail} clubs={clubOptions} name={name} /> : null}
+        {hasAccount && person.accountEmail ? <AddClubRole accountEmail={person.accountEmail} clubs={clubOptions} limitedRoles={limitedRoles} name={name} /> : null}
       </section>
 
       {scope === "full" ? (

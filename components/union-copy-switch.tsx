@@ -41,7 +41,8 @@ export function UnionCopySwitch({ initial }: { initial: UnionCopySwitchState }) 
         </div>
       </div>
       <label className={styles.check}>
-        <input checked={state.enabled} disabled={busy} onChange={(event) => void change(event.target.checked)} type="checkbox" />
+        {/* Not `disabled` while saving: that would drop keyboard focus. */}
+        <input aria-disabled={busy} checked={state.enabled} onChange={(event) => { if (!busy) void change(event.target.checked); }} type="checkbox" />
         <span>This copy belongs to a union: {state.enabled ? "on" : "off"}</span>
       </label>
       <p className={`field-help ${styles.help}`}>

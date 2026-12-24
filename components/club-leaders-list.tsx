@@ -16,6 +16,7 @@ export function ClubLeadersList({
   clubs,
   filters,
   canOpenPeople,
+  limitedRoles = false,
   canEditName = false,
   slice,
   hrefFor,
@@ -31,6 +32,7 @@ export function ClubLeadersList({
   clubs: readonly { id: string; name: string }[];
   filters: ClubLeaderFilters;
   canOpenPeople: boolean;
+  limitedRoles?: boolean;
   /** System administrators only: adds an "Edit name" link per leader. */
   canEditName?: boolean;
   /** Where this page sits in the whole list; a list that fits on one page needs none. */
@@ -49,7 +51,7 @@ export function ClubLeadersList({
     <div className={styles.wrap}>
       <p className={styles.count}>{introText(status, invites.some((invite) => invite.expired))}</p>
       {/* Add a leader right here: pick the club, then the person (the club's route checks permission again). */}
-      <ClubLeaderAddForm clubs={clubs} defaultClubId={filters.clubId} />
+      <ClubLeaderAddForm clubs={clubs} defaultClubId={filters.clubId} limitedRoles={limitedRoles} />
       {/* Keyed by the address's filters: Clear filters or Back remounts the uncontrolled selects at what the address says. There is no text box here to lose. */}
       <GetFilterForm action="/admin/clubs/leaders" className={styles.search} key={`${filters.clubId ?? ""}|${filters.role ?? ""}|${status}`}>
         <label className={styles.searchField}>
@@ -80,7 +82,7 @@ export function ClubLeadersList({
         ? (showingInvites ? null : <p className={styles.count} role="status">No current club leaders found.</p>)
         : <ListPager hrefFor={hrefFor} label="Club leader pages" noun={noun} nounOne={nounOne} part="count" slice={position} />}
       {showingInvites ? (
-        <ClubInvitesWorkspace club={clubName && filters.clubId ? { id: filters.clubId, name: clubName } : null} drafts={drafts} emailConfigured={emailConfigured} draftHref={clubLeadersHref({ clubId: filters.clubId, role: filters.role, status: "draft" })} emptyText={emptyText(status, filtered)} invites={[...invites]} status={status === "draft" ? "draft" : "invited"} />
+        <ClubInvitesWorkspace limitedRoles={limitedRoles} club={clubName && filters.clubId ? { id: filters.clubId, name: clubName } : null} drafts={drafts} emailConfigured={emailConfigured} draftHref={clubLeadersHref({ clubId: filters.clubId, role: filters.role, status: "draft" })} emptyText={emptyText(status, filtered)} invites={[...invites]} status={status === "draft" ? "draft" : "invited"} />
       ) : rows.length === 0 ? (
         <p className={styles.empty}>{emptyText(status, filtered)}</p>
       ) : (

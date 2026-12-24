@@ -6,6 +6,7 @@ import { getPrisma } from "@/lib/prisma";
 import { AccessDeniedError, type AuthenticatedUser } from "@/modules/access/authorization";
 import { hasClubsAdministration } from "@/modules/access/admin-roles";
 import { hashOpaqueToken } from "@/modules/access/tokens";
+import { requireMayApproveForEmails } from "@/modules/access/union-role-limits";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { deliverApplicationEmails } from "@/modules/club-applications/deliver";
 import { CLUB_EVENT_GATE } from "@/modules/club-registrations/event-gate";
@@ -635,10 +636,11 @@ export async function decideVisitingClubRequest(
       if (visitingClubPastWindow({ guestEventId: event.id, guestEvent: { endsAt: event.endsAt } }, now)) {
         throw new VisitingClubError("EVENT_ENDED", VISITING_CLUB_PAST_WINDOW_MESSAGE);
       }
-      const account = await tx.attendeeAccount.findUnique({ where: { id: request.submittedByAccountId }, select: { id: true, disabledAt: true } });
+      const account = await tx.attendeeAccount.findUnique({ where: { id: request.submittedByAccountId }, select: { id: true, disabledAt: true, email: true } });
       if (!account || account.disabledAt || await isYouthLimitedAccountId(tx, account.id, now)) {
         throw new VisitingClubError("ACCOUNT_NOT_FOUND", "The director's account is no longer available, so the club can't be approved.");
       }
+      await requireMayApproveForEmails(actor.id, [account.email, request.directorEmail], tx);
     }
 
     // The claim: of two deciders, one wins; the other gets ALREADY_DECIDED and nothing is created twice.

@@ -12,6 +12,7 @@ import { clubLeadersHref, parseLeaderFilters } from "@/modules/system-admin/club
 import { resolvePeopleViewer } from "@/modules/system-admin/people-access";
 import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/disclosure-matrix";
 import { listClubOptions } from "@/modules/system-admin/people-directory";
+import { isUnionOnlyClubsAdministrator } from "@/modules/access/club-event-access";
 
 export const metadata: Metadata = { title: "Club leaders" };
 export const dynamic = "force-dynamic";
@@ -42,6 +43,7 @@ export default async function ClubLeadersPage({
     <>
       <AdminPageHeader path="/admin/clubs/leaders" />
       <ClubLeadersList
+        limitedRoles={await isUnionOnlyClubsAdministrator(user.id)}
         canOpenPeople={viewer.scope !== null}
         canEditName={isDisclosureAllowed("MATCH_CANDIDATE_EVIDENCE", staffIdentityAudience(user), "READ")}
         clubs={clubs}

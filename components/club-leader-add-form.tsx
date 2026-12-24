@@ -10,7 +10,7 @@ import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/compone
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { EMAIL_FIELD_MESSAGE, MAX_EMAIL_LENGTH, isEmail } from "@/lib/field-validation";
-import { clubDirectorRoleLabels, type ClubRole } from "@/modules/organizations/director-grants-domain";
+import { clubDirectorRoleLabels, handOutClubRoles, type ClubRole } from "@/modules/organizations/director-grants-domain";
 import styles from "./club-leader-add-form.module.css";
 
 type GrantResponse = {
@@ -35,9 +35,11 @@ const FIELDS: readonly Field[] = ["club", "email", "reason"];
 export function ClubLeaderAddForm({
   clubs,
   defaultClubId,
+  limitedRoles = false,
 }: {
   clubs: readonly { id: string; name: string }[];
   defaultClubId: string | null;
+  limitedRoles?: boolean;
 }) {
   const router = useRouter();
   const uid = useId();
@@ -48,19 +50,21 @@ export function ClubLeaderAddForm({
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [clubId, setClubId] = useState(startClub);
-  const [role, setRole] = useState<ClubRole>("DIRECTOR");
+  const roles = handOutClubRoles(limitedRoles);
+  const startRole: ClubRole = roles[0];
+  const [role, setRole] = useState<ClubRole>(startRole);
   const [email, setEmail] = useState("");
   const [reason, setReason] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [failure, setFailure] = useState("");
   const [given, setGiven] = useState<Given | null>(null);
   const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary, clearField: clearSummaryField } = useFormErrorSummary();
-  const dirty = open && (email.trim() !== "" || reason.trim() !== "" || role !== "DIRECTOR" || clubId !== startClub);
+  const dirty = open && (email.trim() !== "" || reason.trim() !== "" || role !== startRole || clubId !== startClub);
   useUnsavedChangesGuard(dirty);
 
   function reset() {
     setClubId(startClub);
-    setRole("DIRECTOR");
+    setRole(startRole);
     setEmail("");
     setReason("");
     setErrors({});
@@ -193,7 +197,7 @@ export function ClubLeaderAddForm({
             <label>
               Role
               <select name="role" onChange={(event) => setRole(event.target.value as ClubRole)} value={role}>
-                {Object.entries(clubDirectorRoleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                {roles.map((value) => <option key={value} value={value}>{clubDirectorRoleLabels[value]}</option>)}
               </select>
             </label>
             <label>

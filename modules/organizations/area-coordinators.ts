@@ -4,6 +4,7 @@ import { getPrisma } from "@/lib/prisma";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { resolveClubsActor } from "@/modules/access/admin-roles";
 import { AccessDeniedError } from "@/modules/access/authorization";
+import { requireMayHandOutClubRoles } from "@/modules/access/union-role-limits";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { requireAttendeeSecondStep } from "@/modules/attendee-accounts/portal-second-step";
@@ -242,6 +243,7 @@ export async function applyAreaCoordinatorChange(
 export async function setAreaCoordinator(attendeeAccountId: string, on: boolean, actorUserId: string, now = new Date(), ministries?: readonly ClubKindValue[]) {
   const prisma = getPrisma();
   const actor = await requireAreaCoordinatorActor(actorUserId, prisma);
+  if (on) await requireMayHandOutClubRoles(actorUserId, prisma);
   await prisma.$transaction((tx) => applyAreaCoordinatorChange(tx, attendeeAccountId, on, actorUserId, now, { viaClubsAdministrator: actor.viaClubsAdministrator, ...(ministries ? { ministries } : {}) }));
 }
 
@@ -252,6 +254,7 @@ export async function setAreaCoordinator(attendeeAccountId: string, on: boolean,
 export async function setAreaCoordinatorMinistries(attendeeAccountId: string, ministries: unknown, actorUserId: string, now = new Date()) {
   const prisma = getPrisma();
   const actor = await requireAreaCoordinatorActor(actorUserId, prisma);
+  await requireMayHandOutClubRoles(actorUserId, prisma);
   const next = parseMinistriesInput(ministries);
   if (!next) throw new AreaCoordinatorError("INVALID_MINISTRIES", "Choose at least one ministry: Pathfinder, Adventurer or both.");
   await prisma.$transaction(async (tx) => {

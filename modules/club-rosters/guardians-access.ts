@@ -30,7 +30,7 @@ export function clubLeaderGuardianViewerFromAccess(access: OpenRosterAccess): Ex
     organizationId: access.club.organizationId,
     actor: access.actor.kind === "ATTENDEE"
       ? { kind: "ATTENDEE", accountId: access.actor.accountId }
-      : { kind: "STAFF_ACTING", userId: access.actor.userId, actAsId: access.actor.actAsId, ...(access.actor.viaClubsAdministrator ? { viaClubsAdministrator: true as const } : {}) },
+      : { kind: "STAFF_ACTING", userId: access.actor.userId, actAsId: access.actor.actAsId, ...(access.actor.viaClubsAdministrator ? { viaClubsAdministrator: true as const } : {}), ...(access.actor.viaUnionAdministrator ? { viaUnionAdministrator: true as const } : {}) },
   };
 }
 

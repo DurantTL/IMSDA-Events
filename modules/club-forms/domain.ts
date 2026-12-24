@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { actAsActorRoleFields } from "@/modules/audit/act-as-actor-role";
+import { actAsActorRoleFields, type ActAsActorRole } from "@/modules/audit/act-as-actor-role";
 import { clubFormTemplateSeeds, type ClubFormFillMode } from "@/modules/club-forms/definitions";
 import { parseRosterMapping, rosterMappingProblems, type RosterMapping } from "@/modules/club-forms/roster-mapping";
 import { formatAddressDisplay, isPlainAddressObject, sanitizeAddressInput } from "@/modules/forms/address";
@@ -341,7 +341,7 @@ export function clubFormLinkState(link: { status: "OPEN" | "USED" | "REVOKED"; e
 /** Who is acting, for attribution and audit. Never both an account and a staff user. */
 export type ClubFormActor =
   | { kind: "ATTENDEE"; accountId: string }
-  | { kind: "STAFF_ACTING"; userId: string; actAsId: string; viaClubsAdministrator?: true; viaYouthAdministrator?: true };
+  | { kind: "STAFF_ACTING"; userId: string; actAsId: string; viaClubsAdministrator?: true; viaYouthAdministrator?: true; viaUnionAdministrator?: true };
 
 /**
  * A resolved viewer. Built server-side from the session (see `access.ts`) and
@@ -360,13 +360,14 @@ export type ClubFormActor =
  *   Administrators and Event Admins of a current event (Caleb, 2026-09-29 and
  *   2026-10-26). Read-only. They read the sensitive answers (health, conduct,
  *   physician, emergency contacts), but only a system administrator or Clubs
- *   Administrator reads full birth dates (ADR 0005 Addendum A).
+ *   Administrator reads full birth dates (ADR 0005 Addendum A). Someone working as a Clubs Administrator only through
+ *   the Union Admin role (#2365, `viaUnionAdministrator`) reads neither: sensitive answers only as a real Event Admin.
  */
 export type ClubFormsViewer =
   | { kind: "CLUB_LEADER"; organizationId: string; actor: ClubFormActor }
   | { kind: "AREA_COORDINATOR"; actor: ClubFormActor }
   | { kind: "TLT_DIRECTOR"; accountId: string }
-  | { kind: "STAFF"; userId: string; systemAdmin: boolean; clubsAdministrator: boolean; sensitiveAnswers: boolean };
+  | { kind: "STAFF"; userId: string; systemAdmin: boolean; clubsAdministrator: boolean; sensitiveAnswers: boolean; viaUnionAdministrator?: true };
 
 /** The only forms the TLT director (#1686) may read: the TLT Application, the recommendations and TLT of the Year. */
 export const TLT_FORM_TEMPLATE_KEYS = ["club_tlt_application", "tlt_program_recommendation", "club_tlt_of_the_year"] as const;
@@ -380,6 +381,11 @@ export function isTltFormTemplateKey(key: string | undefined | null): key is Tlt
  * A submission with no club (a "Not listed" open application, #1229) is conference staff's alone: `organizationId`
  * is null there, and neither a club leader nor an Area Coordinator may see it.
  */
+/** A staff act-as as a club's director that rests only on the Union Admin role (#2365). */
+export function actsThroughUnionRole(viewer: ClubFormsViewer) {
+  return viewer.kind === "CLUB_LEADER" && viewer.actor.kind === "STAFF_ACTING" && viewer.actor.viaUnionAdministrator === true;
+}
+
 export function viewerCanSeeClub(viewer: ClubFormsViewer, organizationId: string | null) {
   // The TLT director also reads a TLT Application from a club that is "Not listed" (#1686); `visibleWhere` limits her to the three TLT forms.
   if (organizationId === null) return viewer.kind === "STAFF" || viewer.kind === "TLT_DIRECTOR";
@@ -422,15 +428,15 @@ export function clubFormClubLabel(organizationName: string | null | undefined, u
  */
 export function viewerCanRevealSensitive(viewer: ClubFormsViewer, organizationId: string | null, templateKey?: string) {
   if (viewer.kind === "TLT_DIRECTOR") return isTltFormTemplateKey(templateKey);
-  if (viewer.kind === "CLUB_LEADER") return organizationId !== null && viewer.organizationId === organizationId;
+  if (viewer.kind === "CLUB_LEADER") return organizationId !== null && viewer.organizationId === organizationId && !actsThroughUnionRole(viewer);
   // System administrators, Clubs Administrators and current Event Admins read these (#1225).
   return viewer.kind === "STAFF" && viewer.sensitiveAnswers;
 }
 
 /** Full birth dates (ADR 0005 Addendum A): the club's own leaders, system administrators and Clubs Administrators. */
 export function viewerCanRevealBirthDates(viewer: ClubFormsViewer, organizationId: string | null) {
-  if (viewer.kind === "CLUB_LEADER") return organizationId !== null && viewer.organizationId === organizationId;
-  return viewer.kind === "STAFF" && (viewer.systemAdmin || viewer.clubsAdministrator);
+  if (viewer.kind === "CLUB_LEADER") return organizationId !== null && viewer.organizationId === organizationId && !actsThroughUnionRole(viewer);
+  return viewer.kind === "STAFF" && (viewer.systemAdmin || (viewer.clubsAdministrator && !viewer.viaUnionAdministrator));
 }
 
 /** The code seed's school type and church membership question keys for a template (#1668); none for any other form. */
@@ -481,7 +487,7 @@ export function isClubFormsRole(role: string) {
 /** Audit fields that say who viewed, never what they saw. */
 export function viewerAuditFields(viewer: ClubFormsViewer): {
   actorUserId?: string;
-  metadata: { viewerKind: ClubFormsViewer["kind"]; actorAttendeeAccountId?: string; actAsId?: string; actorRole?: "CLUBS_ADMINISTRATOR" | "YOUTH_ADMINISTRATOR" };
+  metadata: { viewerKind: ClubFormsViewer["kind"]; actorAttendeeAccountId?: string; actAsId?: string; actorRole?: ActAsActorRole };
 } {
   if (viewer.kind === "STAFF") return { actorUserId: viewer.userId, metadata: { viewerKind: viewer.kind } };
   if (viewer.kind === "TLT_DIRECTOR") return { metadata: { viewerKind: viewer.kind, actorAttendeeAccountId: viewer.accountId } };

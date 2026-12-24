@@ -65,10 +65,15 @@ export async function hasActiveClubsAdministratorGrant(userId: string, client: C
   return true;
 }
 
-/** Whether the only reason this person works as a Clubs Administrator is the Union Admin role (no club health records). */
+/**
+ * Whether the only reason this person works as a Clubs Administrator is the Union Admin role. Never true for a system
+ * administrator. Such a person has no club health records and cannot hand out club roles.
+ */
 export async function isUnionOnlyClubsAdministrator(userId: string, client: Client = getPrisma()): Promise<boolean> {
   if (!(await hasActiveUnionAdministratorGrant(userId, client))) return false;
-  return !(await hasOwnClubsAdministratorGrant(userId, client));
+  if (await hasOwnClubsAdministratorGrant(userId, client)) return false;
+  const user = await client.user.findUnique({ where: { id: userId }, select: { globalRole: true } });
+  return user?.globalRole !== "SYSTEM_ADMIN";
 }
 
 /** Whether this staff user holds an active (not revoked) Youth Admin grant (#1685). Read fresh on every call. */
@@ -110,10 +115,17 @@ export async function campHeritageEventIdsAdministeredAsYouthAdministrator(userI
   return new Set(events.map((event) => event.id));
 }
 
-/** The ids among `eventIds` this user administers through the Union Admin role (all of them); empty for anyone else. */
+/** Whether the event is the hidden conference billing container (#1688), which the Union Admin role does not open. */
+async function isBillingContainerEvent(eventId: string, client: Client): Promise<boolean> {
+  const event = await client.event.findUnique({ where: { id: eventId }, select: { isBillingContainer: true } });
+  return event?.isBillingContainer === true;
+}
+
+/** The ids among `eventIds` this user administers through the Union Admin role (every one but the billing container); empty for anyone else. */
 export async function eventIdsAdministeredAsUnionAdministrator(userId: string, eventIds: readonly string[], client: Client = getPrisma()): Promise<Set<string>> {
   if (eventIds.length === 0 || !(await hasActiveUnionAdministratorGrant(userId, client))) return new Set();
-  return new Set(eventIds);
+  const events = await client.event.findMany({ where: { id: { in: [...eventIds] }, isBillingContainer: false }, select: { id: true } });
+  return new Set(events.map((event) => event.id));
 }
 
 /** The membership an active Union Admin holds on any event: EVENT_ADMIN, plus the extra grants of a real active membership. */
@@ -196,7 +208,7 @@ export async function findEffectiveMembership(client: Client, userId: string, ev
   const atCampHeritage = (await campHeritageEventIdsAdministeredAsYouthAdministrator(userId, [eventId], client)).has(eventId);
   const withExtras = (membership: MembershipRecord): MembershipRecord => (atCampHeritage ? { ...membership, permissions: [...new Set([...membership.permissions, ...youthAdministratorExtraPermissions])] } : membership);
   if (realAdmin) return withExtras(real);
-  if (await hasActiveUnionAdministratorGrant(userId, client)) {
+  if ((await hasActiveUnionAdministratorGrant(userId, client)) && !(await isBillingContainerEvent(eventId, client))) {
     recordUnionAdministratorActor(userId);
     recordUnionAdministratorAccess(userId, eventId);
     return withExtras(unionAdministratorMembership(userId, eventId, real));

@@ -10,6 +10,7 @@ import { OrganizationOperationError } from "@/modules/organizations/repository";
 import { resolvePeopleViewer } from "@/modules/system-admin/people-access";
 import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/disclosure-matrix";
 import { AdminPageHeader } from "@/components/admin-page-header";
+import { isUnionOnlyClubsAdministrator } from "@/modules/access/club-event-access";
 
 export const metadata: Metadata = { title: "Club directors" };
 
@@ -43,7 +44,7 @@ export default async function ClubDirectorsPage({
   return (
     <>
       <AdminPageHeader path={`/admin/organizations/${organizationId}/directors`} parentName={initial.club.name} viaParent={parentHref !== null} back={parentHref ? { href: parentHref, label: `Back to ${initial.club.name}` } : undefined} />
-      <ClubDirectorsWorkspace canOpenPeople={peopleScope !== null} canEditName={isDisclosureAllowed("MATCH_CANDIDATE_EVIDENCE", staffIdentityAudience(user), "READ")} linkCurrentOnly={peopleScope === "clubs"} club={initial.club} initialGrants={initial.grants} />
+      <ClubDirectorsWorkspace limitedRoles={await isUnionOnlyClubsAdministrator(user.id)} canOpenPeople={peopleScope !== null} canEditName={isDisclosureAllowed("MATCH_CANDIDATE_EVIDENCE", staffIdentityAudience(user), "READ")} linkCurrentOnly={peopleScope === "clubs"} club={initial.club} initialGrants={initial.grants} />
     </>
   );
 }
