@@ -2105,6 +2105,7 @@ async function cleanupSynthetic(prisma: PrismaClient) {
   await prisma.clubQuiz.deleteMany({ where: orgs });
   await prisma.clubLedgerEntry.deleteMany({ where: orgs });
   await prisma.clubCalendarItem.deleteMany({ where: orgs });
+  await prisma.clubCardPaymentAttempt.deleteMany({ where: orgs });
   await prisma.clubCharge.deleteMany({ where: orgs });
   await prisma.clubPaymentPlan.deleteMany({ where: orgs });
   await prisma.clubPaymentConnection.deleteMany({ where: orgs });
@@ -2551,6 +2552,18 @@ async function seedSynthetic(prisma: PrismaClient) {
       setupAttemptId: `${P}_autopay_setup`, livePlanKey: paymentPlan.id, status: "ACTIVE", cardLabel: "Visa ending 1111",
       consentVersion: 1, consentText: "Synthetic consent wording", consentedAt: new Date(),
       items: { create: [2, 3].map((sequence) => ({ chargeId: `${P}_plan_charge_${sequence}`, dueDate: `2027-0${sequence}-05`, totalCents: 3121 })) },
+    },
+  });
+  // #2366: an automatic charge that got no answer, listed for staff on the club card payments page.
+  const unansweredSince = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+  await prisma.clubCardPaymentAttempt.upsert({
+    where: { id: `${P}_autopay_unanswered` },
+    update: {},
+    create: {
+      id: `${P}_autopay_unanswered`, organizationId: clubA, chargeId: `${P}_plan_charge_2`, connectionId: `${P}_payment_connection`, provider: "SQUARE",
+      environment: "sandbox", providerAccountId: "synthetic-account", providerLocationId: "synthetic-location", amountCents: 3121, surchargeCents: 121,
+      clientIdempotencyKey: `${P}_autopay_client_key`, providerIdempotencyKey: `${P}_autopay_provider_key`, activeChargeKey: `${P}_plan_charge_2`,
+      autopayId: `${P}_autopay`, createdAt: unansweredSince, lastRequestedAt: unansweredSince,
     },
   });
   // #1691: club messages are switched on for the audit club (undone in cleanupSynthetic).

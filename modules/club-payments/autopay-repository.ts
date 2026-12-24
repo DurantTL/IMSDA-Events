@@ -6,6 +6,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { calendarDateIn } from "@/modules/calendar/domain";
 import {
   AUTOPAY_CONSENT_VERSION,
+  AUTOPAY_NOT_SENT_PREFIX,
   clubAutopayEnabled,
   consentText,
   providerCanAutopay,
@@ -31,7 +32,7 @@ type OfferConnection = { id: string; provider: string; status: string } | null;
  * The box a payer may tick while paying this part, or null: the director offered it, the company can save cards (Square
  * needs the newer permissions), nothing is already set up for the plan, and at least one other unpaid part is due after today.
  */
-export async function autopayOffer(db: Db, charge: OfferCharge, connection: OfferConnection, clubName: string, now: Date): Promise<{ items: ConsentItem[]; text: string } | null> {
+export async function autopayOffer(db: Db, charge: OfferCharge, connection: OfferConnection, clubName: string, now: Date, resumingAttemptId?: string): Promise<{ items: ConsentItem[]; text: string } | null> {
   if (!clubAutopayEnabled() || !charge.planId || !connection || connection.status !== "APPROVED" || !providerCanAutopay(connection.provider)) return null;
   const plan = await db.clubPaymentPlan.findFirst({ where: { id: charge.planId, organizationId: charge.organizationId }, select: { autopayOffered: true, cancelledAt: true } });
   if (!plan?.autopayOffered || plan.cancelledAt) return null;
@@ -40,7 +41,7 @@ export async function autopayOffer(db: Db, charge: OfferCharge, connection: Offe
     if (!scoped) return null;
   }
   const live = await db.clubAutopay.findFirst({ where: { livePlanKey: charge.planId }, select: { status: true, setupAttemptId: true } });
-  if (live) {
+  if (live && !(live.status === "PENDING" && live.setupAttemptId === resumingAttemptId)) {
     if (live.status !== "PENDING") return null;
     const setup = await db.clubCardPaymentAttempt.findUnique({ where: { id: live.setupAttemptId }, select: { status: true } });
     if (setup && setup.status !== "FAILED" && setup.status !== "CANCELED") return null;
@@ -122,6 +123,8 @@ export type AutopayStopView = {
   active: boolean;
   /** Parts that would still be charged. */
   upcoming: { dueDate: string; totalCents: number }[];
+  /** False while the server switch is off: nothing is being charged, though the permission still stands. */
+  running: boolean;
   /** A charge has been sent to the payment company and not yet confirmed, so stopping may be too late for it. */
   inFlight: boolean;
 };
@@ -156,6 +159,7 @@ export async function loadAutopayStopView(token: string): Promise<AutopayStopVie
     cardLabel: autopay.cardLabel,
     active,
     upcoming: active ? autopay.items.filter((item) => !item.gaveUpAt && item.charge.status === "OPEN").map((item) => ({ dueDate: item.dueDate, totalCents: item.totalCents })) : [],
+    running: clubAutopayEnabled(),
     inFlight: inFlight > 0,
   };
 }
@@ -196,6 +200,8 @@ export type PartAutoState = "SCHEDULED" | "RETRYING" | "GAVE_UP" | "UNCONFIRMED"
 
 export type PlanAutopayView = {
   status: "ACTIVE" | "STOPPED";
+  /** Active, but the server switch is off, so nothing is charged. */
+  paused: boolean;
   cardLabel: string | null;
   stopReason: string | null;
   stoppedAt: string | null;
@@ -215,9 +221,10 @@ export async function loadPlanAutopays(organizationId: string, planIds: string[]
   const latest = rows.filter((row, index) => rows.findIndex((other) => other.planId === row.planId) === index);
   const attempts = latest.length === 0 ? [] : await prisma.clubCardPaymentAttempt.findMany({
     where: { organizationId, autopayId: { in: latest.map((row) => row.id) } },
-    select: { chargeId: true, autopayId: true, status: true, activeChargeKey: true, createdAt: true },
+    select: { chargeId: true, autopayId: true, status: true, activeChargeKey: true, createdAt: true, failureCode: true },
   });
   const unconfirmedBefore = Date.now() - 60 * 60 * 1000;
+  const paused = !clubAutopayEnabled();
   for (const row of latest) {
     const parts: Record<string, PartAutoState> = {};
     for (const item of row.items) {
@@ -225,11 +232,12 @@ export async function loadPlanAutopays(organizationId: string, planIds: string[]
       const mine = attempts.filter((attempt) => attempt.autopayId === row.id && attempt.chargeId === item.chargeId);
       if (mine.some((attempt) => attempt.activeChargeKey && attempt.createdAt.getTime() < unconfirmedBefore)) parts[item.chargeId] = "UNCONFIRMED";
       else if (item.gaveUpAt) parts[item.chargeId] = "GAVE_UP";
-      else if (row.status !== "ACTIVE") continue;
-      else parts[item.chargeId] = mine.some((attempt) => attempt.status === "FAILED" || attempt.status === "CANCELED") ? "RETRYING" : "SCHEDULED";
+      else if (row.status !== "ACTIVE" || paused) continue;
+      else parts[item.chargeId] = mine.some((attempt) => (attempt.status === "FAILED" || attempt.status === "CANCELED") && !attempt.failureCode?.startsWith(AUTOPAY_NOT_SENT_PREFIX)) ? "RETRYING" : "SCHEDULED";
     }
     found.set(row.planId, {
       status: row.status === "ACTIVE" ? "ACTIVE" : "STOPPED",
+      paused: row.status === "ACTIVE" && paused,
       cardLabel: row.cardLabel,
       stopReason: row.stopReason,
       stoppedAt: row.stoppedAt ? row.stoppedAt.toISOString() : null,

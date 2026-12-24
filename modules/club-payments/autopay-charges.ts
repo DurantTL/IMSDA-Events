@@ -5,16 +5,21 @@ import { getServerEnv } from "@/lib/env";
 import { logError, logWarn } from "@/lib/logger";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { calendarDateIn, formatLongDate } from "@/modules/calendar/domain";
+import { addDays, calendarDateIn, formatLongDate } from "@/modules/calendar/domain";
 import { conferenceHour } from "@/modules/club-calendar/domain";
 import {
   AUTOPAY_BUDGET_MS,
+  AUTOPAY_CARD_REMOVAL_CAP,
   AUTOPAY_CHARGE_CAP,
+  AUTOPAY_ITEM_BATCH,
+  AUTOPAY_MAX_LATE_DAYS,
   AUTOPAY_MAX_TRIES,
+  AUTOPAY_NOT_SENT_PREFIX,
   AUTOPAY_RESEND_AFTER_MS,
   clubAutopayEnabled,
   retryDate,
   STRIPE_RESEND_MAX_MS,
+  type AutopayGiveUpReason,
 } from "@/modules/club-payments/autopay-domain";
 import { autopayDirectorEmail, autopayRetryEmail, CLUB_AUTOPAY_DECLINED_TEMPLATE_KEY, CLUB_AUTOPAY_DIRECTOR_TEMPLATE_KEY } from "@/modules/club-payments/autopay-email";
 import { autopayStopUrl } from "@/modules/club-payments/autopay-link";
@@ -34,6 +39,7 @@ import { openAccessToken } from "@/modules/club-payments/token-store";
 import { isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { directorGrantIsActive } from "@/modules/organizations/director-grants-domain";
+import { SquareAdapterError } from "@/modules/payments/square-http";
 import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
@@ -67,6 +73,7 @@ const itemSelect = {
   id: true,
   chargeId: true,
   totalCents: true,
+  dueDate: true,
   declineNoticeAt: true,
   autopay: {
     select: {
@@ -87,40 +94,58 @@ export async function runClubAutopay(options: Options = {}): Promise<ClubAutopay
   const now = options.now ?? new Date();
   const processorFor = options.processorFor ?? getClubCardProcessor;
   const result: ClubAutopayResult = { status: "OFF", setUp: 0, sent: 0, refused: 0, unknown: 0, gaveUp: 0, failed: 0 };
-  if (!clubAutopayEnabled()) return result;
-  result.setUp = await finishAutopaySetups({ now, processorFor });
+  const clock = options.clock ?? Date.now;
+  const started = clock();
+  const haveTime = () => clock() - started < AUTOPAY_BUDGET_MS;
+  if (!clubAutopayEnabled()) {
+    // Switched off: nothing is charged, but an earlier send with no answer still needs a person, and stopping still works.
+    await alertUnanswered(now);
+    await removeStoppedCards(processorFor, haveTime);
+    return result;
+  }
+  result.setUp = await finishAutopaySetups({ now, processorFor, haveTime });
+  await removeStoppedCards(processorFor, haveTime);
   if (conferenceHour(now) < AUTOPAY_START_HOUR) return { ...result, status: "NOT_DUE" };
   result.status = "RAN";
   const prisma = getPrisma();
   const today = calendarDateIn(now);
-  const clock = options.clock ?? Date.now;
-  const started = clock();
   const messageIds: string[] = [];
 
   // A permission with nothing left to charge is finished, and its email address goes with it.
-  const done = await prisma.clubAutopay.findMany({ where: { status: "ACTIVE", items: { none: { charge: { status: "OPEN" } } } }, select: { id: true } });
+  const done = await prisma.clubAutopay.findMany({ where: { status: "ACTIVE", items: { none: { charge: { status: "OPEN" } } } }, take: AUTOPAY_ITEM_BATCH, select: { id: true } });
   for (const { id } of done) await prisma.$transaction((tx) => stopClubAutopays(tx, { id }, "COMPLETED", now));
 
-  await resendUnanswered(now, today, processorFor, result, () => clock() - started < AUTOPAY_BUDGET_MS);
+  await alertUnanswered(now);
+  await resendUnanswered(now, today, processorFor, result, haveTime);
 
   // Parts whose date has come, under a live permission.
   const items = await prisma.clubAutopayItem.findMany({
-    where: { gaveUpAt: null, autopay: { status: "ACTIVE" }, charge: { status: "OPEN", dueDate: { lte: today }, dueEmailSentAt: null } },
+    where: { gaveUpAt: null, autopay: { status: "ACTIVE" }, charge: { status: "OPEN", dueDate: { lte: today }, dueEmailSentAt: null, cardAttempts: { none: { activeChargeKey: { not: null } } } } },
     orderBy: [{ dueDate: "asc" }, { id: "asc" }],
+    take: AUTOPAY_ITEM_BATCH,
     select: itemSelect,
   });
+  const oldest = addDays(today, -AUTOPAY_MAX_LATE_DAYS);
   let dispatched = 0;
   for (const item of items) {
+    if (!haveTime()) break;
     try {
-      const tries = await prisma.clubCardPaymentAttempt.findMany({
+      const attempts = await prisma.clubCardPaymentAttempt.findMany({
         where: { chargeId: item.chargeId, autopayId: item.autopay.id },
         orderBy: { createdAt: "asc" },
-        select: { status: true, completedAt: true, activeChargeKey: true },
+        select: { status: true, completedAt: true, createdAt: true, activeChargeKey: true, failureCode: true },
       });
-      if (tries.some((attempt) => attempt.activeChargeKey)) continue;
-      const refused = tries.filter((attempt) => attempt.status === "FAILED" || attempt.status === "CANCELED");
+      if (attempts.some((attempt) => attempt.activeChargeKey)) continue;
+      const failed = attempts.filter((attempt) => attempt.status === "FAILED" || attempt.status === "CANCELED");
+      const notSent = failed.filter((attempt) => attempt.failureCode?.startsWith(AUTOPAY_NOT_SENT_PREFIX));
+      // Only the card's own refusals are tries.
+      const refused = failed.filter((attempt) => !attempt.failureCode?.startsWith(AUTOPAY_NOT_SENT_PREFIX));
       if (refused.length >= AUTOPAY_MAX_TRIES) {
         if (await giveUp(item, "DECLINED", now, messageIds)) result.gaveUp += 1;
+        continue;
+      }
+      if (item.dueDate < oldest) {
+        if (await giveUp(item, "TOO_LATE", now, messageIds)) result.gaveUp += 1;
         continue;
       }
       if (refused.length > 0) {
@@ -128,15 +153,15 @@ export async function runClubAutopay(options: Options = {}): Promise<ClubAutopay
         await sendRetryNotice(item, again, now, messageIds);
         if (again > today) continue;
       }
-      if (dispatched >= AUTOPAY_CHARGE_CAP || clock() - started >= AUTOPAY_BUDGET_MS) continue;
-      const outcome = await chargePart(item, tries.length + 1, now, today, processorFor);
+      // A send that our side or the connection got refused waits for the next day.
+      if (notSent.some((attempt) => calendarDateIn(attempt.createdAt) === today)) continue;
+      if (dispatched >= AUTOPAY_CHARGE_CAP) continue;
+      const outcome = await chargePart(item, attempts.length + 1, now, today, processorFor);
       if (outcome === "AMOUNT_CHANGED") {
         if (await giveUp(item, "AMOUNT_CHANGED", now, messageIds)) result.gaveUp += 1;
       } else if (outcome !== "SKIPPED") {
         dispatched += 1;
-        if (outcome === "SENT") result.sent += 1;
-        else if (outcome === "REFUSED") result.refused += 1;
-        else result.unknown += 1;
+        count(result, outcome);
       }
     } catch (error) {
       result.failed += 1;
@@ -148,8 +173,59 @@ export async function runClubAutopay(options: Options = {}): Promise<ClubAutopay
   return result;
 }
 
+function count(result: ClubAutopayResult, outcome: SendOutcome) {
+  if (outcome === "SENT") result.sent += 1;
+  else if (outcome === "REFUSED") result.refused += 1;
+  else if (outcome === "NOT_SENT") result.failed += 1;
+  else result.unknown += 1;
+}
+
+/** Disables or detaches the saved card of a permission that has stopped, once nothing is in flight on it. */
+async function removeStoppedCards(processorFor: ProcessorFor, haveTime: () => boolean) {
+  const prisma = getPrisma();
+  const stopped = await prisma.clubAutopay.findMany({
+    where: { status: "STOPPED", providerCardId: { not: null }, connection: { status: { not: "DISCONNECTED" } } },
+    orderBy: { stoppedAt: "asc" },
+    take: AUTOPAY_CARD_REMOVAL_CAP,
+    select: { id: true, organizationId: true, connectionId: true, provider: true, providerCardId: true, connection: { select: { providerAccountId: true, sealedAccessToken: true } } },
+  });
+  for (const autopay of stopped) {
+    if (!haveTime()) return;
+    try {
+      if (await prisma.clubCardPaymentAttempt.count({ where: { autopayId: autopay.id, activeChargeKey: { not: null } } })) continue;
+      const processor = processorFor(autopay.provider);
+      if (!processor?.removeCard || !autopay.connection.providerAccountId || !autopay.providerCardId) continue;
+      let removed = true;
+      try {
+        await processor.removeCard({
+          accessToken: autopay.provider === "SQUARE" ? openAccessToken(autopay.connectionId, autopay.connection.sealedAccessToken ?? "") : "",
+          accountId: autopay.connection.providerAccountId,
+          cardId: autopay.providerCardId,
+        });
+      } catch (error) {
+        // A definite refusal would be refused every time, so it is not asked again.
+        if (!(error instanceof SquareAdapterError) || error.retryable) continue;
+        removed = false;
+        logWarn("A saved card could not be removed", { autopayId: autopay.id, providerCode: error.providerCode ?? "NONE" });
+      }
+      await prisma.clubAutopay.updateMany({ where: { id: autopay.id, status: "STOPPED" }, data: { providerCardId: null } });
+      if (removed) {
+        await writeAuditLog({
+          action: "CLUB_AUTOPAY_CARD_REMOVED",
+          entityType: "ClubAutopay",
+          entityId: autopay.id,
+          summary: "The saved card was removed after automatic charges stopped.",
+          metadata: { organizationId: autopay.organizationId },
+        }, prisma);
+      }
+    } catch (error) {
+      logError("A saved card could not be removed", error, { autopayId: autopay.id });
+    }
+  }
+}
+
 /** Ends automatic charging of one part; the plan emails then send its pay link, and the director is told now. */
-async function giveUp(item: Item, reason: "DECLINED" | "AMOUNT_CHANGED", now: Date, messageIds: string[]): Promise<boolean> {
+async function giveUp(item: Item, reason: Exclude<AutopayGiveUpReason, "PAY_LINK_SENT" | "UNCONFIRMED">, now: Date, messageIds: string[]): Promise<boolean> {
   const prisma = getPrisma();
   const branding = await loadBranding();
   const { autopay, charge } = item;
@@ -183,7 +259,7 @@ async function giveUp(item: Item, reason: "DECLINED" | "AMOUNT_CHANGED", now: Da
       sequence: charge.planSequence ?? 0,
       partCount: autopay.plan.partCount,
       chargesUrl: new URL(`/account/clubs/${autopay.organizationId}/card-payments/charges`, getServerEnv().APP_BASE_URL).toString(),
-      declined: reason === "DECLINED",
+      reason,
       productName: branding.productName,
     });
     const ids: string[] = [];
@@ -237,7 +313,7 @@ async function stillAllowed(tx: Prisma.TransactionClient, autopayId: string, cha
   if (!autopay?.providerCustomerId || !autopay.providerCardId) return null;
   const item = await tx.clubAutopayItem.findFirst({ where: { autopayId, chargeId, gaveUpAt: null }, select: { totalCents: true } });
   const charge = await tx.clubCharge.findFirst({
-    where: { id: chargeId, organizationId: autopay.organizationId, status: "OPEN", dueDate: { lte: today }, dueEmailSentAt: null, plan: { cancelledAt: null } },
+    where: { id: chargeId, organizationId: autopay.organizationId, status: "OPEN", AND: [{ dueDate: { lte: today } }, { dueDate: { gte: addDays(today, -AUTOPAY_MAX_LATE_DAYS) } }], dueEmailSentAt: null, plan: { cancelledAt: null } },
     select: { description: true, amountCents: true, payerPaysCardFee: true },
   });
   if (!item || !charge) return null;
@@ -253,8 +329,10 @@ async function stillAllowed(tx: Prisma.TransactionClient, autopayId: string, cha
   return { autopay, item, charge, club, connection: { ...connection, providerAccountId: connection.providerAccountId, providerLocationId: connection.providerLocationId, sealedAccessToken: connection.sealedAccessToken } };
 }
 
-type Allowed = NonNullable<Awaited<ReturnType<typeof stillAllowed>>>;
-type ChargeOutcome = "SENT" | "REFUSED" | "UNKNOWN" | "SKIPPED" | "AMOUNT_CHANGED";
+type SendOutcome = "SENT" | "REFUSED" | "UNKNOWN" | "NOT_SENT";
+type ChargeOutcome = SendOutcome | "SKIPPED" | "AMOUNT_CHANGED";
+/** What was sent for an attempt, kept so a repeat is word for word the same. */
+type SentRequest = { customerId: string; cardId: string; note: string };
 
 function environmentOf(provider: string) {
   if (provider === "STRIPE") return getStripeConnectConfiguration().mode;
@@ -263,7 +341,7 @@ function environmentOf(provider: string) {
 
 async function chargePart(item: Item, tryNumber: number, now: Date, today: string, processorFor: ProcessorFor): Promise<ChargeOutcome> {
   const prisma = getPrisma();
-  let prepared: { attemptId: string; idempotencyKey: string; amountCents: number; allowed: Allowed; processor: ClubCardProcessor; accessToken: string } | "AMOUNT_CHANGED" | null;
+  let prepared: Prepared | "AMOUNT_CHANGED" | null;
   try {
     prepared = await prisma.$transaction(async (tx) => {
       const allowed = await stillAllowed(tx, item.autopay.id, item.chargeId, today);
@@ -275,6 +353,7 @@ async function chargePart(item: Item, tryNumber: number, now: Date, today: strin
       if (!processor?.chargeSaved) return null;
       const accessToken = allowed.connection.provider === "SQUARE" ? openAccessToken(allowed.connection.id, allowed.connection.sealedAccessToken) : "";
       const clientKey = `autopay:${item.autopay.id}:${item.chargeId}:${tryNumber}`;
+      const request: SentRequest = { customerId: allowed.autopay.providerCustomerId!, cardId: allowed.autopay.providerCardId!, note: clubPaymentNote(allowed.club.name, allowed.charge.description) };
       const attempt = await tx.clubCardPaymentAttempt.create({
         data: {
           organizationId: allowed.autopay.organizationId,
@@ -291,6 +370,7 @@ async function chargePart(item: Item, tryNumber: number, now: Date, today: strin
           surchargeCents: quote.surchargeCents,
           payerEmail: allowed.autopay.payerEmail,
           autopayId: item.autopay.id,
+          autopayRequest: request,
           lastRequestedAt: now,
         },
         select: { id: true, providerIdempotencyKey: true },
@@ -302,7 +382,10 @@ async function chargePart(item: Item, tryNumber: number, now: Date, today: strin
         summary: "Sent an automatic charge to the club's payment company.",
         metadata: { organizationId: allowed.autopay.organizationId, chargeId: item.chargeId, autopayId: item.autopay.id, attemptId: attempt.id, totalCents: quote.totalCents },
       }, tx);
-      return { attemptId: attempt.id, idempotencyKey: attempt.providerIdempotencyKey, amountCents: quote.totalCents, allowed, processor, accessToken };
+      return {
+        attemptId: attempt.id, idempotencyKey: attempt.providerIdempotencyKey, amountCents: quote.totalCents, request,
+        accountId: allowed.connection.providerAccountId, locationId: allowed.connection.providerLocationId, processor, accessToken, repeat: false,
+      };
     });
   } catch (error) {
     // Another send for this part got there first.
@@ -314,22 +397,32 @@ async function chargePart(item: Item, tryNumber: number, now: Date, today: strin
   return send(prepared, now);
 }
 
+type Prepared = {
+  attemptId: string;
+  idempotencyKey: string;
+  amountCents: number;
+  request: SentRequest;
+  accountId: string;
+  locationId: string;
+  processor: ClubCardProcessor;
+  accessToken: string;
+  repeat: boolean;
+};
+
 /** Makes the call for a written attempt and records a definite answer. An unclear one changes nothing. */
-async function send(
-  prepared: { attemptId: string; idempotencyKey: string; amountCents: number; allowed: Allowed; processor: ClubCardProcessor; accessToken: string },
-  now: Date,
-): Promise<"SENT" | "REFUSED" | "UNKNOWN"> {
-  const { allowed, attemptId } = prepared;
+async function send(prepared: Prepared, now: Date): Promise<SendOutcome> {
+  const { attemptId } = prepared;
   const answer = await prepared.processor.chargeSaved!({
     accessToken: prepared.accessToken,
-    accountId: allowed.connection.providerAccountId,
-    locationId: allowed.connection.providerLocationId,
-    customerId: allowed.autopay.providerCustomerId!,
-    cardId: allowed.autopay.providerCardId!,
+    accountId: prepared.accountId,
+    locationId: prepared.locationId,
+    customerId: prepared.request.customerId,
+    cardId: prepared.request.cardId,
     amountCents: prepared.amountCents,
     idempotencyKey: prepared.idempotencyKey,
     referenceId: attemptId,
-    note: clubPaymentNote(allowed.club.name, allowed.charge.description),
+    note: prepared.request.note,
+    ...(prepared.repeat ? { repeat: true } : {}),
   }).catch(() => ({ kind: "UNKNOWN" as const }));
   if (answer.kind === "UNKNOWN") return "UNKNOWN";
   const attempts = getPrisma().clubCardPaymentAttempt;
@@ -337,46 +430,73 @@ async function send(
     await attempts.updateMany({ where: { id: attemptId, status: "PROCESSING" }, data: { providerPaymentId: answer.paymentId, providerStatus: answer.status, providerStatusAt: now } });
     return "SENT";
   }
-  logWarn("An automatic charge was refused", { attemptId, providerCode: answer.code });
+  const notSent = answer.kind === "NOT_SENT";
+  logWarn(notSent ? "An automatic charge could not be sent" : "An automatic charge was refused", { attemptId, providerCode: answer.code });
   await attempts.updateMany({
     where: { id: attemptId, status: "PROCESSING" },
-    data: { status: "FAILED", activeChargeKey: null, providerPaymentId: answer.paymentId ?? null, failureCode: answer.code.slice(0, 80), failureMessage: "The provider refused the automatic charge.", completedAt: now, payerEmail: null },
+    data: {
+      status: "FAILED",
+      activeChargeKey: null,
+      providerPaymentId: answer.kind === "REFUSED" ? answer.paymentId ?? null : null,
+      failureCode: `${notSent ? AUTOPAY_NOT_SENT_PREFIX : ""}${answer.code}`.slice(0, 80),
+      failureMessage: notSent ? "The provider did not accept the request, so nothing was charged." : "The provider refused the automatic charge.",
+      completedAt: now,
+      payerEmail: null,
+    },
   });
-  return "REFUSED";
+  // Not the card's fault: staff hear about it, the payer does not, and it is tried again another day.
+  if (notSent) await alertClubPaymentNeedsReview({ attemptId, reason: "AUTOMATIC_CHARGE_NOT_SENT" });
+  return notSent ? "NOT_SENT" : "REFUSED";
+}
+
+/** Sends with no answer that can no longer be repeated: someone has to look in the church's payment account. */
+async function alertUnanswered(now: Date) {
+  const old = await getPrisma().clubCardPaymentAttempt.findMany({
+    where: { autopayId: { not: null }, status: "PROCESSING", activeChargeKey: { not: null }, providerPaymentId: null, createdAt: { lte: new Date(now.getTime() - STRIPE_RESEND_MAX_MS) } },
+    orderBy: { createdAt: "asc" },
+    take: AUTOPAY_CHARGE_CAP,
+    select: { id: true },
+  });
+  // Repeat alerts are held back by the alert itself.
+  for (const { id } of old) await alertClubPaymentNeedsReview({ attemptId: id, reason: "AUTOMATIC_CHARGE_UNCONFIRMED" });
 }
 
 /**
  * Sends with no answer. Stripe: the same request with the same key while Stripe is sure to still know it, and only if the
- * charge would still be allowed. Everything else waits for the signed confirmation; after a day staff are alerted.
+ * charge would still be allowed. Everything else waits for the signed confirmation or for staff.
  */
 async function resendUnanswered(now: Date, today: string, processorFor: ProcessorFor, result: ClubAutopayResult, haveTime: () => boolean) {
   const prisma = getPrisma();
   const waiting = await prisma.clubCardPaymentAttempt.findMany({
-    where: { autopayId: { not: null }, status: "PROCESSING", activeChargeKey: { not: null }, providerPaymentId: null, lastRequestedAt: { lt: new Date(now.getTime() - AUTOPAY_RESEND_AFTER_MS) } },
+    // Only those that can still be repeated, so older ones never use up the batch.
+    where: {
+      autopayId: { not: null }, provider: "STRIPE", status: "PROCESSING", activeChargeKey: { not: null }, providerPaymentId: null,
+      createdAt: { gt: new Date(now.getTime() - STRIPE_RESEND_MAX_MS) },
+      lastRequestedAt: { lt: new Date(now.getTime() - AUTOPAY_RESEND_AFTER_MS) },
+    },
     orderBy: { createdAt: "asc" },
     take: AUTOPAY_CHARGE_CAP,
-    select: { id: true, chargeId: true, autopayId: true, provider: true, amountCents: true, providerAccountId: true, providerIdempotencyKey: true, createdAt: true },
+    select: { id: true, chargeId: true, autopayId: true, amountCents: true, providerAccountId: true, providerLocationId: true, providerIdempotencyKey: true, autopayRequest: true },
   });
   for (const attempt of waiting) {
-    if (now.getTime() - attempt.createdAt.getTime() >= STRIPE_RESEND_MAX_MS) {
-      // Too old to repeat: someone has to look in the church's payment account. Repeat alerts are held back by the alert itself.
-      await alertClubPaymentNeedsReview({ attemptId: attempt.id, reason: "AUTOMATIC_CHARGE_UNCONFIRMED" });
-      continue;
-    }
-    if (attempt.provider !== "STRIPE" || !haveTime()) continue;
+    if (!haveTime()) break;
+    const request = attempt.autopayRequest as SentRequest | null;
+    if (!request) continue;
     try {
       const allowed = await prisma.$transaction(async (tx) => {
+        // The attempt first, then the charge: the same order the confirmation takes them in.
+        await tx.$queryRaw`SELECT "id" FROM "ClubCardPaymentAttempt" WHERE "id" = ${attempt.id} FOR UPDATE`;
         const found = await stillAllowed(tx, attempt.autopayId!, attempt.chargeId, today);
-        if (!found || found.connection.providerAccountId !== attempt.providerAccountId) return null;
+        if (!found || found.connection.providerAccountId !== attempt.providerAccountId) return false;
         const claimed = await tx.clubCardPaymentAttempt.updateMany({ where: { id: attempt.id, status: "PROCESSING", providerPaymentId: null }, data: { lastRequestedAt: now, requestCount: { increment: 1 } } });
-        return claimed.count === 1 ? found : null;
+        return claimed.count === 1;
       });
       const processor = allowed ? processorFor("STRIPE") : null;
-      if (!allowed || !processor?.chargeSaved) continue;
-      const outcome = await send({ attemptId: attempt.id, idempotencyKey: attempt.providerIdempotencyKey, amountCents: attempt.amountCents, allowed, processor, accessToken: "" }, now);
-      if (outcome === "SENT") result.sent += 1;
-      else if (outcome === "REFUSED") result.refused += 1;
-      else result.unknown += 1;
+      if (!processor?.chargeSaved) continue;
+      count(result, await send({
+        attemptId: attempt.id, idempotencyKey: attempt.providerIdempotencyKey, amountCents: attempt.amountCents, request,
+        accountId: attempt.providerAccountId, locationId: attempt.providerLocationId, processor, accessToken: "", repeat: true,
+      }, now));
     } catch (error) {
       result.failed += 1;
       logError("An unanswered automatic charge could not be repeated", error, { chargeId: attempt.chargeId });

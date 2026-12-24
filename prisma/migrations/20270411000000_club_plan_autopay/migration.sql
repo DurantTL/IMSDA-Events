@@ -9,6 +9,7 @@ CREATE TYPE "ClubAutopayStatus" AS ENUM ('PENDING', 'ACTIVE', 'STOPPED', 'FAILED
 ALTER TABLE "ClubPaymentConnection" ADD COLUMN "autopayScopesGrantedAt" TIMESTAMP(3);
 ALTER TABLE "ClubPaymentPlan" ADD COLUMN "autopayOffered" BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE "ClubCardPaymentAttempt" ADD COLUMN "autopayId" TEXT;
+ALTER TABLE "ClubCardPaymentAttempt" ADD COLUMN "autopayRequest" JSONB;
 
 CREATE TABLE "ClubAutopay" (
     "id" TEXT NOT NULL,

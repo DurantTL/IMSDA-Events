@@ -24,7 +24,7 @@ const SETUP_BATCH = 10;
 
 export type ProcessorFor = (provider: string) => ClubCardProcessor | null;
 
-export async function finishAutopaySetups(options: { attemptId?: string; now?: Date; processorFor?: ProcessorFor } = {}): Promise<number> {
+export async function finishAutopaySetups(options: { attemptId?: string; now?: Date; processorFor?: ProcessorFor; haveTime?: () => boolean } = {}): Promise<number> {
   if (!clubAutopayEnabled()) return 0;
   const now = options.now ?? new Date();
   const processorFor = options.processorFor ?? getClubCardProcessor;
@@ -45,7 +45,7 @@ export async function finishAutopaySetups(options: { attemptId?: string; now?: D
       organization: { select: { name: true } },
       plan: { select: { description: true, cancelledAt: true } },
       connection: { select: { status: true, provider: true, providerAccountId: true, sealedAccessToken: true } },
-      items: { select: { dueDate: true, totalCents: true } },
+      items: { select: { dueDate: true, totalCents: true, charge: { select: { dueEmailSentAt: true } } } },
     },
   });
   let activated = 0;
@@ -53,6 +53,7 @@ export async function finishAutopaySetups(options: { attemptId?: string; now?: D
   const release = (id: string, reason: string) => prisma.clubAutopay.updateMany({ where: { id, status: "PENDING" }, data: { status: "FAILED", livePlanKey: null, payerEmail: null, stopReason: reason } });
 
   for (const autopay of pending) {
+    if (options.haveTime && !options.haveTime()) break;
     try {
       const attempt = await prisma.clubCardPaymentAttempt.findUnique({ where: { id: autopay.setupAttemptId }, select: { status: true, failureCode: true, providerPaymentId: true } });
       if (attempt?.status === "PROCESSING") continue;
@@ -92,6 +93,11 @@ export async function finishAutopaySetups(options: { attemptId?: string; now?: D
             : { status: "FAILED", livePlanKey: null, payerEmail: null, stopReason: "CARD_NOT_SAVED" },
         });
         if (changed.count !== 1) return null;
+        // A part whose pay link already went out stays on its link.
+        const emailed = autopay.items.filter((item) => item.charge.dueEmailSentAt);
+        if (card && emailed.length > 0) {
+          await tx.clubAutopayItem.updateMany({ where: { autopayId: autopay.id, gaveUpAt: null, charge: { dueEmailSentAt: { not: null } } }, data: { gaveUpAt: now, gaveUpReason: "PAY_LINK_SENT" } });
+        }
         await writeAuditLog({
           action: card ? "CLUB_AUTOPAY_ACTIVATED" : "CLUB_AUTOPAY_SETUP_FAILED",
           entityType: "ClubAutopay",
@@ -101,7 +107,7 @@ export async function finishAutopaySetups(options: { attemptId?: string; now?: D
         }, tx);
         if (!autopay.payerEmail || !isAccountEmailConfigured()) return { active: card !== null, messageId: null };
         const content = card
-          ? autopayConfirmationEmail({ clubName, description: autopay.plan.description, cardLabel: card.label, schedule: consentSchedule(autopay.items), stopUrl: autopayStopUrl(autopay), productName: branding.productName })
+          ? autopayConfirmationEmail({ clubName, description: autopay.plan.description, cardLabel: card.label, schedule: consentSchedule(autopay.items.filter((item) => !item.charge.dueEmailSentAt)), alreadyEmailed: consentSchedule(emailed), stopUrl: autopayStopUrl(autopay), productName: branding.productName })
           : autopaySetupFailedEmail({ clubName, description: autopay.plan.description, productName: branding.productName });
         const messageId = await queueAutopayEmail(tx, {
           branding,

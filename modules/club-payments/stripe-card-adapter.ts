@@ -125,21 +125,34 @@ export function createStripeClubCardProcessor(options: { fetcher?: StripeFetcher
       } catch {
         return { kind: "UNKNOWN" };
       }
-      // 402 is Stripe's card refusal (including a card that wants the payer present). Other errors on a repeat can be
-      // about the repeat itself, so only a refused request that cannot have charged counts as a refusal.
+      // Only a card error is the card's refusal (including a card that wants the payer present). On a repeat, any other
+      // error can be about the repeat itself, so it stays unanswered. On a first send, another 4xx did not charge.
       if (!response.ok) {
-        if (response.status === 402) {
+        const code = response.errorCode ?? "REJECTED";
+        if (response.status === 402 && response.errorType === "card_error") {
           const paymentId = stripeText(stripeRecord(stripeRecord(response.body.error).payment_intent).id);
           return { kind: "REFUSED", code: response.errorCode ?? "card_declined", ...(paymentId ? { paymentId } : {}) };
         }
-        const code = response.errorCode ?? "REJECTED";
-        return isUncertainStatus(response.status) || code.startsWith("idempotency") ? { kind: "UNKNOWN" } : { kind: "REFUSED", code };
+        if (request.repeat || isUncertainStatus(response.status) || response.errorType === "idempotency_error" || code.startsWith("idempotency")) return { kind: "UNKNOWN" };
+        return response.status >= 400 && response.status < 500 ? { kind: "NOT_SENT", code } : { kind: "UNKNOWN" };
       }
       const paymentId = stripeText(response.body.id);
       const status = stripeText(response.body.status);
       if (!paymentId || !status) return { kind: "UNKNOWN" };
       const word = stripeIntentStatus(status);
-      return word === "FAILED" || word === "CANCELED" ? { kind: "REFUSED", code: status, paymentId } : { kind: "SENT", paymentId, status: word };
+      return !request.repeat && (word === "FAILED" || word === "CANCELED") ? { kind: "REFUSED", code: status, paymentId } : { kind: "SENT", paymentId, status: word };
+    },
+
+    async removeCard(request) {
+      const configuration = config();
+      if (!configuration.configured) throw new SquareAdapterError("SQUARE_NOT_CONFIGURED", "Stripe payments are not set up.", true);
+      const response = await stripeRequest(fetcher, {
+        url: `${STRIPE_API_URL}/v1/payment_methods/${encodeURIComponent(request.cardId)}/detach`,
+        method: "POST",
+        secretKey: configuration.secretKey,
+        stripeAccount: request.accountId,
+      });
+      if (!response.ok) throw failureFor(response, "Stripe could not remove the saved card.");
     },
 
     async createPayment(request) {

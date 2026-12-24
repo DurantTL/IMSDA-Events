@@ -15,6 +15,7 @@ const db = vi.hoisted(() => {
     orgs: [] as any[], connections: [] as any[], plans: [] as any[], charges: [] as any[], attempts: [] as any[], // eslint-disable-line @typescript-eslint/no-explicit-any
     autopays: [] as any[], items: [] as any[], grants: [] as any[], outbox: [] as any[], audit: [] as any[], // eslint-disable-line @typescript-eslint/no-explicit-any
     alerts: [] as string[],
+    staffAllowed: true,
     seq: 0,
     queue: Promise.resolve() as Promise<unknown>,
   };
@@ -60,6 +61,7 @@ function matches(row: Row, where: Row): boolean {
     if ("lte" in condition) return value != null && (value as never) <= condition.lte;
     if ("lt" in condition) return value != null && (value as never) < condition.lt;
     if ("gt" in condition) return value != null && (value as never) > condition.gt;
+    if ("gte" in condition) return value != null && (value as never) >= condition.gte;
     return value != null && matches(value as Row, condition);
   });
 }
@@ -144,6 +146,7 @@ const client = {
   clubCardPaymentAttempt: model("attempts"),
   clubAutopay: model("autopays"),
   clubAutopayItem: model("items"),
+  clubCardWebhookEvent: { createMany: async () => ({ count: 1 }), update: async () => ({ id: "event" }) },
   clubDirectorGrant: { findMany: async ({ where }: { where: Row }) => db.grants.filter((grant) => grant.organizationId === where.organizationId) },
   messageOutbox: model("outbox"),
   $queryRaw: async () => [],
@@ -180,10 +183,24 @@ vi.mock("@/modules/club-features/repository", () => ({ isClubFeatureEnabled: asy
 vi.mock("@/modules/club-payments/provider-readiness", () => ({ clubProviderPayReady: () => true }));
 vi.mock("@/modules/club-payments/charge-reconcile", () => ({ reconcileStaleClubAttempts: async () => 0, applyLookedUpPayment: async () => undefined }));
 vi.mock("@/modules/club-payments/charge-alerts", () => ({ alertClubPaymentNeedsReview: async ({ attemptId }: { attemptId: string }) => { db.alerts.push(attemptId); } }));
+vi.mock("@/modules/club-payments/charge-ledger", () => ({ addCardLedgerLine: async () => undefined, cardPaymentLedgerKey: (id: string) => id }));
+vi.mock("@/modules/club-payments/access", () => ({
+  requireStaffClubPaymentsAccess: async () => {
+    if (!db.staffAllowed) {
+      const { AccessDeniedError } = await import("@/modules/access/authorization");
+      throw new AccessDeniedError("You do not have access.", 403, "PERMISSION_DENIED");
+    }
+    return { userId: "staff-1" };
+  },
+}));
+vi.mock("@/modules/rate-limit/service", () => ({ checkClubPaymentsRateLimit: async () => ({ allowed: true, decisions: [] }) }));
 vi.mock("@/modules/club-payments/token-store", () => ({ openAccessToken: () => "synthetic-token" }));
 vi.mock("@/modules/club-payments/square-oauth-config", () => ({ getSquareOAuthConfiguration: () => ({ environment: "sandbox", apiUrl: "https://square.example.test", apiVersion: "2026-01-01" }) }));
 vi.mock("@/modules/club-payments/stripe-connect-config", () => ({ getStripeConnectConfiguration: () => ({ mode: "test", configured: true, secretKey: "sk_test_synthetic" }) }));
 
+import { POST as notChargedRoute } from "@/app/api/admin/club-payment-attempts/[attemptId]/not-charged/route";
+import { confirmAutoChargeNotMade, listUnansweredAutoCharges } from "@/modules/club-payments/autopay-review";
+import { processClubCardWebhook } from "@/modules/club-payments/charge-webhook";
 import { AUTOPAY_CONSENT_VERSION, consentText } from "@/modules/club-payments/autopay-domain";
 import { autopayStopLinks } from "@/modules/club-payments/autopay-link";
 import { runClubAutopay } from "@/modules/club-payments/autopay-charges";
@@ -273,6 +290,7 @@ beforeEach(() => {
   vi.setSystemTime(PAY_DAY);
   for (const name of db.tables) (db[name] as Row[]).length = 0;
   db.alerts.length = 0;
+  db.staffAllowed = true;
   db.seq = 0;
   db.queue = Promise.resolve();
   sends = [];
@@ -378,7 +396,7 @@ describe("charging", () => {
     vi.setSystemTime(at(SECOND));
     await Promise.all([runClubAutopay({ now: at(SECOND), processorFor }), runClubAutopay({ now: at(SECOND), processorFor })]);
     await run(SECOND);
-    expect(sends).toHaveLength(1);
+    expect(sends, JSON.stringify(await run(SECOND))).toHaveLength(1);
     expect(sends[0]).toMatchObject({ customerId: "cust-1", cardId: "card-1", accountId: "acct-a", amountCents: db.items[0]!.totalCents });
     expect(autoAttempts()).toHaveLength(1);
     expect(autoAttempts()[0]).toMatchObject({ chargeId: parts(planId)[1]!.id, status: "PROCESSING" });
@@ -562,6 +580,29 @@ describe("what the payment company is sent", () => {
     expect(bodies[2]).toMatchObject({ source_id: "card", customer_id: "cust", idempotency_key: "key-1", reference_id: "attempt-1" });
   });
 
+  const stripeWith = (body: unknown, status: number) => createStripeClubCardProcessor({ fetcher: reply(body, status) as never, configuration: { configured: true, secretKey: "sk_test_synthetic" } as never });
+  const problem = (type: string, code: string) => ({ error: { type, code } });
+
+  it.each([[400, "invalid_request_error", "parameter_invalid"], [401, "invalid_request_error", "api_key_expired"], [403, "invalid_request_error", "permission_error"], [404, "invalid_request_error", "resource_missing"], [400, "idempotency_error", "REJECTED"]] as const)(
+    "reads a Stripe %i %s on a repeat as no answer",
+    async (status, type, code) => {
+      expect(await stripeWith(problem(type, code), status).chargeSaved!({ ...charge, repeat: true })).toEqual({ kind: "UNKNOWN" });
+    },
+  );
+
+  it("counts only a Stripe card error as the card's refusal", async () => {
+    const declined = problem("card_error", "card_declined");
+    expect(await stripeWith(declined, 402).chargeSaved!({ ...charge, repeat: true })).toMatchObject({ kind: "REFUSED" });
+    expect(await stripeWith(declined, 402).chargeSaved!(charge)).toMatchObject({ kind: "REFUSED" });
+    expect(await stripeWith(problem("invalid_request_error", "permission_error"), 403).chargeSaved!(charge)).toEqual({ kind: "NOT_SENT", code: "permission_error" });
+    expect(await stripeWith(problem("idempotency_error", "REJECTED"), 400).chargeSaved!(charge)).toEqual({ kind: "UNKNOWN" });
+  });
+
+  it("does not call a Square sign-in or setup error a refused card", async () => {
+    const square = createSquareClubCardProcessor({ fetcher: reply({ errors: [{ code: "UNAUTHORIZED" }] }, 401) as unknown as typeof fetch });
+    expect(await square.chargeSaved!(charge)).toEqual({ kind: "NOT_SENT", code: "UNAUTHORIZED" });
+  });
+
   it("tells a Square refusal from no answer", async () => {
     const refused = createSquareClubCardProcessor({ fetcher: reply({ errors: [{ code: "CARD_DECLINED" }] }, 402) as unknown as typeof fetch });
     expect(await refused.chargeSaved!(charge)).toEqual({ kind: "REFUSED", code: "CARD_DECLINED" });
@@ -580,5 +621,261 @@ describe("what the payment company is sent", () => {
     const form = new URLSearchParams(init.body as string);
     expect([form.get("off_session"), form.get("confirm"), form.get("customer"), form.get("payment_method"), form.get("metadata[attempt_id]"), form.get("metadata[autopay]")]).toEqual(["true", "true", "cust", "card", "attempt-1", "1"]);
     expect([...form.keys()].join()).not.toContain("application_fee");
+  });
+});
+
+/** A Stripe checkout the payer has not finished, which can be expired unless told otherwise. */
+function checkout(options: { expires?: boolean } = {}) {
+  const sessions = new Map<string, "OPEN" | "CANCELED">();
+  const saved: boolean[] = [];
+  const session = (id: string) => ({ id, status: sessions.get(id)!, amountCents: 3121, currency: "USD", locationId: "acct-a", referenceId: null, checkoutUrl: sessions.get(id) === "OPEN" ? `https://checkout.stripe.com/${id}` : null }) as never;
+  const stripe: ClubCardProcessor = {
+    ...processor,
+    createPayment: async (request) => {
+      const id = `cs_${sessions.size + 1}`;
+      sessions.set(id, "OPEN");
+      saved.push(Boolean(request.saveCard));
+      return session(id);
+    },
+    getPayment: async ({ paymentId }) => session(paymentId),
+    expirePayment: async ({ paymentId }) => {
+      if (options.expires !== false) sessions.set(paymentId, "CANCELED");
+    },
+  };
+  return { stripe, saved, sessions };
+}
+
+/** Starts a Stripe checkout for the first part with the box ticked. */
+async function openCheckout(stripe: ClubCardProcessor) {
+  connectionOf()!.provider = "STRIPE";
+  const planId = await makePlan();
+  parts(planId)[0]!.payTokenHash = hashOpaqueToken(TOKEN);
+  const consent = { version: AUTOPAY_CONSENT_VERSION, text: (await offerFor(planId))!.text };
+  const pay = (requestKey: string, payerEmail: string, autopay?: typeof consent) =>
+    startClubCardPayment(TOKEN, { requestKey, payerEmail, ...(autopay ? { autopay } : {}) }, { processor: stripe, now: PAY_DAY });
+  await pay("request-a", EMAIL, consent);
+  return { planId, consent, pay };
+}
+
+describe("resuming a checkout that saves a card", () => {
+  it("is resumed by the same person agreeing again", async () => {
+    const { stripe, sessions } = checkout();
+    const { consent, pay } = await openCheckout(stripe);
+    expect((await pay("request-b", EMAIL, consent)).redirectUrl).toBe("https://checkout.stripe.com/cs_1");
+    expect(sessions.size).toBe(1);
+    expect(db.autopays[0]!.status).toBe("PENDING");
+  });
+
+  it.each([["without the box", "someone.else@example.test", false], ["with another address", "someone.else@example.test", true], ["by the same address without the box", EMAIL, false]] as const)(
+    "is closed and started again when resumed %s",
+    async (_name, email, ticked) => {
+      const { stripe, saved, sessions } = checkout();
+      const { consent, pay } = await openCheckout(stripe);
+      const result = await pay("request-b", email, ticked ? consent : undefined);
+      expect(result.redirectUrl).toBe("https://checkout.stripe.com/cs_2");
+      expect(sessions.get("cs_1")).toBe("CANCELED");
+      expect(db.autopays[0]).toMatchObject({ status: "FAILED", livePlanKey: null });
+      // A card is saved only for someone who ticked the box in this very request.
+      expect(saved).toEqual([true, ticked]);
+      expect(db.autopays.filter((autopay) => autopay.status === "PENDING").map((autopay) => autopay.payerEmail)).toEqual(ticked ? [email] : []);
+    },
+  );
+
+  it("refuses when the old checkout cannot be confirmed closed", async () => {
+    const { stripe, sessions } = checkout({ expires: false });
+    const { pay } = await openCheckout(stripe);
+    await expect(pay("request-b", "someone.else@example.test")).rejects.toMatchObject({ code: "PAYMENT_UNCERTAIN" });
+    expect(sessions.size).toBe(1);
+    expect(db.attempts).toHaveLength(1);
+    expect(db.autopays[0]).toMatchObject({ status: "PENDING", payerEmail: EMAIL });
+  });
+
+  it("does the same for a repeat of the first request with a different address", async () => {
+    const { stripe, sessions } = checkout();
+    const { consent, pay } = await openCheckout(stripe);
+    await expect(pay("request-a", "someone.else@example.test", consent)).rejects.toMatchObject({ code: "PAYMENT_FAILED" });
+    expect(sessions.get("cs_1")).toBe("CANCELED");
+    expect(db.autopays[0]!.status).toBe("FAILED");
+  });
+});
+
+/** The signed confirmation through the real webhook code. */
+function webhook(attempt: Row, id = "evt-1") {
+  return processClubCardWebhook({
+    eventId: id, eventType: "payment.updated", merchantId: attempt.providerAccountId, occurredAt: new Date(),
+    payment: { id: attempt.providerPaymentId, status: "COMPLETED", amountCents: attempt.amountCents, currency: attempt.currency ?? "USD", locationId: "loc", referenceId: attempt.id },
+  } as never, "hash", new Date());
+}
+
+describe("recording a confirmed payment", () => {
+  const ready = () => {
+    for (const attempt of db.attempts) attempt.currency = "USD";
+  };
+
+  it("never turns charging on for someone other than the person who agreed", async () => {
+    const planId = await makePlan();
+    await payWithConsent(planId);
+    ready();
+    db.attempts[0]!.payerEmail = "someone.else@example.test";
+    await webhook(db.attempts[0]!);
+    await finishAutopaySetups({ now: PAY_DAY, processorFor });
+    expect(parts(planId)[0]!.status).toBe("PAID");
+    expect(db.autopays[0]!.status).toBe("FAILED");
+  });
+
+  it("is recorded even when the stop link cannot be made", async () => {
+    const planId = await active();
+    await run(SECOND);
+    ready();
+    vi.stubEnv("MANAGE_LINK_DERIVATION_SECRET_PREVIOUS", "too-short");
+    autoAttempts()[0]!.payerEmail = EMAIL;
+    await webhook(autoAttempts()[0]!, "evt-2");
+    expect(parts(planId)[1]!.status).toBe("PAID");
+    expect(emails("CLUB_CHARGE_RECEIPT").at(-1)!.bodyTextSnapshot).not.toContain("/pay/club/stop/");
+  });
+});
+
+describe("a part whose pay link went out", () => {
+  it("is not left stranded after the switch was off on its due date", async () => {
+    const planId = await active();
+    vi.stubEnv("CLUB_AUTOPAY_ENABLED", "");
+    expect(await sendDueClubPaymentPlanEmails({ now: at(SECOND) })).toMatchObject({ dueSent: 1 });
+    vi.stubEnv("CLUB_AUTOPAY_ENABLED", "true");
+    expect(await run("2027-03-06")).toMatchObject({ sent: 0 });
+    expect(db.items[0]).toMatchObject({ gaveUpReason: "PAY_LINK_SENT" });
+    expect((await loadPlanAutopays("club-a", [planId])).get(planId)!.parts[parts(planId)[1]!.id]).toBe("GAVE_UP");
+    expect(await sendDueClubPaymentPlanEmails({ now: at("2027-03-13") })).toMatchObject({ reminded: 1 });
+    expect(db.items[1]!.gaveUpAt).toBeNull();
+  });
+
+  it("is given up when the card is saved after the email", async () => {
+    const planId = await makePlan();
+    await payWithConsent(planId);
+    confirm(db.attempts[0]!);
+    expect(await sendDueClubPaymentPlanEmails({ now: at(SECOND) })).toMatchObject({ dueSent: 1 });
+    db.items[0]!.gaveUpAt = null;
+    await finishAutopaySetups({ now: at(SECOND), processorFor });
+    expect(db.items[0]).toMatchObject({ gaveUpReason: "PAY_LINK_SENT" });
+    expect(emails("CLUB_AUTOPAY_CONFIRMATION")[0]!.bodyTextSnapshot).toContain("already emailed a link to pay these");
+  });
+
+  it("sends the reminder to the person who agreed to the charges", async () => {
+    await active();
+    db.plans[0]!.payerEmail = "other.parent@example.test";
+    parts(db.plans[0]!.id)[1]!.amountCents = 5000;
+    await run(SECOND);
+    await sendDueClubPaymentPlanEmails({ now: at(SECOND) });
+    await sendDueClubPaymentPlanEmails({ now: at("2027-03-13") });
+    expect(emails("CLUB_CHARGE_PLAN_REMINDER")[0]!.recipientEmail).toBe(EMAIL);
+  });
+});
+
+describe("a part long past its due date", () => {
+  it("is not charged after a week: the payer gets a pay link and the director is told", async () => {
+    await active();
+    expect(await run("2027-03-13")).toMatchObject({ sent: 0, gaveUp: 1 });
+    expect(sends).toHaveLength(0);
+    expect(db.items[0]).toMatchObject({ gaveUpReason: "TOO_LATE" });
+    expect(emails("CLUB_AUTOPAY_DIRECTOR")[0]!.bodyTextSnapshot).toContain("within a week");
+  });
+});
+
+describe("a refusal that is not the card's", () => {
+  it("alerts staff, tells the family nothing, uses up no try and tries again the next day", async () => {
+    answer = () => ({ kind: "NOT_SENT", code: "UNAUTHORIZED" });
+    await active();
+    await run(SECOND);
+    await run(SECOND);
+    expect(sends).toHaveLength(1);
+    expect(db.alerts).toHaveLength(1);
+    await run("2027-03-06");
+    await run("2027-03-07");
+    expect(sends).toHaveLength(3);
+    expect(new Set(sends.map((send) => send.idempotencyKey)).size).toBe(3);
+    expect(emails("CLUB_AUTOPAY_DECLINED")).toHaveLength(0);
+    expect(db.items[0]!.gaveUpAt).toBeNull();
+    expect((await loadPlanAutopays("club-a", [db.plans[0]!.id])).get(db.plans[0]!.id)!.parts[db.items[0]!.chargeId]).toBe("SCHEDULED");
+  });
+});
+
+describe("repeating an unanswered Stripe charge", () => {
+  it("sends the same stored fields, and reads only a card refusal as an answer", async () => {
+    connectionOf()!.provider = "STRIPE";
+    await active();
+    answer = () => ({ kind: "UNKNOWN" });
+    await run(SECOND);
+    parts(db.plans[0]!.id)[1]!.description = "Renamed afterwards";
+    const later = new Date(at(SECOND).getTime() + 60 * 60 * 1000);
+    vi.setSystemTime(later);
+    await runClubAutopay({ now: later, processorFor });
+    const { repeat, ...again } = sends[1]!;
+    expect(repeat).toBe(true);
+    expect(again).toEqual(sends[0]);
+  });
+
+  it("is not crowded out by old unanswered sends that can never be repeated", async () => {
+    connectionOf()!.provider = "STRIPE";
+    await active();
+    answer = () => ({ kind: "UNKNOWN" });
+    await run(SECOND);
+    for (let index = 0; index < 25; index += 1) {
+      db.attempts.push({ id: `old-${index}`, autopayId: "gone", chargeId: `gone-${index}`, activeChargeKey: `gone-${index}`, provider: "SQUARE", status: "PROCESSING", providerPaymentId: null, createdAt: at("2027-02-01"), lastRequestedAt: at("2027-02-01") });
+    }
+    const later = new Date(at(SECOND).getTime() + 60 * 60 * 1000);
+    vi.setSystemTime(later);
+    await runClubAutopay({ now: later, processorFor });
+    expect(sends).toHaveLength(2);
+  });
+});
+
+describe("staff closing an unanswered charge", () => {
+  async function unanswered() {
+    answer = () => ({ kind: "UNKNOWN" });
+    const planId = await active();
+    await run(SECOND);
+    for (const attempt of db.attempts) Object.assign(attempt, { charge: { organization: { name: "Test Club A" } } });
+    return { planId, attempt: autoAttempts()[0]!.id as string };
+  }
+  const post = (attemptId: string) => notChargedRoute(
+    new Request("https://events.example.test/api/admin", { method: "POST", headers: { Origin: "https://events.example.test" } }),
+    { params: Promise.resolve({ attemptId }) },
+  );
+
+  it("is only offered once it can no longer be repeated", async () => {
+    const { attempt } = await unanswered();
+    expect(await listUnansweredAutoCharges(at(SECOND))).toEqual([]);
+    await expect(confirmAutoChargeNotMade(attempt, "staff-1", at(SECOND))).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect((await listUnansweredAutoCharges(at("2027-03-07"))).map((row) => row.attemptId)).toEqual([attempt]);
+  });
+
+  it("refuses anyone who does not review payments", async () => {
+    const { attempt } = await unanswered();
+    vi.setSystemTime(at("2027-03-07"));
+    db.staffAllowed = false;
+    expect((await post(attempt)).status).toBe(403);
+    expect(autoAttempts()[0]!.status).toBe("PROCESSING");
+  });
+
+  it("closes it, never charges that part again, sends the pay link and audits who", async () => {
+    const { attempt } = await unanswered();
+    vi.setSystemTime(at("2027-03-07"));
+    expect((await post(attempt)).status).toBe(200);
+    expect(autoAttempts()[0]).toMatchObject({ status: "FAILED", activeChargeKey: null });
+    await run("2027-03-08");
+    expect(sends).toHaveLength(1);
+    expect(db.audit.find((entry) => entry.action === "CLUB_AUTOPAY_NOT_CHARGED_CONFIRMED")).toMatchObject({ actorUserId: "staff-1" });
+    expect(await sendDueClubPaymentPlanEmails({ now: at("2027-03-08") })).toMatchObject({ dueSent: 1 });
+  });
+});
+
+describe("after charging stops", () => {
+  it("removes the saved card at the company once", async () => {
+    await active();
+    await stopAutopayByToken(autopayStopLinks.token(db.autopays[0] as never));
+    const removeCard = vi.fn(async () => undefined);
+    for (let index = 0; index < 2; index += 1) await runClubAutopay({ now: at(SECOND), processorFor: () => ({ ...processor, removeCard }) });
+    expect(removeCard).toHaveBeenCalledTimes(1);
+    expect(removeCard).toHaveBeenCalledWith({ accessToken: "synthetic-token", accountId: "acct-a", cardId: "card-1" });
+    expect(db.autopays[0]!.providerCardId).toBeNull();
   });
 });

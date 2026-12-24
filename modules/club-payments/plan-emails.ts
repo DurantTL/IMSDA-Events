@@ -5,7 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { logError } from "@/lib/logger";
 import { getPrisma } from "@/lib/prisma";
 import { clubAutopayEnabled } from "@/modules/club-payments/autopay-domain";
-import { autopayPayLinkEmail, CLUB_AUTOPAY_DECLINED_TEMPLATE_KEY } from "@/modules/club-payments/autopay-email";
+import { autopayPayLinkEmail, CLUB_AUTOPAY_DECLINED_TEMPLATE_KEY, type PayLinkReason } from "@/modules/club-payments/autopay-email";
 import { createOpaqueToken, hashOpaqueToken } from "@/modules/access/tokens";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { writeAuditLog } from "@/modules/audit/audit-service";
@@ -180,10 +180,8 @@ export async function sendDueClubPaymentPlanEmails(options: { now?: Date } = {})
             dueEmailSentAt: true,
             description: true,
             amountCents: true,
-            plan: { select: { payerEmail: true, partCount: true } },
-            ...(clubAutopayEnabled()
-              ? { autopayItems: { where: { gaveUpAt: { not: null }, autopay: { status: "ACTIVE" as const } }, select: { gaveUpReason: true, autopay: { select: { payerEmail: true } } }, take: 1 } }
-              : {}),
+            plan: { select: { payerEmail: true, partCount: true, autopayOffered: true } },
+            autopayItems: { where: { gaveUpAt: { not: null }, autopay: { status: "ACTIVE" } }, select: { gaveUpReason: true, autopay: { select: { payerEmail: true } } }, take: 1 },
           },
         });
         if (!charge?.plan?.payerEmail || !charge.planId || !charge.dueDate) return null;
@@ -196,10 +194,16 @@ export async function sendDueClubPaymentPlanEmails(options: { now?: Date } = {})
           data: { [column]: now, payTokenHash },
         });
         if (claimed.count === 0) return null;
-        // The first link for a part that automatic charging gave up on says so, and goes to whoever agreed to the charges.
-        const given = kind === "DUE" ? (charge as unknown as { autopayItems?: { gaveUpReason: string | null; autopay: { payerEmail: string | null } }[] }).autopayItems?.[0] : undefined;
-        const templateKey = given ? CLUB_AUTOPAY_DECLINED_TEMPLATE_KEY : kind === "DUE" ? CLUB_CHARGE_PLAN_DUE_TEMPLATE_KEY : CLUB_CHARGE_PLAN_REMINDER_TEMPLATE_KEY;
-        const content = given ? autopayPayLinkEmail({
+        // A part whose pay link goes out is never charged automatically afterwards, whatever happens to the switch or the
+        // permission (#2366).
+        if (charge.plan.autopayOffered) {
+          await tx.clubAutopayItem.updateMany({ where: { chargeId: part.id, gaveUpAt: null, autopay: { status: { in: ["PENDING", "ACTIVE"] } } }, data: { gaveUpAt: now, gaveUpReason: "PAY_LINK_SENT" } });
+        }
+        // Emails for a part automatic charging gave up on go to whoever agreed to the charges; the first one says why.
+        const consented = (charge as unknown as { autopayItems?: { gaveUpReason: PayLinkReason | "PAY_LINK_SENT" | null; autopay: { payerEmail: string | null } }[] }).autopayItems?.[0];
+        const reason = kind === "DUE" && consented?.gaveUpReason && consented.gaveUpReason !== "PAY_LINK_SENT" ? consented.gaveUpReason : null;
+        const templateKey = reason ? CLUB_AUTOPAY_DECLINED_TEMPLATE_KEY : kind === "DUE" ? CLUB_CHARGE_PLAN_DUE_TEMPLATE_KEY : CLUB_CHARGE_PLAN_REMINDER_TEMPLATE_KEY;
+        const content = reason ? autopayPayLinkEmail({
           clubName,
           description: charge.description,
           amountCents: charge.amountCents,
@@ -207,7 +211,7 @@ export async function sendDueClubPaymentPlanEmails(options: { now?: Date } = {})
           partCount: charge.plan.partCount,
           dueOn: formatLongDate(charge.dueDate),
           payUrl: payUrlFor(token),
-          declined: given.gaveUpReason === "DECLINED",
+          reason,
           productName: branding.productName,
         }) : clubChargePlanEmail({
           kind,
@@ -225,7 +229,7 @@ export async function sendDueClubPaymentPlanEmails(options: { now?: Date } = {})
             eventId: null,
             templateKey,
             recipientKind: "ACCOUNT",
-            recipientEmail: given?.autopay.payerEmail ?? charge.plan.payerEmail,
+            recipientEmail: consented?.autopay.payerEmail ?? charge.plan.payerEmail,
             recipientName: null,
             senderNameSnapshot: clubName.slice(0, 120),
             senderEmailSnapshot: sender.address,

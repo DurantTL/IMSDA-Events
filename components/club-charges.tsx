@@ -53,12 +53,13 @@ const fieldId = (key: FieldKey) => `club-charge-${key === "description" ? "what"
 const AUTO_PART_COPY: Record<PartAutoState, string> = {
   SCHEDULED: "Will be charged automatically",
   RETRYING: "The card was refused. It will be tried once more.",
-  GAVE_UP: "The automatic charge did not go through. The payer was sent a pay link.",
+  GAVE_UP: "Will not be charged automatically. The payer is sent a pay link.",
   UNCONFIRMED: "An automatic charge was sent and is not confirmed yet. It is not sent again. Check your payment account before asking the payer to pay another way.",
 };
 
 function autopayLine(autopay: PlanAutopayView | null): string {
   if (!autopay) return "Automatic charges are offered. The payer has not turned them on.";
+  if (autopay.paused) return "Automatic charges are switched off, so the card is not being charged. Pay links are emailed.";
   if (autopay.status === "ACTIVE") return `Charges automatically${autopay.cardLabel ? ` to ${autopay.cardLabel}` : ""}.`;
   const why: Record<string, string> = { PAYER: "by the payer", DIRECTOR: "by the club", PLAN_CANCELLED: "when the plan was cancelled", DISCONNECTED: "when the payment account was disconnected", COMPLETED: "because nothing is left to charge" };
   return `Automatic charges stopped ${why[autopay.stopReason ?? ""] ?? ""}${autopay.stoppedAt ? ` on ${day(autopay.stoppedAt)}` : ""}.`.replace("  ", " ");

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
@@ -44,7 +45,7 @@ export function ClubPaymentPlanForm({ organizationId, roster, today, autopay }: 
   const [done, setDone] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary, clearField } = useFormErrorSummary();
-  useUnsavedChangesGuard(description !== "" || total !== "" || email !== "" || rosterMemberId !== "" || dates.some(Boolean), "You have an unsaved payment plan. Leave this page and discard it?");
+  useUnsavedChangesGuard(description !== "" || total !== "" || email !== "" || rosterMemberId !== "" || autopayOffered || dates.some(Boolean), "You have an unsaved payment plan. Leave this page and discard it?");
 
   const cents = dollarsToCents(total);
   const latest = addDays(today, PLAN_DUE_DAYS_MAX);
@@ -170,7 +171,7 @@ export function ClubPaymentPlanForm({ organizationId, roster, today, autopay }: 
           <span>Offer automatic card charges. While paying one payment, the payer may choose to have the later ones charged on their due dates.</span>
         </label>
       )}
-      {autopay?.needsReconnect && <p className="inline-notice">To offer automatic card charges, disconnect Square on the Card payments page and connect it again. The conference has to approve the new connection. Pay links keep working until then.</p>}
+      {autopay?.needsReconnect && <p className="inline-notice">To offer automatic card charges, disconnect Square on the <Link href={`/account/clubs/${organizationId}/card-payments`}>Card payments page</Link> and connect it again. The conference has to approve the new connection. Pay links keep working until then.</p>}
       {preview && (
         <ol aria-label="The payments" className={styles.parts}>
           {preview.map((amount, index) => (

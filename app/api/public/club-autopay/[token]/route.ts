@@ -1,6 +1,6 @@
 import { withRequestContext } from "@/lib/request-context";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
-import { stopAutopayByToken } from "@/modules/club-payments/autopay-repository";
+import { loadAutopayStopView, stopAutopayByToken } from "@/modules/club-payments/autopay-repository";
 import { clubChargeApiError } from "@/modules/club-payments/charge-api-errors";
 import { applyRateLimitHeaders, type RateLimitOutcome } from "@/modules/rate-limit/domain";
 import { checkClubChargePayRateLimit } from "@/modules/rate-limit/service";
@@ -28,7 +28,7 @@ async function postHandler(request: Request, context: { params: Promise<{ token:
     rateLimit = await checkClubChargePayRateLimit(request, token, "pay");
     if (!rateLimit.allowed) return json({ error: "RATE_LIMITED", message: "Too many tries. Try again in a few minutes." }, 429);
     if (!(await stopAutopayByToken(token))) return json({ error: "NOT_FOUND", message: "This link is not valid." }, 404);
-    return json({ stopped: true });
+    return json({ stopped: true, inFlight: (await loadAutopayStopView(token))?.inFlight ?? false });
   } catch (error) {
     return clubChargeApiError(error, "Stopping automatic charges");
   }

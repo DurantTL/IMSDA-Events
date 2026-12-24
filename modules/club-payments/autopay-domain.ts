@@ -25,6 +25,12 @@ export const AUTOPAY_RETRY_DAYS = 3;
 export const AUTOPAY_MAX_TRIES = 2;
 /** Stripe keeps an idempotency key at least 24 hours, so the same request is only sent again well inside that. */
 export const STRIPE_RESEND_MAX_MS = 23 * 60 * 60 * 1000;
+/** A part this many days past its due date is no longer charged: it goes back to its pay link. */
+export const AUTOPAY_MAX_LATE_DAYS = 7;
+/** Parts looked at in one sweep. */
+export const AUTOPAY_ITEM_BATCH = 200;
+/** Stopped permissions whose saved card is removed at the company in one sweep. */
+export const AUTOPAY_CARD_REMOVAL_CAP = 10;
 /** How long an unanswered send waits before it is repeated. */
 export const AUTOPAY_RESEND_AFTER_MS = 10 * 60 * 1000;
 /** A card that still cannot be saved after this long is given up. */
@@ -34,6 +40,19 @@ export const AUTOPAY_CHARGE_CAP = 20;
 export const AUTOPAY_BUDGET_MS = 30_000;
 
 export type AutopayStopReason = "PAYER" | "DIRECTOR" | "PLAN_CANCELLED" | "DISCONNECTED" | "COMPLETED";
+
+/** Why automatic charging of one part ended. `PAY_LINK_SENT`: its ordinary pay link was emailed first. */
+export type AutopayGiveUpReason = "DECLINED" | "AMOUNT_CHANGED" | "TOO_LATE" | "UNCONFIRMED" | "PAY_LINK_SENT";
+
+/** Failure codes of attempts that did not charge and do not count as a try start with this. */
+export const AUTOPAY_NOT_SENT_PREFIX = "NOT_SENT_";
+
+/** Square's error codes that mean the card itself was refused. Anything else is our side or the connection. */
+export const SQUARE_CARD_REFUSALS: ReadonlySet<string> = new Set([
+  "CARD_DECLINED", "GENERIC_DECLINE", "CARD_DECLINED_CALL_ISSUER", "CARD_DECLINED_VERIFICATION_REQUIRED", "CARD_EXPIRED", "BAD_EXPIRATION",
+  "INVALID_EXPIRATION", "INVALID_CARD", "INVALID_ACCOUNT", "CVV_FAILURE", "VERIFY_CVV_FAILURE", "ADDRESS_VERIFICATION_FAILURE", "VERIFY_AVS_FAILURE",
+  "INSUFFICIENT_FUNDS", "CARD_NOT_SUPPORTED", "TRANSACTION_LIMIT", "PAYMENT_LIMIT_EXCEEDED", "ALLOWABLE_PIN_TRIES_EXCEEDED", "PAN_FAILURE", "INVALID_POSTAL_CODE",
+]);
 
 export type ConsentItem = { chargeId: string; dueDate: string; totalCents: number };
 

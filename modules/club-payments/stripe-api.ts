@@ -33,7 +33,7 @@ export function encodeStripeForm(value: { [key: string]: FormValue }): string {
   return pairs.join("&");
 }
 
-export type StripeResponse = { ok: boolean; status: number; body: Record<string, unknown>; errorCode: string | null };
+export type StripeResponse = { ok: boolean; status: number; body: Record<string, unknown>; errorCode: string | null; errorType?: string | null };
 
 export function stripeRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -81,7 +81,7 @@ export async function stripeRequest(
   const error = stripeRecord(body.error);
   // The OAuth endpoints answer `{ error: "invalid_grant" }`; the API answers `{ error: { code } }`. Only a short code is kept.
   const errorCode = stripeText(error.code) ?? stripeText(body.error);
-  return { ok: response.ok, status: response.status, body, errorCode: errorCode ? errorCode.slice(0, 80) : null };
+  return { ok: response.ok, status: response.status, body, errorCode: errorCode ? errorCode.slice(0, 80) : null, errorType: stripeText(error.type) };
 }
 
 /** Whether a status means "we do not know if it worked, retrying the same request is safe". */

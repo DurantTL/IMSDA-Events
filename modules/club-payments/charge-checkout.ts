@@ -80,6 +80,8 @@ export type PublicChargeView = {
   paypalCheckoutOpen: boolean;
   /** Automatic charges the payer may agree to while paying this part (#2366): the exact wording. Null when not offered. */
   autopay?: { version: number; text: string } | null;
+  /** The open checkout already carries this permission: it must be ticked again, with the same address, to keep it. */
+  autopayResume?: boolean;
   /** The date this part will be charged automatically (#2366), or null. */
   autopayDate?: string | null;
 };
@@ -150,13 +152,16 @@ export async function loadPublicClubCharge(token: string): Promise<PublicChargeV
         : { available: true, provider: "SQUARE", square: { applicationId: oauth.applicationId, locationId: usable.providerLocationId, scriptUrl: square.scriptUrl, environment: oauth.environment } };
   const plan = charge.planId ? await loadPlanProgress(charge.planId, charge.organizationId, charge.planSequence ?? 0, charge.dueDate) : null;
   // The box is only for a payment that can start now; a checkout already open keeps the choice it was opened with.
-  const offer = available.available && charge.cardAttempts.length === 0 && connection
-    ? await autopayOffer(getPrisma(), { id: charge.id, organizationId: charge.organizationId, planId: charge.planId }, connection, charge.organization.name, new Date())
+  const open = charge.cardAttempts.find((attempt) => attempt.provider === "STRIPE" && attempt.status === "PROCESSING" && attempt.providerStatus === "OPEN");
+  const offer = available.available && (charge.cardAttempts.length === 0 || (open !== undefined && charge.planId !== null)) && connection
+    ? await autopayOffer(getPrisma(), { id: charge.id, organizationId: charge.organizationId, planId: charge.planId }, connection, charge.organization.name, new Date(), open?.id)
     : null;
+  // An open checkout without a permission gets no box: it could not be added to it.
+  const resume = offer && open ? (await getPrisma().clubAutopay.findFirst({ where: { setupAttemptId: open.id, status: "PENDING" }, select: { id: true } })) !== null : false;
   const autopayDate = charge.planId && charge.status === "OPEN" ? await autopayCoveredDate(charge.id) : null;
   return {
     plan,
-    ...(offer ? { autopay: { version: AUTOPAY_CONSENT_VERSION, text: offer.text } } : {}),
+    ...(offer && (!open || resume) ? { autopay: { version: AUTOPAY_CONSENT_VERSION, text: offer.text }, ...(resume ? { autopayResume: true } : {}) } : {}),
     ...(autopayDate ? { autopayDate } : {}),
     clubName: charge.organization.name,
     description: charge.description,
@@ -238,13 +243,13 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
 
   // Step 1: the attempt, written durably before Square is contacted.
   let resumedAttemptId: string | null = null;
-  const { attempt, replay } = await prisma.$transaction(async (tx) => {
+  const { attempt, replay, replaceConsented } = await prisma.$transaction(async (tx) => {
     const found = await tx.clubCharge.findUnique({ where: { payTokenHash: hash }, select: { id: true } });
     if (!found) throw new ClubChargeError("NOT_FOUND", "This payment link is not valid.");
     await tx.$queryRaw`SELECT "id" FROM "ClubCharge" WHERE "id" = ${found.id} FOR UPDATE`;
     const charge = await tx.clubCharge.findUnique({
       where: { id: found.id },
-      select: { id: true, organizationId: true, planId: true, description: true, amountCents: true, payerPaysCardFee: true, status: true, payTokenHash: true, organization: { select: { type: true, isActive: true, name: true } } },
+      select: { id: true, organizationId: true, planId: true, description: true, amountCents: true, payerPaysCardFee: true, status: true, payTokenHash: true, organization: { select: { type: true, isActive: true, name: true } }, plan: { select: { autopayOffered: true } } },
     });
     // The link may have been replaced or the charge cancelled while we waited for the lock.
     if (!charge || charge.payTokenHash !== hash || charge.organization.type !== "CLUB" || !charge.organization.isActive) {
@@ -253,6 +258,9 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
     const existing = await tx.clubCardPaymentAttempt.findUnique({ where: { clientIdempotencyKey: input.requestKey } });
     if (existing) {
       if (existing.chargeId !== charge.id) throw new ClubChargeError("NOT_FOUND", "This payment link is not valid.");
+      // A repeat that would reach the company again must carry the same choice and address as the first (#2366).
+      const reaches = existing.status === "PROCESSING" && (!existing.providerPaymentId || isHostedProvider(existing.provider));
+      if (reaches && charge.plan?.autopayOffered && await consentDiffers(tx, existing.id, input)) return { attempt: existing, replay: true, replaceConsented: true };
       if (input.autopay) await requireRecordedConsent(tx, existing.id);
       return { attempt: existing, replay: true };
     }
@@ -286,6 +294,8 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
       // A payer who left Stripe's or PayPal's page without paying (or opened the link again) picks the same checkout back up,
       // rather than being told to wait for it to expire.
       if (!stale && !active.autopayId && isHostedProvider(connection.provider) && active.provider === connection.provider && active.status === "PROCESSING" && active.providerPaymentId) {
+        // A checkout that saves a card is resumed only by the person who agreed to it, agreeing again (#2366).
+        if (charge.plan?.autopayOffered && await consentDiffers(tx, active.id, input)) return { attempt: active, replay: true, replaceConsented: true };
         if (input.autopay) await requireRecordedConsent(tx, active.id);
         // The receipt address is saved after this transaction (the paid webhook locks the attempt before the charge).
         resumedAttemptId = active.id;
@@ -337,6 +347,13 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
       throw error;
     }
   });
+
+  if (replaceConsented) {
+    await closeConsentedCheckout(attempt, deps, now);
+    // The same request key is used up, so the payer presses Pay again.
+    if (attempt.clientIdempotencyKey === input.requestKey) throw new ClubChargeError("PAYMENT_FAILED", "Your choice about automatic charges changed, so that payment page was closed. Please pay again.");
+    return startClubCardPayment(token, input, deps);
+  }
 
   // A payer who picked a waiting Stripe checkout back up: the receipt goes to whoever is paying now, kept on our side only
   // (Stripe is never told the address). Written here, not under the charge lock, so it never waits on the attempt row while a
@@ -410,7 +427,7 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
       referenceId: attempt.id,
       note: clubPaymentNote(charge?.organization.name ?? "Club", charge?.description ?? "Payment"),
       buyerEmail: input.payerEmail,
-      ...(attempt.provider === "STRIPE" && clubAutopayEnabled() && (await prisma.clubAutopay.findUnique({ where: { setupAttemptId: attempt.id }, select: { id: true } })) ? { saveCard: true } : {}),
+      ...(attempt.provider === "STRIPE" && clubAutopayEnabled() && (await prisma.clubAutopay.findFirst({ where: { setupAttemptId: attempt.id, status: "PENDING" }, select: { id: true } })) ? { saveCard: true } : {}),
     });
   } catch (error) {
     if (error instanceof SquareAdapterError && !error.retryable && !replay) {
@@ -441,6 +458,47 @@ export async function startClubCardPayment(token: string, input: PayClubChargeIn
     data: { providerPaymentId: result.id, providerStatus: result.status, providerStatusAt: now },
   });
   return { outcome: "CONFIRMING", attemptId: attempt.id, ...(result.checkoutUrl ? { redirectUrl: result.checkoutUrl } : {}) };
+}
+
+/** Whether this attempt carries a permission to charge that this request does not repeat exactly, address included. */
+async function consentDiffers(tx: Prisma.TransactionClient, attemptId: string, input: PayClubChargeInput): Promise<boolean> {
+  const consent = await tx.clubAutopay.findUnique({ where: { setupAttemptId: attemptId }, select: { status: true, payerEmail: true, consentVersion: true, consentText: true } });
+  if (!consent || consent.status !== "PENDING") return false;
+  return !input.autopay
+    || input.autopay.version !== consent.consentVersion
+    || input.autopay.text !== consent.consentText
+    || input.payerEmail.toLowerCase() !== consent.payerEmail?.toLowerCase();
+}
+
+/**
+ * Ends an open checkout that would save a card under someone's permission, then gives that permission up (#2366). Nothing
+ * changes unless Stripe confirms the checkout is closed unpaid; otherwise the request is refused.
+ */
+async function closeConsentedCheckout(
+  attempt: { id: string; provider: string; providerAccountId: string; providerPaymentId: string | null },
+  deps: StartDeps,
+  now: Date,
+) {
+  const refuse = () => new ClubChargeError("PAYMENT_UNCERTAIN", "A payment for this is already open with automatic charges. Please wait about half an hour, then try again.");
+  const processor = deps.processor === undefined ? getClubCardProcessor(attempt.provider) : deps.processor;
+  if (attempt.provider !== "STRIPE" || !attempt.providerPaymentId || !processor?.expirePayment) throw refuse();
+  const request = { accessToken: "", paymentId: attempt.providerPaymentId, accountId: attempt.providerAccountId };
+  try {
+    let session = await processor.getPayment(request);
+    if (session.checkoutUrl) {
+      await processor.expirePayment(request);
+      session = await processor.getPayment(request);
+    }
+    if (session.status !== "CANCELED") throw refuse();
+  } catch {
+    throw refuse();
+  }
+  const prisma = getPrisma();
+  await prisma.clubAutopay.updateMany({ where: { setupAttemptId: attempt.id, status: "PENDING" }, data: { status: "FAILED", livePlanKey: null, payerEmail: null, stopReason: "PAYMENT_FAILED" } });
+  await prisma.clubCardPaymentAttempt.updateMany({
+    where: { id: attempt.id, status: "PROCESSING" },
+    data: { status: "CANCELED", activeChargeKey: null, failureCode: "CONSENT_CHANGED", failureMessage: "The checkout was closed so it could be started again.", completedAt: now, payerEmail: null },
+  });
 }
 
 /** A payer who ticked automatic charges is never silently paid without them: the choice must be the one already recorded. */

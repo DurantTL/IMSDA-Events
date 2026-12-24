@@ -12,6 +12,7 @@ import styles from "./club-charge-payment.module.css";
 export function ClubAutopayStop({ token, view }: { token: string; view: AutopayStopView }) {
   const [active, setActive] = useState(view.active);
   const [busy, setBusy] = useState(false);
+  const [inFlight, setInFlight] = useState(view.inFlight);
   const [error, setError] = useState("");
   const [stoppedHere, setStoppedHere] = useState(false);
   // The button goes away once stopped, so keyboard focus moves to the result.
@@ -26,8 +27,9 @@ export function ClubAutopayStop({ token, view }: { token: string; view: AutopayS
     setBusy(true);
     try {
       const response = await fetch(`/api/public/club-autopay/${encodeURIComponent(token)}`, { method: "POST" });
-      const body = await response.json().catch(() => ({})) as { message?: string };
+      const body = await response.json().catch(() => ({})) as { message?: string; inFlight?: boolean };
       if (!response.ok) throw new Error(body.message ?? "That could not be done.");
+      setInFlight(Boolean(body.inFlight));
       setActive(false);
       setStoppedHere(true);
     } catch (caught) {
@@ -39,9 +41,10 @@ export function ClubAutopayStop({ token, view }: { token: string; view: AutopayS
 
   return (
     <section aria-label="Automatic charges" className={styles.card}>
-      <p className={styles.club}>{view.clubName}</p>
+      <p className={styles.club} translate="no">{view.clubName}</p>
       <p className={styles.what}>{view.description}</p>
-      {view.inFlight && <p className={`inline-notice ${styles.notice}`} role="status">A charge has already been sent to the payment company and may still go through.</p>}
+      {active && !view.running && <p className={`inline-notice ${styles.notice}`} role="status">Automatic charges are switched off at the moment, so your card is not being charged. You can still stop them.</p>}
+      {active && inFlight && <p className={`inline-notice ${styles.notice}`} role="status">A charge has already been sent to the payment company and may still go through.</p>}
       {active ? (
         <form onSubmit={(event) => void stop(event)}>
           {view.upcoming.length > 0 && (
@@ -62,7 +65,7 @@ export function ClubAutopayStop({ token, view }: { token: string; view: AutopayS
         </form>
       ) : (
         <p className="inline-notice success" ref={result} role="status" tabIndex={-1}>
-          {stoppedHere ? "Stopped. Your card will not be charged again for this plan." : "Automatic charges are off for this plan."}
+          {`${stoppedHere ? "Stopped." : "Automatic charges are off for this plan."}${inFlight ? " A charge already sent to the payment company may still go through. No other charge will be made." : stoppedHere ? " Your card will not be charged again for this plan." : ""}`}
         </p>
       )}
     </section>

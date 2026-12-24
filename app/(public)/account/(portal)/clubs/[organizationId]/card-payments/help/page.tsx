@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { clubAutopayEnabled } from "@/modules/club-payments/autopay-domain";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -44,7 +45,8 @@ export default async function ClubCardPaymentsHelpPage({ params }: { params: Pro
               box while paying one payment; the card is then charged on the later due dates, for the amounts they agreed to. A
               refused card is tried once more after 3 days, then the payer is emailed a pay link and you are told. The payer can
               stop it from their emails, and you can stop it on the Charges page. If a Square account was connected before this
-              was added, disconnect it and connect it again first.
+              was added, disconnect it and connect it again first on the{" "}
+              <Link href={`/account/clubs/${organizationId}/card-payments`}>Card payments page</Link>.
             </p>
           ) : (
             <p className="quiet-copy">Nothing is charged automatically and no card is saved.</p>

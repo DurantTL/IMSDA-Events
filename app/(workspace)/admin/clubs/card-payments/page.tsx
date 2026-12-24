@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AdminPageHeader } from "@/components/admin-page-header";
+import { ClubAutopayReview } from "@/components/club-autopay-review";
 import { StaffClubCardPayments } from "@/components/club-card-payments";
 import { PortalSectionHeading } from "@/components/portal-section-heading";
 import { hasClubsAdministration } from "@/modules/access/admin-roles";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
+import { listUnansweredAutoCharges } from "@/modules/club-payments/autopay-review";
 import { listConnectionsForStaff } from "@/modules/club-payments/repository";
 
 export const metadata: Metadata = { title: "Club card payments", robots: { index: false, follow: false, nocache: true } };
@@ -22,6 +24,7 @@ export default async function ClubCardPaymentsAdminPage() {
   if (!user) redirect(await staffLoginRedirectPath());
   if (!(await hasClubsAdministration(user))) redirect("/no-access");
   const { active, disconnected } = await listConnectionsForStaff();
+  const unanswered = await listUnansweredAutoCharges();
   return (
     <>
       <AdminPageHeader path="/admin/clubs/card-payments" />
@@ -31,9 +34,10 @@ export default async function ClubCardPaymentsAdminPage() {
           <p className="field-help">
             A club&apos;s director connects the local church&apos;s own Square, Stripe or PayPal account. Approve a connection once the church
             treasurer has signed off. Pausing or disconnecting stops that club&apos;s card payments at once. You see only the
-            business name and status here, never totals or credentials. The conference takes no cut.
+            business name and status here, never totals or credentials (an automatic charge that got no answer is listed with its amount). The conference takes no cut.
           </p>
           <StaffClubCardPayments active={active} disconnected={disconnected} />
+          <ClubAutopayReview charges={unanswered} />
         </div>
       </section>
     </>

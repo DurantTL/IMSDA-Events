@@ -1,6 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import { logError } from "@/lib/logger";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { autopayReceiptLines } from "@/modules/club-payments/autopay-email";
@@ -173,7 +174,7 @@ export async function processClubCardWebhook(
     await tx.$queryRaw`SELECT "id" FROM "ClubCharge" WHERE "id" = ${attempt.chargeId} FOR UPDATE`;
     const charge = await tx.clubCharge.findUnique({
       where: { id: attempt.chargeId },
-      select: { id: true, organizationId: true, status: true, description: true, amountCents: true, organization: { select: { name: true } } },
+      select: { id: true, organizationId: true, status: true, description: true, amountCents: true, organization: { select: { name: true } }, plan: { select: { autopayOffered: true } } },
     });
     if (!charge || charge.organizationId !== attempt.organizationId) return finish("UNMATCHED", attempt.id);
     // Money was taken whatever happens next, so the attempt is recorded as succeeded and no longer blocks the charge.
@@ -189,6 +190,23 @@ export async function processClubCardWebhook(
       const reason = charge.status === "PAID" ? "DUPLICATE_PAYMENT" : "CHARGE_CANCELLED";
       await tx.clubCardPaymentAttempt.update({ where: { id: attempt.id }, data: { ...succeeded, failureCode: `NEEDS_REVIEW_${reason}`, failureMessage: "Money was taken for a charge that could not accept it. Staff must look at it in the club's payment account.", payerEmail: null }, select: { id: true } });
       return finish(reason, attempt.id, null, reason);
+    }
+    // A permission to charge is only ever turned on for the person who paid with it (#2366).
+    if (charge.plan?.autopayOffered) {
+      const consent = await tx.clubAutopay.findUnique({ where: { setupAttemptId: attempt.id }, select: { id: true, payerEmail: true } });
+      if (consent?.payerEmail && consent.payerEmail.toLowerCase() !== attempt.payerEmail?.toLowerCase()) {
+        await tx.clubAutopay.updateMany({ where: { id: consent.id, status: "PENDING" }, data: { status: "FAILED", livePlanKey: null, payerEmail: null, stopReason: "PAYMENT_FAILED" } });
+      }
+    }
+    // The stop lines are an extra: nothing about them may undo recording the payment.
+    let stopLines = "";
+    if (attempt.autopayId) {
+      try {
+        const autopay = await tx.clubAutopay.findUnique({ where: { id: attempt.autopayId }, select: { id: true, linkVersion: true } });
+        if (autopay) stopLines = `\n\n${autopayReceiptLines(autopayStopUrl(autopay)).join("\n")}`;
+      } catch (error) {
+        logError("The stop link for an automatic charge receipt could not be made", error, { attemptId: attempt.id });
+      }
     }
     let receiptMessageId: string | null = null;
     if (attempt.payerEmail && isAccountEmailConfigured()) {
@@ -213,9 +231,7 @@ export async function processClubCardWebhook(
           replyToEmailSnapshot: sender.replyTo,
           subjectSnapshot: content.subject,
           // An automatic charge's receipt carries the link that stops the later ones (#2366).
-          bodyTextSnapshot: attempt.autopayId
-            ? `${content.bodyText}\n\n${autopayReceiptLines(autopayStopUrl(await tx.clubAutopay.findUniqueOrThrow({ where: { id: attempt.autopayId }, select: { id: true, linkVersion: true } }))).join("\n")}`
-            : content.bodyText,
+          bodyTextSnapshot: `${content.bodyText}${stopLines}`,
           metadata: { trigger: CLUB_CHARGE_RECEIPT_TEMPLATE_KEY, accountEmail: true, realDelivery: true, organizationId: charge.organizationId, clubChargeId: charge.id },
           idempotencyKey: `club-charge-receipt:${attempt.id}`,
           correlationId: randomUUID(),

@@ -8549,6 +8549,8 @@ model ClubCardPaymentAttempt {
   currency               String                       @default("USD")
   payerEmail             String?                      @db.VarChar(254)
   /// Set only on an automatic charge of a saved card (#2366), the permission it was made under. No foreign key.
+  /// The exact fields sent for an automatic charge, so a repeat is identical (#2366).
+  autopayRequest Json?
   autopayId              String?
   status                 ClubCardPaymentAttemptStatus @default(PROCESSING)
   providerPaymentId      String?                      @unique

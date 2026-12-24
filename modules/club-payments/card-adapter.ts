@@ -1,6 +1,6 @@
 import "server-only";
 
-import { cardLabel } from "@/modules/club-payments/autopay-domain";
+import { cardLabel, SQUARE_CARD_REFUSALS } from "@/modules/club-payments/autopay-domain";
 import { createPayPalClubCardProcessor } from "@/modules/club-payments/paypal-card-adapter";
 import { getSquareOAuthConfiguration } from "@/modules/club-payments/square-oauth-config";
 import { createStripeClubCardProcessor } from "@/modules/club-payments/stripe-card-adapter";
@@ -53,16 +53,22 @@ export type ChargeSavedRequest = {
   idempotencyKey: string;
   referenceId: string;
   note: string;
+  /** The same request with the same key, sent before: only a card refusal then means anything definite. */
+  repeat?: boolean;
 };
 
 /**
  * What came back from charging a saved card: the company has the payment (only the signed confirmation says it is paid),
  * it definitely refused, or we do not know.
  */
+export type RemoveCardRequest = { accessToken: string; accountId: string; cardId: string };
+
 export type ChargeSavedResult =
   | { kind: "SENT"; paymentId: string; status: string }
   | { kind: "REFUSED"; code: string; paymentId?: string }
-  | { kind: "UNKNOWN" };
+  | { kind: "UNKNOWN" }
+  /** Definitely not charged, and not the card's fault: it does not count as a try. */
+  | { kind: "NOT_SENT"; code: string };
 
 export type ClubCardPaymentResult = {
   id: string;
@@ -98,6 +104,8 @@ export interface ClubCardProcessor {
   saveCard?(request: SaveCardRequest): Promise<SavedCard>;
   /** Square and Stripe (#2366): charges a saved card with the payer away. Never throws. */
   chargeSaved?(request: ChargeSavedRequest): Promise<ChargeSavedResult>;
+  /** Square and Stripe (#2366): disables or detaches a saved card once charging it has stopped. */
+  removeCard?(request: RemoveCardRequest): Promise<void>;
 }
 
 const retryableStatus = (status: number) => status === 408 || status === 409 || status === 429 || status >= 500;
@@ -154,6 +162,9 @@ export function createSquareClubCardProcessor(options: { fetcher?: Fetcher } = {
       if (!cardId) throw invalid();
       return { customerId, cardId, label: cardLabel(typeof card.card_brand === "string" ? card.card_brand : null, typeof card.last_4 === "string" ? card.last_4 : null) };
     },
+    async removeCard(request) {
+      await post(`/v2/cards/${encodeURIComponent(request.cardId)}/disable`, request.accessToken, {});
+    },
     async chargeSaved(request) {
       let body: Record<string, unknown>;
       try {
@@ -168,8 +179,9 @@ export function createSquareClubCardProcessor(options: { fetcher?: Fetcher } = {
           note: request.note,
         });
       } catch (error) {
-        if (error instanceof SquareAdapterError && !error.retryable) return { kind: "REFUSED", code: error.providerCode ?? "REJECTED" };
-        return { kind: "UNKNOWN" };
+        const code = error instanceof SquareAdapterError ? error.providerCode ?? "REJECTED" : "";
+        if (!(error instanceof SquareAdapterError) || error.retryable || request.repeat || code.startsWith("IDEMPOTENCY")) return { kind: "UNKNOWN" };
+        return SQUARE_CARD_REFUSALS.has(code) ? { kind: "REFUSED", code } : { kind: "NOT_SENT", code };
       }
       const payment = record(body.payment);
       const id = typeof payment.id === "string" ? payment.id : "";

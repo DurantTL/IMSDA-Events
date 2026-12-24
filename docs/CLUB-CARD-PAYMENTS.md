@@ -125,11 +125,21 @@ new Square permission is asked for, no card is saved and nothing is charged.
   charges a part from the morning of its due date, only for the agreed amount, on the same connection, while the club can take
   card payments. It uses the same attempt table as a manual payment (one active attempt per charge, the idempotency key
   written before the provider is called), and only the signed webhook or the existing lookup marks it paid. No platform fee.
-- **Refused:** tried once more 3 days later. Then charging stops for that part, the payer is emailed an ordinary pay link and
-  the director and deputies are told.
-- **No answer:** the part stays "payment being confirmed" and no new key is ever made. Stripe sends with the same key are
-  repeated only within 23 hours of the first try. Square does not publish how long a key is kept, so a Square send that got no
-  answer is never repeated; it raises a review alert. Someone then has to look in the church's payment account.
+- **Refused:** only the card's own refusal counts. It is tried once more 3 days later. Then charging stops for that part,
+  the payer is emailed an ordinary pay link and the director and deputies are told.
+- **Other errors** (our keys, permissions, a request the company will not accept): staff are alerted, the payer is not
+  told the card failed, no try is used up and it is tried again the next day.
+- **Late:** a part more than 7 days past its due date is not charged; its pay link is emailed and the director is told.
+- **Pay link already sent:** a part whose pay link was emailed (switch off, card not yet saved) is never charged
+  automatically afterwards.
+- **No answer:** the part stays "payment being confirmed" and no new key is ever made. Stripe sends with the same key, and
+  the same stored request, are repeated only within 23 hours of the first try, and on a repeat only a card refusal is taken
+  as an answer. Square does not publish how long a key is kept, so a Square send that got no answer is never repeated.
+  After 23 hours it raises a review alert, and it is listed on **Admin > Club card payments**. A system administrator or
+  Clubs Administrator looks in the church's payment account and, only if the charge is not there, presses **Confirm not
+  charged**; the payer then gets a pay link.
+- **Removing the card:** after charging stops, the saved card is disabled (Square) or detached (Stripe) by the next
+  sweep. A disconnected account can no longer be reached, so its cards stay with the payment company.
 - **Stopping:** the link in the payer's emails (`/pay/club/stop/<token>`, a button on the page), the director's "Stop
   automatic charges", cancelling the plan, or disconnecting the account. A charge already sent may still go through.
 - **Emails:** confirmation with the schedule, a receipt for each automatic charge, and decline notices. The ordinary due and
@@ -143,10 +153,13 @@ new Square permission is asked for, no card is saved and nothing is charged.
 3. In Stripe, add `payment_intent.succeeded`, `payment_intent.payment_failed` and `payment_intent.canceled` to the
    connected-account webhook endpoint at `/api/webhooks/stripe-club`, next to the events already listed below.
 4. Set `CLUB_AUTOPAY_ENABLED=true`.
-5. A Square account connected before this setting was on lacks `CUSTOMERS_READ` and `CUSTOMERS_WRITE`. The director
+5. If `STRIPE_CONNECT_SECRET_KEY` is a restricted key, it also needs write access to PaymentIntents, Customers and
+   PaymentMethods, next to Checkout Sessions (write) and accounts and refunds (read). Confirm this in test mode: a key
+   without it raises the review alert instead of charging.
+6. A Square account connected before this setting was on lacks `CUSTOMERS_READ` and `CUSTOMERS_WRITE`. The director
    disconnects and connects it again, and the conference approves the new connection. Pay links work until then. Disconnecting
    also stops any automatic charges on the old connection.
-6. Test in sandbox / test mode first, with test cards only: make a plan with two parts and the offer ticked; pay the first
+7. Test in sandbox / test mode first, with test cards only: make a plan with two parts and the offer ticked; pay the first
    part with the box ticked; check the confirmation email and the saved card label; make the second part due today and run the
    outbox sweep after 8 a.m. Central; check the charge shows paid only after the webhook, and the receipt; repeat with a test
    card that declines on a later charge; try the stop link.

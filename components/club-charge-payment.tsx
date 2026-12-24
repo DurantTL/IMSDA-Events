@@ -52,6 +52,20 @@ const HOSTED_PREFIXES: Record<"STRIPE" | "PAYPAL", string[]> = {
   PAYPAL: ["https://www.paypal.com/", "https://www.sandbox.paypal.com/"],
 };
 
+/** The consent sentence, word for word, with the club's name, dates and amounts kept from browser translation. */
+function ConsentWording({ clubName, text }: { clubName: string; text: string }) {
+  const listStart = "these dates: ";
+  const from = text.indexOf(listStart) + listStart.length;
+  const to = text.indexOf(". I can stop", from);
+  const name = text.indexOf(clubName);
+  if (name < 0 || from < listStart.length || to < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, name)}<span translate="no">{clubName}</span>{text.slice(name + clubName.length, from)}<span translate="no">{text.slice(from, to)}</span>{text.slice(to)}
+    </>
+  );
+}
+
 export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token: string; view: PublicChargeView; nonce?: string; returnedFrom?: string | null }) {
   const endpoint = `/api/public/club-charges/${encodeURIComponent(token)}`;
   const cardId = useId().replace(/:/g, "");
@@ -290,7 +304,7 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
             onValueChange={setEmail}
             value={email}
           />
-          <p className={styles.help} id="club-charge-email-help">{emailError || "Your receipt is sent here. It is not used for anything else."}</p>
+          <p className={styles.help} id="club-charge-email-help">{emailError || (offer && autopay ? "Your receipt, and emails about automatic charges with the link to stop them, are sent here." : "Your receipt is sent here. It is not used for anything else.")}</p>
         </div>
         {hosted ? (
           <p className={styles.help}>{continueAtHosted ? `Your payment is not finished yet. Continue on ${hostedName}'s secure page to pay. ` : `You will finish paying on ${hostedName}'s secure page. `}{`Your payment details go to ${hostedName}, not to this site.`}</p>
@@ -300,10 +314,11 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
             <div aria-labelledby={`${cardId}-label`} className={styles.cardFields} id={cardId} />
           </div>
         )}
+        {offer && view.autopayResume && <p className={styles.help}>You chose automatic charges. To keep them, tick the box and use the same email address. If you do not, that payment page is closed and a new one is opened.</p>}
         {offer && (
           <label className={styles.check}>
             <input checked={autopay} disabled={phase === "SENDING"} onChange={(event) => { setAutopay(event.target.checked); pendingPayment.current = null; }} type="checkbox" />
-            <span>{offer.text}</span>
+            <span><ConsentWording clubName={view.clubName} text={offer.text} /></span>
           </label>
         )}
         {sdkFailed && <p className="inline-notice error" role="alert">The card form could not load. Reload the page, or ask the club&apos;s director how else to pay.</p>}

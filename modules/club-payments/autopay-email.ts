@@ -1,3 +1,4 @@
+import type { AutopayGiveUpReason } from "@/modules/club-payments/autopay-domain";
 import { formatCents } from "@/modules/payments/format-cents";
 
 /**
@@ -8,10 +9,24 @@ export const CLUB_AUTOPAY_CONFIRMATION_TEMPLATE_KEY = "CLUB_AUTOPAY_CONFIRMATION
 export const CLUB_AUTOPAY_DECLINED_TEMPLATE_KEY = "CLUB_AUTOPAY_DECLINED";
 export const CLUB_AUTOPAY_DIRECTOR_TEMPLATE_KEY = "CLUB_AUTOPAY_DIRECTOR";
 
+export type PayLinkReason = Exclude<AutopayGiveUpReason, "PAY_LINK_SENT">;
+
+const PAYER_REASONS: Record<Exclude<PayLinkReason, "DECLINED">, string> = {
+  AMOUNT_CHANGED: "because the total is no longer what you agreed to",
+  TOO_LATE: "because it could not be charged in the week after it was due",
+  UNCONFIRMED: "because an earlier try was never completed",
+};
+const DIRECTOR_REASONS: Record<PayLinkReason, string> = {
+  DECLINED: "The card was refused twice.",
+  AMOUNT_CHANGED: "The total is no longer what the payer agreed to.",
+  TOO_LATE: "It could not be charged within a week of its due date.",
+  UNCONFIRMED: "Conference staff confirmed an unanswered charge was not made.",
+};
+
 const stopLines = (stopUrl: string) => ["To stop future automatic charges, open this link:", "", stopUrl];
 const signOff = (clubName: string, productName: string) => ["", `Sent for ${clubName} through ${productName}.`];
 
-export function autopayConfirmationEmail(input: { clubName: string; description: string; cardLabel: string; schedule: string; stopUrl: string; productName: string }) {
+export function autopayConfirmationEmail(input: { clubName: string; description: string; cardLabel: string; schedule: string; alreadyEmailed: string; stopUrl: string; productName: string }) {
   return {
     subject: `${input.clubName}: automatic charges are set up`,
     bodyText: [
@@ -21,6 +36,7 @@ export function autopayConfirmationEmail(input: { clubName: string; description:
       "",
       ...input.schedule.split("; "),
       "",
+      ...(input.alreadyEmailed ? [`You were already emailed a link to pay these, so they are not charged automatically: ${input.alreadyEmailed}.`, ""] : []),
       "Stopping does not refund what you have paid, and you still owe the rest to the club.",
       "",
       ...stopLines(input.stopUrl),
@@ -64,16 +80,16 @@ export function autopayRetryEmail(input: { clubName: string; description: string
 }
 
 /** Sent when automatic charging of a part has ended without a payment. It carries the part's pay link. */
-export function autopayPayLinkEmail(input: { clubName: string; description: string; amountCents: number; sequence: number; partCount: number; dueOn: string; payUrl: string; declined: boolean; productName: string }) {
+export function autopayPayLinkEmail(input: { clubName: string; description: string; amountCents: number; sequence: number; partCount: number; dueOn: string; payUrl: string; reason: PayLinkReason; productName: string }) {
   const which = `payment ${input.sequence} of ${input.partCount}`;
   return {
     subject: `${input.clubName}: please pay ${which}`,
     bodyText: [
       "Hello,",
       "",
-      input.declined
+      input.reason === "DECLINED"
         ? `We could not charge your saved card for ${which}, ${formatCents(input.amountCents)}, for: ${input.description}. It was due ${input.dueOn}, and we will not try the card again for this payment.`
-        : `We did not charge your saved card for ${which}, ${formatCents(input.amountCents)}, for: ${input.description}, due ${input.dueOn}, because the total is no longer what you agreed to.`,
+        : `We did not charge your saved card for ${which}, ${formatCents(input.amountCents)}, for: ${input.description}, due ${input.dueOn}, ${PAYER_REASONS[input.reason]}.`,
       "",
       "Please pay here:",
       "",
@@ -85,13 +101,13 @@ export function autopayPayLinkEmail(input: { clubName: string; description: stri
   };
 }
 
-export function autopayDirectorEmail(input: { clubName: string; description: string; amountCents: number; sequence: number; partCount: number; chargesUrl: string; declined: boolean; productName: string }) {
+export function autopayDirectorEmail(input: { clubName: string; description: string; amountCents: number; sequence: number; partCount: number; chargesUrl: string; reason: PayLinkReason; productName: string }) {
   return {
     subject: `${input.clubName}: an automatic charge did not go through`,
     bodyText: [
       "Hello,",
       "",
-      `Automatic charging stopped for payment ${input.sequence} of ${input.partCount}, ${formatCents(input.amountCents)}, of the plan for: ${input.description}. ${input.declined ? "The card was refused twice." : "The total is no longer what the payer agreed to."}`,
+      `Automatic charging stopped for payment ${input.sequence} of ${input.partCount}, ${formatCents(input.amountCents)}, of the plan for: ${input.description}. ${DIRECTOR_REASONS[input.reason]}`,
       "",
       "The payer has been emailed a link to pay. You can see the plan here:",
       "",
