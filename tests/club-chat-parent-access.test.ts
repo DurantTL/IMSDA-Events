@@ -83,7 +83,7 @@ describe("a parent's club chat permission", () => {
   it("reads only the child's groups, from the first join, with no words for deleted messages", async () => {
     const group = await readParentGroup("good", "g1", null, NOW);
     expect(group?.messages.map((message) => message.body)).toEqual(["Synthetic words", ""]);
-    expect(mocks.db.clubChatMessage.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { groupId: "g1", createdAt: { gte: joined } } }));
+    expect(mocks.db.clubChatMessage.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { groupId: "g1", minorsNoticed: true, createdAt: { gte: joined } } }));
     expect(await readParentGroup("good", "another-childs-group", null, NOW)).toBeNull();
     mocks.eligibility.mockResolvedValue({ eligible: false, reason: "NO_CLUB_ROLE" });
     expect(await readParentGroup("good", "g1", null, NOW)).toBeNull();

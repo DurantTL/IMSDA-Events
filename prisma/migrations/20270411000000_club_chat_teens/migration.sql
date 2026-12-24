@@ -18,3 +18,6 @@ UPDATE "ClubChatMembership" SET "firstAddedAt" = "addedAt";
 -- The parent's last delivered link, which keeps working while a newer one has not been delivered.
 ALTER TABLE "YouthAccount" ADD COLUMN     "previousTokenHash" TEXT;
 CREATE UNIQUE INDEX "YouthAccount_previousTokenHash_key" ON "YouthAccount"("previousTokenHash");
+
+-- Set when a message is posted while the group shows the under-18 notice; only such messages reach teens and parents.
+ALTER TABLE "ClubChatMessage" ADD COLUMN "minorsNoticed" BOOLEAN NOT NULL DEFAULT false;

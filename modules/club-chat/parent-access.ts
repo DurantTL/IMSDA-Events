@@ -121,7 +121,7 @@ export async function readParentGroup(token: string, groupId: string, before: st
   const membership = (await childGroups(row.accountId, now)).find((entry) => entry.group.id === groupId);
   if (!membership) return null;
   const prisma = getPrisma();
-  const since = { groupId, createdAt: { gte: membership.firstAddedAt ?? membership.addedAt } };
+  const since = { groupId, minorsNoticed: true, createdAt: { gte: membership.firstAddedAt ?? membership.addedAt } };
   const anchor = before ? await prisma.clubChatMessage.findFirst({ where: { id: before, ...since }, select: { id: true, createdAt: true } }) : null;
   const rows = await prisma.clubChatMessage.findMany({
     where: { ...since, ...(anchor ? { OR: [{ createdAt: { lt: anchor.createdAt } }, { createdAt: anchor.createdAt, id: { lt: anchor.id } }] } : {}) },

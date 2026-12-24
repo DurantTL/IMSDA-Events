@@ -13,6 +13,7 @@ import { clubChatEligibility } from "@/modules/club-chat/eligibility";
 import { chatNotFound, ClubChatError } from "@/modules/club-chat/errors";
 import { isAllowedPushEndpoint } from "@/modules/club-chat/push-endpoints";
 import { clubChatPushKeys, isClubChatPushEnabled } from "@/modules/club-chat/push-settings";
+import { isTeenAccountId } from "@/modules/club-chat/teens";
 
 /**
  * Web push alerts for club groups. An alert carries only the group's id: no words, names or anything about a person.
@@ -67,7 +68,7 @@ export async function removeUnusedPushSubscriptions(accountId: string) {
   }
 }
 
-type NewMessage = { groupId: string; authorAccountId: string; fromAdmin: boolean };
+type NewMessage = { groupId: string; authorAccountId: string; fromAdmin: boolean; minorsNoticed: boolean };
 
 /** Sends after the response, so posting a message never waits on a push service or fails because of one. */
 export function queueClubChatAlerts(message: NewMessage) {
@@ -171,6 +172,8 @@ export async function sendClubChatAlerts(message: NewMessage, options: { now?: D
           continue;
         }
         if (!(await hasAcceptedAgreement(member.accountId))) continue;
+        // No alert for a message someone under 18 cannot read.
+        if (!message.minorsNoticed && await isTeenAccountId(member.accountId, now)) continue;
         const devices = await liveDevices(member.accountId, now);
         if (devices.length === 0) continue;
         // Claimed in one write, so two messages at once still make one alert.

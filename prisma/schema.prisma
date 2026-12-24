@@ -16144,6 +16144,8 @@ model ClubChatMessage {
   replyToId       String?
   /// Emptied when the author deletes the message. While a report is open the words are kept until staff resolve it.
   body            String
+  /// Posted while the group showed the under-18 notice; only such messages reach teens and parents.
+  minorsNoticed   Boolean   @default(false)
   createdAt       DateTime  @default(now())
   deletedAt       DateTime?
   /// Hidden from members by conference staff.

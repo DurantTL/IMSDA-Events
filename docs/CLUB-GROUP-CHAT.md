@@ -128,7 +128,7 @@ Who may take part, checked on every request. Anything unknown or conflicting ref
 - A youth account that is verified, approved by the parent, not declined and not switched off.
 - Age 13 to 17 by the account's own birth date. Any other birth date or age on file for the same person (roster, parent sign-up,
   screening list, registrations) must agree, and any reported age under 13 refuses.
-- On the current club year's roster of an active club of the group's ministry (any roster role; TLT is not required).
+- On the current club year's roster of an active club of the group's ministry (any roster role; TLT is not required). Youth accounts themselves are for Pathfinders and TLTs; approving one is not permission for chat.
 - The person record is not tied to another account.
 - The parent has separately given permission for club chat, in the current wording, since the current approval.
 - The group has **Teens may join** turned on (staff set it per group; off by default).
@@ -141,8 +141,10 @@ members under 18 and that parents can read it, and posting and reacting wait unt
 least one of them an adult. A director alone with a teen is not enough, and teens alone are not. There are no private
 messages. With the switch off, teens do not count and adults post as usual.
 
-A teen reads a group (messages, pins, quoted replies and previews) only from the first time they joined it. Their parent
-reads from the same point, and being added again does not move it.
+Each message records, when it is posted, whether the group was showing that it includes members under 18. A teen reads a
+group (messages, pins, quoted replies, previews and alerts) only from the first time they joined it, and only messages
+posted with that notice. Their parent reads the same messages, and being added again does not move the starting point. So
+words posted while teens were switched off, youth accounts were off or **Teens may join** was off never reach them.
 
 **Parent permission.** The teen presses **Email my parent** on their Groups page, which shows no group names until the parent
 agrees. The parent gets a new private link (earlier links stop working) to the same page as the account approval, ticks the
@@ -167,7 +169,7 @@ until the new email has been sent. Changing the parent address, or asking the pa
 earlier link at once.
 
 **Parent read-along.** On the same page, a parent with permission given can read, never post in, the groups the teen is in,
-with messages from when the teen first joined (deleted and removed messages show no words). The pages are not cached or indexed and
+with the same messages the teen can read (deleted and removed messages show no words). The pages are not cached or indexed and
 send no referrer. It ends when permission is withdrawn, the account is switched off, the link is replaced, the teen turns 18
 or the teen switch is turned off (a permission on file can still be withdrawn).
 

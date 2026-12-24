@@ -27,6 +27,9 @@ import { isClubChatTeensOn, isTeenAccountId } from "@/modules/club-chat/teens";
 
 const activeMembership = { removedAt: null, leftAt: null } as const;
 
+/** What someone under 18, and their parent, may read: posted from their first join, with the under-18 notice showing. */
+const teenVisible = (since: Date) => ({ createdAt: { gte: since }, minorsNoticed: true });
+
 async function requireSwitchOn() {
   if (!(await isClubChatEnabled())) throw chatNotFound();
 }
@@ -100,9 +103,14 @@ export async function listChatGroups(accountId: string, now = new Date()): Promi
   const teen = await isTeenAccountId(accountId, now);
   const rows = await Promise.all(allowed.map(async (membership) => {
     const since = teen ? teenSince(membership) : null;
-    const newest = membership.group.messages[0];
-    // Nothing from before a teen joined, not even as a preview.
-    const last = since && newest && newest.createdAt < since ? undefined : newest;
+    // A teen's preview comes only from what they can read.
+    const last = since
+      ? await prisma.clubChatMessage.findFirst({
+        where: { groupId: membership.group.id, deletedAt: null, hiddenAt: null, ...teenVisible(since) },
+        orderBy: { createdAt: "desc" },
+        select: { body: true, createdAt: true, author: { select: { displayName: true } } },
+      })
+      : membership.group.messages[0];
     const read = membership.lastReadAt ?? membership.addedAt;
     const unread = await prisma.clubChatMessage.count({
       where: {
@@ -110,6 +118,7 @@ export async function listChatGroups(accountId: string, now = new Date()): Promi
         authorAccountId: { not: accountId },
         deletedAt: null,
         hiddenAt: null,
+        ...(since ? { minorsNoticed: true } : {}),
         createdAt: { gt: since && since > read ? since : read },
       },
     });
@@ -139,7 +148,7 @@ function messageSelect(accountId: string) {
     pinnedAt: true,
     authorAccountId: true,
     author: { select: { displayName: true } },
-    replyTo: { select: { id: true, createdAt: true, body: true, deletedAt: true, hiddenAt: true, author: { select: { displayName: true } } } },
+    replyTo: { select: { id: true, createdAt: true, minorsNoticed: true, body: true, deletedAt: true, hiddenAt: true, author: { select: { displayName: true } } } },
     reactions: { select: { reaction: true, accountId: true } },
     reports: { where: { reporterAccountId: accountId }, select: { id: true } },
   } as const;
@@ -154,7 +163,7 @@ type MessageRow = {
   pinnedAt: Date | null;
   authorAccountId: string;
   author: { displayName: string };
-  replyTo: { id: string; createdAt: Date; body: string; deletedAt: Date | null; hiddenAt: Date | null; author: { displayName: string } } | null;
+  replyTo: { id: string; createdAt: Date; minorsNoticed: boolean; body: string; deletedAt: Date | null; hiddenAt: Date | null; author: { displayName: string } } | null;
   reactions: { reaction: string; accountId: string }[];
   reports: { id: string }[];
 };
@@ -175,7 +184,7 @@ export type ChatMessageView = {
 /** Deleted and hidden messages leave the server as a placeholder, never with their words. */
 function messageView(row: MessageRow, accountId: string, since: Date | null = null): ChatMessageView {
   const state = row.deletedAt ? "deleted" : row.hiddenAt ? "hidden" : "shown";
-  const quoted = since && row.replyTo && row.replyTo.createdAt < since ? null : row.replyTo;
+  const quoted = since && row.replyTo && (row.replyTo.createdAt < since || !row.replyTo.minorsNoticed) ? null : row.replyTo;
   return {
     id: row.id,
     authorName: row.author.displayName,
@@ -217,7 +226,7 @@ export async function getChatConversation(accountId: string, groupId: string, op
   const prisma = getPrisma();
   const anchorId = options.before || options.from;
   const since = await isTeenAccountId(accountId, now) ? teenSince(membership) : null;
-  const visible = since ? { createdAt: { gte: since } } : {};
+  const visible = since ? teenVisible(since) : {};
   const anchor = anchorId ? await prisma.clubChatMessage.findFirst({ where: { id: anchorId, groupId, ...visible }, select: { id: true, createdAt: true } }) : null;
   // `before` pages back from a message. `from` rereads everything already on screen, so later changes reach all of it.
   const window = anchor && !options.before;
@@ -282,21 +291,24 @@ async function teensIn(group: { id: string; ministry: ClubKind; teensAllowed: bo
  * Writes a post or reaction. In a group that can hold teens, the members counted above are checked again in the same
  * transaction as the write, with the group's row taken.
  */
-async function writeToGroup(groupId: string, teens: Awaited<ReturnType<typeof teensIn>>, now: Date, write: (client: Prisma.TransactionClient) => Promise<unknown>) {
+async function writeToGroup(groupId: string, teens: Awaited<ReturnType<typeof teensIn>>, now: Date, write: (client: Prisma.TransactionClient, minorsNoticed: boolean) => Promise<unknown>) {
   const prisma = getPrisma();
   if (!teens.guarded) {
-    await write(prisma);
-    return;
+    await write(prisma, false);
+    return false;
   }
-  await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     await lockChatGroup(tx, groupId);
-    if ((await teenMemberIds(groupId, now, tx)).size > 0) {
+    // The same test as the "includes members under 18" notice.
+    const minorsNoticed = (await teenMemberIds(groupId, now, tx)).size > 0;
+    if (minorsNoticed) {
       const counted = teens.witnesses;
       if (!counted || await tx.clubChatMembership.count({ where: { id: { in: counted }, ...activeMembership } }) !== counted.length) {
         throw new ClubChatError("FORBIDDEN", TEEN_WAIT);
       }
     }
-    await write(tx);
+    await write(tx, minorsNoticed);
+    return minorsNoticed;
   });
 }
 
@@ -320,7 +332,7 @@ export async function performMemberChatAction(accountId: string, groupId: string
   /** A message of this group that this member can still read. */
   const readable = async (messageId: string) => {
     const message = await prisma.clubChatMessage.findFirst({
-      where: { id: messageId, groupId, deletedAt: null, hiddenAt: null, ...(since ? { createdAt: { gte: since } } : {}) },
+      where: { id: messageId, groupId, deletedAt: null, hiddenAt: null, ...(since ? teenVisible(since) : {}) },
       select: { id: true, authorAccountId: true, pinnedAt: true },
     });
     if (!message) throw new ClubChatError("NOT_FOUND", "That message is no longer available.");
@@ -333,9 +345,9 @@ export async function performMemberChatAction(accountId: string, groupId: string
       enoughMembers();
       if (membership.group.announcementsOnly && !admin) throw new ClubChatError("FORBIDDEN", "Only group admins can post here.");
       if (input.replyToId) await readable(input.replyToId);
-      await writeToGroup(groupId, teens, now, (client) => client.clubChatMessage.create({ data: { groupId, authorAccountId: accountId, body: input.body, replyToId: input.replyToId ?? null } }));
+      const minorsNoticed = await writeToGroup(groupId, teens, now, (client, noticed) => client.clubChatMessage.create({ data: { groupId, authorAccountId: accountId, body: input.body, replyToId: input.replyToId ?? null, minorsNoticed: noticed } }));
       await prisma.clubChatMembership.update({ where: { id: membership.id }, data: { lastReadAt: new Date() } });
-      queueClubChatAlerts({ groupId, authorAccountId: accountId, fromAdmin: admin });
+      queueClubChatAlerts({ groupId, authorAccountId: accountId, fromAdmin: admin, minorsNoticed });
       return;
     }
     case "REACT": {
