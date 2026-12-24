@@ -20,6 +20,8 @@ import {
   clubMayDeleteSubmission,
 } from "@/modules/club-forms/domain";
 import { todayDateValue } from "@/modules/forms/definition";
+import { acceptedFileFields, clubFormTakesFiles, withoutFileFields } from "@/modules/club-forms/file-rules";
+import { commitClubFormFiles, discardStagedClubFormFiles, purgeOrphanedClubFormFiles, stageClubFormFiles, type ClubFormFileInput } from "@/modules/club-forms/files";
 import { clubFormAllowsClubKind } from "@/modules/club-forms/definitions";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { clubFormAnswersUnderHold } from "@/modules/legal-holds/answers-under-hold";
@@ -356,7 +358,7 @@ export async function deleteClubFormSubmission(viewer: ClubFormsViewer, organiza
   if (leader.actor.kind !== "ATTENDEE") {
     throw new ClubFormError("FORBIDDEN", "Only the club's director or deputy can delete a filled form.");
   }
-  return getPrisma().$transaction(async (tx) => {
+  await getPrisma().$transaction(async (tx) => {
     const submission = await tx.clubFormSubmission.findFirst({
       where: { id: submissionId, organizationId },
       select: {
@@ -398,6 +400,15 @@ export async function deleteClubFormSubmission(viewer: ClubFormsViewer, organiza
     }, tx);
     await removeSubmissionAndLink(tx, submission);
   });
+  // The form's files (#2361) are now without a form; a file that can't be deleted is retried by the sweep.
+  await purgeOrphanedClubFormFiles();
+}
+
+/** Whether a usable link's form takes files, so an upload is read only for one that does (#2361). Throws for an unusable link. */
+export async function clubFormLinkTakesFiles(token: string, now = new Date()) {
+  const link = await findUsableLink(token, now);
+  const template = parseClubFormTemplate(link.template);
+  return !link.outingId && clubFormTakesFiles(template) && acceptedFileFields(template, definitionForLink(template)).size > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -420,7 +431,7 @@ const linkSelect = {
   template: {
     select: {
       id: true, key: true, name: true, description: true, version: true, definition: true, sectionNotes: true,
-      sensitiveFieldKeys: true, birthDateFieldKeys: true, staffOnlyFieldKeys: true, hiddenFieldKeys: true, printLayout: true, enabled: true, customizedAt: true,
+      sensitiveFieldKeys: true, birthDateFieldKeys: true, staffOnlyFieldKeys: true, hiddenFieldKeys: true, printLayout: true, fillMode: true, enabled: true, customizedAt: true,
     },
   },
 } satisfies Prisma.ClubFormLinkSelect;
@@ -464,7 +475,9 @@ export async function resolveClubFormLinkForFill(token: string, now = new Date()
   assertClubFormTemplateCurrent(template);
   const outing = link.outingId && link.outing ? readStoredOuting(link.outing) : null;
   if (link.outingId && !outing) throw unavailable();
-  const linkDefinition = await withLiveDirectory(definitionForLink(template));
+  // Files (#2361) are asked only on an ordinary link of a form that takes them.
+  const takesFiles = !link.outingId && clubFormTakesFiles(template);
+  const linkDefinition = await withLiveDirectory(withoutFileFields(definitionForLink(template), takesFiles ? acceptedFileFields(template, definitionForLink(template)) : undefined));
   const childName = outing ? pinnedOutingChild(link) : "";
   // An outing's slip: the permission section keeps its wording, the outing's details stand in for the three typed
   // answers (read-only), and the club's questions come next. A slip sent for one child names the child read-only.
@@ -500,7 +513,7 @@ export type PublicClubForm = Awaited<ReturnType<typeof resolveClubFormLinkForFil
  * two requests racing with the same link cannot both succeed: the second one
  * waits on the row, then finds it spent and rolls its submission back.
  */
-export async function submitClubFormViaLink(token: string, rawAnswers: Record<string, unknown>, now = new Date()) {
+export async function submitClubFormViaLink(token: string, rawAnswers: Record<string, unknown>, now = new Date(), files: readonly ClubFormFileInput[] = []) {
   assertAnswersSize(rawAnswers);
   const link = await findUsableLink(token, now);
   const template = parseClubFormTemplate(link.template);
@@ -510,10 +523,14 @@ export async function submitClubFormViaLink(token: string, rawAnswers: Record<st
   const answers = outing
     ? await prepareOutingAnswers(template, outing, link.organization.name, rawAnswers, now, pinnedOutingChild(link))
     : await prepareFillerAnswers(template, rawAnswers, now);
+  if (files.length > 0 && (outing || !clubFormTakesFiles(template))) throw new ClubFormError("VALIDATION_FAILED", "This form doesn't take files.");
   const submissionId = randomUUID();
   const tokenHash = hashOpaqueToken(token);
   // Read before the transaction opens (#1016): a read inside one would need a second pool connection.
   const alertEnabled = await isNotificationEnabled("CLUB_FORM_SUBMITTED");
+
+  // Checked and written before the transaction; deleted again if the form is not saved.
+  const staged = await stageClubFormFiles({ organizationId: link.organizationId, files, accepted: acceptedFileFields(template, definitionForLink(template)) });
 
   const result = await getPrisma().$transaction(async (tx) => {
     const { plain, sealed, hasSensitive } = await sealFillerAnswers(tx, template, submissionId, answers);
@@ -540,6 +557,7 @@ export async function submitClubFormViaLink(token: string, rawAnswers: Record<st
         submittedAt: now,
       },
     });
+    await commitClubFormFiles(tx, { submissionId, organizationId: link.organizationId, clubYear: link.clubYear, staged, viewer: null, now });
     await writeAuditLog({
       action: "CLUB_FORM_LINK_SUBMITTED",
       entityType: "ClubFormSubmission",
@@ -548,6 +566,9 @@ export async function submitClubFormViaLink(token: string, rawAnswers: Record<st
       metadata: { organizationId: link.organizationId, templateKey: template.key, hasSensitiveAnswers: hasSensitive, linkId: link.id },
     }, tx);
     return { submissionId, confirmationMessage: template.definition.confirmationMessage };
+  }).catch(async (error: unknown) => {
+    await discardStagedClubFormFiles(staged);
+    throw error;
   });
   // After the commit, and never throwing: the club's submission is saved whatever happens to the alert (#1017).
   await sendClubFormSubmittedAlert({

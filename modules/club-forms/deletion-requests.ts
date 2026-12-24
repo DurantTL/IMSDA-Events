@@ -4,6 +4,7 @@ import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { clubMayDeleteSubmission, isTltFormTemplateKey, viewerAuditFields, type ClubFormsViewer } from "@/modules/club-forms/domain";
 import { ClubFormError } from "@/modules/club-forms/errors";
+import { purgeOrphanedClubFormFiles } from "@/modules/club-forms/files";
 import { leaderOnly, lockSubmissionForDelete, removeSubmissionAndLink } from "@/modules/club-forms/links";
 import { deletionDecisionSchema, deletionRequestSchema } from "@/modules/club-forms/schemas";
 
@@ -120,7 +121,7 @@ export type OpenDeletionRequest = Awaited<ReturnType<typeof listOpenDeletionRequ
 /** A Clubs Administrator or system administrator approves: the form and its link are deleted, and the request says who and when. */
 export async function approveClubFormDeletion(admin: Admin, requestId: string, rawInput: unknown) {
   const { note } = deletionDecisionSchema.parse(rawInput);
-  return getPrisma().$transaction(async (tx) => {
+  const outcome = await getPrisma().$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "ClubFormDeletionRequest" WHERE "id" = ${requestId} FOR UPDATE`;
     const request = await tx.clubFormDeletionRequest.findFirst({ where: { id: requestId }, select: { id: true, status: true, organizationId: true, submissionId: true, templateKey: true } });
     if (!request) throw new ClubFormError("DELETION_REQUEST_NOT_FOUND", "That request could not be found.");
@@ -162,6 +163,8 @@ export async function approveClubFormDeletion(admin: Admin, requestId: string, r
     await removeSubmissionAndLink(tx, submission);
     return { deleted: true as const };
   });
+  if (outcome.deleted) await purgeOrphanedClubFormFiles();
+  return outcome;
 }
 
 /** Declines, with a note the director sees, and leaves the form as it is. */

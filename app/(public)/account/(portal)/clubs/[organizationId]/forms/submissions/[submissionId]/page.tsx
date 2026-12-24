@@ -13,6 +13,7 @@ import { clubLeaderViewerFromAccess } from "@/modules/club-forms/access";
 import { isClubFormsRole } from "@/modules/club-forms/domain";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { getSubmissionForViewer, listRosterChoices } from "@/modules/club-forms/submissions";
+import { fileFillDefinition } from "@/modules/club-forms/files";
 import { withLiveDirectory } from "@/modules/club-forms/templates";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 import { clubAccessClosed } from "@/components/club-access-closed";
@@ -52,7 +53,7 @@ export default async function ClubFormSubmissionPage({
   // A form that has been switched off is read-only: only new fills and links are blocked, so the past stays visible.
   const editable = submission.status === "DRAFT" && submission.template.enabled && clubFormAllowsClubKind(submission.template.key, access.club.clubKind);
   if (edit && editable) {
-    const [definition, rosterMembers] = await Promise.all([withLiveDirectory(submission.template.definition), listRosterChoices(organizationId)]);
+    const [definition, rosterMembers] = await Promise.all([withLiveDirectory(await fileFillDefinition(viewer, organizationId, submission.template, submission.template.definition)), listRosterChoices(organizationId)]);
     return (
       <>
         <BackLink href={`${base}/submissions/${submissionId}`}>Back to this form</BackLink>
@@ -65,6 +66,7 @@ export default async function ClubFormSubmissionPage({
           mode="club"
           organizationId={organizationId}
           rosterMembers={rosterMembers}
+          savedFiles={submission.files}
           sectionNotes={submission.template.sectionNotes}
           sensitiveFieldKeys={submission.template.sensitiveFieldKeys}
           submissionId={submission.id}
@@ -107,7 +109,7 @@ export default async function ClubFormSubmissionPage({
       {deletionRequest?.status === "DECLINED" && (
         <p className="inline-notice error" data-testid="deletion-declined" role="status">Your request to delete this form was declined: {deletionRequest.decisionNote}</p>
       )}
-      <ClubFormSubmissionView submission={submission} />
+      <ClubFormSubmissionView fileBase={`/api/attendee/clubs/${organizationId}/forms/files`} submission={submission} />
     </div>
   );
 }

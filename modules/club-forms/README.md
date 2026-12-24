@@ -31,6 +31,39 @@ themselves. Every form is off until a system administrator turns it on.
 - `csv.ts`: the staff CSV. Sensitive columns are absent; plain answers, including the emergency and physician/clinic ones, are in it.
 - `plain-emergency.ts`, `unseal-emergency.ts`: the 2026-11-07 decision (fixed key list) and the human-run script that moves existing answers out of the sealed value.
 
+## File uploads (#2361)
+
+A form can ask for files with a **File upload** question in the builder. There is no separate switch: it is on once the
+form is published with it. Non-health documents only. The question is always optional and never has a show-when rule.
+
+- **Never:** the outing permission slip, open applications, the passenger list layout, or club-made forms (their builder
+  has no such type). Outing slips and open applications also drop file questions when filled, so a form whose "Who fills
+  it in" is changed later takes none.
+- **Health:** a question that is marked sensitive, or whose key, label, help text, section title, section description,
+  section notes, form name, form
+  description or any information block reads as health-related (`modules/form-uploads/policy.ts`), is refused at publish and
+  checked again when filling. There is no purpose setting, so no health purpose can be chosen.
+- **Adding:** the club's director or deputy, or a system administrator acting as the director, while filling in; or the
+  private-link filler before submitting. Files are sent in the same request as the form (`file-request.ts`), so a
+  refused save or submit keeps nothing. PDF, PNG, JPEG or WebP read from the bytes, 10 MB each, 3 a question, 30 MB in
+  one save or submit, 100 MB for a club in all, through the form uploads' scanner hook (none is connected). Rate limited.
+  A private link receives one upload at a time and each server process a few in all (`upload-slots.ts`); the next one
+  is asked to try again (503 with `Retry-After`).
+- **Seeing:** only the club's director and deputies and system administrators see the names and can download, through a
+  link that lasts one minute (`files.ts`). Everyone else, including Area Coordinators, Event Admins, Clubs
+  Administrators (also when acting as director) and the TLT director, sees "Restricted". Link fillers can't download.
+  Listing, links, refusals, downloads, additions and deletions are audited with ids only. Files are not in the CSV,
+  logs or email.
+- **Deleted:** after the club year of the form (or the year the file was added, if later), by the outbox sweep; when the
+  form is deleted (also by an approved deletion request); and when the people the form is about are anonymized (a file is kept while anyone
+  it is about has not been; if the form now names someone else, the anonymized person's id comes off the file). A club with
+  filled forms can't be deleted. A row outlives its form until its stored file is deleted, so a failed delete is retried.
+- **People and holds:** each file keeps the ids of the people its form is about (the member it was filled in for or added
+  to the roster as), so they are still known after a roster removal or transfer. While one of them is under an active
+  legal hold, the file can't be removed from a draft, the form can't be deleted and no sweep deletes it, whether or not
+  the form has sensitive answers.
+- Stored under `ASSET_STORAGE_DIR/club-form-uploads/<club id>/` (table `ClubFormUpload`). Check: `npm run test:club-form-uploads`.
+
 ## Forms for one kind of club
 
 A seed's `onlyClubKind` (today `adventurer_membership_application` and its Spanish twin

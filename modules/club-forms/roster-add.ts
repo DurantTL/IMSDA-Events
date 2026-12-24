@@ -11,6 +11,7 @@ import {
   type ClubFormsViewer,
 } from "@/modules/club-forms/domain";
 import { ClubFormError } from "@/modules/club-forms/errors";
+import { stampClubFormFilePeople } from "@/modules/club-forms/files";
 import { rosterPrefillFromAnswers, usableRosterMapping, type RosterPrefill } from "@/modules/club-forms/roster-mapping";
 import { getSubmissionForViewer } from "@/modules/club-forms/submissions";
 import { clubYearFor } from "@/modules/club-rosters/domain";
@@ -84,6 +85,7 @@ async function loadAddable(organizationId: string, submissionId: string) {
       answers: true,
       // A form the director filed against an existing member when filling it in.
       rosterMemberId: true,
+      _count: { select: { uploads: true } },
       rosterMember: { select: { id: true, status: true, person: { select: { firstName: true, lastName: true } } } },
       template: { select: templateSelect },
     },
@@ -181,8 +183,8 @@ export async function confirmAddToRoster(viewer: ClubFormsViewer, input: RosterA
     throw new ClubFormError("ROSTER_ADD_UNAVAILABLE", "This form is already filed against a roster member. Link it to them instead of adding a new person.");
   }
   // The submission is claimed last, guarded on "not yet on the roster" (or its member since removed): of two confirms that race, the loser's whole transaction rolls back.
-  const claim = (tx: Prisma.TransactionClient, action: "ADDED" | "LINKED", memberId: string) =>
-    tx.clubFormSubmission.updateMany({
+  const claim = async (tx: Prisma.TransactionClient, action: "ADDED" | "LINKED", memberId: string) => {
+    const claimed = await tx.clubFormSubmission.updateMany({
       where: {
         id: row.id,
         organizationId: row.organizationId,
@@ -191,6 +193,10 @@ export async function confirmAddToRoster(viewer: ClubFormsViewer, input: RosterA
       },
       data: { rosterAction: action, rosterActionMemberId: memberId, rosterActionAt: now, rosterMemberId: memberId },
     });
+    // The form's files (#2361) keep the id of the person just filed against it.
+    if (claimed.count > 0 && (row._count?.uploads ?? 0) > 0) await stampClubFormFilePeople(tx, row.id);
+    return claimed;
+  };
 
   try {
     if (input.action === "LINK") {

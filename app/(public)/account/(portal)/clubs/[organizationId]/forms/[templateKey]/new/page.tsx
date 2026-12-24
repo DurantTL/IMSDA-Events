@@ -7,6 +7,7 @@ import { clubLeaderViewerFromAccess } from "@/modules/club-forms/access";
 import { fillDefinition, isClubFormsRole } from "@/modules/club-forms/domain";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { listRosterChoices } from "@/modules/club-forms/submissions";
+import { fileFillDefinition } from "@/modules/club-forms/files";
 import { getEnabledClubFormTemplate, withLiveDirectory } from "@/modules/club-forms/templates";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 import { clubAccessClosed } from "@/components/club-access-closed";
@@ -26,13 +27,13 @@ export default async function NewClubFormPage({
   const access = await getRosterAccessStateForPage(organizationId);
   if (access.state !== "OPEN") return clubAccessClosed(access);
   if (!isClubFormsRole(access.club.role)) notFound();
-  clubLeaderViewerFromAccess(access);
+  const viewer = clubLeaderViewerFromAccess(access);
   const template = await getEnabledClubFormTemplate(templateKey, access.club.clubKind).catch((error: unknown) => {
     if (error instanceof ClubFormError) return null;
     throw error;
   });
   if (!template) notFound();
-  const [definition, rosterMembers] = await Promise.all([withLiveDirectory(fillDefinition(template)), listRosterChoices(organizationId)]);
+  const [definition, rosterMembers] = await Promise.all([withLiveDirectory(await fileFillDefinition(viewer, organizationId, template, fillDefinition(template))), listRosterChoices(organizationId)]);
   const base = `/account/clubs/${organizationId}/forms`;
 
   return (

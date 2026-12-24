@@ -32,18 +32,46 @@ export async function personUnderActiveHold(client: HoldClient, personId: string
   return (await client.healthSnapshotHold.count({ where: { liftedAt: null, scope: "PERSON", personId } })) > 0;
 }
 
+type FormPeople = {
+  rosterMember?: { personId: string | null } | null;
+  rosterActionMember?: { personId: string | null } | null;
+  uploads?: ReadonlyArray<{ personIds: string[] | null }> | null;
+};
+
 /**
- * Whether a club form's sealed health-type answers are under a hold: the form has sensitive answers and the roster
- * member it belongs to has an active person hold. Run inside the deleting transaction, after the table lock below.
+ * The people a club form (with its files, #2361) is about: the member it was filled in for, the member it was added to
+ * the roster as, and the ids stored on its files, which stay after a roster removal or transfer.
+ */
+export function clubFormPeople(form: FormPeople | null | undefined): string[] {
+  const ids = [form?.rosterMember?.personId, form?.rosterActionMember?.personId, ...(form?.uploads ?? []).flatMap((upload) => upload.personIds ?? [])];
+  return [...new Set(ids.filter((id): id is string => Boolean(id)))];
+}
+
+/** True when any of these people has an active hold. */
+export async function anyPersonUnderActiveHold(client: HoldClient, personIds: readonly string[]) {
+  for (const personId of personIds) if (await personUnderActiveHold(client, personId)) return true;
+  return false;
+}
+
+/**
+ * Whether a club form is kept by a hold: it has sensitive answers and the member it belongs to has an active person
+ * hold, or it has files (#2361) and any person it is about does. Run inside the deleting transaction.
  */
 export async function clubFormAnswersUnderHold(tx: Prisma.TransactionClient, submissionId: string) {
   // A hold placed at the same moment either lands before this read or waits for the deleting transaction to finish.
   await tx.$executeRaw`LOCK TABLE "HealthSnapshotHold" IN SHARE MODE`;
   const submission = await tx.clubFormSubmission.findUnique({
     where: { id: submissionId },
-    select: { hasSensitiveAnswers: true, rosterMember: { select: { personId: true } } },
+    select: {
+      hasSensitiveAnswers: true,
+      rosterMember: { select: { personId: true } },
+      rosterActionMember: { select: { personId: true } },
+      uploads: { select: { personIds: true } },
+    },
   });
-  const personId = submission?.rosterMember?.personId;
-  if (!submission?.hasSensitiveAnswers || !personId) return false;
+  if (!submission) return false;
+  if ((submission.uploads?.length ?? 0) > 0) return anyPersonUnderActiveHold(tx, clubFormPeople(submission));
+  const personId = submission.rosterMember?.personId;
+  if (!submission.hasSensitiveAnswers || !personId) return false;
   return personUnderActiveHold(tx, personId);
 }

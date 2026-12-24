@@ -2330,3 +2330,20 @@ export async function checkYouthParentEmailRateLimit(recipient: string) {
     { policy: "youth-approval.email.recipient", limit: 5, windowSeconds: oneDay, identifierHashes: [mailbox] },
   ], configuration);
 }
+
+/** Uploading and opening files on conference club forms (#2361). */
+export async function checkClubFormFileRateLimit(
+  request: Request,
+  actorKey: string,
+  organizationId: string,
+) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-form-file-actor", actorKey, configuration);
+  const club = hashRateLimitIdentifier("club-form-file-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-form.file.client", limit: 60, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-form.file.actor", limit: 60, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-form.file.club", limit: 200, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
