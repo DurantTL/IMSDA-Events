@@ -1,6 +1,6 @@
 import "server-only";
 import { IMPORTED_SUBMISSION_KEY_PREFIX } from "@/modules/imports/submission-keys";
-import { personIsOnlyThisAttendee } from "@/modules/registrations/amendments-repository";
+import { personUseBatch } from "@/modules/registrations/shared-person";
 import { appendSubmissionCharge, appendTotalChange, staffLedgerActor } from "@/modules/ledger/entries";
 import { moneyToCents } from "@/modules/payments/square-domain";
 import { recordRegistrationClassChanges, withClassChangeKick } from "@/modules/honors/class-change-log";
@@ -169,21 +169,61 @@ export async function getImportReconciliation(eventId: string) {
   };
 }
 
+type ContactDetails = { firstName: string; lastName: string; email: string | null; phone: string | null };
+
+function currentContact(existing: {
+  contactSnapshot?: unknown;
+  accountHolderPerson: { firstName: string; lastName: string; normalizedEmail: string | null; phone: string | null };
+}): ContactDetails {
+  const saved = jsonObject(existing.contactSnapshot as Prisma.JsonValue);
+  const text = (key: string) => (typeof saved[key] === "string" && saved[key] ? saved[key] as string : null);
+  const person = existing.accountHolderPerson;
+  return {
+    firstName: text("firstName") ?? person.firstName,
+    lastName: text("lastName") ?? person.lastName,
+    email: text("email")?.toLowerCase() ?? person.normalizedEmail,
+    phone: text("phone") ?? person.phone,
+  };
+}
+
+/** Whether the row says something else about the contact. A blank email or phone says nothing. */
+function contactDiffers(data: NormalizedImportData, person: { firstName: string; lastName: string; normalizedEmail: string | null; phone: string | null }) {
+  return person.firstName !== data.firstName || person.lastName !== data.lastName
+    || Boolean(data.email && person.normalizedEmail !== data.email)
+    || Boolean(data.phone && person.phone !== data.phone);
+}
+
+/** The row's contact details as saved on one registration, leaving out blank cells. */
+function contactFromRow(data: NormalizedImportData) {
+  return {
+    firstName: data.firstName,
+    lastName: data.lastName,
+    ...(data.email ? { email: data.email } : {}),
+    ...(data.phone ? { phone: data.phone } : {}),
+  };
+}
+
+const SHARED_CONTACT_WARNING = "Contact details saved on this registration only: the person record is used elsewhere.";
+
 function differencesFor(
   data: NormalizedImportData,
   existing: {
     status: string;
     totalAmount: { toString(): string };
     submittedAt: Date | null;
+    contactSnapshot?: unknown;
     accountHolderPerson: { id: string; firstName: string; lastName: string; normalizedEmail: string | null; phone: string | null };
     attendees: Array<{ attendeeType: string }>;
   },
 ) {
+  // What this registration shows for its contact: its own saved details, else the Person's.
+  const contact = currentContact(existing);
   const checks: Array<[string, string | number | null, string | number | null]> = [
-    ["firstName", data.firstName, existing.accountHolderPerson.firstName],
-    ["lastName", data.lastName, existing.accountHolderPerson.lastName],
-    ["email", data.email || null, existing.accountHolderPerson.normalizedEmail],
-    ["phone", data.phone || null, existing.accountHolderPerson.phone],
+    ["firstName", data.firstName, contact.firstName],
+    ["lastName", data.lastName, contact.lastName],
+    // A blank cell clears nothing, so it is not a change.
+    ["email", data.email || contact.email, contact.email],
+    ["phone", data.phone || contact.phone, contact.phone],
     ["status", data.status, existing.status],
     ["totalAmountCents", data.totalAmountCents, Math.round(Number(existing.totalAmount) * 100)],
     ["submittedAt", data.submittedAt, existing.submittedAt?.toISOString() ?? null],
@@ -391,12 +431,14 @@ async function syncImportedDetails(
   eventId: string,
   registrationId: string,
   data: NormalizedImportData,
+  people: Awaited<ReturnType<typeof personUseBatch>>,
+  contactForRegistration: ReturnType<typeof contactFromRow> | null,
 ) {
   const registration = await tx.registration.findUnique({
     where: { id: registrationId },
     include: {
       accountHolderPerson: true,
-      attendees: { orderBy: { position: "asc" }, include: { person: { select: { firstName: true, lastName: true } } } },
+      attendees: { orderBy: { position: "asc" }, include: { person: { select: { firstName: true, lastName: true, phone: true } } } },
       publicFormSubmission: true,
     },
   });
@@ -409,6 +451,7 @@ async function syncImportedDetails(
   const contactSnapshot = {
     ...jsonObject(registration.contactSnapshot),
     ...Object.fromEntries(Object.entries(data.contactSnapshot ?? {}).filter(([, value]) => value !== "" && value !== null)),
+    ...(contactForRegistration ?? {}),
     sourceId: data.sourceId,
   };
   if (data.legacyHistory) {
@@ -467,7 +510,10 @@ async function syncImportedDetails(
     const storedProfile = existing ? jsonObject(existing.profileSnapshot) : {};
     if (existing && personId) {
       // A Person also used elsewhere is not renamed: a new name gets its own Person, as an amendment does.
-      if (await personIsOnlyThisAttendee(tx, personId, existing.id, { ownRegistrationId: registrationId })) {
+      const renamed = !existing.person
+        || existing.person.firstName !== attendee.firstName || existing.person.lastName !== attendee.lastName;
+      const changed = renamed || Boolean(attendee.phone && existing.person?.phone !== attendee.phone);
+      if (changed && await people.isOnlyOwn(personId, { attendeeId: existing.id, ownRegistrationId: registrationId })) {
         await tx.person.update({
           where: { id: personId },
           data: {
@@ -476,10 +522,8 @@ async function syncImportedDetails(
             ...(attendee.phone ? { phone: attendee.phone } : {}),
           },
         });
-      } else if (
-        existing.person
-        && (existing.person.firstName !== attendee.firstName || existing.person.lastName !== attendee.lastName)
-      ) {
+      } else if (existing.person && renamed) {
+        people.changed(personId);
         personId = (await tx.person.create({
           data: { firstName: attendee.firstName, lastName: attendee.lastName, phone: attendee.phone || null },
         })).id;
@@ -503,6 +547,7 @@ async function syncImportedDetails(
             },
           });
       personId = person.id;
+      people.changed(personId);
     }
     usedPersonIds.add(personId);
     const profileSnapshot = {
@@ -735,12 +780,27 @@ async function commitImportRunInner(eventId: string, importRunId: string, actorU
     // The staff actor snapshot for ledger entries, looked up once for the whole import (#117).
     const ledgerActor = await staffLedgerActor(tx, actorUserId);
 
+    // Everyone the updated rows may rename is looked up together, not once per row.
+    const updatedIds = existing.records.flatMap((record) => (record.proposedAction === "UPDATE" && record.matchedRegistrationId ? [record.matchedRegistrationId] : []));
+    const current = updatedIds.length
+      ? await tx.registration.findMany({ where: { id: { in: updatedIds }, eventId }, select: { accountHolderPersonId: true, attendees: { select: { personId: true } } } })
+      : [];
+    const people = await personUseBatch(tx, current.flatMap((row) => [row.accountHolderPersonId, ...row.attendees.map((attendee) => attendee.personId)]));
+    const reusedIds = existing.records.flatMap((record) => (record.proposedAction === "CREATE" && record.matchedPersonId ? [record.matchedPersonId] : []));
+    const reused = new Map((reusedIds.length
+      ? await tx.person.findMany({ where: { id: { in: reusedIds } }, select: { id: true, firstName: true, lastName: true, normalizedEmail: true, phone: true } })
+      : []).map((person) => [person.id, person]));
+
     for (const record of existing.records.sort((left, right) => left.sourceRow - right.sourceRow)) {
       const data = normalizedData(record.normalizedData);
+      // Set when the row's contact details belong on this registration and not on the shared Person.
+      let contactForRegistration: ReturnType<typeof contactFromRow> | null = null;
+      let contactWarning = false;
       let registrationId = record.matchedRegistrationId;
       let finalStatus: ImportRecordStatus = ImportRecordStatus.SKIPPED;
       if (record.proposedAction === "CREATE") {
         let personId = record.matchedPersonId;
+        let existingContact = personId ? reused.get(personId) : undefined;
         if (!personId) {
           const person = data.email
             ? await tx.person.upsert({
@@ -750,7 +810,13 @@ async function commitImportRunInner(eventId: string, importRunId: string, actorU
               })
             : await tx.person.create({ data: { firstName: data.firstName, lastName: data.lastName, phone: data.phone || null } });
           personId = person.id;
+          existingContact = person;
         }
+        if (existingContact && contactDiffers(data, existingContact)) {
+          contactForRegistration = contactFromRow(data);
+          contactWarning = true;
+        }
+        people.changed(personId);
         const registration = await tx.registration.create({
           data: {
             eventId,
@@ -789,14 +855,22 @@ async function commitImportRunInner(eventId: string, importRunId: string, actorU
         finalStatus = ImportRecordStatus.CREATED;
         created += 1;
       } else if (record.proposedAction === "UPDATE" && record.matchedRegistrationId) {
-        const registration = await tx.registration.findFirst({ where: { id: record.matchedRegistrationId, eventId }, include: { attendees: { orderBy: { createdAt: "asc" }, take: 1 }, staffInvitation: { select: { id: true } } } });
+        const registration = await tx.registration.findFirst({ where: { id: record.matchedRegistrationId, eventId }, include: { accountHolderPerson: true, attendees: { orderBy: { createdAt: "asc" }, take: 1 }, staffInvitation: { select: { id: true } } } });
         if (!registration) throw new ImportOperationError("IMPORT_CONFLICT", `Registration ${data.confirmationCode} changed after preview.`);
         if (registration.staffInvitation) throw new ImportOperationError("IMPORT_CONFLICT", `Registration ${data.confirmationCode} is a staff invitation registration, which an import does not change.`);
         // The preview refuses this too; checked again because the registration may have changed since (#880).
         if (importWouldReinstate(registration.status, data.status)) throw new ImportOperationError("IMPORT_CONFLICT", importReinstateRefusal(data.confirmationCode, registration.status));
         // The contact's Person is left alone when other registrations or records use it, and a blank cell clears nothing.
-        if (await personIsOnlyThisAttendee(tx, registration.accountHolderPersonId, null, { ownRegistrationId: registration.id })) {
+        const personDiffers = contactDiffers(data, registration.accountHolderPerson);
+        const ownContact = personDiffers
+          && await people.isOnlyOwn(registration.accountHolderPersonId, { attendeeId: null, ownRegistrationId: registration.id });
+        if (ownContact) {
           await tx.person.update({ where: { id: registration.accountHolderPersonId }, data: { firstName: data.firstName, lastName: data.lastName, ...(data.email ? { normalizedEmail: data.email } : {}), ...(data.phone ? { phone: data.phone } : {}) } });
+        }
+        contactWarning = personDiffers && !ownContact;
+        const savedContact = jsonObject(registration.contactSnapshot);
+        if (contactWarning || ["firstName", "lastName", "email", "phone"].some((key) => key in savedContact)) {
+          contactForRegistration = contactFromRow(data);
         }
         // An update that cancels (or waitlists) an active registration takes its picks off every instructor's class list (#1098).
         if (["SUBMITTED", "CONFIRMED"].includes(registration.status) && !["SUBMITTED", "CONFIRMED"].includes(data.status as string)) {
@@ -830,10 +904,14 @@ async function commitImportRunInner(eventId: string, importRunId: string, actorU
         registrationId
         && (record.proposedAction === "CREATE" || record.proposedAction === "UPDATE")
       ) {
-        await syncImportedDetails(tx, eventId, registrationId, data);
+        await syncImportedDetails(tx, eventId, registrationId, data, people, contactForRegistration);
         touchedRegistrationIds.add(registrationId);
       }
-      await tx.importRecord.update({ where: { id: record.id }, data: { status: finalStatus, committedEntityId: registrationId } });
+      await tx.importRecord.update({ where: { id: record.id }, data: {
+        status: finalStatus,
+        committedEntityId: registrationId,
+        ...(contactWarning ? { warnings: [...jsonStrings(record.warnings), SHARED_CONTACT_WARNING] } : {}),
+      } });
     }
 
     const targetAfter = await getEventTotals(tx, eventId);

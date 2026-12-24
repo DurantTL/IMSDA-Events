@@ -11,6 +11,7 @@ import { ROLE_FIELD_KEY, formAsksRole } from "@/modules/club-teams/rules";
 import { deliverPermissionMessages } from "@/modules/club-teams/permission-repository";
 import { checkLocationSeats } from "@/modules/event-locations/admission";
 import { LODGING_LINE_KEY } from "@/modules/lodging/pricing";
+import { isOnlyOwnUse, loadPersonUse } from "@/modules/registrations/shared-person";
 import { promoteWaitlistAfterSeatsFreed } from "@/modules/registrations/lifecycle-repository";
 import { EventLocationError, locationTransactionTimeoutMs } from "@/modules/event-locations/errors";
 import { locationChangeBlock } from "@/modules/honors/locations";
@@ -864,84 +865,15 @@ async function resolveNewAttendeePerson(
 }
 
 /**
- * Whether a Person is used by this one registration attendee and nothing else
- * (#650): not a contact or billing person, not on another registration, not
- * linked to an account, household, roster, Sterling Volunteers, transfer, honor
- * record, or anything else that holds a Person id. Anything that might hold the
+ * Whether a Person is used by this one registration attendee and nothing else (#650). Anything that might hold the
  * person makes the answer no, so a shared identity is never edited.
- *
- * A legacy import update also asks about a registration's contact, with `ownRegistrationId`: holding that one
- * registration, being one of its attendees, and that registration's own import records do not count as other use.
  */
 export async function personIsOnlyThisAttendee(
   tx: Prisma.TransactionClient,
   personId: string,
-  attendeeId: string | null,
-  options: { ownRegistrationId?: string } = {},
+  attendeeId: string,
 ) {
-  const person = await tx.person.findUnique({
-    where: { id: personId },
-    select: {
-      _count: {
-        select: {
-          householdMembers: true,
-          heldRegistrations: true,
-          groupBillingRegistrations: true,
-          groupContactOperations: true,
-          registrationEvents: true,
-          externalIdentities: true,
-          notes: true,
-          attendeeAccountLinks: true, exhibitorLeads: true, networkingProfiles: true,
-          userLinks: true,
-          matchCandidatesAsA: true,
-          matchCandidatesAsB: true,
-          clubRosterMemberships: true,
-          memberHonorEntries: true,
-          memberTransfers: true,
-          clubOrderNeeds: true,
-          memberClassCompletions: true,
-          clubCertificates: true,
-        },
-      },
-      backgroundCheckMatch: { select: { id: true } },
-      driverVerification: { select: { id: true } },
-      pendingMemberTransfer: { select: { id: true } },
-    },
-  });
-  if (!person) return false;
-  const { registrationEvents, heldRegistrations, ...others } = person._count;
-  const ownRegistrationId = options.ownRegistrationId;
-  if (heldRegistrations > 0) {
-    if (!ownRegistrationId || heldRegistrations > 1) return false;
-    const own = await tx.registration.findFirst({ where: { id: ownRegistrationId, accountHolderPersonId: personId }, select: { id: true } });
-    if (!own) return false;
-  }
-  if (Object.values(others).some((count) => count > 0)) return false;
-  if (person.backgroundCheckMatch || person.driverVerification || person.pendingMemberTransfer) return false;
-  // The retired pre-#527 Sterling Volunteers table is hidden from the client.
-  const [legacy] = await tx.$queryRaw<Array<{ count: bigint }>>`
-    SELECT count(*)::bigint AS count FROM "BackgroundCheck_pre527" WHERE "personId" = ${personId}
-  `;
-  if (legacy && Number(legacy.count) > 0) return false;
-  // Tables that hold a Person id with no foreign key: a rename must never orphan or redirect them.
-  const [review] = await tx.$queryRaw<Array<{ count: bigint }>>`
-    SELECT count(*)::bigint AS count FROM "BackgroundCheckReview" WHERE "candidatePersonIds"::jsonb @> to_jsonb(${personId}::text)
-  `;
-  if (review && Number(review.count) > 0) return false;
-  const [rejected, remembered, imported] = await Promise.all([
-    tx.backgroundCheckRejectedPairing.count({ where: { personId } }),
-    tx.backgroundCheckRememberedMatch.count({ where: { personId } }),
-    tx.importRecord.count({ where: { matchedPersonId: personId } }),
-  ]);
-  const ownImports = ownRegistrationId && imported > 0
-    ? await tx.importRecord.count({ where: { matchedPersonId: personId, OR: [{ matchedRegistrationId: ownRegistrationId }, { committedEntityId: ownRegistrationId }] } })
-    : 0;
-  if (rejected > 0 || remembered > 0 || imported > ownImports) return false;
-  if (registrationEvents > 1 || (registrationEvents !== 1 && !ownRegistrationId)) return false;
-  if (await tx.networkingReport.count({ where: { reportedPersonId: personId } }) > 0) return false;
-  if (registrationEvents === 0) return true;
-  const holder = await tx.registrationAttendee.findFirst({ where: { personId }, select: { id: true, registrationId: true } });
-  return attendeeId ? holder?.id === attendeeId : holder?.registrationId === ownRegistrationId;
+  return isOnlyOwnUse((await loadPersonUse(tx, [personId])).get(personId), { attendeeId });
 }
 
 /**
