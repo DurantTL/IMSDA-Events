@@ -314,9 +314,11 @@ export function PeopleWorkspace({
   const [lifecycleAction, setLifecycleAction] = useState<LifecycleAction | null>(null);
   // The optional staff note in the lifecycle dialog; the dialog's field is uncontrolled, so each opening starts blank.
   const lifecycleReasonRef = useRef("");
+  // Meal limits and stock a promotion or reactivation would go over; the next Confirm continues anyway.
+  const [overLimits, setOverLimits] = useState<string[]>([]);
   const edits = useEditedForms();
   const { mark } = edits;
-  useEffect(() => { lifecycleReasonRef.current = ""; mark("lifecycleNote", false); }, [lifecycleAction, mark]);
+  useEffect(() => { lifecycleReasonRef.current = ""; setOverLimits([]); mark("lifecycleNote", false); }, [lifecycleAction, mark]);
   const [operationDraft, setOperationDraft] = useState<RegistrationOperationDraft | null>(null);
   // Unsaved work in the open registration: the contact form, the add-attendee form, an attendee's email edit and the
   // transfer or substitution details (each against what it opened with; a phone is compared from its own value), a transfer
@@ -540,11 +542,15 @@ export function PeopleWorkspace({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ reason: lifecycleReasonRef.current }),
+          body: JSON.stringify({ reason: lifecycleReasonRef.current, ...(overLimits.length > 0 ? { confirmOverLimits: true } : {}) }),
         },
       );
       const result = await response.json();
       if (!response.ok) {
+        if (result.error === "ADMISSION_LIMITS_EXCEEDED") {
+          setOverLimits((result.details?.overLimits ?? []) as string[]);
+          return;
+        }
         throw new Error(result.message ?? "Unable to update this registration.");
       }
       const updated = result.registration as RegistrationRecord;
@@ -1067,6 +1073,7 @@ export function PeopleWorkspace({
                   <>
                 <div className="detail-grid"><span><small>Confirmation</small><strong translate="no">{selected.confirmationCode}</strong></span>{selected.location && <span><small>Location</small><strong>{selected.location.name}</strong></span>}{selected.clubTeamLabel && <span><small>Club / team</small><strong translate="no">{selected.clubTeamLabel}</strong></span>}<span><small>Status</small><strong className="status-word-value">{statusLabel(selected)}</strong></span>{selected.staffInvitation && <span><small>Group</small><strong>{staffGroupLabel[selected.staffInvitation.group]}</strong></span>}<span><small>Submitted</small><strong>{submittedDateTime(selected.submittedAt, eventTimezone)}</strong></span><span><small>Last updated</small><strong>{dateTime(selected.updatedAt, eventTimezone)}</strong></span><span><small>Total</small><strong><Money cents={selected.totalAmountCents} /></strong></span><span><small>Balance</small><strong><Money cents={selected.balanceCents} /></strong></span></div>
                 <p className="quiet-copy">Times are shown in {eventTimezone}.</p>
+                {selected.waitlistNote && <div className="inline-notice" role="note">Waitlist note: {selected.waitlistNote}</div>}
                 <div className="contact-card"><strong>Contact</strong><p>{selected.accountHolder.email || "No email"}</p><p>{selected.accountHolder.phone || "No phone"}</p>{announcementOptOuts[selected.id] && <p>{announcementOptOuts[selected.id] === "ALL" ? `Opted out of all ${productName} announcements.` : "Opted out of this event's announcements."} Confirmations, receipts and reminders still go.</p>}{emailSuppressions.registrations[selected.id] && <p className="inline-notice error" data-email-suppressed="contact" role="alert"><strong>{suppressionLabel(emailSuppressions.registrations[selected.id]!)}.</strong> {suppressionExplanation(emailSuppressions.registrations[selected.id]!)} Confirmations and receipts for this registration will not arrive; contact them another way.</p>}</div>
                 {selected.publicSubmission && <div className="public-submission-detail">
                   <div><span className="status-chip green">Public form</span><strong>{selected.publicSubmission.formName}</strong><small>Version {selected.publicSubmission.versionNumber} · original submission retained{selected.publicSubmission.amendedAt ? ` · last amended ${dateTime(selected.publicSubmission.amendedAt, eventTimezone)}` : ""}</small></div>
@@ -1201,7 +1208,7 @@ export function PeopleWorkspace({
                     busy={saving}
                     busyLabel="Updating…"
                     cancelLabel="Keep as is"
-                    confirmLabel={registrationLifecycleLabel(lifecycleAction, `${selected.accountHolder.firstName} ${selected.accountHolder.lastName}`)}
+                    confirmLabel={`${registrationLifecycleLabel(lifecycleAction, `${selected.accountHolder.firstName} ${selected.accountHolder.lastName}`)}${overLimits.length > 0 ? " anyway" : ""}`}
                     destructive={lifecycleAction === "cancel"}
                     error={error}
                     onCancel={() => { setLifecycleAction(null); setError(""); }}
@@ -1214,6 +1221,12 @@ export function PeopleWorkspace({
                       <p>{lifecycleCopy[lifecycleAction].detail}</p>
                       {lifecycleAction === "cancel" && <p className="confirm-scope">This releases the space held by <strong>{attendeeCountPhrase(selected.attendeeCount)}</strong> ({selected.confirmationCode}).</p>}
                       {lifecycleAction === "cancel" && selected.attendees.some((attendee) => attendee.checkedIn) && <div className="inline-notice" role="note">Already checked in. Cancelling does not undo the check-in.</div>}
+                      {overLimits.length > 0 && (
+                        <div className="inline-notice error" role="alert">
+                          <strong>This goes over a limit.</strong>
+                          <ul>{overLimits.map((line) => <li key={line}>{line}</li>)}</ul>
+                        </div>
+                      )}
                       <label>Reason or staff note <textarea name="reason" rows={3} maxLength={500} placeholder="Optional — saved in the event audit history" onChange={(event) => { lifecycleReasonRef.current = event.target.value; edits.mark("lifecycleNote", event.target.value.trim() !== ""); }} /></label>
                     </div>
                   </ConfirmDialog>

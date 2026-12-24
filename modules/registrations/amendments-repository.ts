@@ -51,6 +51,9 @@ import {
 } from "@/modules/promo-codes/domain";
 import { storedPromoDiscount } from "@/modules/promo-codes/stored-discount";
 import { adjustmentTotalCents } from "@/modules/registrations/adjustments";
+import { storedRegistrationResponses } from "@/modules/registrations/stored-responses";
+
+export { storedRegistrationResponses };
 import { cancelMealSelectionsForAttendees, plannedAttendeeMealCredit, syncFormMealSelections } from "@/modules/meals/selection-repository";
 import { MealError } from "@/modules/meals/errors";
 import { appliedCardSurchargeCents } from "@/modules/payments/applied-surcharge";
@@ -389,21 +392,6 @@ function storedPricingSnapshot(registration: AmendmentRegistration) {
   return Object.keys(current).length > 0
     ? current
     : recordFromJson(registration.publicFormSubmission?.pricingSnapshot);
-}
-
-/**
- * A registration's current registration-level answers: the latest amendment's snapshot, else the original
- * submission's. Exported so the church-owed report (#606) reads the same source the amendment engine does.
- */
-export function storedRegistrationResponses(registration: {
-  operations: ReadonlyArray<{ afterSnapshot: unknown }>;
-  publicFormSubmission: { responses: unknown } | null;
-}) {
-  const latest = recordFromJson(registration.operations[0]?.afterSnapshot);
-  const current = recordFromJson(latest.registrationResponses);
-  return Object.keys(current).length > 0
-    ? current
-    : recordFromJson(registration.publicFormSubmission?.responses);
 }
 
 function protectedRegistrationFieldKeys(definition: RegistrationFormDefinition) {

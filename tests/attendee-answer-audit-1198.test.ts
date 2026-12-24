@@ -40,6 +40,7 @@ describe("typed answers stay out of the audit record (#1198)", () => {
       confirmationCode: "REG-TEST",
       updatedAt: new Date("2026-07-30T10:00:00.000Z"),
       event: { attendeeEditPolicy: "TIERED", timezone: "America/Chicago", seminarPreferenceClosesOn: null, seminarPreferenceSelfServiceLocked: false },
+      operations: [],
       publicFormSubmission: { responses: {}, formVersionId: "v1", formVersion: { definition, formId: "form-1" } },
       attendees: [attendee],
     };

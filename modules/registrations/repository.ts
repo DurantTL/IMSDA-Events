@@ -67,7 +67,7 @@ function getRegistrationQuery(
       clubRegistration: { select: { teamName: true, organization: { select: { name: true } } } },
       // A registration made through a personal staff, pastor or volunteer link (#804): its group and the office's decision.
       staffInvitation: { select: { group: true, approval: true } },
-      waitlistEntry: { select: { status: true } },
+      waitlistEntry: { select: { status: true, lastBlockedReason: true } },
       attendees: {
         orderBy: [{ position: "asc" }, { createdAt: "asc" }],
         include: {
@@ -275,6 +275,10 @@ function serializeRegistration(registration: RegistrationWithRelations, director
     location: registration.location ? { id: registration.location.id, name: registration.location.name } : null,
     /** Place in line at the registration's location while it is waitlisted there (#599): "Waitlisted at <location> (#N)". */
     locationWaitlistPlace: waitlistPlaces?.get(registration.id) ?? null,
+    /** Why this waiting registration was last passed over by automatic promotion, or its imported waitlist note. Staff only. */
+    waitlistNote: registration.status === "WAITLISTED" && registration.waitlistEntry?.status === "WAITING"
+      ? registration.waitlistEntry.lastBlockedReason ?? null
+      : null,
     // The recorded amount is what the church owes, billed directly, never
     // an attendee balance to collect online (#409). Staff finance screens
     // must say so wherever the amount is shown.
@@ -393,7 +397,7 @@ function serializeRegistration(registration: RegistrationWithRelations, director
 }
 
 type SerializedRegistration = ReturnType<typeof serializeRegistration>;
-export type RegistrationRecord = Omit<SerializedRegistration, "attendees" | "publicSubmission" | "location" | "locationWaitlistPlace" | "deposit" | "staffInvitation" | "clubTeamLabel"> & {
+export type RegistrationRecord = Omit<SerializedRegistration, "attendees" | "publicSubmission" | "location" | "locationWaitlistPlace" | "waitlistNote" | "deposit" | "staffInvitation" | "clubTeamLabel"> & {
   /** "Team (Club)" or the club for a club registration (#2038); optional so records built before it still type-check. */
   clubTeamLabel?: string | null;
   /** Optional so records built before personal staff invitations existed (#804) still type-check. */
@@ -404,6 +408,8 @@ export type RegistrationRecord = Omit<SerializedRegistration, "attendees" | "pub
   location?: { id: string; name: string } | null;
   /** Optional like `location`: the place in line at the location while waitlisted there (#599). */
   locationWaitlistPlace?: number | null;
+  /** Optional like `location`: why it is still waiting. */
+  waitlistNote?: string | null;
   attendees: Array<Omit<SerializedRegistration["attendees"][number], "attendeeTypeDefinitionCode" | "youthGuestNotPathfinder" | "currentPriceCents"> & { attendeeTypeDefinitionCode?: string | null; youthGuestNotPathfinder?: boolean; currentPriceCents?: number | null }>;
   publicSubmission: SerializedRegistration["publicSubmission"] extends infer Submission
     ? Submission extends null ? null : Omit<Submission, "attendeeTypeOptions"> & { attendeeTypeOptions?: AttendeeTypeOption[] }
