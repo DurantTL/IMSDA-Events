@@ -55,7 +55,8 @@ form is published with it. Non-health documents only. The question is always opt
   Listing, links, refusals, downloads, additions and deletions are audited with ids only. Files are not in the CSV,
   logs or email.
 - **Deleted:** after the club year of the form (or the year the file was added, if later), by the outbox sweep; when the
-  form is deleted (also by an approved deletion request); and when a person the form is about is anonymized. A club with
+  form is deleted (also by an approved deletion request); and when the people the form is about are anonymized (a file is kept while anyone
+  it is about has not been; if the form now names someone else, the anonymized person's id comes off the file). A club with
   filled forms can't be deleted. A row outlives its form until its stored file is deleted, so a failed delete is retried.
 - **People and holds:** each file keeps the ids of the people its form is about (the member it was filled in for or added
   to the roster as), so they are still known after a roster removal or transfer. While one of them is under an active

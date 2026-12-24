@@ -45,7 +45,7 @@ async function cleanup() {
   await prisma.clubFormTemplate.deleteMany({ where: { key: TEMPLATE_KEY } });
   await prisma.auditLog.deleteMany({ where: { OR: [{ actorUserId: ADMIN }, { entityType: "ClubFormUpload" }] } });
   await prisma.clubRosterMember.deleteMany({ where: { organizationId: CLUB } });
-  await prisma.person.deleteMany({ where: { id: PERSON } });
+  await prisma.person.deleteMany({ where: { id: { in: [PERSON, `${P}_person2`] } } });
   await prisma.attendeeAccount.deleteMany({ where: { id: ACCOUNT } });
   await prisma.user.deleteMany({ where: { id: ADMIN } });
   await prisma.organization.deleteMany({ where: { id: CLUB } });
@@ -133,8 +133,11 @@ async function main() {
     assert(await rows() === 0 && await storedFiles() === 0, "nothing is left after the sweep");
 
     await save({ submit: true });
+    const anonymize = (id: string, on = true) => prisma.person.update({ where: { id }, data: { anonymizedAt: on ? new Date() : null } });
+    await anonymize(PERSON);
     const removed = await files.removeClubFormFilesForPerson(PERSON, ADMIN);
     assert(removed?.deleted === 1 && await rows() === 0 && await storedFiles() === 0, "anonymizing the person deletes the files on their forms");
+    await anonymize(PERSON, false);
 
     // Who fills it in is read from the stored choice, on the private link and on the edit page.
     const openLink = async (token: string) => prisma.clubFormLink.create({ data: { templateId: template.id, organizationId: CLUB, clubYear: clubYearFor(new Date()), recipientEmail: "family@uploads.example.test", expiresAt: new Date(Date.now() + 86_400_000), tokenHash: hashOpaqueToken(token), createdByAccountId: ACCOUNT } });
@@ -161,7 +164,9 @@ async function main() {
     const hold = await prisma.healthSnapshotHold.create({ data: { scope: "PERSON", personId: PERSON, reason: "Synthetic check" } });
     await expectCode(save({ submissionId: held.id, submit: false, removeFileIds: [heldFile] }, []), "UNDER_LEGAL_HOLD", "a held file can't be removed from a draft");
     await expectCode(links.deleteClubFormSubmission(director, CLUB, held.id), "UNDER_LEGAL_HOLD", "a held form can't be deleted");
+    await anonymize(PERSON);
     assert((await files.removeClubFormFilesForPerson(PERSON, ADMIN))?.keptOnHold === 1, "anonymization keeps a held file");
+    await anonymize(PERSON, false);
     const unrelated = await submissions.saveClubFormSubmission(director, { organizationId: CLUB, templateKey: TEMPLATE_KEY, answers: { full_name: "Sam Verify" }, submit: false });
     await prisma.clubFormUpload.create({ data: { organizationId: CLUB, clubYear: "2000-2001", fieldKey: "signed_form", displayName: "old.pdf", contentType: "application/pdf", byteSize: 1, checksum: "x", storageKey: `club-form-uploads/${CLUB}/unheld.pdf`, submissionId: unrelated.id } });
     await prisma.clubFormUpload.updateMany({ where: { id: heldFile }, data: { id: `0_${P}_held` } });
@@ -190,11 +195,35 @@ async function main() {
       assert((await prisma.clubRosterMember.findUniqueOrThrow({ where: { id: memberId } })).personId === null, `the ${how} row no longer names the person`);
       const block = await prisma.healthSnapshotHold.create({ data: { scope: "PERSON", personId: PERSON, reason: "Synthetic check" } });
       await expectCode(links.deleteClubFormSubmission(director, CLUB, form.id), "UNDER_LEGAL_HOLD", `a hold still covers a ${how} member's form`);
+      await anonymize(PERSON);
       assert((await files.removeClubFormFilesForPerson(PERSON, ADMIN))?.keptOnHold === 1, `a hold still keeps a ${how} member's file`);
       await prisma.healthSnapshotHold.delete({ where: { id: block.id } });
       assert((await files.removeClubFormFilesForPerson(PERSON, ADMIN))?.deleted === 1 && await rows() === 0, `anonymization finds a ${how} member's file`);
+      await anonymize(PERSON, false);
       await prisma.clubFormSubmission.deleteMany({ where: { organizationId: CLUB } });
     }
+
+    // A draft saved for one person by mistake and then moved to another: the file is the second person's.
+    const SECOND = `${P}_person2`;
+    await prisma.person.create({ data: { id: SECOND, firstName: "Sam", lastName: "Verify" } });
+    for (const [id, personId] of [[`${MEMBER}_first`, PERSON], [`${MEMBER}_second`, SECOND]] as const) {
+      await prisma.clubRosterMember.create({ data: { id, organizationId: CLUB, personId, clubYear: clubYearFor(new Date()), attendeeType: "YOUTH", source: "DIRECTOR" } });
+    }
+    const forMember = (rosterMemberId: string, submissionId?: string, withFiles = [upload]) => submissions.saveClubFormSubmission(director, { organizationId: CLUB, templateKey: TEMPLATE_KEY, submissionId, rosterMemberId, answers: { full_name: "Verify" }, submit: false }, new Date(), withFiles);
+    const moved = await forMember(`${MEMBER}_first`);
+    await forMember(`${MEMBER}_second`, moved.id, []);
+    const idsOf = async () => (await prisma.clubFormUpload.findFirstOrThrow({ where: { submissionId: moved.id } })).personIds.sort();
+    assert((await idsOf()).join() === [PERSON, SECOND].sort().join(), "both people are on the file");
+    await anonymize(PERSON);
+    assert((await files.deleteExpiredClubFormFiles()).deleted === 0 && await rows() === 1, "the sweep keeps the second person's file");
+    assert((await idsOf()).join() === SECOND, "the anonymized person's id comes off");
+    assert((await files.removeClubFormFilesForPerson(PERSON, ADMIN))?.deleted === 0, "removal keeps it too");
+    // Both ids again, and the form's link cleared as a roster removal does.
+    await prisma.clubFormUpload.updateMany({ where: { submissionId: moved.id }, data: { personIds: [PERSON, SECOND] } });
+    await prisma.clubRosterMember.update({ where: { id: `${MEMBER}_second` }, data: { personId: null } });
+    assert((await files.removeClubFormFilesForPerson(PERSON, ADMIN))?.deleted === 0 && (await files.deleteExpiredClubFormFiles()).deleted === 0 && await rows() === 1, "a file with someone not anonymized is never deleted");
+    await anonymize(SECOND);
+    assert((await files.removeClubFormFilesForPerson(SECOND, ADMIN))?.deleted === 1 && await rows() === 0, "it goes once everyone on it is anonymized");
 
     console.log("Club form uploads: all checks passed.");
   } finally {

@@ -7,7 +7,11 @@ vi.mock("server-only", () => ({}));
 
 const db = vi.hoisted(() => ({
   user: { findUnique: vi.fn() },
-  clubFormUpload: { aggregate: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
+  clubFormUpload: { aggregate: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },
+  person: { findMany: vi.fn() },
+  healthSnapshotHold: { count: vi.fn() },
+  $executeRaw: vi.fn(),
+  $transaction: vi.fn(),
   clubFormLink: { findUnique: vi.fn() },
 }));
 const audit = vi.hoisted(() => vi.fn());
@@ -17,7 +21,7 @@ vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: audit }));
 import { checkClubFormDraft, blankClubFormSpec, NO_PROTECTION_HISTORY } from "@/modules/club-forms/builder-domain";
 import { sanitizeClubFormAnswers, type ClubFormsViewer } from "@/modules/club-forms/domain";
 import { acceptedFileFields, clubFormTakesFiles } from "@/modules/club-forms/file-rules";
-import { issueClubFormFileAccess, stageClubFormFiles, viewerCanSeeClubFormFiles } from "@/modules/club-forms/files";
+import { issueClubFormFileAccess, removeClubFormFilesForPerson, stageClubFormFiles, viewerCanSeeClubFormFiles } from "@/modules/club-forms/files";
 import { readClubFormFilesRequest } from "@/modules/club-forms/file-request";
 import { clubFormLinkTakesFiles } from "@/modules/club-forms/links";
 import { CLUB_FORM_UPLOADS_AT_ONCE, takeClubFormUploadSlot } from "@/modules/club-forms/upload-slots";
@@ -183,5 +187,34 @@ describe("receiving uploads", () => {
     await expect(send('{"answers":{}}')).resolves.toMatchObject({ payload: { answers: {} }, files: [{ fieldKey: "signed_form", fileName: "a.pdf" }] });
     await expect(send('{}', 31 * 1024 * 1024)).rejects.toMatchObject({ code: "REQUEST_TOO_LARGE" });
     await expect(send(JSON.stringify({ padding: "x".repeat(500 * 1024) }))).rejects.toMatchObject({ code: "REQUEST_TOO_LARGE" });
+  });
+});
+
+describe("anonymizing someone on a moved form", () => {
+  const run = async (formNames: string | null, anonymized: string[], held: string[] = []) => {
+    db.$transaction.mockImplementation((work: (tx: typeof db) => unknown) => work(db));
+    db.clubFormUpload.findMany.mockResolvedValue([{ id: "f1", organizationId: ORG, submissionId: "s1", storageKey: "club-form-uploads/org_1/gone.pdf" }]);
+    db.clubFormUpload.findUnique.mockResolvedValue({ personIds: ["a", "b"], submission: { rosterMember: { personId: formNames }, rosterActionMember: null } });
+    db.clubFormUpload.deleteMany.mockResolvedValue({ count: 1 });
+    db.person.findMany.mockResolvedValue(anonymized.map((id) => ({ id })));
+    db.healthSnapshotHold.count.mockImplementation(async (args: { where: { personId: string } }) => (held.includes(args.where.personId) ? 1 : 0));
+    return removeClubFormFilesForPerson("a", "u1");
+  };
+
+  it("keeps the file and takes the anonymized id off when the form names someone else", async () => {
+    await expect(run("b", ["a"])).resolves.toMatchObject({ deleted: 0, kept: 1 });
+    expect(db.clubFormUpload.update).toHaveBeenCalledWith({ where: { id: "f1" }, data: { personIds: ["b"] } });
+    expect(db.clubFormUpload.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("leaves a held person's id on it", async () => {
+    await run("b", ["a"], ["a"]);
+    expect(db.clubFormUpload.update).not.toHaveBeenCalled();
+  });
+
+  it("never deletes while someone on it is not anonymized, and does once all are", async () => {
+    await expect(run(null, ["a"])).resolves.toMatchObject({ deleted: 0, kept: 1 });
+    expect(db.clubFormUpload.deleteMany).not.toHaveBeenCalled();
+    await expect(run(null, ["a", "b"])).resolves.toMatchObject({ deleted: 1 });
   });
 });
