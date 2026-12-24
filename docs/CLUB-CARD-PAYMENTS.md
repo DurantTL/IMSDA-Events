@@ -152,7 +152,7 @@ new Square permission is asked for, no card is saved and nothing is charged.
 
 ### Setting it up (a person does these)
 
-1. Apply the migration `20270411000000_club_plan_autopay`.
+1. Apply the migration `20270412000000_club_plan_autopay`.
 2. In the Square developer app that owns club payments, no new webhook events are needed (`payment.created` and
    `payment.updated` cover automatic charges).
 3. In Stripe, add `payment_intent.succeeded`, `payment_intent.payment_failed` and `payment_intent.canceled` to the
