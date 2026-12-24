@@ -76,8 +76,9 @@ are on. The key pair used to send is made the first time it is turned on and kep
   words, a name or anything about a person. The author gets none.
 - Who gets one is checked again for every message, with the same rules as reading the group. At most one every five
   minutes for each member and group.
-- A device gets them only while the sign-in that set it up is good: signing out ends them, and so does a week away or
-  an expired sign-in until the person signs in and opens a club group page again.
+- A device gets them only while the sign-in that set it up is good. Signing out stops them at once; the stored device
+  is deleted the next time a notification would have gone to it. A week away or an expired sign-in pauses them until the
+  person signs in and opens a club group page again.
 - Only Apple, Google, Mozilla and Microsoft push services are accepted, up to ten devices for each account.
 
 ## Data kept
@@ -91,7 +92,7 @@ are on. The key pair used to send is made the first time it is turned on and kep
 | Memberships | Kept after removal or leaving, for the record, with the id of the chosen person record and the account email at approval. |
 | Join requests | The group, the account, the status, and who decided and when. |
 | Agreement | Each saved version, and which account accepted which version and when. |
-| Devices for notifications | The browser's push address and keys, with the account and sign-in. Removed when turned off, signed out, refused by the push service, on leaving the last group, or with the account or personal-data removal. |
+| Devices for notifications | The browser's push address and keys, with the account and sign-in. Removed when turned off, at the first notification after signing out, when refused by the push service, on leaving the last group, or with the account or personal-data removal. |
 | Audit log | Staff actions and leaving a group, by id. Never message text. |
 
 Deleting an attendee account removes its memberships, requests, acceptances, messages, reactions and reports. Backups hold messages as they

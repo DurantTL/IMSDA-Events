@@ -113,7 +113,8 @@ async function push(device: Device, groupId: string, keys: Keys, fetchImpl: type
     const request = webpush.generateRequestDetails(
       { endpoint: device.endpoint, keys: { p256dh: device.p256dh, auth: device.auth } },
       JSON.stringify({ groupId }),
-      { vapidDetails: { subject: vapidSubject(), ...keys }, TTL: 3600, ...(/^[\w-]{1,32}$/.test(groupId) ? { topic: groupId } : {}) },
+      // No Topic header: it travels in the clear, so it would tell the push service which group this is.
+      { vapidDetails: { subject: vapidSubject(), ...keys }, TTL: 3600 },
     );
     const headers = Object.fromEntries(Object.entries(request.headers)
       .filter(([name]) => name.toLowerCase() !== "content-length")

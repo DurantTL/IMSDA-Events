@@ -7,6 +7,8 @@ import { chatNotifyLabels, chatNotifyLevels, type ChatNotifyLevel } from "@/modu
 import styles from "./club-chat.module.css";
 
 const WORKER = "/club-push-worker.js";
+// Only the club group pages: the worker needs no other.
+const SCOPE = "/account/groups";
 const API = "/api/attendee/club-chat/push";
 
 type DeviceState = "checking" | "off" | "on" | "blocked" | "unsupported" | "needs-home-screen";
@@ -23,8 +25,20 @@ function needsHomeScreen() {
 }
 
 async function currentSubscription() {
-  const registration = await navigator.serviceWorker.getRegistration(WORKER);
+  const registration = await navigator.serviceWorker.getRegistration(SCOPE);
   return await registration?.pushManager.getSubscription() ?? null;
+}
+
+/**
+ * Waits for this registration's worker. `serviceWorker.ready` is not used: it follows the address the document loaded
+ * at, which may be outside the scope after moving here within the site.
+ */
+async function activated(registration: ServiceWorkerRegistration) {
+  const worker = registration.installing ?? registration.waiting;
+  if (registration.active || !worker) return;
+  await new Promise<void>((resolve) => {
+    worker.addEventListener("statechange", () => { if (worker.state === "activated" || worker.state === "redundant") resolve(); });
+  });
 }
 
 /** Asks the server whether this browser is still set up for this sign-in. Never asks for permission. */
@@ -56,7 +70,8 @@ export function ClubChatAlerts({ publicKey, groups }: { publicKey: string; group
   const [device, setDevice] = useState<DeviceState>("checking");
   const [busy, setBusy] = useState("");
   const [levels, setLevels] = useState(() => new Map(groups.map((group) => [group.id, group.notify])));
-  const [result, setResult] = useState<{ tone: "success" | "error"; message: string }>({ tone: "success", message: "" });
+  // `at` is the control used, so the answer shows beside it.
+  const [result, setResult] = useState<{ at: string; tone: "success" | "error"; message: string }>({ at: "device", tone: "success", message: "" });
 
   useEffect(() => {
     let live = true;
@@ -64,71 +79,77 @@ export function ClubChatAlerts({ publicKey, groups }: { publicKey: string; group
     return () => { live = false; };
   }, []);
 
-  const failed = (reason: string) => setResult({ tone: "error", message: notSavedMessage(reason) });
+  const failed = (at: string, reason: string) => setResult({ at, tone: "error", message: notSavedMessage(reason) });
+  const saved = (at: string, extra?: string) => setResult({ at, tone: "success", message: savedMessage(extra) });
+  const clear = (at: string) => setResult({ at, tone: "success", message: "" });
+  const slot = (at: string) => <FormMessage alwaysMounted message={result.at === at ? result.message : ""} tone={result.tone} />;
 
   async function turnOn() {
+    if (busy) return;
     setBusy("device");
-    setResult({ tone: "success", message: "" });
+    clear("device");
     try {
       // Asked first, straight from the press: some browsers ignore a later request.
       const permission = await Notification.requestPermission();
       if (permission !== "granted") {
         setDevice(permission === "denied" ? "blocked" : "off");
-        failed("notifications were not allowed in this browser.");
+        failed("device", "notifications were not allowed in this browser.");
         return;
       }
-      await navigator.serviceWorker.register(WORKER);
-      const registration = await navigator.serviceWorker.ready;
+      const registration = await navigator.serviceWorker.register(WORKER, { scope: SCOPE });
+      await activated(registration);
       const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
       const keys = subscription.toJSON().keys ?? {};
       const response = await submitJson(API, { action: "SUBSCRIBE", endpoint: subscription.endpoint, p256dh: keys.p256dh, auth: keys.auth });
       if (!response.ok) {
         await subscription.unsubscribe();
-        failed(typeof response.body.message === "string" ? response.body.message : "try again.");
+        failed("device", typeof response.body.message === "string" ? response.body.message : "try again.");
         return;
       }
       setDevice("on");
-      setResult({ tone: "success", message: savedMessage("Notifications are on for this device.") });
+      saved("device", "Notifications are on for this device.");
     } catch {
-      failed("this browser could not turn notifications on.");
+      failed("device", "this browser could not turn notifications on.");
     } finally {
       setBusy("");
     }
   }
 
   async function turnOff() {
+    if (busy) return;
     setBusy("device");
-    setResult({ tone: "success", message: "" });
+    clear("device");
     try {
       const subscription = await currentSubscription();
       if (subscription) {
         const response = await submitJson(API, { action: "UNSUBSCRIBE", endpoint: subscription.endpoint });
         if (!response.ok) {
-          failed(typeof response.body.message === "string" ? response.body.message : "try again.");
+          failed("device", typeof response.body.message === "string" ? response.body.message : "try again.");
           return;
         }
         await subscription.unsubscribe();
       }
       setDevice("off");
-      setResult({ tone: "success", message: savedMessage("Notifications are off for this device.") });
+      saved("device", "Notifications are off for this device.");
     } catch {
-      failed("try again.");
+      failed("device", "try again.");
     } finally {
       setBusy("");
     }
   }
 
   async function choose(groupId: string, level: ChatNotifyLevel) {
+    if (busy) return;
     setBusy(groupId);
-    setResult({ tone: "success", message: "" });
+    clear(groupId);
     const response = await submitJson(`/api/attendee/club-chat/${encodeURIComponent(groupId)}`, { action: "NOTIFY", level });
     setBusy("");
     if (!response.ok) {
-      failed(typeof response.body.message === "string" ? response.body.message : "try again.");
+      failed(groupId, typeof response.body.message === "string" ? response.body.message : "try again.");
       return;
     }
     setLevels((current) => new Map(current).set(groupId, level));
-    setResult({ tone: "success", message: savedMessage() });
+    saved(groupId);
   }
 
   return (
@@ -142,20 +163,23 @@ export function ClubChatAlerts({ publicKey, groups }: { publicKey: string; group
       {device === "blocked" && <p className={styles.fine}>Notifications are blocked for this site. Allow them in your browser or phone settings, then reload this page.</p>}
       {(device === "off" || device === "on") && (
         <div className={styles.tools}>
-          <button aria-busy={busy === "device" || undefined} className={device === "on" ? styles.pill : styles.primary} disabled={Boolean(busy)} onClick={() => void (device === "on" ? turnOff() : turnOn())} type="button">
+          <button aria-busy={busy === "device" || undefined} aria-disabled={Boolean(busy) || undefined} className={device === "on" ? styles.pill : styles.primary} onClick={() => void (device === "on" ? turnOff() : turnOn())} type="button">
             {busy === "device" ? "Saving…" : device === "on" ? "Turn off notifications on this device" : "Turn on notifications on this device"}
           </button>
         </div>
       )}
+      {slot("device")}
       {groups.map((group) => (
-        <label className={styles.field} key={group.id}>
-          <span>{group.name}{group.muted ? " (muted, so no notifications)" : ""}</span>
-          <select aria-busy={busy === group.id || undefined} disabled={Boolean(busy)} onChange={(event) => void choose(group.id, event.target.value as ChatNotifyLevel)} value={levels.get(group.id) ?? group.notify}>
-            {chatNotifyLevels.map((level) => <option key={level} value={level}>{chatNotifyLabels[level]}</option>)}
-          </select>
-        </label>
+        <div className={styles.compose} key={group.id}>
+          <label className={styles.field}>
+            <span>{group.name}{group.muted ? " (muted, so no notifications)" : ""}</span>
+            <select aria-busy={busy === group.id || undefined} aria-disabled={Boolean(busy) || undefined} onChange={(event) => void choose(group.id, event.target.value as ChatNotifyLevel)} value={levels.get(group.id) ?? group.notify}>
+              {chatNotifyLevels.map((level) => <option key={level} value={level}>{chatNotifyLabels[level]}</option>)}
+            </select>
+          </label>
+          {slot(group.id)}
+        </div>
       ))}
-      <FormMessage alwaysMounted message={result.message} tone={result.tone} />
     </section>
   );
 }

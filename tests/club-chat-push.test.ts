@@ -5,19 +5,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => {
   const model = () => ({ findUnique: vi.fn(), findMany: vi.fn(), count: vi.fn(), update: vi.fn(), updateMany: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() });
   const db = { platformSettings: model(), clubChatMembership: model(), clubChatPushSubscription: model(), $transaction: vi.fn() };
-  return { db, eligibility: vi.fn(), accepted: vi.fn(), signInStep: vi.fn(), audit: vi.fn(), after: vi.fn() };
+  return { db, eligibility: vi.fn(), accepted: vi.fn(), signInStep: vi.fn(), audit: vi.fn(), after: vi.fn(), seal: vi.fn(), session: vi.fn() };
 });
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/server", () => ({ after: mocks.after }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => mocks.db }));
-vi.mock("@/lib/secret-box", () => ({ sealSecret: (value: string) => `sealed:${value}`, openSecret: (value: string) => value.slice("sealed:".length) }));
+vi.mock("@/lib/request-context", () => ({ withRequestContext: <T>(handler: T) => handler }));
+vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.session }));
+vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
+vi.mock("@/lib/secret-box", () => ({ sealSecret: mocks.seal, openSecret: (value: string) => value.slice("sealed:".length) }));
 vi.mock("@/modules/club-chat/eligibility", () => ({ clubChatEligibility: mocks.eligibility }));
 vi.mock("@/modules/club-chat/agreement", () => ({ hasAcceptedAgreement: mocks.accepted }));
 vi.mock("@/modules/attendee-accounts/sign-in-gate", () => ({ accountNeedsSignInStep: mocks.signInStep }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.audit }));
 
 import webpush from "web-push";
+import { PATCH } from "@/app/api/admin/platform-settings/club-chat/route";
+import { removeClubChatPushForPerson } from "@/modules/club-chat/push-removal";
 import { pushActionSchema } from "@/modules/club-chat/domain";
 import { performPushAction, queueClubChatAlerts, sendClubChatAlerts } from "@/modules/club-chat/push";
 import { isAllowedPushEndpoint } from "@/modules/club-chat/push-endpoints";
@@ -49,6 +54,7 @@ beforeEach(() => {
   mocks.eligibility.mockResolvedValue({ eligible: true });
   mocks.accepted.mockResolvedValue(true);
   mocks.signInStep.mockResolvedValue("OK");
+  mocks.seal.mockImplementation((value: string) => `sealed:${value}`);
 });
 
 describe("push addresses", () => {
@@ -88,6 +94,10 @@ describe("sending", () => {
     await sendClubChatAlerts(message, { now, fetchImpl });
     expect(encrypt.mock.calls[0]![1]).toBe(JSON.stringify({ groupId: "g1" }));
     expect(fetchImpl).toHaveBeenCalledWith(endpoint, expect.objectContaining({ method: "POST", redirect: "manual" }));
+    // Nothing outside the encrypted body names the group.
+    const headers = fetchImpl.mock.calls[0]![1]!.headers as Record<string, string>;
+    expect(Object.keys(headers).map((name) => name.toLowerCase()).sort()).toEqual(["authorization", "content-encoding", "content-type", "ttl", "urgency"]);
+    expect(JSON.stringify(headers)).not.toContain('"g1"');
     encrypt.mockRestore();
   });
 
@@ -144,7 +154,35 @@ describe("sending", () => {
   });
 });
 
+describe("personal-data removal", () => {
+  it("forgets the devices of both records of a merged pair", async () => {
+    const tx = {
+      personMerge: { findMany: vi.fn(async ({ where }: { where: { primaryPersonId?: { in: string[] }; secondaryPersonId?: { in: string[] } } }) => {
+        const pair = { primaryPersonId: "p1", secondaryPersonId: "p2" };
+        return where.primaryPersonId?.in.includes("p1") || where.secondaryPersonId?.in.includes("p2") ? [pair] : [];
+      }) },
+      person: { findMany: vi.fn(async () => [{ firstName: "Dana", lastName: "Sample", normalizedEmail: "dana@example.test" }]) },
+      attendeeAccount: { findMany: vi.fn(async () => [{ id: "a1", email: "dana@example.test", firstName: "Dana", lastName: "Sample", displayName: "Dana Sample", personLink: { personId: "p2" } }]) },
+      clubChatPushSubscription: { deleteMany: vi.fn() },
+    };
+    await removeClubChatPushForPerson(tx as never, "p1");
+    const where = tx.clubChatPushSubscription.deleteMany.mock.calls[0]![0].where;
+    expect(where.OR[0]).toEqual({ accountId: { in: ["a1"] } });
+    expect([...where.OR[1].account.clubChatMemberships.some.personId.in].sort()).toEqual(["p1", "p2"]);
+  });
+});
+
 describe("the switch", () => {
+  it("tells the administrator plainly when the server has no encryption key", async () => {
+    mocks.db.platformSettings.findUnique.mockResolvedValue(null);
+    mocks.seal.mockImplementation(() => { throw new Error("no key"); });
+    mocks.session.mockResolvedValue({ user: { id: "u1", globalRole: "SYSTEM_ADMIN" } });
+    const response = await PATCH(new Request("https://events.test/api", { method: "PATCH", body: JSON.stringify({ pushEnabled: true }) }));
+    expect(response.status).toBe(409);
+    expect((await response.json()).message).toContain("encryption key is not set up");
+    expect(mocks.db.platformSettings.upsert).not.toHaveBeenCalled();
+  });
+
   it("makes a key pair once, seals the private half and audits no key", async () => {
     mocks.db.platformSettings.findUnique.mockResolvedValue(null);
     await setClubChatPushEnabled(true, "u1", now);

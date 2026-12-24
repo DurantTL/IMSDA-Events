@@ -39,9 +39,19 @@ describe("no service worker or Cache API (#1713)", () => {
     expect(names.filter((name) => /^(?:sw|service-?worker|serviceworker|workbox[\w.-]*)\.[cm]?js$|^sw[-.]/.test(name))).toEqual([]);
   });
 
+  it("lets the notification button register the worker but use no stored pages", () => {
+    const component = readFileSync(path.join(process.cwd(), "components/club-chat-alerts.tsx"), "utf8");
+    expect(component).not.toMatch(/\bcaches\b|CacheStorage|workbox/);
+    expect(component).toContain("register(WORKER, { scope: SCOPE })");
+  });
+
   it("keeps the notification worker to push and tap: no fetch handling and no stored pages", () => {
     const worker = readFileSync(path.join(process.cwd(), "public/club-push-worker.js"), "utf8");
-    expect([...worker.matchAll(/addEventListener\("(\w+)"/g)].map((match) => match[1])).toEqual(["push", "notificationclick"]);
+    // Any quoting, and the `self.onfetch =` form as well. Every addEventListener must be one of the two named here.
+    const listened = [...worker.matchAll(/addEventListener\s*\(\s*["'`](\w+)["'`]/g)].map((match) => match[1]);
+    expect(listened).toEqual(["push", "notificationclick"]);
+    expect(worker.match(/addEventListener/g)).toHaveLength(listened.length);
+    expect(worker).not.toMatch(/\bself\s*(?:\.\s*on\w+|\[[^\]]*\])\s*=/);
     expect(worker).not.toMatch(/\bcaches\b|onfetch|importScripts|indexedDB|fetch\(/);
   });
 });

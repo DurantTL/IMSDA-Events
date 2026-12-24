@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
+import { ClubChatError } from "@/modules/club-chat/errors";
 import { getClubChatPushSwitch, setClubChatPushEnabled } from "@/modules/club-chat/push-settings";
 import { getClubChatSwitch, setClubChatEnabled } from "@/modules/club-chat/switch";
 import { logError } from "@/lib/logger";
@@ -40,6 +41,7 @@ async function patchHandler(request: Request) {
     if (error instanceof z.ZodError || error instanceof SyntaxError) {
       return Response.json({ error: "INVALID_REQUEST", message: "Send {\"enabled\": true or false} or {\"pushEnabled\": true or false}." }, { status: 400 });
     }
+    if (error instanceof ClubChatError) return Response.json({ error: error.code, message: error.message }, { status: error.status });
     logError("Changing the club groups switch failed", error);
     return Response.json({ error: "CLUB_CHAT_SWITCH_FAILED", message: "The switch could not be changed." }, { status: 500 });
   }
