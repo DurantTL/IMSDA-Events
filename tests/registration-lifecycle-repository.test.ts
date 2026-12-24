@@ -80,6 +80,8 @@ function registration(overrides: Record<string, unknown> = {}) {
 
 function transactionFixture() {
   const tx = {
+    // Savepoints and lock waits around automatic promotion.
+    $executeRawUnsafe: vi.fn(async () => 0),
     event: { findUnique: vi.fn().mockResolvedValue(event) },
     registration: {
       findFirst: vi.fn(),
@@ -1141,7 +1143,7 @@ describe("a club team's shared coaches on promotion (#2080)", () => {
 
     await cancelRegistration(event.id, cancelled.id, "user-1", "Cancelled.", new Date("2026-08-12T12:00:00.000Z"));
 
-    expect(statements).toEqual(["SAVEPOINT auto_promote_team", "ROLLBACK TO SAVEPOINT auto_promote_team"]);
+    expect(statements.filter((sql) => sql.endsWith("auto_promote_team"))).toEqual(["SAVEPOINT auto_promote_team", "ROLLBACK TO SAVEPOINT auto_promote_team"]);
     expect(tx.registrationWaitlistEntry.update).toHaveBeenCalledWith({
       where: { id: "entry-team" },
       data: { lastBlockedReason: expect.stringContaining("already paid more") },
@@ -1166,6 +1168,31 @@ describe("current answers, meal limits and merchandise stock on promotion and re
     tx.eventMealService.findUnique.mockResolvedValue({ name: "Friday supper", capacity: 20, status: "SCHEDULED" });
     tx.eventMealSelection.aggregate.mockResolvedValue({ _sum: { quantity: 18 } });
   }
+
+  it("passes over a candidate while a meal or item row is held, without failing the cancellation", async () => {
+    const { prisma, tx } = transactionFixture();
+    overFullSupper(tx);
+    const statements: string[] = [];
+    Object.assign(tx, {
+      $executeRawUnsafe: vi.fn(async (sql: string) => { statements.push(sql); return 0; }),
+      $queryRaw: vi.fn(async () => { throw Object.assign(new Error("canceling statement due to lock timeout"), { code: "55P03" }); }),
+    });
+    const cancelled = registration({ id: "cancelled-registration", confirmationCode: "REG-CANCEL" });
+    const waiting = registration({ id: "waitlist-meals", status: "WAITLISTED", waitlistEntry: { id: "entry-meals", status: "WAITING", position: 1 } });
+    tx.registration.findFirst.mockImplementation(async ({ where }: { where: { id: string } }) => (
+      [cancelled, waiting].find((candidate) => candidate.id === where.id) ?? null
+    ));
+    tx.registrationWaitlistEntry.findMany.mockResolvedValue([{ id: "entry-meals", registrationId: waiting.id, position: 1 }]);
+    dependencies.getPrisma.mockReturnValue(prisma);
+
+    await cancelRegistration(event.id, cancelled.id, "user-1", "Cancelled.", new Date("2026-08-12T12:00:00.000Z"));
+
+    expect(statements).toContain("ROLLBACK TO SAVEPOINT auto_promote_limits");
+    expect(tx.registrationWaitlistEntry.update).toHaveBeenCalledWith({
+      where: { id: "entry-meals" },
+      data: { lastBlockedReason: expect.stringContaining("was busy") },
+    });
+  });
 
   it("takes seats for the choice in the latest amendment", async () => {
     const { prisma, tx } = transactionFixture();
@@ -1199,6 +1226,39 @@ describe("current answers, meal limits and merchandise stock on promotion and re
     expect(tx.auditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ metadata: expect.objectContaining({ limitsExceededConfirmed: [line] }) }),
     });
+  });
+
+  it("asks staff to confirm before promoting over a meal limit, then records it", async () => {
+    const { prisma, tx } = transactionFixture();
+    const waiting = registration({ status: "WAITLISTED", waitlistEntry: { id: "entry-1", status: "WAITING", position: 1 } });
+    tx.registration.findFirst.mockResolvedValue(waiting);
+    overFullSupper(tx);
+    dependencies.getPrisma.mockReturnValue(prisma);
+    const line = "Friday supper: 2 of 20 meals left, this registration needs 3.";
+
+    await expect(promoteRegistrationFromWaitlist(event.id, waiting.id, "user-1", ""))
+      .rejects.toMatchObject({ code: "ADMISSION_LIMITS_EXCEEDED", details: { overLimits: [line] } });
+    expect(tx.registration.update).not.toHaveBeenCalled();
+
+    await promoteRegistrationFromWaitlist(event.id, waiting.id, "user-1", "", undefined, { confirmOverLimits: true });
+    expect(tx.registration.update).toHaveBeenCalled();
+    expect(tx.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: "REGISTRATION_PROMOTED_FROM_WAITLIST", metadata: expect.objectContaining({ limitsExceededConfirmed: [line] }) }),
+    });
+  });
+
+  it("writes an older waitlist note again, so it shows when it was last checked", async () => {
+    const { prisma, tx } = transactionFixture();
+    const note = "Over a limit, so it was not promoted automatically. Friday supper: 2 of 20 meals left, this registration needs 3.";
+    const waiting = registration({ status: "WAITLISTED", waitlistEntry: { id: "entry-1", status: "WAITING", position: 1, lastBlockedReason: note } });
+    tx.registration.findFirst.mockResolvedValue(waiting);
+    overFullSupper(tx);
+    tx.registrationWaitlistEntry.findMany.mockResolvedValue([{ id: "entry-1", registrationId: waiting.id, position: 1, updatedAt: new Date("2026-08-01T12:00:00.000Z") }]);
+    dependencies.getPrisma.mockReturnValue(prisma);
+
+    await promoteWaitlistAfterSeatsFreed(tx as never, { eventId: event.id, actorUserId: "user-1", now: new Date("2026-08-02T12:00:00.000Z"), trigger: { locationId: null, reason: "A seat opened." } });
+
+    expect(tx.registrationWaitlistEntry.update).toHaveBeenCalledWith({ where: { id: "entry-1" }, data: { lastBlockedReason: note } });
   });
 
   it("leaves a registration waiting when automatic promotion would go over merchandise stock, and says why", async () => {

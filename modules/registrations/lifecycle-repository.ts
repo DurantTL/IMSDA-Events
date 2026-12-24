@@ -12,7 +12,7 @@ import { admissionOverLimits } from "@/modules/registrations/admission-limits";
 import { Prisma, type RegistrationStatus } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { logWarn } from "@/lib/logger";
-import { isSerializationFailure, pauseBeforeRetry } from "@/lib/prisma-errors";
+import { isDeadlockError, isLockTimeoutError, isSerializationFailure, pauseBeforeRetry } from "@/lib/prisma-errors";
 import { refreshBackgroundCheckMatchesForRegistrations } from "@/modules/background-checks/refresh-after-write";
 import {
   enqueueRegistrationCancelledMessage,
@@ -669,15 +669,17 @@ async function promoteWithinTransaction(
 }
 
 const maximumPromotionRounds = 50;
+const noteRefreshMs = 10 * 60 * 1000;
 const maxRetryAttempts = 6;
 
 /**
  * Records why a waiting club was not promoted, unless that is already what the
  * entry says. Concurrent promotion passes then do not each write the same row
- * (and wait on each other outside a savepoint) just to repeat a reason.
+ * (and wait on each other outside a savepoint) just to repeat a reason. An
+ * older note is written again so it shows when it was last checked.
  */
-async function noteBlocked(tx: Prisma.TransactionClient, entryId: string, currentReason: string | null, reason: string) {
-  if (currentReason === reason) return;
+async function noteBlocked(tx: Prisma.TransactionClient, entryId: string, currentReason: string | null, reason: string, checkedAt?: Date | null, now?: Date) {
+  if (currentReason === reason && !(checkedAt && now && now.getTime() - checkedAt.getTime() > noteRefreshMs)) return;
   await tx.registrationWaitlistEntry.update({ where: { id: entryId }, data: { lastBlockedReason: reason } });
 }
 
@@ -697,7 +699,7 @@ async function autoPromoteEarliestFitting(
   const queued = await tx.registrationWaitlistEntry.findMany({
     where: { eventId: event.id, status: "WAITING" },
     orderBy: { position: "asc" },
-    select: { id: true, registrationId: true, position: true, registration: { select: { locationId: true } } },
+    select: { id: true, registrationId: true, position: true, updatedAt: true, registration: { select: { locationId: true } } },
   });
   // Seats freed at a location go to the next club waiting at that location
   // first, in its own first-come order (#599). Clubs at other locations, or
@@ -714,8 +716,9 @@ async function autoPromoteEarliestFitting(
     if (entryLocationId && busyLocationIds.has(entryLocationId)) continue;
     const candidate = await loadRegistration(tx, event.id, entry.registrationId);
     const currentReason = candidate.waitlistEntry?.lastBlockedReason ?? null;
+    const blocked = (reason: string) => noteBlocked(tx, entry.id, currentReason, reason, entry.updatedAt, now);
     if (candidate.status !== "WAITLISTED" || candidate.waitlistEntry?.status !== "WAITING") {
-      await noteBlocked(tx, entry.id, currentReason, "Registration is no longer in a promotable waitlist state.");
+      await blocked("Registration is no longer in a promotable waitlist state.");
       continue;
     }
 
@@ -732,12 +735,12 @@ async function autoPromoteEarliestFitting(
       if (!locationSavepoint || !(error instanceof EventLocationError && error.code === "LOCATION_BUSY")) throw error;
       await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT auto_promote_candidate");
       busyLocationIds.add(locationSavepoint);
-      await noteBlocked(tx, entry.id, currentReason, "The registration's location was busy, so it was not promoted automatically. Promote it by hand.");
+      await blocked("The registration's location was busy, so it was not promoted automatically. Promote it by hand.");
       continue;
     }
     if (locationSavepoint) await tx.$executeRawUnsafe("RELEASE SAVEPOINT auto_promote_candidate");
     if (!eventCapacity.fits) {
-      await noteBlocked(tx, entry.id, currentReason, eventCapacity.reason?.slice(0, 500) ?? "Event capacity is unavailable.");
+      await blocked(eventCapacity.reason?.slice(0, 500) ?? "Event capacity is unavailable.");
       continue;
     }
 
@@ -746,19 +749,33 @@ async function autoPromoteEarliestFitting(
       claims = desiredReservationClaims(candidate);
     } catch (error) {
       if (!(error instanceof RegistrationLifecycleError)) throw error;
-      await noteBlocked(tx, entry.id, currentReason, error.message.slice(0, 500));
+      await blocked(error.message.slice(0, 500));
       continue;
     }
     const optionCapacity = await checkOptionCapacity(tx, candidate, claims);
     if (!optionCapacity.fits) {
-      await noteBlocked(tx, entry.id, currentReason, optionCapacity.reason?.slice(0, 500) ?? "Option capacity is unavailable.");
+      await blocked(optionCapacity.reason?.slice(0, 500) ?? "Option capacity is unavailable.");
       continue;
     }
 
     // Automatic promotion never goes over a meal limit or merchandise stock: the club stays waiting, and staff see why.
-    const overLimits = await admissionOverLimits(tx, candidate.id);
+    // The limit check locks meal and merchandise rows, so like the location lock it waits only so long inside a
+    // savepoint: a busy one passes over this candidate rather than failing the change that freed the seats.
+    await tx.$executeRawUnsafe("SAVEPOINT auto_promote_limits");
+    let overLimits: string[];
+    try {
+      await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '5s'");
+      overLimits = await admissionOverLimits(tx, candidate.id);
+      await tx.$executeRawUnsafe("SET LOCAL lock_timeout = 0");
+    } catch (error) {
+      if (!isLockTimeoutError(error) && !isDeadlockError(error)) throw error;
+      await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT auto_promote_limits");
+      await blocked("A meal or item limit was busy, so it was not promoted automatically. Promote it by hand.");
+      continue;
+    }
+    await tx.$executeRawUnsafe("RELEASE SAVEPOINT auto_promote_limits");
     if (overLimits.length > 0) {
-      await noteBlocked(tx, entry.id, currentReason, `Over a limit, so it was not promoted automatically. ${overLimits.join(" ")}`.slice(0, 500));
+      await blocked(`Over a limit, so it was not promoted automatically. ${overLimits.join(" ")}`.slice(0, 500));
       continue;
     }
 
@@ -780,7 +797,7 @@ async function autoPromoteEarliestFitting(
     } catch (error) {
       if (!teamSavepoint || !(error instanceof RegistrationLifecycleError && error.details.sharedCoachPaid === true)) throw error;
       await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT auto_promote_team");
-      await noteBlocked(tx, entry.id, currentReason, error.message.slice(0, 500));
+      await blocked(error.message.slice(0, 500));
       continue;
     }
     if (teamSavepoint) await tx.$executeRawUnsafe("RELEASE SAVEPOINT auto_promote_team");
