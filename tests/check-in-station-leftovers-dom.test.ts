@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ resolveStation: vi.fn() }));
+const mocks = vi.hoisted(() => ({ resolveStation: vi.fn(), gate: vi.fn(async () => false) }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/modules/checkin-stations/repository", () => ({ resolveStation: mocks.resolveStation }));
-vi.mock("@/modules/checkin-stations/gate-service", () => ({ isGateModeEnabled: async () => false }));
+vi.mock("@/modules/checkin-stations/gate-service", () => ({ isGateModeEnabled: mocks.gate }));
 
 import CheckInStationPage from "@/app/check-in-station/page";
 import { stationQueueStorageKey } from "@/modules/checkin-stations/offline-queue";
@@ -60,6 +60,8 @@ describe("the station screen", () => {
     await click(buttonByText(mounted.container, "Dismiss names"));
     expect(window.localStorage.getItem(oldKey)).toBeNull();
     expect(text()).not.toContain("Avery Test");
+    await flush(3);
+    expect(document.activeElement?.id).toBe("cis-code");
   });
 
   it("keeps a list that changed after it was shown, and shows it again", async () => {
@@ -69,5 +71,15 @@ describe("the station screen", () => {
     await click(buttonByText(mounted.container, "Dismiss names"));
     expect(window.localStorage.getItem(oldKey)).not.toBeNull();
     expect(text()).toContain("Blake Test");
+  });
+
+  it("moves focus to the page heading after a dismissal in gate mode", async () => {
+    mocks.gate.mockResolvedValueOnce(true);
+    await openPage();
+    await click(buttonByText(mounted.container, "Gate"));
+    await click(buttonByText(mounted.container, "Dismiss"));
+    await click(buttonByText(mounted.container, "Dismiss names"));
+    await flush(3);
+    expect(document.activeElement).toBe(mounted.container.querySelector("header h1"));
   });
 });

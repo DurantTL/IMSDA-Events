@@ -4,7 +4,7 @@ import { Money } from "@/components/exact-value";
 import { CheckCircle2, Clock, CreditCard, ShieldAlert, Square, TriangleAlert, Wifi, WifiOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { formatPersonName } from "@/lib/person-name";
 import { CheckInStationGate, StationModeSwitch, stationModePanel, type StationMode } from "@/components/check-in-station-gate";
 import { CheckInStationLeftovers } from "@/components/check-in-station-leftovers";
@@ -191,6 +191,9 @@ export function CheckInStationScreen({
   const undoStatus = useRef<HTMLDivElement>(null);
   const [undoing, setUndoing] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const stationHeading = useRef<HTMLHeadingElement>(null);
+  // The code field; gate mode has none here, so the page heading.
+  const focusAfterDismissal = useCallback(() => (inputRef.current ?? stationHeading.current)?.focus(), []);
   // Offline (#1577): check-ins that could not be sent wait on this device, with the same keys, and retry on their own.
   const [online, setOnline] = useState(true);
   const [unreachable, setUnreachable] = useState(false);
@@ -708,7 +711,7 @@ export function CheckInStationScreen({
       <header className={styles.cisBar}>
         <div>
           {stationLabel && <p className={styles.cisEyebrow}>Check-in station</p>}
-          <h1>{stationLabel || "Check-in station"}</h1>
+          <h1 ref={stationHeading} tabIndex={-1}>{stationLabel || "Check-in station"}</h1>
           <p className={styles.cisSub}>{eventName}</p>
         </div>
         <div className={styles.cisBarActions}>
@@ -724,7 +727,7 @@ export function CheckInStationScreen({
 
       {readOnlyNotice && <p className={styles.cisArchivedNotice}>{readOnlyNotice}</p>}
 
-      <CheckInStationLeftovers stationId={stationId} />
+      <CheckInStationLeftovers stationId={stationId} onCleared={focusAfterDismissal} />
 
       <div role="status" aria-live="polite" className={styles.cisConnection}>
         {banner && (
