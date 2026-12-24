@@ -247,7 +247,7 @@ export function ClubClassPicker({
       {notice && <div className="inline-notice success" role="status">{notice}</div>}
       {/* After a refused save, one message: who to choose again for, once the saved picks have been read. */}
       {error && !(refusedStale && chooseAgain) && <div className="inline-notice error" role="alert">{error}</div>}
-      {chooseAgain && <div className="inline-notice error" role="alert">{refusedStale ? "Nothing was saved. " : ""}{chooseAgain}</div>}
+      {chooseAgain && <div className="inline-notice error" role="alert">{`${refusedStale ? "Nothing was saved. " : ""}${chooseAgain}`}</div>}
       {!workspace.open && <p className="public-manage-empty">Class choices are closed.</p>}
       {!workspace.open && setupBase && <ClubSetupHelp base={setupBase} context="class choices" id="classes-closed" />}
       <div className="club-class-grid">
