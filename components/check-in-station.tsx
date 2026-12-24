@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { formatPersonName } from "@/lib/person-name";
 import { CheckInStationGate, StationModeSwitch, stationModePanel, type StationMode } from "@/components/check-in-station-gate";
+import { CheckInStationLeftovers } from "@/components/check-in-station-leftovers";
 import { CheckInPaymentDue } from "@/components/check-in-payment-due";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -16,7 +17,6 @@ import {
   STATION_PAYMENTS_OFFLINE_NOTE,
   STATION_QUEUED_LABEL,
   mapStationSyncResponse,
-  purgeOtherStationQueues,
   readStationQueue,
   stationAttentionLine,
   stationQueueBanner,
@@ -295,7 +295,6 @@ export function CheckInStationScreen({
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setOnline(navigator.onLine);
-      purgeOtherStationQueues(deviceStorage(), stationId);
       const saved = readStationQueue(deviceStorage(), stationId);
       if (saved === null) {
         setStorageFailed(true);
@@ -724,6 +723,8 @@ export function CheckInStationScreen({
       </header>
 
       {readOnlyNotice && <p className={styles.cisArchivedNotice}>{readOnlyNotice}</p>}
+
+      <CheckInStationLeftovers stationId={stationId} />
 
       <div role="status" aria-live="polite" className={styles.cisConnection}>
         {banner && (

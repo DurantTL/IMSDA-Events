@@ -80,6 +80,39 @@ export function writeStationQueue(
   }
 }
 
+/**
+ * The names still waiting in other stations' saved lists on this device, one per person, for staff to see before
+ * those lists are removed. Only the name is read, so a list saved in an older shape still shows. A list with no
+ * readable name has nothing to show and is removed at once.
+ */
+export function readOtherStationQueuedNames(
+  storage: Pick<Storage, "length" | "key" | "getItem" | "removeItem"> | null,
+  stationId: string,
+): string[] {
+  if (!storage) return [];
+  const savedPeople = z.array(z.object({ items: z.array(z.object({ attendeeId: z.string(), name: z.string().min(1) })) }));
+  try {
+    const own = stationQueueStorageKey(stationId);
+    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index))
+      .filter((key): key is string => Boolean(key) && key!.startsWith(STATION_QUEUE_KEY_PREFIX) && key !== own);
+    const names = new Map<string, string>();
+    for (const key of keys) {
+      let people: Array<{ attendeeId: string; name: string }> = [];
+      try {
+        const parsed = savedPeople.safeParse(JSON.parse(storage.getItem(key) ?? "[]"));
+        if (parsed.success) people = parsed.data.flatMap((batch) => batch.items);
+      } catch {
+        // Not readable: treated as holding nobody.
+      }
+      if (people.length === 0) storage.removeItem(key);
+      for (const person of people) names.set(person.attendeeId, person.name);
+    }
+    return [...names.values()];
+  } catch {
+    return [];
+  }
+}
+
 /** Removes queues other stations left on this device, so a saved batch is never kept for a station that is not this one. */
 export function purgeOtherStationQueues(
   storage: Pick<Storage, "length" | "key" | "removeItem"> | null,

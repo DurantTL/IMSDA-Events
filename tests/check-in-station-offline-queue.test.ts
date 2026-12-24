@@ -4,6 +4,7 @@ import {
   STATION_STORAGE_UNAVAILABLE_MESSAGE,
   mapStationSyncResponse,
   purgeOtherStationQueues,
+  readOtherStationQueuedNames,
   readStationQueue,
   stationUnsyncedNotice,
   stationAttentionLine,
@@ -172,6 +173,32 @@ describe("other stations' saved queues and the unsynced notice", () => {
     expect([...data.keys()].sort()).toEqual(["imsda-check-in-station-just-in", stationQueueStorageKey("st-1"), "unrelated"].sort());
     expect(purgeOtherStationQueues(null, "st-1")).toBe(0);
     expect(purgeOtherStationQueues({ length: 1, key: () => { throw new Error("blocked"); }, removeItem: () => {} }, "st-1")).toBe(0);
+  });
+
+  it("reads the names other stations saved, one per person, and keeps their lists until they are removed", () => {
+    const batch = (attendeeId: string, name: string) => JSON.stringify([{ items: [{ attendeeId, name }] }]);
+    const data = new Map<string, string>([
+      [stationQueueStorageKey("st-1"), batch("a-own", "Own Person")],
+      [stationQueueStorageKey("st-2"), batch("a-1", "Avery Test")],
+      [stationQueueStorageKey("st-3"), batch("a-1", "Avery Test")],
+      [stationQueueStorageKey("st-4"), batch("a-2", "Blake Test")],
+      [stationQueueStorageKey("st-5"), "not a list"],
+      ["unrelated", "x"],
+    ]);
+    const storage = {
+      get length() { return data.size; },
+      key: (index: number) => [...data.keys()][index] ?? null,
+      getItem: (key: string) => data.get(key) ?? null,
+      removeItem: (key: string) => void data.delete(key),
+    };
+    expect(readOtherStationQueuedNames(storage, "st-1")).toEqual(["Avery Test", "Blake Test"]);
+    expect(data.has(stationQueueStorageKey("st-2"))).toBe(true);
+    expect(data.has(stationQueueStorageKey("st-5"))).toBe(false);
+    purgeOtherStationQueues(storage, "st-1");
+    expect([...data.keys()].sort()).toEqual(["unrelated", stationQueueStorageKey("st-1")].sort());
+    // With no active station every saved list counts.
+    expect(readOtherStationQueuedNames(storage, "")).toEqual(["Own Person"]);
+    expect(readOtherStationQueuedNames(null, "")).toEqual([]);
   });
 
   it("words the unsynced notice", () => {
