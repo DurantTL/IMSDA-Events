@@ -23,7 +23,7 @@ export default async function YouthWaitingPage() {
         <section className="auth-card">
           <BackToEventsLink />
           <div className="auth-heading">
-            <p className="eyebrow">TLT account</p>
+            <p className="eyebrow">Youth account</p>
             <h1>{hold.state === "WAITING" ? "Waiting for your parent" : "Your account is off"}</h1>
             <p>
               {hold.state === "WAITING"

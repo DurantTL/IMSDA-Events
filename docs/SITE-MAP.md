@@ -52,7 +52,7 @@ page that replaced them.
 | `/parent-signup/[token]` | A parent given the link and key | Link from the club's director | Sign a child up with a club for one event |
 | `/parent-signup/status/[token]` | The parent who signed up | Private link in the email | See or change that sign-up |
 | `/parent-signup/invite/[token]` | A parent the director invited | Private link from the club's director | Finish one child's sign-up for one event |
-| `/youth-approval/[token]` | A parent of a TLT under 18 | Private link in the email | Approve, decline or switch off the youth's account |
+| `/youth-approval/[token]` | A parent of a Pathfinder or TLT under 18 | Private link in the email | Approve, decline or switch off the youth's account |
 | `/constituency/[token]` | A church's own contact, given the private link by the conference secretary's office | Private link from the secretary's office (made on Church setup, shown once) | Name the church's regular delegates and alternates for the constituency session; shows the church's allotment and only the names that church sent |
 | `/health-records/[token]` | The person given the private link, when health records are on | Private link from the club | Fill in a Health Record |
 | `/forms/[slug]` | Anyone | A link the conference shares, or an embed | A general information form |
@@ -90,7 +90,7 @@ page that replaced them.
 | `/account/sign-in` | Anyone with an old bookmark or return link | Not in a menu | Permanent redirect to `/sign-in`, keeping `next`, `error` and `staff=1` |
 | `/account/sign-in/code` | Attendees during sign-in | A step of attendee sign-in | Sign in with an emailed code |
 | `/account/sign-up` | Anyone signed out | Account link on registration forms | Create an attendee account |
-| `/account/youth-join` | A TLT aged 13 to 17 with a club code | Create your account, when youth accounts are on | Make their own account with a parent's email |
+| `/account/youth-join` | A Pathfinder or TLT aged 13 to 17 with a club code | Create your account, when youth accounts are on | Make their own account with a parent's email |
 | `/account/youth-waiting` | A youth whose account is not approved or is off | Signing in to that account | Waiting for a parent; ask them again |
 | `/account/forgot-password` | Attendees, signed out | "Forgot password?" on sign-in | Ask for an attendee password reset |
 | `/account/two-step` | Attendees during sign-in | A step of attendee sign-in | Second sign-in step |

@@ -15773,7 +15773,7 @@ model ClubQuizQuestion {
   @@index([quizId, position])
 }
 
-/// A one-time code a director or deputy makes so one TLT aged 13 to 17 can make their own account. Only the hash is kept.
+/// A one-time code a director or deputy makes so one Pathfinder or TLT aged 13 to 17 can make their own account. Only the hash is kept.
 model YouthAccountCode {
   id                 String    @id @default(cuid())
   organizationId     String

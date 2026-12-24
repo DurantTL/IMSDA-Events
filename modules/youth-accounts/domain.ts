@@ -2,7 +2,7 @@ import { calendarDateIn } from "@/modules/calendar/domain";
 import { ageOn } from "@/modules/club-rosters/domain";
 
 /**
- * TLT youth accounts: a TLT aged 13 to 17 has their own account only with a parent's approval. Pure rules, so they can
+ * Youth accounts: a Pathfinder or TLT aged 13 to 17 has their own account only with a parent's approval. Pure rules, so they can
  * be tested without a database.
  */
 

@@ -22,7 +22,7 @@ import { youthAccountsEnabled } from "@/modules/youth-accounts/gate";
 import { assertParentEmailDiffers, beginYouthSignUp, findUsableYouthCode, youthSignUpSchema } from "@/modules/youth-accounts/signup";
 
 /**
- * A TLT starts their own account with a club code. Same sign-up rules as any attendee account, and the same answer
+ * A youth starts their own account with a club code. Same sign-up rules as any attendee account, and the same answer
  * whether or not the address already has one.
  */
 

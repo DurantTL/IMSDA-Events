@@ -1430,7 +1430,7 @@ to club forms yet (the retention work is on hold).
 
 Status: **Proposed.** Recorded 2026-12-23; awaiting approval.
 
-A TLT's own account (13 to 17, approved by a parent) keeps a second sealed copy of
+A Pathfinder's or TLT's own account (13 to 17, approved by a parent) keeps a second sealed copy of
 the roster birth date, in `YouthAccount.sealedBirthDate`.
 
 - **Purpose.** Only to decide, on the server, whether the account is under 13, under
