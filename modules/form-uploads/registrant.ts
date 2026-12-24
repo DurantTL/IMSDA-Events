@@ -5,6 +5,7 @@ import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { deleteAsset } from "@/modules/events/asset-storage";
 import { FORM_UPLOAD_MAX_FILES_PER_FIELD, FormUploadError, PROTECTED_FORM_UPLOAD_PURPOSES, formUploadRetention, readsAsHealthDocument, type FormUploadType } from "@/modules/form-uploads/policy";
+import { FORMER_ATTENDEE_NAME, FORMER_OWNER, listUploadAttendees, uploadOwner } from "@/modules/form-uploads/attendees";
 import { publishedFileFields, storeFormUpload } from "@/modules/form-uploads/repository";
 
 /**
@@ -17,7 +18,13 @@ import { publishedFileFields, storeFormUpload } from "@/modules/form-uploads/rep
 export type RegistrantUploadAccess = { registrationId: string; eventId: string };
 
 export type RegistrantUploadField = {
+  /** Unique on the page: the question, and the person for a per-person question (#2361). */
+  entryKey: string;
   fieldKey: string;
+  /** Who a file added here is for; null for a question of the whole registration. */
+  attendeeId: string | null;
+  /** The person these files belong to, or null for files of the whole registration. */
+  personName: string | null;
   label: string;
   helpText: string;
   /** False when the question no longer takes files: what was added can still be seen and removed. */
@@ -78,43 +85,56 @@ export async function getRegistrantUploadFields(access: RegistrantUploadAccess, 
   const uploads = await client.formUpload.findMany({
     where: { eventId: access.eventId, registrationId: access.registrationId, registrationFormId: formId },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, fieldKey: true, displayName: true, byteSize: true },
+    select: { id: true, fieldKey: true, attendeeId: true, attendeePersonId: true, displayName: true, byteSize: true },
   });
-  const filesOf = (fieldKey: string) => uploads.filter((upload) => upload.fieldKey === fieldKey).map((upload) => ({ id: upload.id, fileName: upload.displayName, byteSize: upload.byteSize }));
-  const result: RegistrantUploadField[] = open.map(({ field, setting }) => ({
-    fieldKey: field.key,
-    label: field.label,
-    helpText: field.helpText ?? "",
-    canAdd: true,
-    allowedTypes: setting.allowedTypes as FormUploadType[],
-    maxBytes: setting.maxBytes,
+  const attendees = open.some(({ field }) => field.perPerson) || uploads.some((upload) => upload.attendeeId)
+    ? await listUploadAttendees(access)
+    : [];
+  const owned = uploads.map((upload) => ({ ...upload, owner: uploadOwner(upload, attendees) }));
+  const entry = (fieldKey: string, owner: string) => ({
+    entryKey: owner ? `${fieldKey}-${owner}` : fieldKey,
+    fieldKey,
+    attendeeId: owner && owner !== FORMER_OWNER ? owner : null,
+    personName: owner ? attendees.find((attendee) => attendee.id === owner)?.name ?? FORMER_ATTENDEE_NAME : null,
     maxFiles: FORM_UPLOAD_MAX_FILES_PER_FIELD,
-    files: filesOf(field.key),
-  }));
-  const closedKeys = [...new Set(uploads.map((upload) => upload.fieldKey))].filter((key) => !result.some((field) => field.fieldKey === key));
+    files: owned.filter((upload) => upload.fieldKey === fieldKey && upload.owner === owner).map((upload) => ({ id: upload.id, fileName: upload.displayName, byteSize: upload.byteSize })),
+  });
+  const result: RegistrantUploadField[] = open.flatMap(({ field, setting }) => (
+    (field.perPerson ? attendees.map((attendee) => attendee.id) : [""]).map((owner) => ({
+      ...entry(field.key, owner),
+      label: field.label,
+      helpText: field.helpText ?? "",
+      canAdd: true,
+      allowedTypes: setting.allowedTypes as FormUploadType[],
+      maxBytes: setting.maxBytes,
+    }))
+  ));
+  // Files with no open place: the question takes none now, or the person they were added for is gone.
+  const closed = [...new Map(owned
+    .map((upload) => ({ fieldKey: upload.fieldKey, owner: upload.owner, entryKey: entry(upload.fieldKey, upload.owner).entryKey }))
+    .filter((upload) => !result.some((field) => field.entryKey === upload.entryKey))
+    .map((upload) => [upload.entryKey, upload] as const)).values()];
   // An archived event (#159) lists only what was added, with nothing to add.
   const shown = archived ? result.filter((field) => field.files.length > 0).map((field) => ({ ...field, canAdd: false })) : result;
-  if (closedKeys.length === 0) return shown;
+  if (closed.length === 0) return shown;
   const settings = await client.formUploadFieldSetting.findMany({
     where: { eventId: access.eventId, registrationFormId: formId },
     select: { fieldKey: true, fieldLabel: true },
   });
-  return [...shown, ...closedKeys.map((fieldKey) => ({
-    fieldKey,
+  return [...shown, ...closed.map(({ fieldKey, owner }) => ({
+    ...entry(fieldKey, owner),
     label: settings.find((row) => row.fieldKey === fieldKey)?.fieldLabel ?? "Uploaded file",
     helpText: "",
     canAdd: false,
     allowedTypes: [],
     maxBytes: 0,
-    maxFiles: FORM_UPLOAD_MAX_FILES_PER_FIELD,
-    files: filesOf(fieldKey),
   }))];
 }
 
 /** Adds one file to one of the registration's open file questions. Every rule of `storeFormUpload` applies. */
 export async function addRegistrantUpload(
   access: RegistrantUploadAccess,
-  input: { fieldKey: string; bytes: Uint8Array; claimedType: string; fileName: string },
+  input: { fieldKey: string; attendeeId?: string | null; bytes: Uint8Array; claimedType: string; fileName: string },
   now: Date = new Date(),
 ) {
   const formId = (await uploadFormId(access, now))?.formId;
@@ -124,6 +144,7 @@ export async function addRegistrantUpload(
     registrationFormId: formId,
     fieldKey: input.fieldKey,
     registrationId: access.registrationId,
+    attendeeId: input.attendeeId,
     upload: { bytes: input.bytes, claimedType: input.claimedType, fileName: input.fileName },
     now,
   });

@@ -5,7 +5,7 @@ import { Paperclip } from "lucide-react";
 import { useConfirm } from "@/components/use-confirm";
 import styles from "@/components/registration-files-panel.module.css";
 
-type StaffFile = { id: string; fieldLabel: string; fileName: string; byteSize: number; retentionYear: number; held: boolean };
+type StaffFile = { id: string; fieldLabel: string; personName: string | null; fileName: string; byteSize: number; retentionYear: number; held: boolean };
 type Listing = { files: StaffFile[]; canHold: boolean };
 
 function sizeLabel(bytes: number) {
@@ -81,7 +81,7 @@ export function RegistrationFilesPanel({ eventId, registrationId }: { eventId: s
         <p className={styles.note}>These files have not been scanned for viruses. Open only files you expect.</p>
         {listing.files.map((file) => (
           <article key={file.id} className={styles.file}>
-            <p><strong>{file.fieldLabel}</strong></p>
+            <p><strong>{file.fieldLabel}</strong>{file.personName && <> · For <span translate="no">{file.personName}</span></>}</p>
             <p><span translate="no">{file.fileName}</span> · {sizeLabel(file.byteSize)} · {file.held ? "On a retention hold" : `Kept through ${file.retentionYear}`}</p>
             <div className={styles.actions}>
               <button type="button" className="secondary-button" aria-disabled={busy !== null} onClick={() => open(file)} aria-label={`Download ${file.fileName}`}>Download</button>

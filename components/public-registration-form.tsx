@@ -2267,7 +2267,8 @@ export function PublicRegistrationForm({
 
     // A file question (#151) takes no answer here: the file is added after registering, from the private link.
     if (field.type === "FILE") {
-      if (!form.uploadFieldKeys?.includes(field.key)) return null;
+      // Club and group registrations take no files, so they are never told they can add one later.
+      if (club || group || !form.uploadFieldKeys?.includes(field.key)) return null;
       return <div className="preview-field preview-calculated-field" key={field.id}><span>{field.label}</span><small>{field.helpText ? `${field.helpText} ` : ""}You can add this file after you register, on your private registration page.</small></div>;
     }
 

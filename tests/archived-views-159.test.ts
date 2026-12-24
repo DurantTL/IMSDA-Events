@@ -114,7 +114,7 @@ describe("archived records on the private link (#159)", () => {
   });
 
   it("lists files with nothing to add or remove", () => {
-    const fields = [{ fieldKey: "f", label: "Waiver", helpText: "", canAdd: false, allowedTypes: [], maxBytes: 0, maxFiles: 3, files: [{ id: "1", fileName: "sample.pdf", byteSize: 2048 }] }];
+    const fields = [{ entryKey: "f", fieldKey: "f", attendeeId: null, personName: null, label: "Waiver", helpText: "", canAdd: false, allowedTypes: [], maxBytes: 0, maxFiles: 3, files: [{ id: "1", fileName: "sample.pdf", byteSize: 2048 }] }];
     const out = html(createElement(PublicRegistrationFiles, { token: "t", initialFields: fields, readOnly: true }));
     expect(out).toContain("sample.pdf");
     expect(out).not.toContain("Remove");

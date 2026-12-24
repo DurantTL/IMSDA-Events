@@ -2082,6 +2082,11 @@ model FormUpload {
   registrationFormId String
   fieldKey           String
   registrationId     String?
+  /// The `RegistrationAttendee` a per-person question's file was added for, and who that row was then. No foreign key: a
+  /// removed attendee must not remove the row (the stored file would be orphaned). If the row is gone or now holds another
+  /// person (a substitution), the file is shown as belonging to someone no longer on the registration.
+  attendeeId         String?
+  attendeePersonId   String?
   purpose            String
   displayName        String
   contentType        String
@@ -2099,6 +2104,8 @@ model FormUpload {
   @@index([expiresAt])
   @@index([eventId, createdAt])
   @@index([checksum])
+  @@index([registrationId])
+  @@index([attendeePersonId])
 }
 
 /// A header image kept in the shared library (#1913). The library holds its own copy of the file (own `storageKey`), so

@@ -31,7 +31,7 @@ export function BuilderQuestionSettings({ selection, onAction }: { selection: Qu
   const { field, sectionIndex, fieldIndex } = selection;
   const section = definition.sections[sectionIndex]!;
   const isInformationBlock = field.type === "INFORMATION";
-  // A file question (#151) has only a label, help text and its upload settings.
+  // A file question (#151) has a label, help text, who it is asked of and its upload settings.
   const isFile = field.type === "FILE";
   return (
     <div className="fb-question-settings builder-section" key={field.id}>
@@ -42,8 +42,8 @@ export function BuilderQuestionSettings({ selection, onAction }: { selection: Qu
         {isInformationBlock && <BuilderInformationSettings field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} />}
         {!isInformationBlock && !isFile && <BuilderPlaceholderInput field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} className="" />}
         {!isInformationBlock && <BuilderHelpTextInput field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} className="" />}
-        {!isInformationBlock && !isFile && <div className="fb-option-row">
-          <BuilderRequiredToggle field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} className="fb-option" />
+        {!isInformationBlock && <div className="fb-option-row">
+          {!isFile && <BuilderRequiredToggle field={field} sectionIndex={sectionIndex} fieldIndex={fieldIndex} className="fb-option" />}
           {!information && <fieldset className="fb-scope" disabled={!canEdit}>
             <legend>Who answers it</legend>
             {(["REGISTRATION", "ATTENDEE"] as const).map((scope) => (

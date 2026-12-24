@@ -78,7 +78,10 @@ function fakeClient() {
     memberTransferRegistrationMove: { findMany: async ({ where }: { where: Row }) => db.moves.filter((row) => matches(row, where)) },
     auditLog: { findMany: async ({ where }: { where: Row }) => db.edits.filter((row) => matches(row, where)) },
     importRecord: { findMany: async ({ where }: { where: Row }) => db.imports.filter((row) => matches(row, where)) },
-    registrationAttendee: { findMany: async ({ where }: { where: Row }) => db.currentAttendees.filter((row) => matches(row, where)) },
+    registrationAttendee: {
+      findMany: async ({ where }: { where: Row }) => db.currentAttendees.filter((row) => matches(row, where)),
+      findFirst: async ({ where }: { where: Row }) => db.currentAttendees.find((row) => matches(row, where)) ?? null,
+    },
     person: {
       findMany: async ({ where }: { where: Row }) => db.registrations
         .flatMap((row) => [row.accountHolderPerson as Row, ...(row.attendees as Row[]).map((item) => item.person as Row)])
@@ -99,6 +102,7 @@ function fakeClient() {
     },
     formUpload: {
       count: async ({ where }: { where: Row }) => uploadRows(where).length,
+      aggregate: async ({ where }: { where: Row }) => ({ _sum: { byteSize: uploadRows(where).reduce((sum, row) => sum + Number(row.byteSize), 0) || null } }),
       deleteMany: async ({ where }: { where: { id: string } }) => {
         const index = db.uploads.findIndex((row) => row.id === where.id && row.heldAt === null);
         if (index >= 0) db.uploads.splice(index, 1);
@@ -552,6 +556,86 @@ describe("retention holds", () => {
     await enabledField();
     await submit();
     await expect(placeFormUploadHold({ eventId: "event_2", uploadId: "upload_1", actor: admin })).rejects.toMatchObject({ code: "UPLOAD_NOT_FOUND" });
+  });
+});
+
+describe("files of each person (#2361)", () => {
+  const access = { registrationId: "reg_1", eventId: "event_1" };
+  const now = new Date("2027-05-01T12:00:00Z");
+  const attendee = (id: string, personId: string, firstName: string, registrationId = "reg_1") => ({
+    id, personId, registrationId, eventId: "event_1", profileSnapshot: { firstName, lastName: "Sample" }, person: { firstName, lastName: "Sample" },
+  });
+  const addFor = (attendeeId?: string) =>
+    addRegistrantUpload(access, { fieldKey: "signed_release", attendeeId, bytes: pdf, claimedType: "application/pdf", fileName: "release.pdf" }, now);
+  async function perPersonField() {
+    db.versions.length = 0;
+    db.versions.push(...formVersions({ ...releaseField, scope: "ATTENDEE" }));
+    db.currentAttendees.push(attendee("att_1", "person_1", "Avery"), attendee("att_2", "person_2", "Jordan"), attendee("att_x", "person_9", "Robin", "reg_other"));
+    await enabledField();
+  }
+  const listed = async () => (await getRegistrantUploadFields(access, now)).map((field) => [field.personName, field.canAdd, field.files.length]);
+
+  it("asks each person and keeps three files for each of them", async () => {
+    await perPersonField();
+    expect(await listed()).toEqual([["Avery Sample", true, 0], ["Jordan Sample", true, 0]]);
+    for (let index = 0; index < 3; index += 1) await addFor("att_1");
+    await expect(addFor("att_1")).rejects.toMatchObject({ code: "TOO_MANY_FILES" });
+    await addFor("att_2");
+    expect(await listed()).toEqual([["Avery Sample", true, 3], ["Jordan Sample", true, 1]]);
+    expect(db.uploads[0]).toMatchObject({ attendeeId: "att_1", attendeePersonId: "person_1" });
+    const staff = await listRegistrationFormUploads({ eventId: "event_1", registrationId: "reg_1", actor: registrar });
+    expect(staff.files.map((file) => file.personName)).toEqual(["Avery Sample", "Avery Sample", "Avery Sample", "Jordan Sample"]);
+  });
+
+  it.each([["another registration's attendee", "att_x"], ["an unknown id", "att_nope"], ["no person", undefined]])("refuses %s and stores nothing", async (_label, attendeeId) => {
+    await perPersonField();
+    await expect(addFor(attendeeId)).rejects.toMatchObject({ code: "ATTENDEE_NOT_FOUND" });
+    expect(db.uploads).toHaveLength(0);
+    expect(storedFiles()).toHaveLength(0);
+  });
+
+  it("refuses a person on a question asked once", async () => {
+    db.currentAttendees.push(attendee("att_1", "person_1", "Avery"));
+    await enabledField();
+    await expect(addFor("att_1")).rejects.toMatchObject({ code: "ATTENDEE_NOT_FOUND" });
+    expect(db.uploads).toHaveLength(0);
+  });
+
+  it("never hands a file to a substitute, and keeps a removed person's file", async () => {
+    await perPersonField();
+    await addFor("att_1");
+    await addFor("att_2");
+    db.currentAttendees[0] = attendee("att_1", "person_3", "Casey");
+    db.currentAttendees.splice(1, 1);
+    expect(await listed()).toEqual([["Casey Sample", true, 0], ["Someone no longer on this registration", false, 2]]);
+    const staff = await listRegistrationFormUploads({ eventId: "event_1", registrationId: "reg_1", actor: registrar });
+    expect(staff.files.map((file) => file.personName)).toEqual(["Someone no longer on this registration", "Someone no longer on this registration"]);
+    expect(storedFiles()).toHaveLength(2);
+  });
+
+  it("stops at 100 MB for the registration, across people", async () => {
+    await perPersonField();
+    await addFor("att_1");
+    db.uploads[0]!.byteSize = 100 * 1024 * 1024 - pdf.byteLength;
+    await addFor("att_2");
+    await expect(addFor("att_2")).rejects.toMatchObject({ code: "REGISTRATION_STORAGE_FULL" });
+    expect(db.uploads).toHaveLength(2);
+    expect(storedFiles()).toHaveLength(2);
+  });
+
+  it("never deletes another person's file when someone is anonymized", async () => {
+    await perPersonField();
+    await addFor("att_2");
+    const who = (id: string, anonymizedAt: Date | null) => ({ id, anonymizedAt });
+    const anonymized = who("person_1", new Date("2027-04-01T00:00:00Z"));
+    // Only person_1 is on the registration now, and no history says anyone else was: the file itself still does.
+    db.registrations.push({ id: "reg_1", accountHolderPerson: anonymized, attendees: [{ person: anonymized }] });
+    db.formerPeople.push(who("person_2", null));
+    db.currentAttendees.length = 0;
+    expect(await countFormUploadsForPerson("person_1")).toMatchObject({ toDelete: 0, onSharedRegistrations: 1 });
+    expect(await removeFormUploadsForPerson("person_1", "user_admin")).toMatchObject({ deleted: 0, onSharedRegistrations: 1 });
+    expect(await deleteExpiredFormUploads(now)).toEqual({ deleted: 0, remaining: 0 });
+    expect(db.uploads).toHaveLength(1);
   });
 });
 
