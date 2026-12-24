@@ -5,6 +5,7 @@ import { loadEventEmailSettings } from "@/modules/communications/effective-deliv
 import { Prisma } from "@prisma/client";
 import { getServerEnv } from "@/lib/env";
 import { recordRegistrationClassChanges } from "@/modules/honors/class-change-log";
+import { consumesClassSeat } from "@/modules/honors/enrollment-domain";
 import { loadOfferings, seatCounts, type SeatOwner, type Snapshot } from "@/modules/honors/enrollment-repository";
 import { contactOf, promoteClassWaitlists } from "@/modules/honors/waitlist-repository";
 import { classChangesOpen } from "@/modules/honors/locations";
@@ -84,6 +85,7 @@ async function restoreClassSeatsCore(tx: Prisma.TransactionClient, input: Restor
       weekendCompletions: { select: { id: true }, take: 1 },
     },
   });
+  await matchPicksToRosterTypes(tx, picks);
   const seatPicks = picks
     // A seat a system administrator placed by hand into a full class (#962) is on top of the class's limit, so bringing the
     // registration back never drops it for a full class: only a human removes it. A placement that took a free seat is a normal seat.
@@ -209,6 +211,32 @@ async function restoreClassSeatsCore(tx: Prisma.TransactionClient, input: Restor
     keptOverCount: plan.keptOver.length,
     pendingMessageIds,
   };
+}
+
+/**
+ * A registration that was inactive may hold picks made before a roster member's type changed. Each such pick takes or gives
+ * up its seat by the person's current type before the seats are counted below. A seat a system administrator placed over a
+ * class's limit is left as it is: it is outside the count either way.
+ */
+async function matchPicksToRosterTypes(
+  tx: Prisma.TransactionClient,
+  picks: Array<{ id: string; consumesSeat: boolean; adminPlacementOverCapacity: boolean; registrationAttendee: { profileSnapshot: Prisma.JsonValue } }>,
+) {
+  const memberIdOf = (pick: (typeof picks)[number]) => (pick.registrationAttendee.profileSnapshot as Snapshot).clubRosterMemberId;
+  const memberIds = [...new Set(picks.map(memberIdOf).filter((id): id is string => Boolean(id)))];
+  if (memberIds.length === 0) return;
+  const members = await tx.clubRosterMember.findMany({ where: { id: { in: memberIds } }, select: { id: true, attendeeType: true } });
+  const typeByMember = new Map(members.map((member) => [member.id, member.attendeeType]));
+  const changed = picks.filter((pick) => {
+    const type = typeByMember.get(memberIdOf(pick) ?? "");
+    return type !== undefined && !pick.adminPlacementOverCapacity && consumesClassSeat(type) !== pick.consumesSeat;
+  });
+  for (const consumesSeat of [true, false]) {
+    const ids = changed.filter((pick) => pick.consumesSeat !== consumesSeat).map((pick) => pick.id);
+    if (ids.length === 0) continue;
+    await tx.honorEnrollment.updateMany({ where: { id: { in: ids } }, data: { consumesSeat } });
+  }
+  for (const pick of changed) pick.consumesSeat = !pick.consumesSeat;
 }
 
 /** The director's notice, queued in the outbox inside the transaction. Returns the outbox id when it is waiting to be sent. */

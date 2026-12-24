@@ -34,7 +34,7 @@ const prisma = new PrismaClient();
 const P = "hrs";
 const adminId = `${P}_admin`;
 const eventId = `${P}_event`;
-const clubKeys = ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "m1", "m2", "k1", "k2", "e1", "e2", "d1", "d2", "d3", "q1", "q2", "o1", "o2", "o3", "o4"] as const;
+const clubKeys = ["c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8", "c9", "m1", "m2", "k1", "k2", "e1", "e2", "d1", "d2", "d3", "q1", "q2", "o1", "o2", "o3", "o4", "t1", "t2"] as const;
 type ClubKey = (typeof clubKeys)[number];
 const now = new Date("2026-10-15T15:00:00Z");
 const hours = (base: Date, count: number) => new Date(base.getTime() + count * 60 * 60 * 1000);
@@ -218,6 +218,26 @@ async function main() {
   assert((await notRestoredMail("c5")).length === 1, "the director is emailed");
   await assertNoOverfill("after the limit reinstate");
   console.log("ok  a per-club limit reached while the registration was cancelled drops the pick that no longer fits");
+
+  // ---- A roster type changed while the registration was cancelled: seats follow the type held now
+  const classT = await makeClass(s1.id, 1);
+  const classU = await makeClass(s2.id, 1);
+  await addPerson("t1", "tstaff", "STAFF");
+  await addPerson("t1", "tyouth");
+  await addPerson("t2", "tother");
+  await pick("tstaff", [classT]);
+  await pick("tyouth", [classU]);
+  await cancel("t1");
+  await pick("tother", [classT]); // the only seat is given away
+  const memberOf = async (key: string) => ((await prisma.registrationAttendee.findUniqueOrThrow({ where: { id: attendeeOf(key) }, select: { profileSnapshot: true } })).profileSnapshot as { clubRosterMemberId: string }).clubRosterMemberId;
+  await prisma.clubRosterMember.update({ where: { id: await memberOf("tstaff") }, data: { attendeeType: "YOUTH" } });
+  await prisma.clubRosterMember.update({ where: { id: await memberOf("tyouth") }, data: { attendeeType: "STAFF" } });
+  await reactivate("t1");
+  assert(!(await holds("tstaff", classT)), "a person who is now a youth needs a seat, and the class is full");
+  assert((await seats(classT)) === 1, "the class is not over its limit");
+  assert((await holds("tyouth", classU)) && (await seats(classU)) === 0, "a person who is now staff keeps the class without a seat");
+  await assertNoOverfill("after a type change and reinstate");
+  console.log("ok  a reinstated registration's seats follow each person's current roster type");
 
   // ---- 4. Promotion from the registration waitlist, by staff
   const classP = await makeClass(s2.id, 1);
