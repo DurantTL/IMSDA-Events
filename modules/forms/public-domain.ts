@@ -4,6 +4,7 @@ import { pluralAttendeeLabel } from "@/modules/forms/attendee-label";
 import { sanitizeAddressInput } from "@/modules/forms/address";
 import {
   calculateFormTotal,
+  answerIsGiven,
   calculateRosterTotal,
   getAttendeeRosterConfig,
   getAvailabilityMode,
@@ -418,6 +419,27 @@ function mapValidationIssues(
   }, attendeeIndex));
 }
 
+/**
+ * A given attendee-type answer that is not text is reported as `ATTENDEE_TYPE_INVALID`, which an amendment never excuses
+ * as already stored, and is left out of the estimate, which is not saved while the issue stands.
+ */
+function holdBackNonTextAttendeeType(
+  definition: RegistrationFormDefinition,
+  responses: Record<string, unknown>,
+  issues: PublicRegistrationIssue[],
+) {
+  const key = formFields(definition).find((field) => field.optionSource === "ATTENDEE_TYPES")?.key;
+  if (!key || typeof responses[key] === "string" || !answerIsGiven(responses[key]) || !issues.some((issue) => issue.key === key)) {
+    return { pricingResponses: responses, issues };
+  }
+  const pricingResponses = { ...responses };
+  delete pricingResponses[key];
+  return {
+    pricingResponses,
+    issues: issues.map((issue): PublicRegistrationIssue => (issue.key === key ? { ...issue, code: "ATTENDEE_TYPE_INVALID" } : issue)),
+  };
+}
+
 export function preparePublicRegistration(
   definition: RegistrationFormDefinition,
   input: PublicRegistrationInput,
@@ -479,10 +501,11 @@ export function preparePublicRegistration(
           message: "This form accepts one attendee and does not accept a separate roster.",
         })]
       : [];
-    const calculation = calculateFormTotal(definition, normalized.responses, pricingDate);
+    const checkedType = holdBackNonTextAttendeeType(definition, normalized.responses, mapValidationIssues(validation.issues, null));
+    const calculation = calculateFormTotal(definition, checkedType.pricingResponses, pricingDate);
     const issues = [
       ...normalized.issues,
-      ...mapValidationIssues(validation.issues, null),
+      ...checkedType.issues,
       ...identity.issues,
       ...attendeeIdentity.issues,
       ...unexpectedRosterIssues,
@@ -545,6 +568,7 @@ export function preparePublicRegistration(
   issues.push(...mapValidationIssues(registrationValidation.issues, null));
   addResponsesToUsage(definition, normalizedRegistration.responses, usage, "REGISTRATION");
 
+  const attendeePricingResponses: Array<Record<string, unknown>> = [];
   const attendees: PreparedPublicAttendee[] = inputAttendees.map((attendee, attendeeIndex) => {
     const normalized = normalizeResponsesForScope(
       definition,
@@ -571,9 +595,11 @@ export function preparePublicRegistration(
       normalized.responses,
       attendeeIndex,
     );
+    const checkedType = holdBackNonTextAttendeeType(definition, normalized.responses, mapValidationIssues(validation.issues, attendeeIndex));
+    attendeePricingResponses.push(checkedType.pricingResponses);
     issues.push(
       ...normalized.issues,
-      ...mapValidationIssues(validation.issues, attendeeIndex),
+      ...checkedType.issues,
       ...identity.issues,
     );
     addResponsesToUsage(definition, mergedResponses, usage, "ATTENDEE");
@@ -589,7 +615,7 @@ export function preparePublicRegistration(
   const calculation = calculateRosterTotal(
     definition,
     normalizedRegistration.responses,
-    attendees.map((attendee) => attendee.responses),
+    attendeePricingResponses,
     pricingDate,
     options.unpricedAttendeeIndexes,
   );

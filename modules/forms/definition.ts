@@ -2010,8 +2010,15 @@ export function resolveFieldPrices(field: Pick<RegistrationFormField, "priceCent
   };
 }
 
-/** The flat price, or the price for the attendee's type when the field has one for it. A type with no entry (or a deactivated one) pays the flat price. */
+/**
+ * The flat price, or the price for the attendee's type when the field has one for it. A type with no entry (or a
+ * deactivated one) pays the flat price, as does a person who has not answered yet. A given answer that is not text is an
+ * error where the field is priced by type.
+ */
 export function priceForAttendeeType(resolved: { priceCents: number | undefined; attendeeTypePricesCents?: Record<string, number> | undefined }, attendeeTypeCode: unknown): number | undefined {
+  if (resolved.attendeeTypePricesCents && typeof attendeeTypeCode !== "string" && hasValue(attendeeTypeCode)) {
+    throw new TypeError("The attendee-type answer must be text.");
+  }
   if (typeof attendeeTypeCode === "string" && resolved.attendeeTypePricesCents && Object.hasOwn(resolved.attendeeTypePricesCents, attendeeTypeCode)) {
     return resolved.attendeeTypePricesCents[attendeeTypeCode];
   }
@@ -2387,7 +2394,7 @@ export function validateTestResponses(
         continue;
       }
       if (!hasValue(value)) continue;
-      if ((field.type === "TEXT" || field.type === "LONG_TEXT" || field.type === "EMAIL" || field.type === "PHONE" || field.type === "DATE") && typeof value !== "string") {
+      if ((field.type === "TEXT" || field.type === "LONG_TEXT" || field.type === "EMAIL" || field.type === "PHONE" || field.type === "DATE" || field.type === "SELECT" || field.type === "RADIO") && typeof value !== "string") {
         issues.push({ fieldId: field.id, key: field.key, message: `${fieldDisplayLabel(field)} must be text.` });
         continue;
       }
@@ -2414,7 +2421,7 @@ export function validateTestResponses(
           issues.push({ fieldId: field.id, key: field.key, message });
         }
       }
-      if ((field.type === "SELECT" || field.type === "RADIO") && !field.options.includes(String(value))) issues.push({ fieldId: field.id, key: field.key, message: `${fieldDisplayLabel(field)} must use one of its configured choices.` });
+      if ((field.type === "SELECT" || field.type === "RADIO") && !field.options.includes(value as string)) issues.push({ fieldId: field.id, key: field.key, message: `${fieldDisplayLabel(field)} must use one of its configured choices.` });
       if (field.type === "MULTISELECT" || field.type === "RANKED_CHOICE") {
         const selections = Array.isArray(value) ? value.map(String) : [];
         const maximum = field.maxSelections ?? (field.type === "RANKED_CHOICE" ? 2 : field.options.length);
