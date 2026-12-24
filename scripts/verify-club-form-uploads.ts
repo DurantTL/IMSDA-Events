@@ -225,6 +225,16 @@ async function main() {
     await anonymize(SECOND);
     assert((await files.removeClubFormFilesForPerson(SECOND, ADMIN))?.deleted === 1 && await rows() === 0, "it goes once everyone on it is anonymized");
 
+    // An id whose Person record has been deleted does not keep an anonymized person's file.
+    await prisma.clubFormSubmission.deleteMany({ where: { organizationId: CLUB } });
+    await anonymize(PERSON, false);
+    await prisma.clubRosterMember.deleteMany({ where: { organizationId: CLUB } });
+    await prisma.clubRosterMember.create({ data: { id: MEMBER, organizationId: CLUB, personId: PERSON, clubYear: clubYearFor(new Date()), attendeeType: "YOUTH", source: "DIRECTOR" } });
+    await save({ submit: true });
+    await prisma.clubFormUpload.updateMany({ where: { organizationId: CLUB }, data: { personIds: [PERSON, `${P}_deleted_person`] } });
+    await anonymize(PERSON);
+    assert((await files.removeClubFormFilesForPerson(PERSON, ADMIN))?.deleted === 1 && await rows() === 0, "a deleted person's id does not keep the file");
+
     console.log("Club form uploads: all checks passed.");
   } finally {
     await cleanup();

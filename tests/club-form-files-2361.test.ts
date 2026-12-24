@@ -11,6 +11,7 @@ const db = vi.hoisted(() => ({
   person: { findMany: vi.fn() },
   healthSnapshotHold: { count: vi.fn() },
   $executeRaw: vi.fn(),
+  $queryRaw: vi.fn(),
   $transaction: vi.fn(),
   clubFormLink: { findUnique: vi.fn() },
 }));
@@ -191,12 +192,13 @@ describe("receiving uploads", () => {
 });
 
 describe("anonymizing someone on a moved form", () => {
-  const run = async (formNames: string | null, anonymized: string[], held: string[] = []) => {
+  const run = async (formNames: string | null, anonymized: string[], held: string[] = [], gone: string[] = []) => {
     db.$transaction.mockImplementation((work: (tx: typeof db) => unknown) => work(db));
     db.clubFormUpload.findMany.mockResolvedValue([{ id: "f1", organizationId: ORG, submissionId: "s1", storageKey: "club-form-uploads/org_1/gone.pdf" }]);
     db.clubFormUpload.findUnique.mockResolvedValue({ personIds: ["a", "b"], submission: { rosterMember: { personId: formNames }, rosterActionMember: null } });
     db.clubFormUpload.deleteMany.mockResolvedValue({ count: 1 });
-    db.person.findMany.mockResolvedValue(anonymized.map((id) => ({ id })));
+    // The people still on file who are not anonymized.
+    db.person.findMany.mockResolvedValue(["a", "b"].filter((id) => !anonymized.includes(id) && !gone.includes(id)).map((id) => ({ id })));
     db.healthSnapshotHold.count.mockImplementation(async (args: { where: { personId: string } }) => (held.includes(args.where.personId) ? 1 : 0));
     return removeClubFormFilesForPerson("a", "u1");
   };
@@ -210,6 +212,10 @@ describe("anonymizing someone on a moved form", () => {
   it("leaves a held person's id on it", async () => {
     await run("b", ["a"], ["a"]);
     expect(db.clubFormUpload.update).not.toHaveBeenCalled();
+  });
+
+  it("is not kept by an id whose person record is gone", async () => {
+    await expect(run(null, ["a"], [], ["b"])).resolves.toMatchObject({ deleted: 1, kept: 0 });
   });
 
   it("never deletes while someone on it is not anonymized, and does once all are", async () => {

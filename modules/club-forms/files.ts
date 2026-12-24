@@ -324,19 +324,21 @@ type Deletable = { id: string; organizationId: string; submissionId: string | nu
 async function deleteFile(file: Deletable, reason: "FORM_DELETED_OR_REMOVED" | "CLUB_YEAR_ENDED" | "PERSON_ANONYMIZED", actorUserId?: string): Promise<"DELETED" | "HELD" | "KEPT"> {
   return getPrisma().$transaction(async (tx) => {
     await tx.$executeRaw`LOCK TABLE "HealthSnapshotHold" IN SHARE MODE`;
+    await tx.$queryRaw`SELECT "id" FROM "ClubFormUpload" WHERE "id" = ${file.id} FOR UPDATE`;
     const row = await tx.clubFormUpload.findUnique({
       where: { id: file.id },
       select: { personIds: true, submission: { select: { rosterMember: { select: { personId: true } }, rosterActionMember: { select: { personId: true } } } } },
     });
     const people = row ? clubFormPeople({ ...row.submission, uploads: [row] }) : [];
     if (row && reason === "PERSON_ANONYMIZED") {
-      const rows = await tx.person.findMany({ where: { id: { in: people }, anonymizedAt: { not: null } }, select: { id: true } });
-      const anonymized = new Set(rows.map((person) => person.id));
-      if (people.some((id) => !anonymized.has(id))) {
+      // Only a person still on file who has not been anonymized keeps it: an id whose record is gone does not.
+      const rows = await tx.person.findMany({ where: { id: { in: people }, anonymizedAt: null }, select: { id: true } });
+      const remaining = new Set(rows.map((person) => person.id));
+      if (remaining.size > 0) {
         // The form now names someone else: the file is theirs, so the anonymized ids come off it, except held ones.
-        if (clubFormPeople(row.submission).some((id) => !anonymized.has(id))) {
+        if (clubFormPeople(row.submission).some((id) => remaining.has(id))) {
           const drop = new Set<string>();
-          for (const id of row.personIds ?? []) if (anonymized.has(id) && !(await anyPersonUnderActiveHold(tx, [id]))) drop.add(id);
+          for (const id of row.personIds ?? []) if (!remaining.has(id) && !(await anyPersonUnderActiveHold(tx, [id]))) drop.add(id);
           if (drop.size > 0) await tx.clubFormUpload.update({ where: { id: file.id }, data: { personIds: (row.personIds ?? []).filter((id) => !drop.has(id)) } });
         }
         return "KEPT";
