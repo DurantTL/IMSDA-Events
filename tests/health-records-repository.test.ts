@@ -415,6 +415,8 @@ describe("director entry and viewing", () => {
     state.members[0]!.clubYear = "2025-26";
     await saveHealthRecord(leader, "club-a", "member-1", syntheticRecord, new Date("2025-10-05T15:00:00Z"));
     state.members.push({ ...state.members[0]!, id: "member-2", clubYear: "2026-27" });
+    // The Health tab's summaries follow the person the same way.
+    expect((await healthSummariesForMembers(leader, "club-a", ["member-2"], now))["member-2"]).toEqual({ status: "NEEDS_UPDATE", hasHealthNote: true });
     const view = await viewHealthRecord(leader, "club-a", "member-2", now);
     expect(view.status).toBe("NEEDS_UPDATE");
     expect(view.values.medications).toBe("Synthetic medication note");
