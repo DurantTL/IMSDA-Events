@@ -4,6 +4,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { FormPage } from "@/components/page-templates/form-page";
 import { getCurrentSession } from "@/modules/access/current-session";
+import { canCreateEvents } from "@/modules/events/authorization";
 import { formatDateRange } from "@/modules/calendar/domain";
 import { getCalendarEntryPrefill } from "@/modules/calendar/event-links";
 import { listEventTemplates } from "@/modules/event-templates/repository";
@@ -16,7 +17,7 @@ export const metadata: Metadata = { title: "Start from template" };
 export default async function StartFromTemplatePage({ searchParams }: { searchParams: Promise<{ fromCalendarEntry?: string }> }) {
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
-  if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access?from=event-setup");
+  if (!(await canCreateEvents(user))) redirect("/no-access?from=event-setup");
 
   // Every template that is not archived (#617). Starters are added as drafts, so filtering to
   // published ones alone left the list blank; the picker disables the ones `applyEventTemplate`
@@ -55,6 +56,7 @@ export default async function StartFromTemplatePage({ searchParams }: { searchPa
         templates={templates}
         featureDefaults={featureDefaults}
         calendarPrefill={prefill?.ok ? { entryId: prefill.entry.id, title: prefill.entry.title, startsOn: prefill.entry.startsOn, endsOn: prefill.entry.endsOn } : undefined}
+        canManageTemplates={user.globalRole === "SYSTEM_ADMIN"}
       />
     </FormPage>
   );

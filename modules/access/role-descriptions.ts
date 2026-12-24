@@ -19,7 +19,7 @@ export type RoleText = {
 };
 
 /** Roles that span the whole system rather than one event or club. */
-export type SystemRoleKey = "SYSTEM_ADMIN" | "CLUBS_ADMIN" | "YOUTH_ADMIN" | "AREA_COORDINATOR" | "EVENTS_ADMIN" | "SITE_CONTENT_EDITOR";
+export type SystemRoleKey = "SYSTEM_ADMIN" | "CLUBS_ADMIN" | "YOUTH_ADMIN" | "UNION_ADMIN" | "AREA_COORDINATOR" | "EVENTS_ADMIN" | "SITE_CONTENT_EDITOR";
 
 export const systemRoleText: Record<SystemRoleKey, RoleText> = {
   SYSTEM_ADMIN: {
@@ -61,6 +61,20 @@ export const systemRoleText: Record<SystemRoleKey, RoleText> = {
       "See birth dates, guardians, contact details or health information.",
       "Act as a club director or change anything in a club.",
       "Give or remove roles.",
+    ],
+  },
+  UNION_ADMIN: {
+    name: "Union Admin",
+    summary: "On a union's own copy: creates events, runs every event and looks after every club.",
+    can: [
+      "Create events, blank, from a template or from a past event.",
+      "Run every event as its event administrator, with no need to be added to it.",
+      "Do what a Clubs Administrator can, including visiting club links and approvals.",
+    ],
+    cannot: [
+      "Change platform settings, roles, accounts or integrations.",
+      "Open health information, or finalize invoices, unless a system administrator gives that on an event.",
+      "Give club director, deputy, registrar or Area Coordinator roles, or approve their own club request.",
     ],
   },
   AREA_COORDINATOR: {

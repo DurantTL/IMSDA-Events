@@ -7,6 +7,7 @@ import { logError } from "@/lib/logger";
 import { AccessDeniedError, type AuthenticatedUser } from "@/modules/access/authorization";
 import { hasClubsAdministration } from "@/modules/access/admin-roles";
 import { hashOpaqueToken } from "@/modules/access/tokens";
+import { requireMayApproveForEmails } from "@/modules/access/union-role-limits";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { directorBackgroundStatesByEmail } from "@/modules/background-checks/repository";
 import { directorMatchKey } from "@/modules/background-checks/director-match";
@@ -694,6 +695,7 @@ export async function decideNewClubApplication(
       where: { id: application.id },
       data: { createdOrganizationId: club.id, sponsoringChurchId: churchId },
     });
+    await requireMayApproveForEmails(actor.id, [application.directorEmail], tx);
     const invite = await createApplicationDirectorInvite(tx, {
       organizationId: club.id,
       clubName: application.clubName,

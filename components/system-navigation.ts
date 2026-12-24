@@ -209,9 +209,9 @@ export function systemNavActiveEntryKey(pathname: string): string | null {
   return group ? systemNavEntryKey(group, item) : null;
 }
 
-/** The account menu's Create event link (#966): only a system administrator gets one. */
-export function createEventHrefFor(isSystemAdmin: boolean): string | undefined {
-  return isSystemAdmin ? "/event-setup" : undefined;
+/** The account menu's Create event link (#966): a system administrator, or a union's Union Admin (#2365). */
+export function createEventHrefFor(canCreateEvents: boolean): string | undefined {
+  return canCreateEvents ? "/event-setup" : undefined;
 }
 
 type SystemTitleRule = readonly [path: RegExp, title: string];

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isUnionCopy } from "@/modules/access/union-copy";
 import { randomUUID } from "node:crypto";
 import type { EventPermission, EventRole, Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
@@ -8,7 +9,7 @@ import { wouldRemoveLastActiveEventAdmin } from "@/modules/access/membership-rul
 import { hashPassword } from "@/modules/access/passwords";
 import { createOpaqueToken } from "@/modules/access/tokens";
 import { rolePermissions } from "@/modules/access/permissions";
-import { campHeritageEventIdsAdministeredAsYouthAdministrator, clubEventIdsAdministeredAsClubsAdministrator, clubsAdministratorPermissions, youthAdministratorPermissions } from "@/modules/access/club-event-access";
+import { campHeritageEventIdsAdministeredAsYouthAdministrator, clubEventIdsAdministeredAsClubsAdministrator, clubsAdministratorPermissions, eventIdsAdministeredAsUnionAdministrator, youthAdministratorPermissions } from "@/modules/access/club-event-access";
 import { stripHealthAccess } from "@/modules/coordinator-health/membership-grants";
 import { stripInvoiceFinalizationAccess } from "@/modules/invoices/finalize-access";
 import { stripRegistrationOverrideAccess } from "@/modules/staff-registration-drafts/override-access";
@@ -63,6 +64,11 @@ export async function listActiveEventPermissionsForUser(
     const real = memberships.find((membership) => membership.eventId === eventId);
     byEvent.set(eventId, youthAdministratorPermissions([...(real?.permissions ?? []), ...(byEvent.get(eventId) ?? [])]) as EventPermission[]);
   }
+  // An active Union Admin (#2365) holds the EVENT_ADMIN set on every event.
+  for (const eventId of await eventIdsAdministeredAsUnionAdministrator(userId, eventIds)) {
+    const real = memberships.find((membership) => membership.eventId === eventId);
+    byEvent.set(eventId, [...new Set([...rolePermissions.EVENT_ADMIN, ...(real?.permissions ?? []), ...(byEvent.get(eventId) ?? [])])] as EventPermission[]);
+  }
   return byEvent;
 }
 
@@ -84,6 +90,7 @@ export async function listActiveEventRolesForUser(
   // An active Clubs Administrator is the event administrator of every club event (#1643).
   for (const eventId of await clubEventIdsAdministeredAsClubsAdministrator(userId, eventIds)) byEvent.set(eventId, "EVENT_ADMIN");
   for (const eventId of await campHeritageEventIdsAdministeredAsYouthAdministrator(userId, eventIds)) byEvent.set(eventId, "EVENT_ADMIN");
+  for (const eventId of await eventIdsAdministeredAsUnionAdministrator(userId, eventIds)) byEvent.set(eventId, "EVENT_ADMIN");
   return byEvent;
 }
 
@@ -110,12 +117,14 @@ export async function listStaffMemberships(eventId: string) {
           accountStatus: true,
           credential: { select: { disabledAt: true } },
           clubsAdministratorGrant: { select: { revokedAt: true } },
+          unionAdministratorGrant: { select: { revokedAt: true } },
           // Only the version, never the storage keys (#1640).
           profilePhoto: { select: { storageKey: true, uploadedAt: true } },
         },
       },
     },
   });
+  const unionCopy = rows.some((row) => row.user.unionAdministratorGrant && !row.user.unionAdministratorGrant.revokedAt) && (await isUnionCopy());
   return rows.map((row) => ({
     id: row.id,
     role: row.role,
@@ -134,7 +143,8 @@ export async function listStaffMemberships(eventId: string) {
       accountStatus: row.user.accountStatus,
       accountDisabled: Boolean(row.user.credential?.disabledAt),
       /** An active Clubs Administrator grant (#1225); shown to system administrators on the Team page. */
-      clubsAdministrator: Boolean(row.user.clubsAdministratorGrant && !row.user.clubsAdministratorGrant.revokedAt),
+      clubsAdministrator: Boolean(row.user.clubsAdministratorGrant && !row.user.clubsAdministratorGrant.revokedAt)
+        || (unionCopy && Boolean(row.user.unionAdministratorGrant && !row.user.unionAdministratorGrant.revokedAt)),
       /** Milliseconds since the epoch of the profile photo (#1640), or null when there is none; used in the photo URL. */
       photoVersion: row.user.profilePhoto?.storageKey && row.user.profilePhoto.uploadedAt ? row.user.profilePhoto.uploadedAt.getTime() : null,
     },

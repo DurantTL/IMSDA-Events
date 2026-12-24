@@ -6,6 +6,7 @@ import { FormPage } from "@/components/page-templates/form-page";
 import { EventSettingsWorkspace } from "@/components/event-settings-workspace";
 import { EventStartChoices } from "@/components/event-start-choices";
 import { getCurrentSession } from "@/modules/access/current-session";
+import { canCreateEvents } from "@/modules/events/authorization";
 import { formatDateRange } from "@/modules/calendar/domain";
 import { listMapSiteOptions } from "@/modules/events/map-site";
 import { getCalendarEntryPrefill } from "@/modules/calendar/event-links";
@@ -18,7 +19,7 @@ export const metadata: Metadata = {
 export default async function EventSetupPage({ searchParams }: { searchParams: Promise<{ fromCalendarEntry?: string }> }) {
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
-  if (user.globalRole !== "SYSTEM_ADMIN") redirect("/no-access?from=event-setup");
+  if (!(await canCreateEvents(user))) redirect("/no-access?from=event-setup");
 
   // Opened from a calendar item's Add registration (#445): the form starts with the item's details, and the item
   // is linked when the event is created. Template choice works as usual.

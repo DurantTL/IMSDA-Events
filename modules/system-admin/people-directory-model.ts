@@ -115,6 +115,8 @@ export function parsePeopleQuery(value: unknown): string {
 export type AccessSummaryInput = {
   systemAdministrator: boolean;
   clubsAdministrator: boolean;
+  /** Only true on a union's own copy (#2365). */
+  unionAdministrator?: boolean;
   areaCoordinator: boolean;
   activeEventCount: number;
   activeClubRoleCount: number;
@@ -125,6 +127,7 @@ export function summarizePeopleAccess(input: AccessSummaryInput): string[] {
   const parts: string[] = [];
   if (input.systemAdministrator) parts.push(systemRoleText.SYSTEM_ADMIN.name);
   if (input.clubsAdministrator) parts.push(systemRoleText.CLUBS_ADMIN.name);
+  if (input.unionAdministrator) parts.push(systemRoleText.UNION_ADMIN.name);
   if (input.areaCoordinator) parts.push(systemRoleText.AREA_COORDINATOR.name);
   if (input.activeEventCount > 0) parts.push(`${input.activeEventCount} ${input.activeEventCount === 1 ? "event" : "events"}`);
   if (input.activeClubRoleCount > 0) parts.push(`${input.activeClubRoleCount} club ${input.activeClubRoleCount === 1 ? "role" : "roles"}`);
@@ -475,7 +478,7 @@ export function buildRoleWhere(filters: PeopleFilters, scope: PeopleScope, now =
  * A role in a club that has been made inactive still counts, on purpose: the person still holds a club role, and the
  * Clubs Administrator needs to find them to end it.
  */
-export function clubPeopleWhere(now = new Date()): Required<PeopleRoleWhere> {
+export function clubPeopleWhere(now = new Date(), unionCopy = false): Required<PeopleRoleWhere> {
   const account = {
     OR: [
       { areaCoordinatorGrant: { is: { revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] } } },
@@ -492,7 +495,14 @@ export function clubPeopleWhere(now = new Date()): Required<PeopleRoleWhere> {
   };
   return {
     account,
-    staff: { OR: [{ clubsAdministratorGrant: { is: { revokedAt: null } } }, { attendeeAccount: { is: account } }] },
+    staff: {
+      OR: [
+        { clubsAdministratorGrant: { is: { revokedAt: null } } },
+        // On a union's copy a Union Admin works as a Clubs Administrator (#2365).
+        ...(unionCopy ? [{ unionAdministratorGrant: { is: { revokedAt: null } } }] : []),
+        { attendeeAccount: { is: account } },
+      ],
+    },
   };
 }
 
@@ -514,6 +524,7 @@ export type GrantItem =
   | { type: "sa" }
   | { type: "ca" }
   | { type: "ya" }
+  | { type: "ua" }
   /** `ministries` is the choice made in the invite (#843); left out, the grant starts as Pathfinder. */
   | { type: "ac"; ministries?: ClubKindValue[] }
   | { type: "event"; eventId: string; role: EventRole }
@@ -531,12 +542,12 @@ export function grantKey(item: GrantItem): string {
   return item.type;
 }
 
-/** System administrator, Clubs Administrator, Youth Admin and event roles live on a staff login; Area Coordinator and club roles on a website account. */
+/** System administrator, Clubs Administrator, Youth Admin, Union Admin and event roles live on a staff login; Area Coordinator and club roles on a website account. */
 export function isStaffSideGrant(item: GrantItem): boolean {
-  return item.type === "sa" || item.type === "ca" || item.type === "ya" || item.type === "event";
+  return item.type === "sa" || item.type === "ca" || item.type === "ya" || item.type === "ua" || item.type === "event";
 }
 
-/** `sa,ca,ya,ac,e:<eventId>:<ROLE>,c:<organizationId>:<ROLE>`: what the person page is opened with to save the chosen access. */
+/** `sa,ca,ya,ua,ac,e:<eventId>:<ROLE>,c:<organizationId>:<ROLE>`: what the person page is opened with to save the chosen access. */
 export function formatGrantParam(items: readonly GrantItem[]): string {
   // Area Coordinator carries its ministries as `ac:PATHFINDER+ADVENTURER` (#843).
   return items.map((item) => (item.type === "ac" && item.ministries ? `ac:${normalizeMinistries(item.ministries).join("+")}` : grantKey(item))).join(",");
@@ -556,7 +567,7 @@ export function parseGrantParam(value: unknown): GrantItem[] {
     const [kind, id, role, ...extra] = part.trim().split(":");
     let item: GrantItem | null = null;
     if (extra.length === 0) {
-      if ((kind === "sa" || kind === "ca" || kind === "ya" || kind === "ac") && id === undefined) item = { type: kind };
+      if ((kind === "sa" || kind === "ca" || kind === "ya" || kind === "ua" || kind === "ac") && id === undefined) item = { type: kind };
       else if (kind === "ac" && id && role === undefined) {
         const ministries = parseMinistriesInput(id.split(/[+ ]/));
         if (ministries) item = { type: "ac", ministries };
@@ -586,12 +597,18 @@ export type GrantPlanPerson = {
   systemAdministrator: boolean;
   clubsAdministrator: boolean;
   youthAdministrator: boolean;
+  unionAdministrator?: boolean;
   areaCoordinator: boolean;
   /** Events with an active membership, with the role. */
   activeEvents: ReadonlyArray<{ eventId: string; role: string }>;
   /** Clubs with a current or scheduled role, with the role. */
   clubRoles: ReadonlyArray<{ organizationId: string; role: string }>;
 };
+
+/** Whether someone who may only give reporter roles (#2365) may save this item. */
+export function mayHandOutItem(item: GrantItem): boolean {
+  return item.type !== "ac" && (item.type !== "club" || item.role === "REPORTER");
+}
 
 /**
  * The "Chosen in the invite" rows for one viewer. A Clubs Administrator never sees (or saves) staff-side items. An
@@ -607,6 +624,7 @@ export function planGrantItems(items: readonly GrantItem[], scope: PeopleScope, 
     else if (item.type === "sa") state = person.systemAdministrator ? "has" : "save";
     else if (item.type === "ca") state = person.clubsAdministrator ? "has" : "save";
     else if (item.type === "ya") state = person.youthAdministrator ? "has" : "save";
+    else if (item.type === "ua") state = person.unionAdministrator ? "has" : "save";
     else if (item.type === "ac") state = person.areaCoordinator ? "has" : "save";
     else if (item.type === "event") {
       const current = person.activeEvents.find((entry) => entry.eventId === item.eventId);

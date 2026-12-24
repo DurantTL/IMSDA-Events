@@ -180,12 +180,13 @@ describe("account menu Create event", () => {
     expect(menu()).not.toContain("Create event");
   });
 
-  it("is offered only to system administrators", () => {
+  it("is offered only to system administrators, and to a union copy's Union Admin (#2365)", () => {
     expect(createEventHrefFor(true)).toBe("/event-setup");
     expect(createEventHrefFor(false)).toBeUndefined();
     // The shell reads the helper (the popover itself is closed in static markup).
     const source = readFileSync(join(process.cwd(), "components/app-shell.tsx"), "utf8");
-    expect(source).toContain("createEventHref={createEventHrefFor(isSystemAdmin)}");
+    expect(source).toContain("createEventHref={createEventHrefFor(isSystemAdmin || unionAdministrator)}");
+    expect(source).toContain("unionAdministrator = false,");
   });
 });
 

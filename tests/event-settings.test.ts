@@ -194,24 +194,25 @@ describe("event settings", () => {
     ]);
   });
 
-  it("allows only a system administrator to create events", () => {
-    expect(() => requireEventCreationPermission({
+  it("allows only a system administrator to create events", async () => {
+    const noUnion = async () => false;
+    await expect(requireEventCreationPermission({
       user: {
         id: "usr_staff",
         email: "staff@example.test",
         displayName: "Staff",
         globalRole: null,
       },
-    })).toThrowError(expect.objectContaining({ status: 403, code: "PERMISSION_DENIED" }));
+    }, noUnion)).rejects.toThrowError(expect.objectContaining({ status: 403, code: "PERMISSION_DENIED" }));
 
-    expect(requireEventCreationPermission({
+    expect((await requireEventCreationPermission({
       user: {
         id: "usr_system",
         email: "system@example.test",
         displayName: "System Admin",
         globalRole: "SYSTEM_ADMIN",
       },
-    }).id).toBe("usr_system");
+    }, noUnion)).id).toBe("usr_system");
   });
 });
 

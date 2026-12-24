@@ -22,7 +22,7 @@ async function putHandler(request: Request, context: { params: Promise<{ organiz
     const input = clubFeaturesInputSchema.parse(await readRosterJson(request));
     const attribution = actorAttribution(access.actor);
     // A Clubs Administrator acting as the director is recorded as one, as the health pages do.
-    const actor = access.actor.kind === "STAFF_ACTING" && access.actor.viaClubsAdministrator ? { ...attribution, viaClubsAdministrator: true as const } : attribution;
+    const actor = access.actor.kind === "STAFF_ACTING" && access.actor.viaClubsAdministrator ? { ...attribution, viaClubsAdministrator: true as const, ...(access.actor.viaUnionAdministrator ? { viaUnionAdministrator: true as const } : {}) } : attribution;
     for (const key of CLUB_OPTIONAL_FEATURE_KEYS) {
       const wanted = input.features[key];
       if (wanted !== undefined) await setClubFeature(organizationId, key, wanted, actor);

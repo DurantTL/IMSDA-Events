@@ -19,7 +19,7 @@ import { eventRoles, rolePermissions, type EventRole } from "@/modules/access/pe
 import { roleLabel } from "@/modules/access/role-display";
 import { RoleDetails } from "@/components/role-details";
 import { systemRoleText } from "@/modules/access/role-descriptions";
-import { clubDirectorRoleLabels, type ClubRole } from "@/modules/organizations/director-grants-domain";
+import { clubDirectorRoleLabels, handOutClubRoles, type ClubRole } from "@/modules/organizations/director-grants-domain";
 import { CLUB_KINDS, type ClubKindValue } from "@/modules/organizations/club-kind";
 import styles from "./people-directory.module.css";
 
@@ -78,9 +78,9 @@ function Chip({ tone, children }: { tone?: "green" | "coral"; children: ReactNod
 
 // ---------------------------------------------------------------- System-wide
 
-type RoleKind = "system-administrator" | "clubs-administrator" | "youth-administrator" | "site-content-editor" | "area-coordinator" | "tlt-director";
+type RoleKind = "system-administrator" | "clubs-administrator" | "youth-administrator" | "union-administrator" | "site-content-editor" | "area-coordinator" | "tlt-director";
 
-const roleKeys = { "system-administrator": "SYSTEM_ADMIN", "clubs-administrator": "CLUBS_ADMIN", "youth-administrator": "YOUTH_ADMIN", "site-content-editor": "SITE_CONTENT_EDITOR", "area-coordinator": "AREA_COORDINATOR", "tlt-director": "AREA_COORDINATOR" } as const;
+const roleKeys = { "system-administrator": "SYSTEM_ADMIN", "clubs-administrator": "CLUBS_ADMIN", "youth-administrator": "YOUTH_ADMIN", "union-administrator": "UNION_ADMIN", "site-content-editor": "SITE_CONTENT_EDITOR", "area-coordinator": "AREA_COORDINATOR", "tlt-director": "AREA_COORDINATOR" } as const;
 
 const roleCopy: Record<RoleKind, { grantNote: string | null; revokeBody: string; noun: string }> = {
   "system-administrator": {
@@ -97,6 +97,11 @@ const roleCopy: Record<RoleKind, { grantNote: string | null; revokeBody: string;
     noun: systemRoleText.YOUTH_ADMIN.name,
     grantNote: "They sign in with a second step, and every export is recorded under their name.",
     revokeBody: "They lose the Youth directory and the Area Coordinator view on their next page. Nothing they exported is undone.",
+  },
+  "union-administrator": {
+    noun: systemRoleText.UNION_ADMIN.name,
+    grantNote: "They sign in with a second step, and every change is recorded under their name.",
+    revokeBody: "They lose Union Admin on their next page. Events they created keep them as staff until you remove them there. Nothing they did is undone.",
   },
   "site-content-editor": {
     noun: systemRoleText.SITE_CONTENT_EDITOR.name,
@@ -152,6 +157,10 @@ export function RoleToggle({ kind, on, name, userId, accountId }: {
       if (kind === "youth-administrator") {
         await callJson(`/api/admin/users/${encodeURIComponent(userId ?? "")}/youth-administrator`, { method: grant ? "PUT" : "DELETE" }, "That role could not be changed.");
         return grant ? `${name} is now a Youth Admin.` : `${name} is no longer a Youth Admin.`;
+      }
+      if (kind === "union-administrator") {
+        await callJson(`/api/admin/users/${encodeURIComponent(userId ?? "")}/union-administrator`, { method: grant ? "PUT" : "DELETE" }, "That role could not be changed.");
+        return grant ? `${name} is now a Union Admin.` : `${name} is no longer a Union Admin.`;
       }
       if (kind === "site-content-editor") {
         await callJson(`/api/admin/users/${encodeURIComponent(userId ?? "")}/site-content-editor`, { method: grant ? "PUT" : "DELETE" }, "That role could not be changed.");
@@ -429,14 +438,15 @@ export function RevokeClubRole({ organizationId, grantId, clubName, roleName, na
 }
 
 /** Give a club role to this website account (`POST .../director-grants`, which finds the account by email). */
-export function AddClubRole({ accountEmail, name, clubs }: {
+export function AddClubRole({ accountEmail, name, clubs, limitedRoles = false }: {
   accountEmail: string;
   name: string;
   clubs: ReadonlyArray<{ id: string; name: string }>;
+  limitedRoles?: boolean;
 }) {
   const { busy, run, status } = useChange();
   const [organizationId, setOrganizationId] = useState("");
-  const [role, setRole] = useState<ClubRole>("DIRECTOR");
+  const [role, setRole] = useState<ClubRole>(handOutClubRoles(limitedRoles)[0]);
   const [reason, setReason] = useState("");
   // Unsaved once a club is chosen or a reason typed; the role starts on Director and stays where it was after an add, so it is not counted alone (#1468).
   useUnsavedChangesGuard(organizationId !== "" || reason !== "");
@@ -464,7 +474,7 @@ export function AddClubRole({ accountEmail, name, clubs }: {
       <label className={styles.field}>
         <span>Club role</span>
         <select onChange={(event) => setRole(event.target.value as ClubRole)} value={role}>
-          {(Object.keys(clubDirectorRoleLabels) as ClubRole[]).map((value) => <option key={value} value={value}>{clubDirectorRoleLabels[value]}</option>)}
+          {handOutClubRoles(limitedRoles).map((value) => <option key={value} value={value}>{clubDirectorRoleLabels[value]}</option>)}
         </select>
       </label>
       <label className={styles.field}>

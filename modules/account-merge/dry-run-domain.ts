@@ -20,6 +20,7 @@ export type StaffAccountRow = {
   clubsAdministrator: boolean;
   /** An active Youth Admin grant (#1685): a staff role that needs a second factor. */
   youthAdministrator: boolean;
+  unionAdministrator?: boolean;
   credential: { disabledAt: Date | null; lockedUntil: Date | null } | null;
   mfa: MfaState;
   mfaLockedUntil: Date | null;
@@ -284,7 +285,7 @@ export function detectConflicts(
       detail: "An authenticator lockout is active on at least one side. Wait for it to clear or reset it deliberately.",
     });
   }
-  const hasStaffRole = staff.globalRole !== null || staff.counts.activeMemberships > 0 || staff.clubsAdministrator || staff.youthAdministrator;
+  const hasStaffRole = staff.globalRole !== null || staff.counts.activeMemberships > 0 || staff.clubsAdministrator || staff.youthAdministrator || Boolean(staff.unionAdministrator);
   if (hasStaffRole && staff.mfa !== "ACTIVE" && staff.counts.passkeys === 0) {
     conflicts.push({
       code: "STAFF_NO_SECOND_FACTOR",

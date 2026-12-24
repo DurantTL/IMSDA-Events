@@ -16,6 +16,7 @@ import { getDiscordAlertSettingsView } from "@/modules/operations/discord-alert-
 import { getAiImageSettingsView } from "@/modules/image-generation/key-settings";
 import { getMonthUsed } from "@/modules/image-generation/header-images";
 import { getWalletSettingsView } from "@/modules/wallet/settings";
+import { getUnionCopySwitch } from "@/modules/access/union-copy-switch";
 import { getPlatformSettings } from "@/modules/system-admin/platform-settings";
 import { AdminSectionHeaderFor } from "@/components/admin-section-header";
 import { FormPage } from "@/components/page-templates/form-page";
@@ -44,6 +45,7 @@ export default async function PlatformSettingsPage({ searchParams }: { searchPar
         initialDiscordAlerts={await getDiscordAlertSettingsView()}
         initialAiImages={await getAiImageSettingsView(await getMonthUsed())}
         initialWallet={await getWalletSettingsView()}
+        initialUnionCopy={await getUnionCopySwitch()}
         environmentStatus={getEnvironmentStatusForViewer(user)}
         initialTab={initialTab}
       />

@@ -9,9 +9,10 @@ import { PersonGrantPanel } from "@/components/person-grant-panel";
 import styles from "@/components/people-directory.module.css";
 import { resolvePeopleViewer } from "@/modules/system-admin/people-access";
 import { listClubOptions } from "@/modules/system-admin/people-directory";
-import { formatGrantParam, parseGrantParam, planGrantItems } from "@/modules/system-admin/people-directory-model";
+import { formatGrantParam, mayHandOutItem, parseGrantParam, planGrantItems } from "@/modules/system-admin/people-directory-model";
 import { findInviteLookupPerson, normalizeLookupEmail } from "@/modules/system-admin/people-invite-lookup";
 import { deferredPersonHref } from "@/modules/system-admin/people-invite-href";
+import { isUnionOnlyClubsAdministrator } from "@/modules/access/club-event-access";
 
 export const metadata: Metadata = { title: "Give a club role" };
 export const dynamic = "force-dynamic";
@@ -41,6 +42,7 @@ export default async function InviteLookupPage({
   if (person?.scope === "clubs" && person.clubPerson) redirect(deferredPersonHref({ staffId: null, accountId: person.accountId }, items));
 
   const clubOptions = person ? await listClubOptions() : [];
+  const limitedRoles = await isUnionOnlyClubsAdministrator(viewer.user.id);
   const rows = person?.scope === "clubs" && !person.clubPerson
     ? planGrantItems(items, "clubs", {
       hasStaff: false,
@@ -51,7 +53,7 @@ export default async function InviteLookupPage({
       areaCoordinator: false,
       activeEvents: [],
       clubRoles: [],
-    })
+    }).filter((row) => !limitedRoles || mayHandOutItem(row.item))
     : [];
 
   return (

@@ -41,3 +41,24 @@ export function recordYouthAdministratorAccess(userId: string, eventId: string):
 export function wasYouthAdministratorAccess(userId: string, eventId: string): boolean {
   return store().has(youthKey(userId, eventId));
 }
+
+const unionEventKey = (userId: string, eventId: string) => `union:${userId}:${eventId}`;
+const unionActorKey = (userId: string) => `union-actor:${userId}`;
+
+/** The same record for event access that went through the Union Admin role (#2365). */
+export function recordUnionAdministratorAccess(userId: string, eventId: string): void {
+  store().add(unionEventKey(userId, eventId));
+}
+
+export function wasUnionAdministratorAccess(userId: string, eventId: string): boolean {
+  return store().has(unionEventKey(userId, eventId));
+}
+
+/** That this person was let into something because they are a Union Admin, on an event or not. */
+export function recordUnionAdministratorActor(userId: string): void {
+  store().add(unionActorKey(userId));
+}
+
+export function wasUnionAdministratorActor(userId: string): boolean {
+  return store().has(unionActorKey(userId));
+}

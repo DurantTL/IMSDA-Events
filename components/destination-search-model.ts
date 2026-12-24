@@ -69,6 +69,8 @@ export type DestinationSearchContext = {
   siteContentEditor?: boolean;
   /** An active Youth Admin who is not a system administrator (#1685): the Youth directory is searchable. A system administrator already has it in the System destinations. */
   youthDirectory?: boolean;
+  /** A union's Union Admin who is not a system administrator (#2365): Create an event and Copy from a past event are searchable. */
+  unionAdministrator?: boolean;
 };
 
 /** What each scope means, for the label beside a result. */
@@ -242,6 +244,12 @@ export function buildSearchDestinations(context: DestinationSearchContext): Sear
       href: "/admin/site-content",
       keywords: destinationKeywords["/admin/site-content"] ?? [],
     });
+  }
+
+  if (context.unionAdministrator && !context.isSystemAdmin) {
+    for (const item of systemNavGroups.flatMap((group) => group.items).filter((item) => item.href === "/event-setup" || item.href === "/event-setup/copy")) {
+      add({ key: `System:union-admin:${item.href}`, scope: "System", label: item.label, description: item.description, href: item.href, keywords: destinationKeywords[item.href] ?? [] });
+    }
   }
 
   if (context.youthDirectory && !context.isSystemAdmin) {

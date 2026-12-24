@@ -9,6 +9,7 @@ import { Prisma } from "@prisma/client";
 import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
 import { resolveClubsActor } from "@/modules/access/admin-roles";
+import { requireMayHandOutClubRoles } from "@/modules/access/union-role-limits";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { queueAccountInviteMessage } from "@/modules/communications/account-invite-message";
@@ -112,6 +113,7 @@ export async function createAreaCoordinatorInvite(
   const email = input.email.trim().toLowerCase();
   const name = input.name.trim();
   const ministries = inviteMinistries(input.ministries);
+  await requireMayHandOutClubRoles(input.actorUserId, tx);
   if (await findOpenAreaCoordinatorInvite(tx, email)) {
     throw new AreaCoordinatorInviteError("INVITE_ALREADY_OPEN", `There's already a pending Area Coordinator invite for ${email}. Resend or cancel it from Staff and access.`);
   }
@@ -156,6 +158,7 @@ export async function createPendingAreaCoordinatorInvite(
 ): Promise<{ created: boolean; inviteId?: string }> {
   const email = input.email.trim().toLowerCase();
   const ministries = inviteMinistries(input.ministries);
+  await requireMayHandOutClubRoles(input.actorUserId, client);
   if (await findOpenAreaCoordinatorInvite(client, email)) return { created: false };
   try {
     const invite = await client.areaCoordinatorInvite.create({

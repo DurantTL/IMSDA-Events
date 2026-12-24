@@ -31,7 +31,7 @@ export const ROSTER_UNLOCK_HOURS = 12;
 /** Who is acting, for attribution: an attendee themself, or staff acting as a club's director. */
 export type ClubActor =
   | { kind: "ATTENDEE"; accountId: string; sessionId: string }
-  | { kind: "STAFF_ACTING"; userId: string; staffSessionId: string; actAsId: string; organizationId: string; viaClubsAdministrator?: true };
+  | { kind: "STAFF_ACTING"; userId: string; staffSessionId: string; actAsId: string; organizationId: string; viaClubsAdministrator?: true; viaUnionAdministrator?: true };
 
 /** Attribution fields for a repository write: never both, and staff acting never yields an accountId. */
 export function actorAttribution(actor: ClubActor): { accountId: string } | { userId: string; actAsId: string } {
@@ -78,7 +78,7 @@ async function resolveRosterAccessState(organizationId: string, now: Date): Prom
         state: "OPEN",
         club: { organizationId, name: club.name, role: "DIRECTOR", sponsoringChurch: club.parentOrganization?.name ?? null, clubKind: club.clubKind },
         capabilities: clubCapabilities("DIRECTOR"),
-        actor: { kind: "STAFF_ACTING", userId: acting.userId, staffSessionId: acting.staffSessionId, actAsId: acting.actAsId, organizationId, ...(acting.viaClubsAdministrator ? { viaClubsAdministrator: true as const } : {}) },
+        actor: { kind: "STAFF_ACTING", userId: acting.userId, staffSessionId: acting.staffSessionId, actAsId: acting.actAsId, organizationId, ...(acting.viaClubsAdministrator ? { viaClubsAdministrator: true as const } : {}), ...(acting.viaUnionAdministrator ? { viaUnionAdministrator: true as const } : {}) },
       };
     }
     return { state: "NOT_FOUND" };
@@ -205,7 +205,7 @@ async function resolveClubRoleAccess(organizationId: string, now: Date): Promise
         state: "OK",
         club: { organizationId, name: club.name, role: "DIRECTOR", sponsoringChurch: club.parentOrganization?.name ?? null, clubKind: club.clubKind },
         capabilities: clubCapabilities("DIRECTOR"),
-        actor: { kind: "STAFF_ACTING", userId: acting.userId, staffSessionId: acting.staffSessionId, actAsId: acting.actAsId, organizationId, ...(acting.viaClubsAdministrator ? { viaClubsAdministrator: true as const } : {}) },
+        actor: { kind: "STAFF_ACTING", userId: acting.userId, staffSessionId: acting.staffSessionId, actAsId: acting.actAsId, organizationId, ...(acting.viaClubsAdministrator ? { viaClubsAdministrator: true as const } : {}), ...(acting.viaUnionAdministrator ? { viaUnionAdministrator: true as const } : {}) },
       };
     }
     return { state: "NOT_FOUND" };

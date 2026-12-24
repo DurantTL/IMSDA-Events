@@ -5,6 +5,8 @@ import { AppShell } from "@/components/app-shell";
 import { removableModuleKeys } from "@/components/event-modules-page-model";
 import { listActiveEventPermissionsForUser, listActiveEventRolesForUser } from "@/modules/access/membership-repository";
 import { isActiveYouthAdministrator, resolveAdminRoleView } from "@/modules/access/admin-roles";
+import { isUnionOnlyClubsAdministrator } from "@/modules/access/club-event-access";
+import { hasActiveUnionAdministratorGrant } from "@/modules/access/union-copy";
 import type { AdminRoleCounts } from "@/modules/access/admin-roles-domain";
 import { eventPermissions } from "@/modules/access/permissions";
 import { findSwitchableAttendeeAccountForStaff } from "@/modules/attendee-accounts/current-attendee";
@@ -59,6 +61,9 @@ export async function WorkspaceShell({ anyStaffWithoutEvents = false, children }
   const siteContentEditor = !isSystemAdmin && (await canManageSiteContent(user));
   // A Youth Admin (#1685) gets the Youth directory in the Clubs area and in Find a page; a system administrator has it already.
   const youthDirectory = !isSystemAdmin && (await isActiveYouthAdministrator(user.id));
+  // A Union Admin (#2365) can create events, and has no club health records.
+  const unionAdministrator = !isSystemAdmin && (await hasActiveUnionAdministratorGrant(user.id));
+  const unionOnlyClubs = unionAdministrator && (await isUnionOnlyClubsAdministrator(user.id));
   const clubFormsAccess = staffClubFormsAccess(
     user,
     events
@@ -120,7 +125,8 @@ export async function WorkspaceShell({ anyStaffWithoutEvents = false, children }
         accountPhotoUrl={accountPhotoUrl}
         siteContentEditor={siteContentEditor}
         youthDirectory={youthDirectory}
-        adminRoleView={adminRoleView.held.length > 0 ? { held: adminRoleView.held, active: adminRoleView.active, counts: adminRoleCounts, healthImport: healthRecordsEnabled() } : null}
+        unionAdministrator={unionAdministrator}
+        adminRoleView={adminRoleView.held.length > 0 ? { held: adminRoleView.held, active: adminRoleView.active, counts: adminRoleCounts, healthImport: healthRecordsEnabled() && !unionOnlyClubs } : null}
       >
         {children}
       </AppShell>

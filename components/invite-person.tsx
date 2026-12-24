@@ -14,7 +14,7 @@ import { systemRoleText } from "@/modules/access/role-descriptions";
 import { eventRoles, type EventRole } from "@/modules/access/permissions";
 import { roleLabel } from "@/modules/access/role-display";
 import { CLUB_KINDS, type ClubKindValue } from "@/modules/organizations/club-kind";
-import { clubDirectorRoleLabels, type ClubRole } from "@/modules/organizations/director-grants-domain";
+import { clubDirectorRoleLabels, handOutClubRoles, type ClubRole } from "@/modules/organizations/director-grants-domain";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import styles from "./people-directory.module.css";
 import { EmailInput } from "@/components/email-input";
@@ -47,8 +47,11 @@ const clubRoles = Object.keys(clubDirectorRoleLabels) as ClubRole[];
  * The one Invite a person button (#1276). Name, email and the access to give; the server decides which kind of invite
  * each piece needs. A Clubs Administrator is only offered Area Coordinator and club roles (the server refuses the rest).
  */
-export function InvitePerson({ scope, eventOptions, clubOptions }: {
+export function InvitePerson({ scope, unionCopy = false, limitedRoles = false, eventOptions, clubOptions }: {
   scope: "full" | "clubs";
+  /** A union's own copy (#2365): only then is Union Admin offered. */
+  unionCopy?: boolean;
+  limitedRoles?: boolean;
   eventOptions: readonly Option[];
   clubOptions: readonly Option[];
 }) {
@@ -61,6 +64,7 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
   const [systemAdmin, setSystemAdmin] = useState(false);
   const [clubsAdministrator, setClubsAdministrator] = useState(false);
   const [youthAdministrator, setYouthAdministrator] = useState(false);
+  const [unionAdministrator, setUnionAdministrator] = useState(false);
   const [areaCoordinator, setAreaCoordinator] = useState(false);
   const [ministries, setMinistries] = useState<ClubKindValue[]>(["PATHFINDER"]);
   const [events, setEvents] = useState<EventRow[]>([]);
@@ -71,7 +75,7 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
   const [result, setResult] = useState<InviteResult | null>(null);
   const titleId = useId();
   // Anything typed or chosen in the open invitation form, until it has been sent (#1452).
-  const dirty = open && !result && (name.trim() !== "" || email.trim() !== "" || systemAdmin || clubsAdministrator || youthAdministrator || areaCoordinator || events.length > 0 || clubs.length > 0);
+  const dirty = open && !result && (name.trim() !== "" || email.trim() !== "" || systemAdmin || clubsAdministrator || youthAdministrator || unionAdministrator || areaCoordinator || events.length > 0 || clubs.length > 0);
   useUnsavedChangesGuard(dirty, "This invitation has not been sent. Leave this page and discard it?");
   const { ref: summaryRef, items: summaryItems, show: showSummary, clear: clearSummary, clearField: clearSummaryField } = useFormErrorSummary();
 
@@ -84,10 +88,13 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
   const dialogRef = useAccessibleDialog<HTMLElement>(open, close);
 
   function show() {
-    setName(""); setEmail(""); setSystemAdmin(false); setClubsAdministrator(false); setYouthAdministrator(false); setAreaCoordinator(false); setMinistries(["PATHFINDER"]);
+    setName(""); setEmail(""); setSystemAdmin(false); setClubsAdministrator(false); setYouthAdministrator(false); setUnionAdministrator(false); setAreaCoordinator(false); setMinistries(["PATHFINDER"]);
     setEvents([]); setClubs([]); setErrors({}); setFailure(""); setResult(null); clearSummary();
     setOpen(true);
   }
+
+  // Someone who may not hand out roles has nothing to tick: clubs is then the only access (#2365).
+  const noAccessChoices = !full && limitedRoles;
 
   function validate(): FieldErrors {
     const found: FieldErrors = {};
@@ -98,7 +105,10 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
     if (clubs.some((row) => !row.organizationId)) found.clubs = "Choose a club for each club row, or remove the row.";
     else if (new Set(clubs.map((row) => `${row.organizationId}:${row.role}`)).size !== clubs.length) found.clubs = "Each club role can be chosen once.";
     if (areaCoordinator && ministries.length === 0) found.ministries = "Choose at least one ministry: Pathfinder, Adventurer or both.";
-    if (!systemAdmin && !clubsAdministrator && !youthAdministrator && !areaCoordinator && events.length === 0 && clubs.length === 0) found.access = "Choose at least one kind of access.";
+    if (!systemAdmin && !clubsAdministrator && !youthAdministrator && !unionAdministrator && !areaCoordinator && events.length === 0 && clubs.length === 0) {
+      if (noAccessChoices) found.clubs = "Add a club and choose a role.";
+      else found.access = "Choose at least one kind of access.";
+    }
     return found;
   }
 
@@ -132,7 +142,7 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
           name: name.trim(),
           email: email.trim(),
           access: {
-            systemAdmin, clubsAdministrator, youthAdministrator, areaCoordinator,
+            systemAdmin, clubsAdministrator, youthAdministrator, unionAdministrator, areaCoordinator,
             ...(areaCoordinator ? { areaCoordinatorMinistries: CLUB_KINDS.filter((kind) => ministries.includes(kind)) } : {}),
             events: events.map(({ eventId, role }) => ({ eventId, role })),
             clubs: clubs.map(({ organizationId, role }) => ({ organizationId, role })),
@@ -146,7 +156,7 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
         // A server problem with a field goes through the summary like a client one: focus and announcement.
         const serverProblem: { key: "name" | "email" | "access"; message: string } | null = field === "name" || field === "email"
           ? { key: field, message: issue?.message ?? "Check this field." }
-          : field === "access" ? { key: field, message: issue?.message ?? "Check the access you chose." } : null;
+          : field === "access" && !noAccessChoices ? { key: field, message: issue?.message ?? "Check the access you chose." } : null;
         if (serverProblem) {
           setErrors({ [serverProblem.key]: serverProblem.message });
           showSummary([{ targetId: `invite-${serverProblem.key}`, message: summaryMessage(FIELD_LABELS[serverProblem.key], serverProblem.message) }]);
@@ -204,6 +214,7 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
                   <EmailInput autoComplete="off" error={errors.email} errorId="invite-email-error" id="invite-email" label="Email" maxLength={MAX_EMAIL_LENGTH} onValueChange={setEmail} value={email} />
                 </label>
 
+                {noAccessChoices ? null : (
                 <fieldset {...fieldErrorProps("invite-access-error", errors.access)} id="invite-access">
                   <legend>Access to give</legend>
                   {full ? (
@@ -231,15 +242,29 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
                         />
                         <span>Youth director<small>The conference youth director: gives {who} Youth Admin and Clubs Administrator together. Both need two-step sign-in.</small></span>
                       </label>
+                      {unionCopy ? (
+                        <>
+                          <label className={styles.check}>
+                            <input checked={unionAdministrator} onChange={(event) => setUnionAdministrator(event.target.checked)} type="checkbox" />
+                            <span>{systemRoleText.UNION_ADMIN.name}<small>{systemRoleText.UNION_ADMIN.summary}</small></span>
+                          </label>
+                          <RoleDetails role={systemRoleText.UNION_ADMIN} />
+                        </>
+                      ) : null}
                     </>
                   ) : null}
-                  <label className={styles.check}>
-                    <input checked={areaCoordinator} onChange={(event) => setAreaCoordinator(event.target.checked)} type="checkbox" />
-                    <span>{systemRoleText.AREA_COORDINATOR.name}<small>{systemRoleText.AREA_COORDINATOR.summary}</small></span>
-                  </label>
-                  <RoleDetails role={systemRoleText.AREA_COORDINATOR} />
+                  {limitedRoles ? null : (
+                    <>
+                      <label className={styles.check}>
+                        <input checked={areaCoordinator} onChange={(event) => setAreaCoordinator(event.target.checked)} type="checkbox" />
+                        <span>{systemRoleText.AREA_COORDINATOR.name}<small>{systemRoleText.AREA_COORDINATOR.summary}</small></span>
+                      </label>
+                      <RoleDetails role={systemRoleText.AREA_COORDINATOR} />
+                    </>
+                  )}
                   <FieldError id="invite-access-error">{errors.access}</FieldError>
                 </fieldset>
+                )}
 
                 {areaCoordinator ? (
                   <fieldset {...fieldErrorProps("invite-ministries-error", errors.ministries)} id="invite-ministries">
@@ -300,7 +325,7 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
                       <label className={styles.field}>
                         <span>Role at club {index + 1}</span>
                         <select onChange={(event) => setClubs(clubs.map((entry) => entry.key === row.key ? { ...entry, role: event.target.value as ClubRole } : entry))} value={row.role}>
-                          {clubRoles.map((value) => <option key={value} value={value}>{clubDirectorRoleLabels[value]}</option>)}
+                          {handOutClubRoles(limitedRoles, clubRoles).map((value) => <option key={value} value={value}>{clubDirectorRoleLabels[value]}</option>)}
                         </select>
                       </label>
                       <button aria-label={`Remove club ${index + 1}`} className="secondary-button" onClick={() => setClubs(clubs.filter((entry) => entry.key !== row.key))} type="button">Remove</button>
@@ -308,7 +333,7 @@ export function InvitePerson({ scope, eventOptions, clubOptions }: {
                   ))}
                   <FieldError id="invite-clubs-error">{errors.clubs}</FieldError>
                   <div>
-                    <button className="secondary-button" onClick={() => { setClubs([...clubs, { key: nextKey, organizationId: "", role: "DIRECTOR" }]); setNextKey(nextKey + 1); }} type="button">Add a club</button>
+                    <button className="secondary-button" onClick={() => { setClubs([...clubs, { key: nextKey, organizationId: "", role: handOutClubRoles(limitedRoles, clubRoles)[0] }]); setNextKey(nextKey + 1); }} type="button">Add a club</button>
                   </div>
                 </fieldset>
 

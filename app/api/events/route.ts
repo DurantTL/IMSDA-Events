@@ -64,7 +64,7 @@ async function postHandler(request: Request) {
   const originError = rejectCrossOriginRequest(request);
   if (originError) return originError;
   try {
-    const user = requireEventCreationPermission(await getCurrentSession());
+    const user = await requireEventCreationPermission(await getCurrentSession());
     const body = await request.json();
     const input = eventSettingsInputSchema.parse(body);
     // Set when the event is set up from a calendar item (#445); the item decides the rest, never the request.

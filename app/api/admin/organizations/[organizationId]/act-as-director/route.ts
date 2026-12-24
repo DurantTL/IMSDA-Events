@@ -15,7 +15,7 @@ async function postHandler(request: Request, context: { params: Promise<{ organi
     const actor = await requireClubOrganizationAdministration(organizationId);
     const { sessionId } = await getCurrentSession();
     if (!sessionId) throw new Error("A staff session is missing its session id.");
-    const result = await actAsClubDirector(actAsActor(actor), sessionId, organizationId);
+    const result = await actAsClubDirector(await actAsActor(actor), sessionId, organizationId);
     return Response.json({
       href: clubDirectorPortalHref(organizationId),
       message: `You're acting as director of ${result.clubName} for the next ${ACT_AS_MINUTES / 60} hours.`,

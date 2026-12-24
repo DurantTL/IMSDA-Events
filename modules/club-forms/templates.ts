@@ -580,6 +580,12 @@ export async function getEnabledClubFormTemplate(key: string, clubKind: string |
   return parseClubFormTemplate(row);
 }
 
+/** The keys of the forms that are on and hold private answers. */
+export async function listClubFormKeysWithPrivateFields(client: Client = getPrisma()): Promise<string[]> {
+  const rows = await client.clubFormTemplate.findMany({ where: { enabled: true }, select: templateSelect });
+  return rows.map(parseClubFormTemplate).filter((template) => template.sensitiveFieldKeys.length > 0).map((template) => template.key);
+}
+
 /** Any template by key, on or off, for conference staff. */
 export async function getClubFormTemplateForStaff(key: string, client: Client = getPrisma()): Promise<ClubFormTemplateRecord> {
   const row = await client.clubFormTemplate.findUnique({ where: { key }, select: templateSelect });

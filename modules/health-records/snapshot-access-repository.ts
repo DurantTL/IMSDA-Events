@@ -1,6 +1,6 @@
 import "server-only";
 
-import { isActiveClubsAdministrator } from "@/modules/access/admin-roles";
+import { hasOwnClubsAdministratorGrant } from "@/modules/access/club-event-access";
 import { getPrisma } from "@/lib/prisma";
 import { DataKeyUnavailableError, isSealedDataLocked } from "@/lib/secret-box";
 import { logError } from "@/lib/logger";
@@ -120,7 +120,7 @@ export async function requireSnapshotAdminViewer(attempted: string, targetId: st
   if (!user) throw new AccessDeniedError("Authentication is required.", 401, "AUTHENTICATION_REQUIRED");
   if (user.globalRole === "SYSTEM_ADMIN") return { kind: "SYSTEM_ADMIN", userId: user.id };
   // Viewing sealed copies and break-glass are open to an active Clubs Administrator (#1225); holds stay system-only.
-  if (options.allowClubsAdministrator && await isActiveClubsAdministrator(user.id)) return { kind: "SYSTEM_ADMIN", userId: user.id, viaClubsAdministrator: true };
+  if (options.allowClubsAdministrator && await hasOwnClubsAdministratorGrant(user.id)) return { kind: "SYSTEM_ADMIN", userId: user.id, viaClubsAdministrator: true };
   const memberships = await getPrisma().eventMembership.findMany({
     where: { userId: user.id, status: "ACTIVE", permissions: { has: "VIEW_HEALTH_INFORMATION" } },
     select: { permissions: true },

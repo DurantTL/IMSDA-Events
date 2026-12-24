@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isUnionCopy } from "@/modules/access/union-copy";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { getPrisma } from "@/lib/prisma";
 import {
@@ -70,7 +71,7 @@ export async function findPeople(query: string, scope: PeopleScope, now = new Da
   const prisma = getPrisma();
   const text = query.trim().slice(0, 120);
   const textWhere = text ? containsAnyOf(["email", "displayName"], text) : undefined;
-  const club = scope === "full" ? null : clubPeopleWhere(now);
+  const club = scope === "full" ? null : clubPeopleWhere(now, await isUnionCopy());
   const within = (clubWhere: Record<string, unknown> | undefined) =>
     clubWhere && textWhere ? { AND: [clubWhere, textWhere] } : clubWhere ?? textWhere;
   const [users, accounts] = await Promise.all([
@@ -111,6 +112,7 @@ export async function loadPeopleRows(people: readonly MergedPerson[], scope: Peo
         accountStatus: true,
         credential: { select: { disabledAt: true } },
         clubsAdministratorGrant: { select: { revokedAt: true } },
+        unionAdministratorGrant: { select: { revokedAt: true } },
         _count: { select: { memberships: { where: { status: "ACTIVE" } } } },
       },
     }),
@@ -147,6 +149,8 @@ export async function loadPeopleRows(people: readonly MergedPerson[], scope: Peo
       access: summarizePeopleAccess({
         systemAdministrator: full && user?.globalRole === "SYSTEM_ADMIN",
         clubsAdministrator: full && Boolean(user?.clubsAdministratorGrant && !user.clubsAdministratorGrant.revokedAt),
+        // A grant left over from when the setting was on still shows, so it can be removed (#2365).
+        unionAdministrator: full && Boolean(user?.unionAdministratorGrant && !user.unionAdministratorGrant.revokedAt),
         areaCoordinator: Boolean(account?.areaCoordinatorGrant && isGrantCurrent(account.areaCoordinatorGrant, now)),
         activeEventCount: full ? user?._count.memberships ?? 0 : 0,
         activeClubRoleCount: account ? account.clubDirectorGrants.filter((grant) => clubRoleStatus(grant, now) === "active").length : 0,
@@ -226,6 +230,10 @@ export type PersonDetail = {
   clubsAdministrator: boolean;
   /** Youth Admin (#1685). Only ever true for a system administrator's view ("full" scope); a Clubs Administrator is never sent it. */
   youthAdministrator: boolean;
+  /** Union Admin (#2365). Null when not offered: this copy is not a union's, or the viewer is not a system administrator. */
+  unionAdministrator?: boolean | null;
+  /** Holds the grant while this copy is not set as a union's, so it does nothing. */
+  unionAdministratorDormant?: boolean;
   siteContentEditor: boolean;
   areaCoordinator: boolean;
   /** The TLT director setting on the Area Coordinator role (#1686); on only while the role is current. */
@@ -258,7 +266,7 @@ export type PersonDetail = {
 /** True when either side of the person is a club person, by the same rule as a Clubs Administrator's list. */
 export async function isClubPerson(ids: { staffId: string | null; accountId: string | null }, now: Date): Promise<boolean> {
   const prisma = getPrisma();
-  const where = clubPeopleWhere(now);
+  const where = clubPeopleWhere(now, await isUnionCopy());
   const [staff, account] = await Promise.all([
     ids.staffId ? prisma.user.findFirst({ where: { AND: [{ id: ids.staffId }, where.staff] }, select: { id: true } }) : null,
     ids.accountId ? prisma.attendeeAccount.findFirst({ where: { AND: [{ id: ids.accountId }, where.account] }, select: { id: true } }) : null,
@@ -315,6 +323,7 @@ export async function getPersonDetail(
         credential: { select: { disabledAt: true } },
         clubsAdministratorGrant: { select: { revokedAt: true } },
         youthAdministratorGrant: { select: { revokedAt: true } },
+        unionAdministratorGrant: { select: { revokedAt: true } },
         siteContentEditorGrant: { select: { revokedAt: true } },
         mfaEnrollment: { select: { status: true } },
         sessions: { orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },
@@ -344,6 +353,9 @@ export async function getPersonDetail(
     }) : null,
   ]);
   if (!user && !account) return null;
+  const unionCopy = full && (await isUnionCopy());
+  // A grant left over from when the setting was on still shows, so it can be removed (#2365).
+  const unionGrant = full && Boolean(user?.unionAdministratorGrant && !user.unionAdministratorGrant.revokedAt);
 
   return {
     name: user?.displayName ?? account?.displayName ?? "",
@@ -355,6 +367,8 @@ export async function getPersonDetail(
     systemAdministrator: user?.globalRole === "SYSTEM_ADMIN",
     clubsAdministrator: Boolean(user?.clubsAdministratorGrant && !user.clubsAdministratorGrant.revokedAt),
     youthAdministrator: full && Boolean(user?.youthAdministratorGrant && !user.youthAdministratorGrant.revokedAt),
+    unionAdministrator: unionCopy || unionGrant ? unionGrant : null,
+    unionAdministratorDormant: unionGrant && !unionCopy,
     siteContentEditor: Boolean(user?.siteContentEditorGrant && !user.siteContentEditorGrant.revokedAt),
     areaCoordinator: Boolean(account?.areaCoordinatorGrant && isGrantCurrent(account.areaCoordinatorGrant, now)),
     tltDirector: Boolean(account?.areaCoordinatorGrant && account.areaCoordinatorGrant.tltDirector && isGrantCurrent(account.areaCoordinatorGrant, now)),

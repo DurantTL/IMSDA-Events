@@ -18,8 +18,10 @@ const titles: Record<Step, string> = {
 };
 
 /** Guides staff to existing creation workflows using their current permissions. */
-export function StaffCreateMenu({ isSystemAdmin, clubFormsAccess, canManageForms, eventId }: {
+export function StaffCreateMenu({ isSystemAdmin, canCreateEvents = isSystemAdmin, clubFormsAccess, canManageForms, eventId }: {
   isSystemAdmin: boolean;
+  /** Also true for a union's Union Admin (#2365). */
+  canCreateEvents?: boolean;
   clubFormsAccess: boolean;
   canManageForms: boolean;
   eventId: string;
@@ -36,7 +38,7 @@ export function StaffCreateMenu({ isSystemAdmin, clubFormsAccess, canManageForms
     phone.addEventListener("change", closeOnPhone);
     return () => phone.removeEventListener("change", closeOnPhone);
   }, [open]);
-  const eventHref = createEventHrefFor(isSystemAdmin);
+  const eventHref = createEventHrefFor(canCreateEvents);
   const forms = [
     ...(eventId && canManageForms ? [
       { href: withCurrentEvent("/registration-builder", eventId), label: "Event registration", description: "Register attendees for the selected event." },

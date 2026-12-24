@@ -4,6 +4,8 @@ import { buildSearchDestinations, type SearchDestination } from "@/components/de
 import { buildStaffNavigation } from "@/components/staff-navigation-model";
 import { resolveShellEvent } from "@/components/shell-event-selection";
 import { isActiveYouthAdministrator, resolveAdminRoleView } from "@/modules/access/admin-roles";
+import { isUnionOnlyClubsAdministrator } from "@/modules/access/club-event-access";
+import { hasActiveUnionAdministratorGrant } from "@/modules/access/union-copy";
 import { listActiveEventPermissionsForUser, listActiveEventRolesForUser } from "@/modules/access/membership-repository";
 import { canManageSiteContent } from "@/modules/access/site-content-editor";
 import { eventPermissions } from "@/modules/access/permissions";
@@ -32,6 +34,8 @@ export async function loadStaffSearchDestinations(user: { id: string; email: str
   const adminRoleView = await resolveAdminRoleView(user as Parameters<typeof resolveAdminRoleView>[0]);
   const siteContentEditor = !isSystemAdmin && (await canManageSiteContent(user as Parameters<typeof canManageSiteContent>[0]));
   const youthDirectory = !isSystemAdmin && (await isActiveYouthAdministrator(user.id));
+  const unionAdministrator = !isSystemAdmin && (await hasActiveUnionAdministratorGrant(user.id));
+  const unionOnlyClubs = unionAdministrator && (await isUnionOnlyClubsAdministrator(user.id));
   const clubFormsAccess = staffClubFormsAccess(
     user as Parameters<typeof staffClubFormsAccess>[0],
     events
@@ -56,9 +60,10 @@ export async function loadStaffSearchDestinations(user: { id: string; email: str
     pathname: "/search",
     search: new URLSearchParams(),
     isSystemAdmin,
-    adminRoleView: adminRoleView.held.length > 0 ? { held: adminRoleView.held, active: adminRoleView.active, counts: {}, healthImport: healthRecordsEnabled() } : null,
+    adminRoleView: adminRoleView.held.length > 0 ? { held: adminRoleView.held, active: adminRoleView.active, counts: {}, healthImport: healthRecordsEnabled() && !unionOnlyClubs } : null,
     siteContentEditor,
     youthDirectory,
+    unionAdministrator,
     hasEvents: events.length > 0,
     selectedEvent,
   });
@@ -73,5 +78,6 @@ export async function loadStaffSearchDestinations(user: { id: string; email: str
     clubsAdmin: nav.viewer.held.includes("CLUBS_ADMIN") ? { healthImport: nav.viewer.healthImport } : undefined,
     siteContentEditor,
     youthDirectory,
+    unionAdministrator,
   });
 }

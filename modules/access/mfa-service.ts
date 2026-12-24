@@ -11,6 +11,7 @@ import { scheduleLockoutEmails } from "@/modules/communications/lockout-email";
 import { createDatabaseSession } from "@/modules/access/session-store";
 import { createOpaqueToken, hashOpaqueToken } from "@/modules/access/tokens";
 import { mfaGateFor, mfaSubjectFromUser, requiresMfa, type MfaGate } from "@/modules/access/mfa-rules";
+import { unionAdministratorFromGrant } from "@/modules/access/union-copy";
 import {
   generateTotpSecret,
   otpauthUri,
@@ -85,12 +86,13 @@ async function subjectFor(userId: string) {
       memberships: { where: { status: "ACTIVE" }, select: { role: true } },
       clubsAdministratorGrant: { select: { revokedAt: true } },
       youthAdministratorGrant: { select: { revokedAt: true } },
+      unionAdministratorGrant: { select: { revokedAt: true } },
       mfaEnrollment: { select: { id: true, status: true } },
     },
   });
   return {
     user,
-    subject: mfaSubjectFromUser(user),
+    subject: mfaSubjectFromUser(user, await unionAdministratorFromGrant(user.unionAdministratorGrant)),
   };
 }
 

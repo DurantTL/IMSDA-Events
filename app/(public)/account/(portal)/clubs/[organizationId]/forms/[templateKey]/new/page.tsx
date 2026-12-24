@@ -4,7 +4,7 @@ import { BackLink } from "@/components/back-link";
 import { ClubFormFillIn } from "@/components/club-form-fill-in";
 import { todayDateValue } from "@/modules/forms/definition";
 import { clubLeaderViewerFromAccess } from "@/modules/club-forms/access";
-import { fillDefinition, isClubFormsRole } from "@/modules/club-forms/domain";
+import { fillDefinition, isClubFormsRole, UNION_CANNOT_FILL_MESSAGE, unionRoleCannotFill } from "@/modules/club-forms/domain";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { listRosterChoices } from "@/modules/club-forms/submissions";
 import { fileFillDefinition } from "@/modules/club-forms/files";
@@ -33,6 +33,15 @@ export default async function NewClubFormPage({
     throw error;
   });
   if (!template) notFound();
+  if (unionRoleCannotFill(viewer, template.sensitiveFieldKeys)) {
+    return (
+      <>
+        <BackLink href={`/account/clubs/${organizationId}/forms`}>Back to club forms</BackLink>
+        <h2 translate="no">{template.name}</h2>
+        <p className="public-manage-empty">{UNION_CANNOT_FILL_MESSAGE}</p>
+      </>
+    );
+  }
   const [definition, rosterMembers] = await Promise.all([withLiveDirectory(await fileFillDefinition(viewer, organizationId, template, fillDefinition(template))), listRosterChoices(organizationId)]);
   const base = `/account/clubs/${organizationId}/forms`;
 

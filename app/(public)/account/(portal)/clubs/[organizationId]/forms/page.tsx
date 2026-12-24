@@ -16,7 +16,7 @@ import { ClubFormLinksTable, CollapsibleList, FilledFormsList, PastYearsSection 
 import { getServerEnv } from "@/lib/env";
 import { groupClubFormsByFillMode, openApplicationUrl } from "@/modules/club-forms/open-applications-domain";
 import { clubLeaderViewerFromAccess } from "@/modules/club-forms/access";
-import { CLUB_FORM_LINK_DEFAULT_DAYS, isClubFormsRole } from "@/modules/club-forms/domain";
+import { actsThroughUnionRole, CLUB_FORM_LINK_DEFAULT_DAYS, isClubFormsRole, UNION_CANNOT_FILL_MESSAGE } from "@/modules/club-forms/domain";
 import { listClubFormLinks } from "@/modules/club-forms/links";
 import { madeFormsViewerFromAccess } from "@/modules/club-made-forms/access";
 import { groupMadeFormsByYear } from "@/modules/club-made-forms/past-years";
@@ -28,7 +28,7 @@ import { getClubFormsYearState } from "@/modules/club-forms/year-start";
 import { getRequiredFormsStatus } from "@/modules/club-forms/required";
 import { requirementSummary } from "@/modules/club-forms/required-domain";
 import { listRosterChoices, listSubmissionsForViewer } from "@/modules/club-forms/submissions";
-import { listEnabledClubFormTemplates } from "@/modules/club-forms/templates";
+import { listClubFormKeysWithPrivateFields, listEnabledClubFormTemplates } from "@/modules/club-forms/templates";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { clubAccessClosed } from "@/components/club-access-closed";
@@ -74,6 +74,8 @@ export default async function ClubFormsPage({
     getOutingSlipAvailability(),
     "viewer" in made ? listMadeForms(made.viewer, organizationId) : Promise.resolve([]),
   ]);
+  // Acting as director through the Union Admin role (#2365): forms with private answers can't be filled in.
+  const cannotFill = new Set(actsThroughUnionRole(viewer) ? await listClubFormKeysWithPrivateFields() : []);
   // "Start the new year" also shows when only club-made forms are from earlier years (#2099).
   const madeHasEarlierYears = "viewer" in made && await hasUnmovedMadeForms(made.viewer, organizationId, clubYear, yearState.startedClubYear);
   const { currentLinks: links, currentSubmissions: submissions, pastYears } = groupClubFormsByYear({
@@ -109,6 +111,7 @@ export default async function ClubFormsPage({
           and deputy and the conference office can open them.
         </p>
         <ClubFormsStatus />
+        {cannotFill.size > 0 && <p className="inline-notice" role="status">Some forms have no &quot;Fill in&quot; button. {UNION_CANNOT_FILL_MESSAGE}</p>}
         {draftDeleted === "1" && <p className="inline-notice success" role="status" data-testid="made-form-draft-deleted">Draft deleted.</p>}
         {deleted === "form" && <p className="inline-notice success" role="status" data-testid="made-form-deleted">Form deleted.</p>}
         {deleted === "outing" && <p className="inline-notice success" role="status" data-testid="outing-deleted">Outing deleted.</p>}
@@ -130,7 +133,7 @@ export default async function ClubFormsPage({
                   <p className="field-help">{requirementSummary(item.requirement, item.roles)}</p>
                   {item.requirement === "ONCE_PER_CLUB_YEAR" && item.status === "MISSING" && !open && (
                     <div className="club-form-template-actions">
-                      <Link className="primary-button" href={`${base}/${item.templateKey}/new`}><FileText aria-hidden="true" size={14} /> Fill in</Link>
+                      {cannotFill.has(item.templateKey) ? null : <Link className="primary-button" href={`${base}/${item.templateKey}/new`}><FileText aria-hidden="true" size={14} /> Fill in</Link>}
                       <SendClubFormLink
                         defaultDays={CLUB_FORM_LINK_DEFAULT_DAYS}
                         formName={item.name}
@@ -216,9 +219,11 @@ export default async function ClubFormsPage({
                   rosterMembers={rosterMembers}
                   templateKey={template.key}
                 />
-                <Link className="secondary-button" href={`${base}/${template.key}/new`}>
-                  <FileText aria-hidden="true" size={14} /> Fill in
-                </Link>
+                {cannotFill.has(template.key) ? null : (
+                  <Link className="secondary-button" href={`${base}/${template.key}/new`}>
+                    <FileText aria-hidden="true" size={14} /> Fill in
+                  </Link>
+                )}
               </div>
             </section>
           ))}
@@ -254,9 +259,11 @@ export default async function ClubFormsPage({
                 </div>
               ) : (
                 <div className="club-form-template-actions">
-                  <Link className="primary-button" href={`${base}/${template.key}/new`}>
-                    <FileText aria-hidden="true" size={14} /> Fill in
-                  </Link>
+                  {cannotFill.has(template.key) ? null : (
+                    <Link className="primary-button" href={`${base}/${template.key}/new`}>
+                      <FileText aria-hidden="true" size={14} /> Fill in
+                    </Link>
+                  )}
                   <SendClubFormLink
                     defaultDays={CLUB_FORM_LINK_DEFAULT_DAYS}
                     formName={template.name}

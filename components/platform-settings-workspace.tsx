@@ -30,6 +30,7 @@ import type { DiscordAlertSettingsView } from "@/modules/operations/discord-aler
 import { YouthAccountsSwitch, type YouthAccountsSwitchState } from "@/components/youth-accounts-switch";
 import { ClubChatSwitch, type ClubChatSwitchState } from "@/components/club-chat-switch";
 import { SpanishPagesSwitch, type SpanishPagesSwitchState } from "@/components/spanish-pages-switch";
+import { UnionCopySwitch, type UnionCopySwitchState } from "@/components/union-copy-switch";
 import { LeaderDirectorySwitch, type LeaderDirectorySwitchState } from "@/components/leader-directory-switch";
 import { ClubMemberPhotosSwitch, type ClubMemberPhotosSwitchState } from "@/components/club-member-photos-switch";
 import { consentTextIsPlaceholder } from "@/modules/profile-photos/member-photo-domain";
@@ -136,6 +137,7 @@ export function PlatformSettingsWorkspace({
   initialLeaderDirectory,
   initialYouthAccounts,
   initialSpanishPages,
+  initialUnionCopy,
   initialClubChat,
   initialClubMemberPhotos,
   initialDiscordAlerts,
@@ -149,6 +151,7 @@ export function PlatformSettingsWorkspace({
   initialLeaderDirectory: LeaderDirectorySwitchState;
   initialYouthAccounts: YouthAccountsSwitchState;
   initialSpanishPages?: SpanishPagesSwitchState;
+  initialUnionCopy?: UnionCopySwitchState;
   initialClubChat?: ClubChatSwitchState;
   initialClubMemberPhotos: ClubMemberPhotosSwitchState;
   initialDiscordAlerts: DiscordAlertSettingsView;
@@ -414,7 +417,7 @@ export function PlatformSettingsWorkspace({
         }))}
       />
 
-      <div><LeaderDirectorySwitch initial={initialLeaderDirectory} /><YouthAccountsSwitch initial={initialYouthAccounts} />{initialSpanishPages && <SpanishPagesSwitch initial={initialSpanishPages} />}{initialClubChat && <ClubChatSwitch initial={initialClubChat} />}</div>
+      <div><LeaderDirectorySwitch initial={initialLeaderDirectory} /><YouthAccountsSwitch initial={initialYouthAccounts} />{initialSpanishPages && <SpanishPagesSwitch initial={initialSpanishPages} />}{initialClubChat && <ClubChatSwitch initial={initialClubChat} />}{initialUnionCopy && <UnionCopySwitch initial={initialUnionCopy} />}</div>
 
       <div><ClubMemberPhotosSwitch initial={initialClubMemberPhotos} consentIsPlaceholder={consentTextIsPlaceholder()} /></div>
 

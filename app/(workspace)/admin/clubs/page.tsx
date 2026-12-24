@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { isUnionOnlyClubsAdministrator } from "@/modules/access/club-event-access";
 import { ALL_CLUB_KINDS } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { NavigationLink as Link } from "@/components/navigation-link";
 import { redirect } from "next/navigation";
@@ -55,7 +56,7 @@ export default async function ClubsAdminPage({ searchParams }: { searchParams: P
   const query = parseClubQuery(params.q);
   const viewer = user.globalRole === "SYSTEM_ADMIN" ? "SYSTEM_ADMIN" : "CLUBS_ADMIN";
 
-  const hubViewer: HubViewer = { isSystemAdmin: viewer === "SYSTEM_ADMIN", clubsAdmin: true, siteContentEditor: false, healthImport: healthRecordsEnabled() };
+  const hubViewer: HubViewer = { isSystemAdmin: viewer === "SYSTEM_ADMIN", clubsAdmin: true, siteContentEditor: false, healthImport: healthRecordsEnabled() && !(viewer !== "SYSTEM_ADMIN" && await isUnionOnlyClubsAdministrator(user.id)) };
   const clubGroupsOn = await isClubChatEnabled();
   const [clubs, events, applications, waitingCount, requiredForms, waitingInvites] = await Promise.all([
     getAreaClubsSummary(clubYear, now, { backgroundChecks: false, kinds: ALL_CLUB_KINDS }),

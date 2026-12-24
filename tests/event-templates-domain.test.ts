@@ -215,9 +215,10 @@ describe("event template permissions (#152)", () => {
     expect(requireEventTemplateManagementPermission({ user: systemAdmin }).id).toBe("usr_admin");
   });
 
-  it("applying a template is system-admin only, matching direct event creation", () => {
-    expect(() => requireEventTemplateApplyPermission({ user: staff }))
-      .toThrowError(expect.objectContaining({ status: 403, code: "PERMISSION_DENIED" }));
-    expect(requireEventTemplateApplyPermission({ user: systemAdmin }).id).toBe("usr_admin");
+  it("applying a template is system-admin only, matching direct event creation", async () => {
+    const noUnion = async () => false;
+    await expect(requireEventTemplateApplyPermission({ user: staff }, noUnion))
+      .rejects.toThrowError(expect.objectContaining({ status: 403, code: "PERMISSION_DENIED" }));
+    expect((await requireEventTemplateApplyPermission({ user: systemAdmin }, noUnion)).id).toBe("usr_admin");
   });
 });

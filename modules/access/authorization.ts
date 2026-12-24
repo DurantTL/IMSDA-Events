@@ -20,6 +20,8 @@ export type MembershipRecord = {
   viaClubsAdministrator?: true;
   /** Set when the EVENT_ADMIN role comes from an active Youth Admin grant on an event held at Camp Heritage, not a staff assignment. */
   viaYouthAdministrator?: true;
+  /** Set when the EVENT_ADMIN role comes from an active Union Admin grant on a union's copy (#2365), not a staff assignment. */
+  viaUnionAdministrator?: true;
 };
 
 export type MembershipLookup = (

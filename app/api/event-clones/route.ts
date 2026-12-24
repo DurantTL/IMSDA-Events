@@ -10,7 +10,7 @@ async function postHandler(request: Request) {
   const originError = rejectCrossOriginRequest(request);
   if (originError) return originError;
   try {
-    const user = requireEventClonePermission(await getCurrentSession());
+    const user = await requireEventClonePermission(await getCurrentSession());
     const body = await request.json();
     const result = await cloneEvent(user.id, body);
     return Response.json({ event: result.event, alreadyCloned: result.alreadyCloned, summary: result.summary }, { status: result.alreadyCloned ? 200 : 201 });

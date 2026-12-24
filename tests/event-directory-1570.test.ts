@@ -282,7 +282,8 @@ describe("the create pages still mount the same client components (#1570)", () =
     expect(page).toContain('<EventSettingsWorkspace\n          mode="create"\n          initialEvent={null}');
     expect(page).toContain("calendarPrefill={prefill?.ok");
     expect(page).toContain('<EventStartChoices current="blank" carry={carry} />');
-    expect(page).toContain('user.globalRole !== "SYSTEM_ADMIN"');
+    // Who may create: modules/events/authorization.ts (system administrators, and a union copy's Union Admin, #2365).
+    expect(page).toContain("if (!(await canCreateEvents(user))) redirect(");
   });
 
   it("/event-setup/from-template keeps StartFromTemplate and its props", () => {

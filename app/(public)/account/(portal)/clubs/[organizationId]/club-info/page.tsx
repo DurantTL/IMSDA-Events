@@ -12,6 +12,7 @@ import { ClubOptionalFeatures } from "@/components/club-optional-features";
 import { canSwitchClubFeatures } from "@/modules/club-features/domain";
 import { listEnabledClubFeatures } from "@/modules/club-features/repository";
 import { clubAccessClosed } from "@/components/club-access-closed";
+import { isUnionOnlyClubsAdministrator } from "@/modules/access/club-event-access";
 
 export const metadata: Metadata = { title: "Club settings" };
 export const dynamic = "force-dynamic";
@@ -44,6 +45,8 @@ export default async function ClubInfoPage({ params }: { params: Promise<{ organ
 
   const canOpenPeople = teamSection && access.actor.kind === "STAFF_ACTING" ? clubTeamPeopleLinkAllowed(access.actor, await resolvePeopleViewer()) : false;
 
+  const limitedRoles = access.actor.kind === "STAFF_ACTING" && (await isUnionOnlyClubsAdministrator(access.actor.userId));
+
   return (
     <>
       {profileSection && (
@@ -68,6 +71,7 @@ export default async function ClubInfoPage({ params }: { params: Promise<{ organ
             organizationId={organizationId}
             viewerAccountId={access.actor.kind === "ATTENDEE" ? access.actor.accountId : null}
             canOpenPeople={canOpenPeople}
+            limitedRoles={limitedRoles}
           />
         </div>
       )}

@@ -66,6 +66,7 @@ const client = {
   userSession: { updateMany: mocks.sessionUpdateMany },
   clubsAdministratorGrant: { findFirst: mocks.clubsGrantFindFirst, findUnique: vi.fn(async () => null), upsert: mocks.clubsGrantUpsert },
   youthAdministratorGrant: { findUnique: mocks.youthGrantFindUnique, update: mocks.youthGrantUpdate, upsert: mocks.youthGrantUpsert },
+  unionAdministratorGrant: { findUnique: async () => null, update: vi.fn(), upsert: vi.fn() },
   attendeeAccount: { findUnique: mocks.accountFindUnique },
   event: { findMany: mocks.eventFindMany },
   organization: { findMany: mocks.orgFindMany },
@@ -424,7 +425,7 @@ describe("who may invite what", () => {
   });
 
   it("re-checks the actor in the module, from the database", async () => {
-    const input = { name: "Pat Example", email: "pat@example.test", access: { systemAdmin: true, clubsAdministrator: false, youthAdministrator: false, areaCoordinator: false, events: [], clubs: [] } };
+    const input = { name: "Pat Example", email: "pat@example.test", access: { systemAdmin: true, clubsAdministrator: false, youthAdministrator: false, unionAdministrator: false, areaCoordinator: false, events: [], clubs: [] } };
     await expect(invitePerson("u-clubs", input, now)).rejects.toMatchObject({ status: 403 });
     await expect(invitePerson("u-event", input, now)).rejects.toMatchObject({ status: 403 });
     await expect(invitePerson("nobody", input, now)).rejects.toMatchObject({ status: 403 });

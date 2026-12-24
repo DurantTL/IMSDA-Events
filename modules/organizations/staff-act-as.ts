@@ -4,6 +4,8 @@ import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { isActiveClubsAdministrator, isActiveYouthAdministrator } from "@/modules/access/admin-roles";
+import { isUnionOnlyClubsAdministrator } from "@/modules/access/club-event-access";
+import { actAsActorRoleFields, type ActAsRoleMarks } from "@/modules/audit/act-as-actor-role";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { isSessionIdle } from "@/modules/access/session-store";
 
@@ -52,6 +54,8 @@ export type ActiveStaffActAs = {
   viaClubsAdministrator?: true;
   /** Set when the acting user is an active Youth Admin (#1685), so audit rows say so. Never set together with `viaClubsAdministrator`. */
   viaYouthAdministrator?: true;
+  /** Set, with `viaClubsAdministrator`, when that comes only from the Union Admin role (#2365): no health records, and audit rows name it. */
+  viaUnionAdministrator?: true;
 };
 
 /**
@@ -66,7 +70,7 @@ async function staffSessionIsValid(
   actingUserId: string,
   now: Date,
   role: StaffActAsRole,
-): Promise<{ viaClubsAdministrator: boolean; viaYouthAdministrator: boolean } | null> {
+): Promise<{ viaClubsAdministrator: boolean; viaYouthAdministrator: boolean; viaUnionAdministrator: boolean } | null> {
   const session = await getPrisma().userSession.findUnique({
     where: { id: staffSessionId },
     select: {
@@ -83,15 +87,19 @@ async function staffSessionIsValid(
   // Everyone else is a Clubs Administrator, or a Youth Admin for an Area Coordinator act-as only (#1685). Each is read from the database now.
   let viaClubsAdministrator = false;
   let viaYouthAdministrator = false;
+  let viaUnionAdministrator = false;
   if (session.user.globalRole !== "SYSTEM_ADMIN") {
-    if (await isActiveClubsAdministrator(session.user.id)) viaClubsAdministrator = true;
+    if (await isActiveClubsAdministrator(session.user.id)) {
+      viaClubsAdministrator = true;
+      viaUnionAdministrator = await isUnionOnlyClubsAdministrator(session.user.id);
+    }
     else if (role === "AREA_COORDINATOR" && (await isActiveYouthAdministrator(session.user.id))) viaYouthAdministrator = true;
     else return null;
   }
   if (!session.user.credential || session.user.credential.disabledAt) return null;
   if (session.user.accountStatus !== "ACTIVE") return null;
   if (isSessionIdle(session.lastSeenAt, now)) return null;
-  return { viaClubsAdministrator, viaYouthAdministrator };
+  return { viaClubsAdministrator, viaYouthAdministrator, viaUnionAdministrator };
 }
 
 /**
@@ -116,7 +124,7 @@ export async function resolveActiveActAs(staffSessionId: string, now = new Date(
   }
   const valid = await staffSessionIsValid(staffSessionId, row.userId, now, row.role);
   if (!valid) return null;
-  if (valid.viaClubsAdministrator) return { ...row, viaClubsAdministrator: true };
+  if (valid.viaClubsAdministrator) return { ...row, viaClubsAdministrator: true, ...(valid.viaUnionAdministrator ? { viaUnionAdministrator: true as const } : {}) };
   return valid.viaYouthAdministrator ? { ...row, viaYouthAdministrator: true } : row;
 }
 
@@ -131,6 +139,8 @@ export type StaffActingContext = {
   viaClubsAdministrator?: true;
   /** Set when the acting user is an active Youth Admin (#1685), so audit rows say so. */
   viaYouthAdministrator?: true;
+  /** Set, with `viaClubsAdministrator`, when that comes only from the Union Admin role (#2365): no health records, and audit rows name it. */
+  viaUnionAdministrator?: true;
 };
 
 /**
@@ -152,6 +162,7 @@ export async function currentStaffActingContext(): Promise<StaffActingContext | 
     expiresAt: active.expiresAt,
     ...(active.viaClubsAdministrator ? { viaClubsAdministrator: true as const } : {}),
     ...(active.viaYouthAdministrator ? { viaYouthAdministrator: true as const } : {}),
+    ...(active.viaUnionAdministrator ? { viaUnionAdministrator: true as const } : {}),
   };
 }
 
@@ -190,20 +201,16 @@ async function startWithRetry<T>(start: () => Promise<T>): Promise<T> {
   }
 }
 
-type ActAsStaff = { id: string; viaClubsAdministrator?: true; viaYouthAdministrator?: true };
+type ActAsStaff = { id: string } & ActAsRoleMarks;
 
 function actorLabel(staff: ActAsStaff) {
   if (staff.viaYouthAdministrator) return "A Youth Admin";
+  if (staff.viaUnionAdministrator) return "A Union Admin";
   return staff.viaClubsAdministrator ? "A Clubs Administrator" : "A system administrator";
 }
 
-function actorRoleMetadata(staff: ActAsStaff) {
-  if (staff.viaYouthAdministrator) return { actorRole: "YOUTH_ADMINISTRATOR" };
-  return staff.viaClubsAdministrator ? { actorRole: "CLUBS_ADMINISTRATOR" } : {};
-}
-
 /** Starts (or restarts) acting as an Area Coordinator for the staff session (#442). Ends any active act-as first. */
-export async function actAsAreaCoordinator(staff: { id: string; viaClubsAdministrator?: true; viaYouthAdministrator?: true }, staffSessionId: string, now = new Date()) {
+export async function actAsAreaCoordinator(staff: ActAsStaff, staffSessionId: string, now = new Date()) {
   const expiresAt = new Date(now.getTime() + ACT_AS_MINUTES * 60_000);
   return startWithRetry(() => getPrisma().$transaction(async (tx) => {
     await endActiveActAs(tx, staffSessionId, "REPLACED", now);
@@ -217,14 +224,14 @@ export async function actAsAreaCoordinator(staff: { id: string; viaClubsAdminist
       entityType: "StaffActAs",
       entityId: row.id,
       summary: `${actorLabel(staff)} is acting as an Area Coordinator for a limited time.`,
-      metadata: { actAsId: row.id, expiresAt: expiresAt.toISOString(), ...actorRoleMetadata(staff) },
+      metadata: { actAsId: row.id, expiresAt: expiresAt.toISOString(), ...actAsActorRoleFields(staff) },
     }, tx);
     return { expiresAt, actAsId: row.id };
   }));
 }
 
 /** Starts (or restarts) acting as a club's Director for the staff session (#442). Ends any active act-as first. */
-export async function actAsClubDirector(staff: { id: string; viaClubsAdministrator?: true }, staffSessionId: string, organizationId: string, now = new Date()) {
+export async function actAsClubDirector(staff: ActAsStaff, staffSessionId: string, organizationId: string, now = new Date()) {
   const expiresAt = new Date(now.getTime() + ACT_AS_MINUTES * 60_000);
   return startWithRetry(() => getPrisma().$transaction(async (tx) => {
     const club = await tx.organization.findUnique({ where: { id: organizationId }, select: { type: true, isActive: true, name: true } });
@@ -241,8 +248,8 @@ export async function actAsClubDirector(staff: { id: string; viaClubsAdministrat
       action: "ACT_AS_CLUB_DIRECTOR",
       entityType: "StaffActAs",
       entityId: row.id,
-      summary: `${staff.viaClubsAdministrator ? "A Clubs Administrator" : "A system administrator"} is acting as director of ${club.name} for a limited time.`,
-      metadata: { actAsId: row.id, organizationId, expiresAt: expiresAt.toISOString(), ...(staff.viaClubsAdministrator ? { actorRole: "CLUBS_ADMINISTRATOR" } : {}) },
+      summary: `${actorLabel(staff)} is acting as director of ${club.name} for a limited time.`,
+      metadata: { actAsId: row.id, organizationId, expiresAt: expiresAt.toISOString(), ...actAsActorRoleFields(staff) },
     }, tx);
     return { expiresAt, actAsId: row.id, clubName: club.name };
   }));
@@ -265,7 +272,7 @@ export function stopActingHref(stopped: { role: StaffActAsRole; organizationId: 
 }
 
 /** Ends the staff session's active act-as right away ("Stop acting"). Returns null when nothing was active. */
-export async function stopActingAs(staff: { id: string; viaClubsAdministrator?: true; viaYouthAdministrator?: true }, staffSessionId: string, now = new Date()) {
+export async function stopActingAs(staff: ActAsStaff, staffSessionId: string, now = new Date()) {
   return getPrisma().$transaction(async (tx) => {
     const active = await tx.staffActAs.findFirst({
       where: { staffSessionId, endedAt: null },
@@ -280,7 +287,7 @@ export async function stopActingAs(staff: { id: string; viaClubsAdministrator?: 
       entityType: "StaffActAs",
       entityId: active.id,
       summary: `${actorLabel(staff)} stopped acting as a club role.`,
-      metadata: { actAsId: active.id, role: active.role, organizationId: active.organizationId, ...actorRoleMetadata(staff) },
+      metadata: { actAsId: active.id, role: active.role, organizationId: active.organizationId, ...actAsActorRoleFields(staff) },
     }, tx);
     return active;
   });

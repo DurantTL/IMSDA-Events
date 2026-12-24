@@ -3,6 +3,7 @@ import { AccessDeniedError } from "@/modules/access/authorization";
 import type { EventPermission } from "@/modules/access/permissions";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { campHeritageEventIdsAdministeredAsYouthAdministrator, isClubEvent } from "@/modules/access/club-event-access";
+import { hasActiveUnionAdministratorGrant } from "@/modules/access/union-copy";
 import { loadOperationsSearchCatalog } from "@/modules/registrations/operations-search-repository";
 import type { SearchCatalog } from "@/modules/registrations/operations-search-domain";
 import {
@@ -80,6 +81,10 @@ async function ownersWhoLeft(eventId: string, owners: readonly { id: string; glo
   if (candidates.length > 0 && (await isClubEvent(eventId, prisma))) {
     const grants = await prisma.clubsAdministratorGrant.findMany({ where: { userId: { in: candidates }, revokedAt: null }, select: { userId: true } });
     for (const grant of grants) stillStaff.add(grant.userId);
+  }
+  // A Union Admin (#2365) is on the staff of every event.
+  for (const id of candidates.filter((candidate) => !stillStaff.has(candidate))) {
+    if (await hasActiveUnionAdministratorGrant(id, prisma)) stillStaff.add(id);
   }
   // A Youth Admin on an event held at Camp Heritage is still on its staff too.
   for (const id of candidates.filter((candidate) => !stillStaff.has(candidate))) {

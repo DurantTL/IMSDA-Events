@@ -9,7 +9,7 @@ async function postHandler(request: Request, context: { params: Promise<{ templa
   const originError = rejectCrossOriginRequest(request);
   if (originError) return originError;
   try {
-    const user = requireEventTemplateApplyPermission(await getCurrentSession());
+    const user = await requireEventTemplateApplyPermission(await getCurrentSession());
     const { templateId } = await context.params;
     const body = await request.json();
     const result = await applyEventTemplate(templateId, user.id, body);

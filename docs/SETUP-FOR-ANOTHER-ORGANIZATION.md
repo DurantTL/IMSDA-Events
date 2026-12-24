@@ -248,6 +248,41 @@ Then open **System readiness** (`/admin/readiness`) and **System report**
 The report shows each connection and has a "How to set this up" panel on each
 row that is not configured.
 
+## A union's copy
+
+A union that runs its own copy of the app can give one person the run of its
+events and clubs without making them a system administrator.
+
+1. In **Platform settings**, under **Union's copy**, turn on **This copy belongs
+   to a union**. It is off by default, and only a system administrator can
+   change it.
+2. Give the **Union Admin** role: open **People and invites**, then the person
+   (or invite them) and add **Union Admin**. Only a system administrator can
+   give or remove it. Their next sign-in asks them to set up two-step sign-in.
+
+A Union Admin can:
+
+- create events (blank, from a template or as a copy of a past event);
+- run every event as its Event Admin, without being added to it;
+- do what a Clubs Administrator can (clubs, visiting club links and approvals).
+
+A Union Admin does not get Platform settings, roles or integrations, and does
+not open club health records. The role also does not give club director, deputy,
+registrar or Area Coordinator roles by hand, does not approve the person's own
+club request, and does not show private answers or birth dates on club forms.
+
+**Private answers on club forms.** On a union's copy, being an event's Event
+Admin does not open the health, conduct or contact answers on club forms, for
+anyone. Only system administrators and people with their own Clubs Administrator
+role read them. The same stays true, even with the setting off, for anyone who has
+ever been a Union Admin. On an event, health information and invoice
+finalizing still need a system administrator to grant them, as for any Event
+Admin. An event they create also records them as its Event Admin, and that
+assignment stays if the role is later removed.
+
+Turning the setting off makes the role do nothing until it is turned on again.
+On a copy that is not a union's, the role is not offered.
+
 ## Using only the events side
 
 There is no switch that turns off the club ministry side for the whole site.

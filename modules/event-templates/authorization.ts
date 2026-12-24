@@ -3,6 +3,7 @@ import {
   requireAuthenticatedUser,
   type Session,
 } from "@/modules/access/authorization";
+import { canCreateEvents, type UnionAdministratorLookup } from "@/modules/events/authorization";
 
 /**
  * Template draft, publish, archive, and apply are all system-admin-only for
@@ -23,9 +24,10 @@ export function requireEventTemplateManagementPermission(session: Session) {
   return user;
 }
 
-export function requireEventTemplateApplyPermission(session: Session) {
+export async function requireEventTemplateApplyPermission(session: Session, isUnionAdministrator?: UnionAdministratorLookup) {
   const user = requireAuthenticatedUser(session);
-  if (user.globalRole !== "SYSTEM_ADMIN") {
+  // Creating an event from a template: whoever may create events. Managing the templates stays system administrators only.
+  if (!(await canCreateEvents(user, isUnionAdministrator))) {
     throw new AccessDeniedError(
       "Only a system administrator can create an event from a template.",
       403,

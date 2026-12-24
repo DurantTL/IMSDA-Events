@@ -75,8 +75,13 @@ export function loadPreviewDrafts(drafts: AnnotatedImportDraft[]): Draft[] {
  * invites page until an administrator sends them. `initialPreview` starts on
  * an already-read export (render tests).
  */
-export function ClubImportWorkspace({ initialPreview }: { initialPreview?: ClubImportPreview }) {
-  const [drafts, setDrafts] = useState<Draft[] | null>(initialPreview ? loadPreviewDrafts(initialPreview.drafts) : null);
+export function ClubImportWorkspace({ initialPreview, limitedRoles = false }: { initialPreview?: ClubImportPreview; limitedRoles?: boolean }) {
+  // Someone who may not hand out leader roles imports clubs and rosters without invites (#2365).
+  const load = (loaded: AnnotatedImportDraft[]) => {
+    const all = loadPreviewDrafts(loaded);
+    return limitedRoles ? all.map((draft) => ({ ...draft, invites: draft.invites.map((invite) => ({ ...invite, include: false })) })) : all;
+  };
+  const [drafts, setDrafts] = useState<Draft[] | null>(initialPreview ? load(initialPreview.drafts) : null);
   const [churches, setChurches] = useState<Church[]>(initialPreview?.churches ?? []);
   const [yearChoices, setYearChoices] = useState<string[]>(initialPreview?.clubYearChoices ?? []);
   const [skipped, setSkipped] = useState(initialPreview?.skipped ?? 0);
@@ -104,7 +109,7 @@ export function ClubImportWorkspace({ initialPreview }: { initialPreview?: ClubI
       setChurches(result.churches ?? []);
       setYearChoices(result.clubYearChoices ?? []);
       setSkipped(result.skipped ?? 0);
-      setDrafts(loadPreviewDrafts(result.drafts));
+      setDrafts(load(result.drafts));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "That file could not be read.");
     } finally {
@@ -376,6 +381,7 @@ export function ClubImportWorkspace({ initialPreview }: { initialPreview?: ClubI
 
                 {!isList && <>
                 <h3 className="club-import-subhead">Invites (sent later, from Club leaders)</h3>
+                {limitedRoles ? <p className="field-help">Leader invites are left out. A system administrator or Clubs Administrator can add them.</p> : null}
                 {draft.invites.length === 0 ? (
                   <p className="field-help">The form had no leader email. Add a director from the club&apos;s Team page later.</p>
                 ) : (
@@ -389,6 +395,7 @@ export function ClubImportWorkspace({ initialPreview }: { initialPreview?: ClubI
                               <input
                                 aria-label={`Invite ${invite.name || invite.email}`}
                                 checked={invite.include}
+                                disabled={limitedRoles}
                                 onChange={(event) => update(index, (d) => ({ ...d, invites: d.invites.map((item, i) => (i === inviteIndex ? { ...item, include: event.target.checked } : item)) }))}
                                 type="checkbox"
                               />
@@ -399,6 +406,7 @@ export function ClubImportWorkspace({ initialPreview }: { initialPreview?: ClubI
                               <input
                                 aria-label={`Email for ${invite.name || clubDirectorRoleLabels[invite.role]}`}
                                 className="club-import-email"
+                                disabled={limitedRoles}
                                 maxLength={254}
                                 onChange={(event) => update(index, (d) => ({ ...d, invites: d.invites.map((item, i) => (i === inviteIndex ? { ...item, email: event.target.value.trim() } : item)) }))}
                                 type="email"
