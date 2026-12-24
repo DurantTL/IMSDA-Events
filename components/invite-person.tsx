@@ -156,7 +156,7 @@ export function InvitePerson({ scope, unionCopy = false, limitedRoles = false, e
         // A server problem with a field goes through the summary like a client one: focus and announcement.
         const serverProblem: { key: "name" | "email" | "access"; message: string } | null = field === "name" || field === "email"
           ? { key: field, message: issue?.message ?? "Check this field." }
-          : field === "access" ? { key: field, message: issue?.message ?? "Check the access you chose." } : null;
+          : field === "access" && !noAccessChoices ? { key: field, message: issue?.message ?? "Check the access you chose." } : null;
         if (serverProblem) {
           setErrors({ [serverProblem.key]: serverProblem.message });
           showSummary([{ targetId: `invite-${serverProblem.key}`, message: summaryMessage(FIELD_LABELS[serverProblem.key], serverProblem.message) }]);

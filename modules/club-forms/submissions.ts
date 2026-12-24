@@ -33,6 +33,8 @@ import {
   type ClubFormActor,
   type ClubFormsViewer,
 } from "@/modules/club-forms/domain";
+import { acceptedFileFields, clubFormTakesFiles } from "@/modules/club-forms/file-rules";
+import { commitClubFormFiles, discardStagedClubFormFiles, listClubFormFiles, purgeOrphanedClubFormFiles, stageClubFormFiles, viewerCanSeeClubFormFiles, type ClubFormFileInput } from "@/modules/club-forms/files";
 import { emergencyPlainKeys } from "@/modules/club-forms/plain-emergency";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { DATA_KEY_LOCKED_MESSAGE, openSensitiveAnswers, requireSensitiveSealing, sealSensitiveAnswers } from "@/modules/club-forms/sealed-answers";
@@ -133,6 +135,8 @@ export type SaveClubFormInput = {
   subjectName?: string;
   answers: Record<string, unknown>;
   submit: boolean;
+  /** Saved files to take off a draft (#2361). */
+  removeFileIds?: string[];
 };
 
 /**
@@ -140,7 +144,7 @@ export type SaveClubFormInput = {
  * staff applicant), saving a draft or submitting. A submitted form is never
  * edited; a mistake is a new form.
  */
-export async function saveClubFormSubmission(viewer: ClubFormsViewer, input: SaveClubFormInput, now = new Date()) {
+export async function saveClubFormSubmission(viewer: ClubFormsViewer, input: SaveClubFormInput, now = new Date(), files: readonly ClubFormFileInput[] = []) {
   const leader = requireLeaderFor(viewer, input.organizationId);
   assertAnswersSize(input.answers);
   const prisma = getPrisma();
@@ -196,6 +200,15 @@ export async function saveClubFormSubmission(viewer: ClubFormsViewer, input: Sav
   // Read before the transaction opens (#1016): a read inside one would need a second pool connection.
   const alertEnabled = input.submit ? await isNotificationEnabled("CLUB_FORM_SUBMITTED") : false;
 
+  const removeIds = input.removeFileIds ?? [];
+  if (files.length > 0 || removeIds.length > 0) {
+    if (!clubFormTakesFiles(template) || !(await viewerCanSeeClubFormFiles(viewer, input.organizationId))) {
+      throw new ClubFormError("FORBIDDEN", "Files on this form can be added or removed only by the club's director or deputy.");
+    }
+  }
+  // Checked and written before the transaction; deleted again if the form is not saved.
+  const staged = await stageClubFormFiles({ organizationId: input.organizationId, files, accepted: acceptedFileFields(template, definition), removeIds });
+
   const saved = await prisma.$transaction(async (tx) => {
     // Which answers are sensitive is decided under a share lock on the template row, so a concurrent re-seal cannot leave this save in plaintext.
     const keys = await lockClubFormTemplateForWrite(tx, template);
@@ -203,7 +216,7 @@ export async function saveClubFormSubmission(viewer: ClubFormsViewer, input: Sav
     const existing = input.submissionId
       ? await tx.clubFormSubmission.findFirst({
         where: { id: input.submissionId, organizationId: input.organizationId, templateId: template.id },
-        select: { id: true, status: true, answers: true, sealedSensitiveAnswers: true },
+        select: { id: true, status: true, clubYear: true, answers: true, sealedSensitiveAnswers: true, _count: { select: { uploads: true } } },
       })
       : null;
     if (input.submissionId) {
@@ -250,6 +263,7 @@ export async function saveClubFormSubmission(viewer: ClubFormsViewer, input: Sav
         },
       });
     }
+    await commitClubFormFiles(tx, { submissionId: id, organizationId: input.organizationId, clubYear: existing?.clubYear ?? clubYearFor(now), staged, removeIds, hasFiles: (existing?._count?.uploads ?? 0) > 0, viewer: leader, now });
     await writeAuditLog({
       ...viewerAuditFields(leader),
       action: input.submit ? "CLUB_FORM_SUBMISSION_SUBMITTED" : "CLUB_FORM_SUBMISSION_SAVED",
@@ -264,7 +278,11 @@ export async function saveClubFormSubmission(viewer: ClubFormsViewer, input: Sav
       },
     }, tx);
     return { id, status: data.status };
+  }).catch(async (error: unknown) => {
+    await discardStagedClubFormFiles(staged);
+    throw error;
   });
+  if (removeIds.length > 0) await purgeOrphanedClubFormFiles();
   // After the commit, and never throwing: the saved form stands whatever happens to the alert (#1017).
   if (input.submit) {
     await sendClubFormSubmittedAlert({
@@ -495,11 +513,12 @@ export async function getSubmissionForViewer(
       rosterActionMember: { select: { clubYear: true, status: true } },
       link: { select: { createdAs: true, createdByAccount: { select: { displayName: true } }, createdByUser: { select: { displayName: true } }, outing: { select: { details: true, questions: true } } } },
       unlistedClubName: true,
+      _count: { select: { uploads: true } },
       organization: { select: { name: true } },
       template: {
         select: {
           id: true, key: true, name: true, description: true, version: true, definition: true, sectionNotes: true,
-          sensitiveFieldKeys: true, birthDateFieldKeys: true, staffOnlyFieldKeys: true, hiddenFieldKeys: true, printLayout: true, rosterMapping: true, enabled: true, customizedAt: true,
+          sensitiveFieldKeys: true, birthDateFieldKeys: true, staffOnlyFieldKeys: true, hiddenFieldKeys: true, printLayout: true, rosterMapping: true, fillMode: true, enabled: true, customizedAt: true,
         },
       },
     },
@@ -607,7 +626,27 @@ export async function getSubmissionForViewer(
   // An outing permission slip (#1672) also shows the club's own questions, in their own section.
   const outing = row.link?.outing ? readStoredOuting(row.link.outing) : null;
   const shownDefinition = editingDraft ? fillDefinition(template) : template.definition;
+  // Files (#2361): names leave here only for the club's director or deputy and system administrators. Everyone else
+  // learns nothing about them, not even whether there are any ("Restricted").
+  // A file left on a question since removed still shows, so the stored count counts too.
+  const asksForFiles = allFields(template.definition).some((field) => field.type === "FILE");
+  const holdsFiles = (row._count?.uploads ?? 0) > 0;
+  const filesAllowed = (asksForFiles || holdsFiles) && (await viewerCanSeeClubFormFiles(viewer, row.organizationId));
+  const files = filesAllowed && holdsFiles ? await listClubFormFiles(row.id) : [];
+  if (files.length > 0) {
+    const who = viewerAuditFields(viewer);
+    await writeAuditLog({
+      ...(who.actorUserId ? { actorUserId: who.actorUserId } : {}),
+      action: "CLUB_FORM_FILES_LISTED",
+      entityType: "ClubFormSubmission",
+      entityId: row.id,
+      summary: "The list of a club form's files was viewed.",
+      metadata: { ...who.metadata, organizationId: row.organizationId, fileCount: files.length },
+    });
+  }
   return {
+    files,
+    filesRestricted: asksForFiles && !filesAllowed,
     id: row.id,
     template: {
       key: template.key,
@@ -621,6 +660,7 @@ export async function getSubmissionForViewer(
       version: template.version,
       hiddenFieldKeys: template.hiddenFieldKeys,
       enabled: template.enabled,
+      fillMode: template.fillMode,
     },
     organization: { id: row.organizationId, name: clubFormClubLabel(row.organization?.name, row.unlistedClubName) },
     clubYear: row.clubYear,

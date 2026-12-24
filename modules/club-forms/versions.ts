@@ -147,7 +147,8 @@ export function exportColumnsAcrossVersions(versions: readonly ClubFormTemplateR
   const columns = new Map<string, ExportColumn>();
   for (const record of versions) {
     for (const field of allFields(record.definition)) {
-      if (sensitiveKeys.has(field.key)) continue;
+      // A file question has no answer and no column (#2361): files never go into an export.
+      if (sensitiveKeys.has(field.key) || field.type === "FILE") continue;
       const column = columns.get(field.key) ?? { key: field.key, heading: fieldDisplayLabel(field), latest: field, byVersion: new Map() };
       column.latest = field;
       column.heading = fieldDisplayLabel(field);

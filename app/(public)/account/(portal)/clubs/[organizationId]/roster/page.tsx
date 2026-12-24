@@ -108,7 +108,7 @@ export default async function ClubRosterPage({
   const tltDetails = clubTltDetailsVisible(access, readOnly)
     ? await listClubTltDetails(organizationId, members.filter((member) => member.isTlt).map((member) => member.id))
     : undefined;
-  // TLT youth accounts: director and deputy only, and only while the platform switch is on (null otherwise).
+  // Teen accounts: director and deputy only, and only while the platform switch is on (null otherwise).
   const youthAccounts = access.capabilities.manageTeam && !readOnly ? await getYouthAccountPanel(organizationId) : null;
   const registrationHref = registrationReturnTo(organizationId, returnToParam);
   const nextYearOffer = access.capabilities.manageTeam && !readOnly && carryForwardOversightOpen(new Date())

@@ -141,6 +141,13 @@ function normalizeField(field: RegistrationFormField): RegistrationFormField {
   if (next.type !== "DATE" || !next.autoDate) delete next.autoDate;
   // Only a checkbox can start checked (#1685).
   if (next.type !== "CHECKBOX" || !next.defaultChecked) delete next.defaultChecked;
+  // A file question (#2361) is always optional and always shown.
+  if (next.type === "FILE") {
+    next.required = false;
+    delete next.conditional;
+    delete next.conditionalGroup;
+    delete next.optionalWhen;
+  }
   return next;
 }
 

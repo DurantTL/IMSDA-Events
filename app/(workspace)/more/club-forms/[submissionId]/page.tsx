@@ -47,7 +47,7 @@ export default async function StaffClubFormPage({
           title={staffPageTitles.clubForm}
         />
       </div>
-      <ClubFormSubmissionView submission={submission} />
+      <ClubFormSubmissionView fileBase="/api/admin/club-forms/files" submission={submission} />
     </section>
   );
 }

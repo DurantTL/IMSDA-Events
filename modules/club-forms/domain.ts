@@ -5,6 +5,7 @@ import { parseRosterMapping, rosterMappingProblems, type RosterMapping } from "@
 import { formatAddressDisplay, isPlainAddressObject, sanitizeAddressInput } from "@/modules/forms/address";
 import {
   isFieldVisible,
+  isUnansweredField,
   normalizeTypedAnswers,
   registrationFormDefinitionSchema,
   todayDateValue,
@@ -235,7 +236,8 @@ export function sanitizeClubFormAnswers(
   const excluded = new Set(excludeKeys);
   const cleaned: Record<string, unknown> = {};
   for (const field of allFields(definition)) {
-    if (excluded.has(field.key)) continue;
+    // A file question (#2361) has no answer: its files are kept apart, and nothing sent under its key is stored.
+    if (excluded.has(field.key) || isUnansweredField(field)) continue;
     const value = cleanValue(field, raw[field.key]);
     if (value !== undefined) cleaned[field.key] = value;
   }

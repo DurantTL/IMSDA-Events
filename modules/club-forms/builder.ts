@@ -57,6 +57,7 @@ const rowSelect = {
   submissionNotifyEmails: true,
   sortOrder: true,
   enabled: true,
+  fillMode: true,
   customizedAt: true,
   draft: true,
   draftUpdatedAt: true,
@@ -144,7 +145,7 @@ export async function getClubFormBuilderView(key: string): Promise<ClubFormBuild
   const seed = clubFormTemplateSeeds.find((candidate) => candidate.key === key);
   const storedDraft = row.draft ? readDraftShape(row.draft) : null;
   const draft = storedDraft ? { ...storedDraft, sensitiveFieldKeys: withoutEmergencyPlainKeys(key, storedDraft.sensitiveFieldKeys) } : null;
-  const draftWarnings = draft ? checkClubFormDraft(draft, history).issues : [];
+  const draftWarnings = draft ? checkClubFormDraft(draft, history, { templateKey: key, fillMode: row.fillMode }).issues : [];
   return {
     key,
     version: row.version,
@@ -198,7 +199,7 @@ export async function saveClubFormDraft(key: string, input: SaveDraftInput, acto
     }
     // The owner's 2026-11-07 decision (plain-emergency.ts): these keys cannot be made sensitive again from the builder.
     const draftToSave = { ...shaped, sensitiveFieldKeys: withoutEmergencyPlainKeys(row.key, shaped.sensitiveFieldKeys) };
-    const warnings = checkClubFormDraft(draftToSave, history).issues;
+    const warnings = checkClubFormDraft(draftToSave, history, { templateKey: row.key, fillMode: row.fillMode }).issues;
     await tx.clubFormTemplate.update({
       where: { id: row.id },
       data: {
@@ -261,7 +262,7 @@ export async function publishClubFormDraft(key: string, input: { baseVersion: nu
     const history = await loadProtectionHistory(tx, row);
     // A draft saved before the 2026-11-07 decision may still list the emergency keys as sensitive: they are dropped here.
     const storedDraft = readDraftShape(row.draft);
-    const check = checkClubFormDraft(storedDraft ? { ...storedDraft, sensitiveFieldKeys: withoutEmergencyPlainKeys(row.key, storedDraft.sensitiveFieldKeys) } : row.draft, history);
+    const check = checkClubFormDraft(storedDraft ? { ...storedDraft, sensitiveFieldKeys: withoutEmergencyPlainKeys(row.key, storedDraft.sensitiveFieldKeys) } : row.draft, history, { templateKey: row.key, fillMode: row.fillMode });
     if (!check.ok) throw validationFailed(check.issues);
     const spec = check.spec;
     const newly = newlySensitiveKeys(spec, row.sensitiveFieldKeys);
