@@ -2572,6 +2572,29 @@ export async function registrationShowsMinor(personIds: string[], now = new Date
   });
 }
 
+/** The birth dates and ages (as of today) that these people's registrations answered. */
+export async function registrationAgeAnswers(personIds: string[], now = new Date()) {
+  const birthDates: string[] = [];
+  const ages: number[] = [];
+  if (personIds.length === 0) return { birthDates, ages };
+  const rows = await getPrisma().registrationAttendee.findMany({
+    where: { personId: { in: personIds } },
+    select: { profileSnapshot: true, formResponses: true, event: { select: { startsAt: true } } },
+  });
+  const today = calendarDateInEventTimeZone(now, "America/Chicago");
+  for (const row of rows) {
+    const responses = (row.formResponses ?? {}) as Record<string, unknown>;
+    const birthDate = formBirthDate(responses);
+    if (birthDate) {
+      birthDates.push(birthDate);
+      continue;
+    }
+    const age = attendeeAge((row.profileSnapshot ?? {}) as { ageOnEventDate?: unknown }, responses, today);
+    if (age !== null) ages.push(age + Math.max(0, Math.floor((now.getTime() - row.event.startsAt.getTime()) / (365.25 * 86_400_000))));
+  }
+  return { birthDates, ages };
+}
+
 /**
  * Whether the Sterling list marks one person `Non-Driver` (#1695): the cached match, else the same read-time match the
  * rosters use. A person with no match is not marked. Only a yes or no leaves here, never the issues text.

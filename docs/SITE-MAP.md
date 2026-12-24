@@ -52,7 +52,8 @@ page that replaced them.
 | `/parent-signup/[token]` | A parent given the link and key | Link from the club's director | Sign a child up with a club for one event |
 | `/parent-signup/status/[token]` | The parent who signed up | Private link in the email | See or change that sign-up |
 | `/parent-signup/invite/[token]` | A parent the director invited | Private link from the club's director | Finish one child's sign-up for one event |
-| `/youth-approval/[token]` | A parent of a Pathfinder or TLT under 18 | Private link in the email | Approve, decline or switch off the youth's account |
+| `/youth-approval/[token]` | A parent of a Pathfinder or TLT under 18 | Private link in the email | Approve, decline or switch off the account; give or withdraw permission for club chat when teens in club groups is on |
+| `/youth-approval/[token]/groups/[groupId]` | The same parent | Read, on the private page | Read one of the child's club groups since they joined (read only) |
 | `/constituency/[token]` | A church's own contact, given the private link by the conference secretary's office | Private link from the secretary's office (made on Church setup, shown once) | Name the church's regular delegates and alternates for the constituency session; shows the church's allotment and only the names that church sent |
 | `/health-records/[token]` | The person given the private link, when health records are on | Private link from the club | Fill in a Health Record |
 | `/forms/[slug]` | Anyone | A link the conference shares, or an embed | A general information form |
@@ -119,7 +120,7 @@ Every page below needs a signed-in account; each page checks again for its own a
 | `/account/help` | Any signed-in account | Account tabs: Help | Portal help guides for the person's roles |
 | `/account/help/[guideId]` | Any signed-in account the guide is for | A guide on Help | One help guide |
 | `/account/leader-directory` | Club directors, deputies and Area Coordinators, when the conference turns it on | Account tabs: Leader directory | Club leaders across the conference (`docs/LEADER-DIRECTORY.md`) |
-| `/account/groups` | Adult club leaders and staff who are in a group, may ask to join one, or were declined or removed, when the conference turns it on | Account tabs: Groups | Their club groups, the usage agreement and requests to join (`docs/CLUB-GROUP-CHAT.md`) |
+| `/account/groups` | Adult club leaders and staff who are in a group, may ask to join one, or were declined or removed, when the conference turns it on; teens 13 to 17 on a youth account when teens are also on | Account tabs: Groups | Their club groups, the usage agreement and requests to join (`docs/CLUB-GROUP-CHAT.md`) |
 | `/account/groups/[groupId]` | Members of that group | Account > Groups | One group's conversation |
 | `/account/instructor` | Instructors (honor classes or training tracks) | "Your other roles" on Overview, or "Teaching" under Events in the club menu | The instructor's classes (`docs/HONORS-INSTRUCTORS.md`) |
 | `/account/instructor/[offeringId]` | The class's instructor | A class on the instructor's list | One class roster |

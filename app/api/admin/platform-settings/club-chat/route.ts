@@ -3,7 +3,7 @@ import { getCurrentSession } from "@/modules/access/current-session";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { ClubChatError } from "@/modules/club-chat/errors";
 import { getClubChatPushSwitch, setClubChatPushEnabled } from "@/modules/club-chat/push-settings";
-import { getClubChatSwitch, setClubChatEnabled } from "@/modules/club-chat/switch";
+import { getClubChatSwitch, getClubChatTeensSwitch, setClubChatEnabled, setClubChatTeensEnabled } from "@/modules/club-chat/switch";
 import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
 
@@ -21,11 +21,12 @@ function forbidden() {
 const bodySchema = z.union([
   z.object({ enabled: z.boolean() }).strict(),
   z.object({ pushEnabled: z.boolean() }).strict(),
+  z.object({ teensEnabled: z.boolean() }).strict(),
 ]);
 
 async function getHandler() {
   if (!(await requireSystemAdmin())) return forbidden();
-  return Response.json({ ...await getClubChatSwitch(), ...await getClubChatPushSwitch() });
+  return Response.json({ ...await getClubChatSwitch(), ...await getClubChatPushSwitch(), ...await getClubChatTeensSwitch() });
 }
 
 async function patchHandler(request: Request) {
@@ -36,10 +37,11 @@ async function patchHandler(request: Request) {
   try {
     const input = bodySchema.parse(await request.json());
     if ("pushEnabled" in input) return Response.json(await setClubChatPushEnabled(input.pushEnabled, user.id));
+    if ("teensEnabled" in input) return Response.json(await setClubChatTeensEnabled(input.teensEnabled, user.id));
     return Response.json(await setClubChatEnabled(input.enabled, user.id));
   } catch (error) {
     if (error instanceof z.ZodError || error instanceof SyntaxError) {
-      return Response.json({ error: "INVALID_REQUEST", message: "Send {\"enabled\": true or false} or {\"pushEnabled\": true or false}." }, { status: 400 });
+      return Response.json({ error: "INVALID_REQUEST", message: "Send {\"enabled\": true or false} {\"pushEnabled\": true or false} or {\"teensEnabled\": true or false}." }, { status: 400 });
     }
     if (error instanceof ClubChatError) return Response.json({ error: error.code, message: error.message }, { status: error.status });
     logError("Changing the club groups switch failed", error);

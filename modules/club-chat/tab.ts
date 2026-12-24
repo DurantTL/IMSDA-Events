@@ -11,11 +11,11 @@ export async function hasClubChatTab(accountId: string) {
   const prisma = getPrisma();
   const settings = await prisma.platformSettings.findUnique({ where: { id: "platform" }, select: { clubChatEnabled: true } });
   if (settings?.clubChatEnabled !== true) return false;
-  const memberships = await prisma.clubChatMembership.findMany({ where: { accountId, removedAt: null, leftAt: null }, select: { personId: true, accountEmail: true, group: { select: { ministry: true } } } });
+  const memberships = await prisma.clubChatMembership.findMany({ where: { accountId, removedAt: null, leftAt: null }, select: { personId: true, accountEmail: true, group: { select: { ministry: true, teensAllowed: true } } } });
   if (memberships.length > 0) {
     const { clubChatEligibility } = await import("@/modules/club-chat/eligibility");
     for (const membership of memberships) {
-      if ((await clubChatEligibility(accountId, { ...membership, ministry: membership.group.ministry })).eligible) return true;
+      if ((await clubChatEligibility(accountId, { ...membership, ministry: membership.group.ministry, teensAllowed: membership.group.teensAllowed })).eligible) return true;
     }
   }
   const { hasClubChatNoticeOrRequest } = await import("@/modules/club-chat/requests");

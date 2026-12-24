@@ -8,6 +8,7 @@ import { refreshDueCalendarFeeds } from "@/modules/calendar/feeds";
 import { reconcileDeadlineReminders } from "@/modules/calendar/deadline-reminders";
 import { sendDueLocationWaitlistDigests } from "@/modules/event-locations/waitlist-digest";
 import { pruneExpiredCommunityContent } from "@/modules/community/repository";
+import { deleteExpiredClubChatMessages } from "@/modules/club-chat/retention";
 import { pruneAlertFeed } from "@/modules/notifications/feed";
 import { prunePublicMetrics } from "@/modules/public-metrics/repository";
 import { publishDueEventPageSections } from "@/modules/events/page-schedule-sweep";
@@ -154,7 +155,12 @@ async function postHandler(request: Request) {
       logError("The attendee event tool retention sweep failed after a successful outbox sweep", error);
       return null;
     });
-    // One row for the five clean-ups: succeeded only when all five did (and every due upload was deleted), with each
+    // Club group messages and their reports older than one year are erased. Counts only. Its failure counts against the row.
+    const clubChatRetention = await deleteExpiredClubChatMessages().catch((error) => {
+      logError("The club group message retention sweep failed after a successful outbox sweep", error);
+      return null;
+    });
+    // One row for the clean-ups: succeeded only when all did (and every due upload was deleted), with each
     // one's deleted count (nothing for a run where one failed).
     const retentionSucceeded =
       communityRetention !== null &&
@@ -166,13 +172,14 @@ async function postHandler(request: Request) {
       clubFormFileRetention.remaining === 0 &&
       eventPhotoRetention !== null &&
       eventPhotoRetention.remaining === 0 &&
-      eventToolRetention !== null;
+      eventToolRetention !== null &&
+      clubChatRetention !== null;
     await recordStep(
       RETENTION_CLEANUP_JOB,
       "retention clean-up",
       retentionSucceeded,
       retentionSucceeded
-        ? { community: communityRetention.removedPosts, alertFeed: alertFeedRetention, analytics: publicMetricsRetention, formUploads: formUploadRetention.deleted, clubFormFiles: clubFormFileRetention.deleted, eventPhotos: eventPhotoRetention.deleted, ...eventToolRetention }
+        ? { community: communityRetention.removedPosts, alertFeed: alertFeedRetention, analytics: publicMetricsRetention, formUploads: formUploadRetention.deleted, clubFormFiles: clubFormFileRetention.deleted, eventPhotos: eventPhotoRetention.deleted, ...eventToolRetention, ...clubChatRetention }
         : undefined,
     );
     // Fetched eAdventist lists nobody saved (#246) hold officer contact details: cleared after a day.
@@ -583,6 +590,7 @@ async function postHandler(request: Request) {
       publicMetricsRetention,
       eventPhotoRetention,
       eventToolRetention,
+      clubChatRetention,
       calendarFeeds,
       deadlineReminders,
       hostedLinks,

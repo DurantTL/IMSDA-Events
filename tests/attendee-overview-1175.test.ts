@@ -84,7 +84,7 @@ vi.mock("@/components/area-coordinator-card", () => ({
   AreaCoordinatorCardSection: () => null,
   AreaCoordinatorCardSkeleton: () => null,
 }));
-vi.mock("@/lib/logger", () => ({ logError: vi.fn() }));
+vi.mock("@/lib/logger", () => ({ logError: vi.fn(), setLogRequestFieldSource: vi.fn() }));
 
 import AccountPortalLayout from "@/app/(public)/account/(portal)/layout";
 import AttendeeAccountOverviewPage from "@/app/(public)/account/(portal)/page";

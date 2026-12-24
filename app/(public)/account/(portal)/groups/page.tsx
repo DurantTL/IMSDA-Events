@@ -12,7 +12,7 @@ import { chatPageAccountId, orNotFound } from "./access";
 export const metadata: Metadata = { title: "Club groups", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
 
-/** The signed-in adult's club groups (docs/CLUB-GROUP-CHAT.md). Not found when there is nothing for this account. */
+/** The signed-in member's club groups (docs/CLUB-GROUP-CHAT.md). Not found when there is nothing for this account. */
 export default async function ClubGroupsPage() {
   const accountId = await chatPageAccountId();
   const home = await orNotFound(getClubChatHome(accountId));
@@ -22,7 +22,7 @@ export default async function ClubGroupsPage() {
   return (
     <>
       <AccountPageBanner title="Club groups">
-        <p>Conversations for adult club leaders and staff.</p>
+        <p>{home.teen ? "Conversations for club members and leaders." : "Conversations for adult club leaders and staff."}</p>
       </AccountPageBanner>
       <div className="account-page-body">
         <div className={styles.layout}>

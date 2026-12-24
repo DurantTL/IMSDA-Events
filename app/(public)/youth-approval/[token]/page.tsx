@@ -4,6 +4,8 @@ import { connection } from "next/server";
 import { BackToEventsLink } from "@/components/back-to-events-link";
 import { PublicSiteBar } from "@/components/public-site-bar";
 import { YouthApprovalActions } from "@/components/youth-approval-actions";
+import { YouthClubChatPermission } from "@/components/youth-club-chat-permission";
+import { getParentChat } from "@/modules/club-chat/parent-access";
 import { checkYouthApprovalRateLimit } from "@/modules/rate-limit/service";
 import { YouthAccountError } from "@/modules/youth-accounts/errors";
 import { resolveParentLink } from "@/modules/youth-accounts/parent";
@@ -29,6 +31,13 @@ export default async function YouthApprovalPage({ params }: { params: Promise<{ 
       throw error;
     })
     : null;
+  // Also with youth accounts switched off, so a permission on file can still be withdrawn.
+  const chat = view ? (view.state === "ACTIVE" ? await getParentChat(token) : null) : rateLimit.allowed
+    ? await getParentChat(token).catch((error: unknown) => {
+      if (error instanceof YouthAccountError) return null;
+      throw error;
+    })
+    : null;
 
   return (
     <>
@@ -38,7 +47,7 @@ export default async function YouthApprovalPage({ params }: { params: Promise<{ 
           <BackToEventsLink />
           <div className="auth-heading">
             <p className="eyebrow">{view ? <span translate="no">{view.clubName}</span> : "Private link"}</p>
-            <h1>{view ? "Your child's account" : rateLimit.allowed ? "This link can't be used" : "Too many attempts"}</h1>
+            <h1>{view || chat ? "Your child's account" : rateLimit.allowed ? "This link can't be used" : "Too many attempts"}</h1>
             {view ? (
               <p>
                 <strong translate="no">{view.youthName}</strong> of <span translate="no">{view.clubName}</span>{" "}
@@ -47,10 +56,11 @@ export default async function YouthApprovalPage({ params }: { params: Promise<{ 
                   : "wants their own account, to sign up for events themselves. It can't be used unless you approve it."}
               </p>
             ) : (
-              <p>{rateLimit.allowed ? "It may have expired or already been used." : "Try this link again in a few minutes."}</p>
+              <p>{chat ? "Youth accounts are switched off right now." : rateLimit.allowed ? "It may have expired or already been used." : "Try this link again in a few minutes."}</p>
             )}
           </div>
-          {view && <YouthApprovalActions active={view.state === "ACTIVE"} token={token} />}
+          {chat && <YouthClubChatPermission chat={chat} token={token} />}
+          {view && <YouthApprovalActions key={view.state} active={view.state === "ACTIVE"} token={token} />}
         </section>
       </main>
     </>
