@@ -248,6 +248,37 @@ export function resolvedCounts(resolved: Record<string, ResolvedField>): YearEnd
 }
 
 /**
+ * The stored overrides and manual numbers after a save that sends only the changed fields: a sent field replaces what is
+ * saved (null clears it), a field left out keeps it. An override equal to the pre-filled number is no override.
+ */
+export function mergeYearEndValues(
+  stored: { overrides: Record<string, unknown>; manual: Record<string, unknown> },
+  changed: Record<string, number | null | undefined>,
+  prefill: YearEndPrefill,
+) {
+  const values: Record<string, number | null | undefined> = {};
+  for (const field of yearEndFields) {
+    const saved = (field.source === "manual" ? stored.manual : stored.overrides)[field.key];
+    values[field.key] = changed[field.key] !== undefined ? changed[field.key] : typeof saved === "number" ? saved : undefined;
+  }
+  return splitYearEndValues(values, prefill);
+}
+
+/** Whether every sent number already is what the saved report carries. */
+export function yearEndValuesSaved(
+  stored: { prefill: Record<string, unknown>; overrides: Record<string, unknown>; manual: Record<string, unknown> },
+  changed: Record<string, number | null | undefined>,
+) {
+  return yearEndFields.every((field) => {
+    const value = changed[field.key];
+    if (value === undefined) return true;
+    if (field.source === "manual") return (stored.manual[field.key] ?? null) === value;
+    const override = stored.overrides[field.key];
+    return value === null ? override === undefined : (override ?? stored.prefill[field.key] ?? 0) === value;
+  });
+}
+
+/**
  * Splits the director's typed numbers into what is stored: an override only
  * where a pre-filled field differs from the pre-filled number (a blank or an
  * equal number is no override), and the manual fields as typed.

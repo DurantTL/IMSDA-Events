@@ -16,7 +16,7 @@ async function putHandler(request: Request, context: { params: Promise<{ organiz
     if (!isReportMonth(month)) return Response.json({ error: "CLUB_REPORT_MONTH_INVALID", message: "That month isn't valid." }, { status: 400 });
     // Staff files or corrects directly; there's no staff-side draft (#426).
     const input = clubReportInputSchema.parse({ ...(await request.json()), status: "SUBMITTED" });
-    return Response.json({ report: await saveClubReport(organizationId, month, input, { userId: actor.id }) });
+    return Response.json({ report: await saveClubReport(organizationId, month, { ...input, updatedAt: input.updatedAt ?? null }, { userId: actor.id }) });
   } catch (error) {
     return clubReportApiError(error, "Saving a club's Monthly Record");
   }

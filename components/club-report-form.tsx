@@ -198,6 +198,7 @@ export function ClubReportForm({
           signatureName: String(form.get("signatureName") ?? ""),
           signedOn: String(form.get("signedOn") ?? ""),
           status,
+          updatedAt: report?.updatedAt ?? null,
         }),
       });
       const result = await response.json().catch(() => ({})) as SaveResponse;

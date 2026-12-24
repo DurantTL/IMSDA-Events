@@ -489,6 +489,7 @@ describe("a return reopens only the returned items", () => {
 
   it("applies the same rule to a draft save", async () => {
     stage("report-club-1", "RETURNED");
+    await reopenClubReport("club-1", "2026-10", club, now);
     await refusedWith(saveClubReport("club-1", "2026-10", input({ status: "DRAFT", points: { staffMeeting: 0, ratio: 25 } }), club, now), "Monthly staff meeting");
     await saveClubReport("club-1", "2026-10", input({ status: "DRAFT", points: { staffMeeting: 25, ratio: 25 } }), club, now);
     expect(db.reports[0]!.status).toBe("DRAFT");

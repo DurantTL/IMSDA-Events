@@ -1,5 +1,7 @@
 import "server-only";
 
+import { isDeepStrictEqual } from "node:util";
+
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
@@ -150,6 +152,8 @@ export async function getClubReportYear(organizationId: string, clubYear: string
   return { reports: reports.map(serializeReport), registrationOnTime: standing?.registrationOnTime ?? false, joinedOn, replacedFrom, adventurer: replacedFrom ? await loadAdventurerCoverage(organizationId, clubYear) : null, eventPoints: eventPoints.get(organizationId) ?? noEventPoints };
 }
 
+const recordChanged = () => new ClubReportError("CLUB_REPORT_CONFLICT", "This record changed since you opened it. Reload the page to see it, then make your changes again.");
+
 /**
  * Saves a report as a draft or a submission. A club may file a month up to
  * the current one. A never-submitted report may still be submitted late (no
@@ -161,6 +165,10 @@ export async function getClubReportYear(organizationId: string, clubYear: string
  * One narrow exception (#1701): with Area Coordinator review on for the report's club year and a current returned
  * item, the club may change and resubmit after the due date. Any save as SUBMITTED supersedes the coordinator's
  * current decisions; a draft save keeps them so the director still sees the notes.
+ *
+ * `input.updatedAt` is the version the form loaded (the routes always pass it): a record changed since then is not
+ * overwritten (409), except that sending again exactly what is already saved succeeds and writes nothing. A draft save
+ * never turns a submitted record into a draft; only Reopen does.
  */
 export async function saveClubReport(
   organizationId: string,
@@ -181,7 +189,7 @@ export async function saveClubReport(
 
   const prisma = getPrisma();
   let resubmitted: ReturnedBeforeResubmit | null = null;
-  const savedReport = await prisma.$transaction(async (tx) => {
+  const write = prisma.$transaction(async (tx) => {
     const club = await tx.organization.findUnique({ where: { id: organizationId }, select: { type: true, name: true, clubKind: true } });
     if (!club || club.type !== "CLUB") throw new ClubReportError("CLUB_NOT_FOUND", "That club could not be found.");
     const existing = await tx.clubMonthlyReport.findUnique({
@@ -189,9 +197,19 @@ export async function saveClubReport(
       select: {
         id: true, status: true, firstSubmittedAt: true, submittedAt: true, totalPoints: true, onTimePoints: true, reviewedAt: true,
         meetingPlace: true, meetingSchedule: true, averageAttendance: true, pathfinderCount: true, tltCount: true, staffCount: true,
-        investitureDate: true, classLevels: true, points: true, honors: true,
+        investitureDate: true, classLevels: true, points: true, honors: true, signatureName: true, signedOn: true, updatedAt: true,
       },
     });
+    const points: PickedPoints = Object.fromEntries(Object.entries(input.points).filter(([, value]) => value !== undefined));
+    const honors = input.honors.filter((honor) => honor.name.trim() || honor.participants !== null);
+    const stale = input.updatedAt !== undefined && (existing?.updatedAt.toISOString() ?? null) !== input.updatedAt;
+    // A save whose answer was lost, sent again: the record already holds exactly this.
+    if (stale && existing && isDeepStrictEqual(
+      [existing.status, existing.meetingPlace, existing.meetingSchedule, existing.averageAttendance, existing.pathfinderCount, existing.tltCount, existing.staffCount, existing.investitureDate, existing.classLevels, existing.points ?? {}, existing.honors ?? [], existing.signatureName, existing.signedOn],
+      [input.status, input.meetingPlace, input.meetingSchedule, input.averageAttendance, input.pathfinderCount, input.tltCount, input.staffCount, input.investitureDate, input.classLevels, points, honors, input.signatureName, input.signedOn],
+    )) {
+      return serializeReport(await tx.clubMonthlyReport.findUniqueOrThrow({ where: { id: existing.id }, select: reportSelect }));
+    }
     // A month an Adventurer club reports on its own report takes no new Pathfinder record.
     if (!existing && (await monthlyReportKindFor(organizationId, club.clubKind, reportMonth, tx)) === "ADVENTURER") {
       throw new ClubReportError("CLUB_REPORT_REPLACED", "This club uses the Adventurer monthly report for that month.");
@@ -219,11 +237,14 @@ export async function saveClubReport(
       );
       if (locked.length > 0) throw new ClubReportError("CLUB_REPORT_ITEMS_LOCKED", lockedChangesMessage(locked));
     }
+    // After the closed-report rules, so a closed month still says it is closed.
+    if (stale) throw recordChanged();
+    if (existing?.status === "SUBMITTED" && input.status === "DRAFT") {
+      throw new ClubReportError("CLUB_REPORT_CONFLICT", "This record is already submitted. Reload the page, then reopen it to change it as a draft.");
+    }
     const becomingSubmittedNow = input.status === "SUBMITTED" && !existing?.firstSubmittedAt;
     const firstSubmittedAt = input.status === "SUBMITTED" ? (existing?.firstSubmittedAt ?? now) : (existing?.firstSubmittedAt ?? null);
     const onTime = input.status === "SUBMITTED" && firstSubmittedAt ? onTimePoints(reportMonth, firstSubmittedAt) : 0;
-    const points: PickedPoints = Object.fromEntries(Object.entries(input.points).filter(([, value]) => value !== undefined));
-    const honors = input.honors.filter((honor) => honor.name.trim() || honor.participants !== null);
     const data = {
       clubYear,
       meetingPlace: input.meetingPlace,
@@ -252,7 +273,7 @@ export async function saveClubReport(
         : { updatedByUserId: actor.userId, updatedByAccountId: null }),
     };
     const saved = existing
-      ? await tx.clubMonthlyReport.update({ where: { id: existing.id }, data, select: reportSelect })
+      ? await tx.clubMonthlyReport.update({ where: { id: existing.id, updatedAt: existing.updatedAt }, data, select: reportSelect })
       : await tx.clubMonthlyReport.create({ data: { ...data, organizationId, reportMonth }, select: reportSelect });
     // The office's morning summary lists what clubs submit, not what staff change themselves.
     if (input.status === "SUBMITTED" && ("accountId" in actor || Boolean(actor.actAsId))) {
@@ -293,6 +314,11 @@ export async function saveClubReport(
       },
     }, tx);
     return serializeReport(saved);
+  });
+  const savedReport = await write.catch((error: unknown) => {
+    // Another save landed between the read and the write: the row moved on (P2025), or a first save met it (P2002).
+    if (error instanceof Error && "code" in error && (error.code === "P2025" || error.code === "P2002")) throw recordChanged();
+    throw error;
   });
   // Never throws: a failed email cannot undo or block the save.
   await notifyResubmitted(resubmitted);

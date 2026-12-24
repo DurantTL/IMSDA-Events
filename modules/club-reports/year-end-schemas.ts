@@ -6,8 +6,8 @@ const count = z.number().int().min(0, "Counts can't be negative.").max(9999).nul
 const valuesShape = Object.fromEntries(yearEndFieldKeys.map((key) => [key, count.optional()])) as Record<string, z.ZodOptional<z.ZodNullable<z.ZodNumber>>>;
 
 /**
- * A Year-End Report as the club submits it (#607). `values` carries the
- * number the director sees in each field (pre-filled or typed); the server
+ * A Year-End Report as the club submits it (#607). `values` carries only the
+ * numbers the person changed (a field left out keeps what is saved); the server
  * works out overrides and every total. Totals sent by a browser are rejected
  * (`strict`), never trusted.
  */
@@ -22,6 +22,8 @@ export const yearEndReportInputSchema = z.object({
   contactEmail: z.string().trim().max(200).default(""),
   values: z.object(valuesShape).strict(),
   status: z.enum(["DRAFT", "SUBMITTED"]),
+  /** The `updatedAt` of the report the form loaded, or null when there was none. A save over a newer report is refused. */
+  updatedAt: z.string().max(40).nullable().optional(),
 }).strict().superRefine((report, context) => {
   if (report.contactEmail && !z.email().safeParse(report.contactEmail).success) {
     context.addIssue({ code: "custom", path: ["contactEmail"], message: "Enter a valid email address." });

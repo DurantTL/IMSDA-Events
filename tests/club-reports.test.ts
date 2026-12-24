@@ -24,6 +24,7 @@ const client = {
   organization: { findUnique: mocks.orgFindUnique, findMany: mocksExtra.orgFindMany },
   clubMonthlyReport: {
     findUnique: mocks.reportFindUnique,
+    findUniqueOrThrow: (args: unknown) => mocks.reportFindUnique(args),
     create: mocks.reportCreate,
     update: mocks.reportUpdate,
     findMany: mocksExtra.reportFindMany,
@@ -443,7 +444,7 @@ describe("a staff \"act as\" director gets exactly the club's rules (#442)", () 
         ? { type: "CLUB", isActive: true, name: "Test Pathfinders", parentOrganization: null }
         : { type: "CLUB", name: "Test Pathfinders" },
     ));
-    mocks.reportFindUnique.mockResolvedValue({ id: "report-1", status: "SUBMITTED", firstSubmittedAt: new Date("2026-10-02T15:00:00Z") });
+    mocks.reportFindUnique.mockResolvedValue({ id: "report-1", status: "SUBMITTED", firstSubmittedAt: new Date("2026-10-02T15:00:00Z"), updatedAt: new Date("2026-10-02T15:00:00Z") });
     const response = await PUT(new Request("https://events.imsda.test/api/attendee/clubs/club-1/reports/2026-09", {
       method: "PUT",
       headers: { origin: "https://events.imsda.test", "content-type": "application/json" },
@@ -478,5 +479,47 @@ describe("which saves reach the office's morning summary", () => {
   it("notes a save by staff acting as the director", async () => {
     await saveClubReport("club-1", "2026-10", input(), { userId: "admin-1", actAsId: "act-1" }, now);
     expect(mocks.noticeCreate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("saving a record that has changed since the form loaded", () => {
+  const actor = { accountId: "account-1" };
+  const when = new Date("2026-11-05T15:00:00Z");
+  const loaded = "2026-11-05T15:00:00.000Z";
+  const saved = (data: Record<string, unknown> = {}) => stored({
+    status: "DRAFT", meetingPlace: "", meetingSchedule: "", averageAttendance: null, pathfinderCount: null, tltCount: null, staffCount: null,
+    investitureDate: null, signatureName: "Pat Example", signedOn: "2026-11-05", ...data,
+  });
+
+  it("saves when the version matches, and only over that version", async () => {
+    mocks.reportFindUnique.mockResolvedValue(saved());
+    await saveClubReport("club-1", "2026-10", { ...input(), updatedAt: loaded }, actor, when);
+    expect(mocks.reportUpdate.mock.calls[0][0].where).toEqual({ id: "report-1", updatedAt: new Date(loaded) });
+  });
+
+  it("refuses an older version, or a form that loaded no record, and writes nothing", async () => {
+    mocks.reportFindUnique.mockResolvedValue(saved({ updatedAt: new Date("2026-11-05T16:00:00Z") }));
+    for (const updatedAt of [loaded, null]) {
+      await expect(saveClubReport("club-1", "2026-10", { ...input(), updatedAt }, actor, when))
+        .rejects.toMatchObject({ code: "CLUB_REPORT_CONFLICT" });
+    }
+    expect(mocks.reportUpdate).not.toHaveBeenCalled();
+    expect(mocks.reportCreate).not.toHaveBeenCalled();
+  });
+
+  it("answers the same save sent again with the stored record", async () => {
+    const sent = input({ status: "DRAFT" });
+    mocks.reportFindUnique.mockResolvedValue(saved({
+      classLevels: sent.classLevels, points: sent.points, honors: sent.honors, updatedAt: new Date("2026-11-05T16:00:00Z"),
+    }));
+    await expect(saveClubReport("club-1", "2026-10", { ...sent, updatedAt: null }, actor, when)).resolves.toBeTruthy();
+    expect(mocks.reportUpdate).not.toHaveBeenCalled();
+  });
+
+  it("keeps a submitted record submitted when a draft is saved", async () => {
+    mocks.reportFindUnique.mockResolvedValue(saved({ status: "SUBMITTED" }));
+    await expect(saveClubReport("club-1", "2026-10", { ...input({ status: "DRAFT" }), updatedAt: loaded }, actor, when))
+      .rejects.toMatchObject({ code: "CLUB_REPORT_CONFLICT", message: expect.stringContaining("reopen") });
+    expect(mocks.reportUpdate).not.toHaveBeenCalled();
   });
 });
