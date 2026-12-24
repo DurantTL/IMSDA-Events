@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   registrationUpdate: vi.fn(),
   registrationAttendeeUpdate: vi.fn(),
   personUpdate: vi.fn(),
+  personFindUnique: vi.fn(),
+  reservationUpdateMany: vi.fn(),
   paymentFindFirst: vi.fn(),
   paymentUpdate: vi.fn(),
   paymentCreate: vi.fn(),
@@ -107,9 +109,15 @@ vi.mock("@/lib/prisma", () => ({
           aggregate: mocks.registrationAggregate,
         },
         registrationAttendee: { update: mocks.registrationAttendeeUpdate, count: mocks.attendeeCount },
-        person: { update: mocks.personUpdate },
+        person: { update: mocks.personUpdate, findUnique: mocks.personFindUnique },
+        // Read to see whether anything else uses the Person before renaming them.
+        backgroundCheckRejectedPairing: { count: vi.fn().mockResolvedValue(0) },
+        backgroundCheckRememberedMatch: { count: vi.fn().mockResolvedValue(0) },
+        networkingReport: { count: vi.fn().mockResolvedValue(0) },
+        registrationCapacityReservation: { updateMany: mocks.reservationUpdateMany },
+        honorEnrollment: { findMany: vi.fn().mockResolvedValue([]) },
         payment: { findFirst: mocks.paymentFindFirst, update: mocks.paymentUpdate, create: mocks.paymentCreate },
-        importRecord: { update: mocks.importRecordUpdate },
+        importRecord: { update: mocks.importRecordUpdate, count: vi.fn().mockResolvedValue(0) },
         auditLog: { create: mocks.auditLogCreate },
         // The event's stored state, read before a payment or refund row is written.
         $queryRaw: vi.fn().mockResolvedValue([{ lifecycleState: "FINANCIAL_RECONCILIATION" }]),
@@ -120,6 +128,19 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import { commitImportRun } from "@/modules/imports/repository";
+
+/** A Person's use counts: nothing uses them unless a count says so. */
+function usedPerson(counts: Record<string, number> = {}) {
+  return {
+    _count: {
+      householdMembers: 0, heldRegistrations: 0, groupBillingRegistrations: 0, groupContactOperations: 0, registrationEvents: 0,
+      ...counts,
+    },
+    backgroundCheckMatch: null,
+    driverVerification: null,
+    pendingMemberTransfer: null,
+  };
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -142,6 +163,8 @@ beforeEach(() => {
   mocks.registrationUpdate.mockResolvedValue({});
   mocks.registrationAttendeeUpdate.mockResolvedValue({ id: existingAttendeeId, sourceId: normalizedData.sourceId });
   mocks.personUpdate.mockResolvedValue({});
+  mocks.personFindUnique.mockResolvedValue(usedPerson());
+  mocks.reservationUpdateMany.mockResolvedValue({ count: 0 });
   mocks.paymentFindFirst.mockResolvedValue({
     id: existingPaymentId,
     status: "SUCCEEDED",
@@ -173,5 +196,36 @@ describe("commitImportRun payment preservation", () => {
 
     expect(mocks.paymentCreate).toHaveBeenCalledTimes(1);
     expect(mocks.paymentUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe("commitImportRun updates to an existing registration", () => {
+  it("leaves a Person that other records use as they are", async () => {
+    mocks.personFindUnique.mockResolvedValue(usedPerson({ householdMembers: 1 }));
+
+    await commitImportRun("evt_1", "imp_1", "usr_1");
+
+    expect(mocks.personUpdate).not.toHaveBeenCalled();
+  });
+
+  it("does not clear a stored phone number from a blank cell", async () => {
+    await commitImportRun("evt_1", "imp_1", "usr_1");
+
+    expect(mocks.personUpdate).toHaveBeenCalled();
+    for (const [call] of mocks.personUpdate.mock.calls) expect(call.data).not.toHaveProperty("phone");
+  });
+
+  it("releases option seats when the sheet cancels the registration", async () => {
+    mocks.importRunFindFirst.mockResolvedValue({
+      ...importRun,
+      records: [{ ...importRun.records[0], normalizedData: { ...normalizedData, status: "CANCELLED" } }],
+    });
+
+    await commitImportRun("evt_1", "imp_1", "usr_1");
+
+    expect(mocks.reservationUpdateMany).toHaveBeenCalledWith({
+      where: { registrationId: existingRegistrationId, releasedAt: null },
+      data: { releasedAt: expect.any(Date) },
+    });
   });
 });

@@ -863,8 +863,16 @@ async function resolveNewAttendeePerson(
  * linked to an account, household, roster, Sterling Volunteers, transfer, honor
  * record, or anything else that holds a Person id. Anything that might hold the
  * person makes the answer no, so a shared identity is never edited.
+ *
+ * A legacy import update also asks about a registration's contact, with `ownRegistrationId`: holding that one
+ * registration, being one of its attendees, and that registration's own import records do not count as other use.
  */
-async function personIsOnlyThisAttendee(tx: Prisma.TransactionClient, personId: string, attendeeId: string) {
+export async function personIsOnlyThisAttendee(
+  tx: Prisma.TransactionClient,
+  personId: string,
+  attendeeId: string | null,
+  options: { ownRegistrationId?: string } = {},
+) {
   const person = await tx.person.findUnique({
     where: { id: personId },
     select: {
@@ -895,7 +903,13 @@ async function personIsOnlyThisAttendee(tx: Prisma.TransactionClient, personId: 
     },
   });
   if (!person) return false;
-  const { registrationEvents, ...others } = person._count;
+  const { registrationEvents, heldRegistrations, ...others } = person._count;
+  const ownRegistrationId = options.ownRegistrationId;
+  if (heldRegistrations > 0) {
+    if (!ownRegistrationId || heldRegistrations > 1) return false;
+    const own = await tx.registration.findFirst({ where: { id: ownRegistrationId, accountHolderPersonId: personId }, select: { id: true } });
+    if (!own) return false;
+  }
   if (Object.values(others).some((count) => count > 0)) return false;
   if (person.backgroundCheckMatch || person.driverVerification || person.pendingMemberTransfer) return false;
   // The retired pre-#527 Sterling Volunteers table is hidden from the client.
@@ -913,11 +927,15 @@ async function personIsOnlyThisAttendee(tx: Prisma.TransactionClient, personId: 
     tx.backgroundCheckRememberedMatch.count({ where: { personId } }),
     tx.importRecord.count({ where: { matchedPersonId: personId } }),
   ]);
-  if (rejected > 0 || remembered > 0 || imported > 0) return false;
-  if (registrationEvents !== 1) return false;
+  const ownImports = ownRegistrationId && imported > 0
+    ? await tx.importRecord.count({ where: { matchedPersonId: personId, OR: [{ matchedRegistrationId: ownRegistrationId }, { committedEntityId: ownRegistrationId }] } })
+    : 0;
+  if (rejected > 0 || remembered > 0 || imported > ownImports) return false;
+  if (registrationEvents > 1 || (registrationEvents !== 1 && !ownRegistrationId)) return false;
   if (await tx.networkingReport.count({ where: { reportedPersonId: personId } }) > 0) return false;
-  const holder = await tx.registrationAttendee.findFirst({ where: { personId }, select: { id: true } });
-  return holder?.id === attendeeId;
+  if (registrationEvents === 0) return true;
+  const holder = await tx.registrationAttendee.findFirst({ where: { personId }, select: { id: true, registrationId: true } });
+  return attendeeId ? holder?.id === attendeeId : holder?.registrationId === ownRegistrationId;
 }
 
 /**
