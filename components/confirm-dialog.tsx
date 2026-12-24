@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
 import { useAccessibleDialog } from "@/components/use-accessible-dialog";
 
@@ -57,6 +57,15 @@ export function ConfirmDialog({
 }) {
   const titleId = useId();
   const dialogRef = useAccessibleDialog<HTMLElement>(open, () => cancelUnlessBusy(busy, onCancel), { initialFocus });
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const wasBusy = useRef(false);
+  // The buttons are disabled while busy, which drops focus to the page; put it back if the dialog stays open.
+  useEffect(() => {
+    if (wasBusy.current && !busy && open && !dialogRef.current?.contains(document.activeElement)) {
+      (confirmRef.current && !confirmRef.current.disabled ? confirmRef.current : dialogRef.current)?.focus();
+    }
+    wasBusy.current = busy;
+  }, [busy, open, dialogRef]);
   if (!open) return null;
 
   return (
@@ -80,6 +89,7 @@ export function ConfirmDialog({
             className={destructive ? "primary-button lifecycle-danger-button" : "primary-button"}
             disabled={busy || confirmDisabled}
             onClick={onConfirm}
+            ref={confirmRef}
             type="button"
           >
             {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
