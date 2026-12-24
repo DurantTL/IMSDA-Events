@@ -65,6 +65,7 @@ function transactionClient() {
     },
     payment: {
       findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
       create: vi.fn().mockResolvedValue({ id: "payment-9" }),
     },
     squareWebhookEvent: {

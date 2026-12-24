@@ -63,6 +63,10 @@ const findingCopy: Record<string, { label: string; guidance: string }> = {
     label: "Nothing to match on",
     guidance: "Neither the note nor the reference names anything. Identify it from the Square receipt.",
   },
+  ATTEMPT_UNSETTLED: {
+    label: "Card payment not confirmed",
+    guidance: "This came from a card payment started on this site that has not recorded it. Attach it to that registration.",
+  },
   MERCHANDISE_APPLICABLE: {
     label: "Merchandise, not recorded",
     guidance: "This paid a merchandise order, not a registration. Replay the payment's webhook from Square to record it on the order.",

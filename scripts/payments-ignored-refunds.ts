@@ -3,6 +3,10 @@
  *
  *   npm run payments:ignored-refunds             # lists what would be recorded; writes nothing
  *   npm run payments:ignored-refunds -- --apply  # records them
+ *   npm run payments:ignored-refunds -- --apply --reviewed <refundId>[,<refundId>]
+ *
+ * NEEDS_REVIEW means the payment already shows a refund under another reference. Compare them with Square first; name the
+ * Square refund id after --reviewed only when it is a different refund.
  *
  * It takes no money and moves none. With --apply it records each completed refund against its payment, the same way the
  * webhook does, and sends no email. Safe to run again. It follows the same Square Production lock as the app.
@@ -13,8 +17,11 @@ loadEnvConfig(process.cwd());
 
 async function main() {
   const argv = process.argv.slice(2);
-  if (argv.some((argument) => argument !== "--apply")) {
-    throw new Error("Usage: npm run payments:ignored-refunds [-- --apply]");
+  const at = argv.indexOf("--reviewed");
+  const reviewed = at === -1 ? [] : (argv[at + 1] ?? "").split(",").filter(Boolean);
+  const rest = argv.filter((_, index) => at === -1 || (index !== at && index !== at + 1));
+  if (rest.some((argument) => argument !== "--apply") || (at !== -1 && (reviewed.length === 0 || reviewed[0]!.startsWith("--")))) {
+    throw new Error("Usage: npm run payments:ignored-refunds [-- --apply [--reviewed <refundId>,...]]");
   }
   const apply = argv.includes("--apply");
   const { getSquareConfiguration } = await import("@/modules/payments/square-config");
@@ -26,15 +33,19 @@ async function main() {
   const { formatCents } = await import("@/modules/payments/format-cents");
   const { getPrisma } = await import("@/lib/prisma");
   try {
-    const outcomes = await recordIgnoredSquareRefunds({ apply, configuration });
+    const outcomes = await recordIgnoredSquareRefunds({ apply, reviewed, configuration });
     console.log(`Square ${configuration.environment}, location ${configuration.locationId}`);
     console.log(apply ? "Recording refunds.\n" : "Dry run: nothing is written. Add --apply to record.\n");
     for (const row of outcomes) {
       const amount = row.amountCents === undefined ? "" : ` ${formatCents(row.amountCents)}`;
       const code = row.confirmationCode ? ` registration ${row.confirmationCode}` : "";
       console.log(`  [${row.outcome}] ${row.providerRefundId}${amount}${code}${row.reason ? ` - ${row.reason}` : ""}`);
+      for (const existing of row.existingRefunds ?? []) {
+        console.log(`      already recorded: ${formatCents(existing.amountCents)} under ${existing.reference ?? "no reference"}`);
+      }
     }
     if (outcomes.length === 0) console.log("No ignored refund notices.");
+    if (outcomes.some((row) => row.outcome === "FAILED")) process.exitCode = 1;
   } finally {
     await getPrisma().$disconnect();
   }

@@ -57,6 +57,18 @@ const squareMatchMessages: Record<string, { status: number; message: string }> =
     status: 409,
     message: "This registration already shows a payment. Note it for finance to match later.",
   },
+  PAYMENT_CONFLICT: {
+    status: 409,
+    message: "Another payment changed this registration. Look the code up again.",
+  },
+  PAYMENT_BELONGS_TO_CARD_PAYMENT: {
+    status: 409,
+    message: "That card payment was started online. Look the code up again, or note it for finance.",
+  },
+  PAYMENT_HELD_FOR_REVIEW: {
+    status: 409,
+    message: "That card payment needs a finance check. Note it for finance.",
+  },
   PAYMENT_ALREADY_RECORDED: {
     status: 409,
     message: "That Square payment is already recorded. Look the code up again to see the balance.",

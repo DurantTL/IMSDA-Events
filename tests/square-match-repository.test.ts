@@ -63,6 +63,7 @@ function registration(overrides: Record<string, unknown> = {}) {
 
 function transactionClient() {
   return {
+    paymentAttempt: { findFirst: vi.fn().mockResolvedValue(null) },
     payment: {
       findFirst: vi.fn().mockResolvedValue(null),
       create: vi.fn().mockResolvedValue({ id: "payment-9" }),

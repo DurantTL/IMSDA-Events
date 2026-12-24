@@ -171,7 +171,7 @@ function transactionClient(loaded = registration()) {
       create: vi.fn(),
       update: vi.fn(),
     },
-    payment: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
+    payment: { findFirst: vi.fn(), findMany: vi.fn().mockResolvedValue([]), create: vi.fn(), update: vi.fn() },
     squareHostedCheckout: {
       findMany: vi.fn().mockResolvedValue([]),
       findUnique: vi.fn().mockResolvedValue(null),

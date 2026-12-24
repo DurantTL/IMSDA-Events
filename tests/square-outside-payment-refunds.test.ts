@@ -63,6 +63,7 @@ function client(payments: unknown[] = [outsidePayment], held: unknown = null) {
       create: vi.fn().mockResolvedValue({}),
     },
     auditLog: { create: vi.fn().mockResolvedValue({}) },
+    $executeRaw: vi.fn().mockResolvedValue(0),
     $queryRaw: vi.fn().mockResolvedValue([{ lifecycleState: "FINANCIAL_RECONCILIATION" }]),
     $transaction: vi.fn(async (operation: (tx: unknown) => unknown): Promise<unknown> => operation(db)),
   };
@@ -167,5 +168,39 @@ describe("refund notices stored as ignored", () => {
       expect.objectContaining({ outcome: "NOT_COMPLETED" }),
     ]);
     expect(db.refund.create).not.toHaveBeenCalled();
+  });
+
+  it("asks for a review, and writes nothing, when the payment shows a refund under another reference", async () => {
+    const earlier = { amount: 30, status: "SUCCEEDED", externalReference: "wr26:synthetic-1", reason: "Imported refund" };
+    const db = client([{ ...outsidePayment, refunds: [earlier] }]);
+
+    await expect(recordIgnoredSquareRefunds({ apply: true, configuration, fetcher: fetcher() })).resolves.toEqual([
+      expect.objectContaining({ outcome: "NEEDS_REVIEW", existingRefunds: [{ amountCents: 3_000, reference: "wr26:synthetic-1" }] }),
+    ]);
+    await expect(processSquareWebhook(notice(), "a".repeat(64), { configuration })).resolves.toMatchObject({ status: "IGNORED" });
+    expect(db.refund.create).not.toHaveBeenCalled();
+
+    await expect(recordIgnoredSquareRefunds({ apply: true, reviewed: ["square-refund-1"], configuration, fetcher: fetcher() })).resolves.toEqual([
+      expect.objectContaining({ outcome: "RECORDED" }),
+    ]);
+    expect(db.refund.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a refund that fails to save and carries on", async () => {
+    const db = client();
+    db.refund.create.mockRejectedValue(Object.assign(new Error("synthetic"), { code: "P2002" }));
+
+    await expect(recordIgnoredSquareRefunds({ apply: true, configuration, fetcher: fetcher() })).resolves.toEqual([
+      { providerRefundId: "square-refund-1", outcome: "FAILED", reason: "P2002" },
+    ]);
+  });
+
+  it("prints a code for a refund Square cannot be asked about", async () => {
+    client();
+    const refusing = vi.fn(async () => new Response(JSON.stringify({ errors: [{ code: "UNAUTHORIZED", detail: "Synthetic refusal." }] }), { status: 401 })) as unknown as typeof fetch;
+
+    await expect(recordIgnoredSquareRefunds({ configuration, fetcher: refusing })).resolves.toEqual([
+      { providerRefundId: "square-refund-1", outcome: "UNREACHABLE", reason: "UNAUTHORIZED" },
+    ]);
   });
 });
