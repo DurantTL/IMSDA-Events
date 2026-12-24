@@ -33,6 +33,8 @@ reconciled attended count.
 A coach on several teams of a club is billed on the team that counts them. That seat can move after
 pricing (a team cancels or comes back), so a counted coach with no price line is priced from the form, and
 a coach counted with another team is $0 here.
+When such a coach transfers to another club, the charge moves with the person, and the seat left behind
+on the other team adds nothing.
 
 Not in the codebase, so not invented here: excluded people and complimentary roles. A free person
 is simply a $0 price line. If the conference later needs a "staff and volunteers are not billed"
