@@ -19,7 +19,7 @@ export const chatMinistryLabels: Record<(typeof chatMinistries)[number], string>
 /** Version 1 of the usage agreement, used until staff save their own. */
 export const DEFAULT_AGREEMENT = [
   "These groups are for adults who are active members or leaders in the conference's club ministries.",
-  "I will keep my child-protection training and background check up to date.",
+  "I will keep my Sterling Volunteers child-protection training and screening up to date.",
   "I will communicate in a way that follows God's laws and the laws of civil government.",
   "I will not contact a minor through these groups without including their director, or without at least three people in the conversation.",
   "Membership is requested and the conference approves it. The conference may decline a request or end my access at any time.",

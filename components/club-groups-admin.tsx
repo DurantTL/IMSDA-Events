@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EmailInput } from "@/components/email-input";
 import { useConfirm } from "@/components/use-confirm";
+import { savedMessage } from "@/components/form-message";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { submitJson } from "@/lib/submit-json";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
@@ -180,7 +181,7 @@ export function ClubGroupsAdmin({ initialGroups, initialReports, initialRequests
 
       {group && <ManageGroup key={`${group.id} ${reviewEmail}`} group={group} busy={busy} act={act} initialEmail={reviewEmail} />}
 
-      <AgreementEditor key={`${agreement.version} ${agreement.appealText}`} agreement={agreement} onSaved={(saved) => { setAgreement(saved); setNotice("Agreement saved."); }} />
+      <AgreementEditor key={`${agreement.version} ${agreement.appealText}`} agreement={agreement} onSaved={(saved) => { setAgreement(saved); setNotice(savedMessage("Members are shown the current wording.")); }} />
     </>
   );
 }

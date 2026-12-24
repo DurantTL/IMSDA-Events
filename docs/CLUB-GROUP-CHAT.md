@@ -87,7 +87,7 @@ were when taken and age out on the normal backup schedule.
 | Policy line | How the app meets it |
 | --- | --- |
 | Membership is for active members or leaders in the conference's Pathfinder clubs. | A current club role in the group's ministry, plus adult, record and name checks, on every request. |
-| Stay current on child protection training and background checks. | A current passing Sterling Volunteers record is required on every request. |
+| Stay current on Sterling Volunteers child protection training and screening. | A current passing Sterling Volunteers record is required on every request. |
 | Communicate in a way that follows God's laws and civil law. | In the agreement each member accepts; members report messages and staff hide them or remove members. |
 | No contact with minors without their director, or with fewer than three in the thread. | Minors cannot be in a group. The line stays in the agreement for contact outside what the app controls. |
 | Membership is requested; the conference approves, and may deny or revoke at any time. | Request, approval queue, decline and remove. Access ends on the next request. |
