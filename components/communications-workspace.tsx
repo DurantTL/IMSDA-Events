@@ -130,6 +130,8 @@ type CommunicationsWorkspaceProps = {
   initialAnnouncements: AnnouncementRecord[];
   initialMessaging: MessagingWorkspaceData | null;
   canManage: boolean;
+  /** May name a real registration in a test message: needs sensitive data and registration management too. */
+  canTestRegistration?: boolean;
   /** Communications managers and event managers: may mark an announcement essential, so it reaches people who opted out (#838). */
   canMarkEssential?: boolean;
   /** Registrations whose contact address opted out of announcements (#838). */
@@ -332,6 +334,7 @@ export function CommunicationsWorkspace({
   initialAnnouncements,
   initialMessaging,
   canManage,
+  canTestRegistration = false,
   canMarkEssential = false,
   announcementOptOuts = [],
   initialView,
@@ -2224,18 +2227,24 @@ export function CommunicationsWorkspace({
                     </small>
                   </span>
                 </label>
-                <label>
-                  Real registration (optional)
-                  <input
-                    name="confirmationCode"
-                    value={testConfirmationCode}
-                    placeholder="e.g. WR26-1780602786558-7AC3"
-                    onChange={(event) => setTestConfirmationCode(event.target.value)}
-                  />
-                  <small>
-                    Blank uses sample data and a placeholder link. Name a confirmation code to render that registration’s real details, and the private link in the message becomes a working one.
-                  </small>
-                </label>
+                {canTestRegistration ? (
+                  <label>
+                    Real registration (optional)
+                    <input
+                      name="confirmationCode"
+                      value={testConfirmationCode}
+                      placeholder="e.g. WR26-1780602786558-7AC3"
+                      onChange={(event) => setTestConfirmationCode(event.target.value)}
+                    />
+                    <small>
+                      Blank uses sample data and a placeholder link. Name a confirmation code to render that registration’s real details, and the private link in the message becomes a working one.
+                    </small>
+                  </label>
+                ) : (
+                  <p>
+                    Tests use sample data and a placeholder link. Naming a real registration needs permission to view sensitive data and manage registrations.
+                  </p>
+                )}
                 {testConfirmationCode.trim() && testRealDelivery && (
                   <label className="message-enabled-toggle reminder-confirm-check">
                     <input
