@@ -1,6 +1,6 @@
 import "server-only";
 
-import { isLateRateLine } from "@/modules/forms/definition";
+import { calculateRosterLineItems, isLateRateLine, registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { teamLabel } from "@/modules/club-teams/domain";
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
@@ -141,6 +141,8 @@ const factsSelect = {
       position: true,
       createdAt: true,
       profileSnapshot: true,
+      formResponses: true,
+      countsForEvent: true,
       person: { select: { firstName: true, lastName: true } },
       attendeeTypeDefinition: { select: { code: true } },
       checkIns: { where: { undoneAt: null }, select: { id: true } },
@@ -236,6 +238,23 @@ function linesAt(lines: readonly LineRow[], index: number | undefined | null) {
   return index === undefined || index === null ? [] : lines.filter((line) => line.attendeeIndex === index);
 }
 
+/**
+ * A coach on several teams of a club is charged on one of them (#2080), and the seat can move after pricing. The stored
+ * lines do not move with it, so a coach counted here with no line of their own is priced from the form, as the
+ * registration's total was when the seat arrived.
+ */
+function movedCoachLines(row: FactsRow, index: number, pricingSnapshot: Record<string, unknown>, responses: Record<string, unknown>): LineRow[] {
+  const attendee = row.attendees[index]!;
+  if (!row.clubRegistration || record(attendee.profileSnapshot).teamRole !== "COACH") return [];
+  const submission = row.publicFormSubmission;
+  const definition = registrationFormDefinitionSchema.safeParse(submission?.formVersion.definition);
+  if (!submission || !definition.success) return [];
+  const uncounted = new Set(row.attendees.flatMap((entry, position) => (entry.countsForEvent === false ? [position] : [])));
+  const pricingDate = typeof pricingSnapshot.pricingDate === "string" ? pricingSnapshot.pricingDate : submission.createdAt.toISOString().slice(0, 10);
+  return calculateRosterLineItems(definition.data, responses, row.attendees.map((entry) => record(entry.formResponses)), pricingDate, uncounted)
+    .filter((line) => line.attendeeIndex === index);
+}
+
 function clubLabel(link: { teamName: string | null; organization: { name: string } } | null | undefined) {
   return link ? teamLabel(link.organization.name, link.teamName) : null;
 }
@@ -275,7 +294,7 @@ function sourceFor(row: FactsRow, context: SourceContext, placesFor: (registrati
   };
 
   const unmatched: Array<{ id: string; name: string }> = [];
-  const people: PersonSource[] = row.attendees.map((attendee) => {
+  const people: PersonSource[] = row.attendees.map((attendee, index) => {
     const arrival = places.transfers.find((move) => move.toRegistrationId === row.id && move.attendeeId === attendee.id) ?? null;
     let own: LineRow[];
     let transferredFrom: string | null = null;
@@ -288,7 +307,10 @@ function sourceFor(row: FactsRow, context: SourceContext, placesFor: (registrati
       if (position === null) unmatched.push({ id: attendee.id, name: attendeeName(attendee) });
     } else {
       own = linesAt(lines, attendee.position);
+      if (own.length === 0 && lines.length > 0 && attendee.countsForEvent !== false) own = movedCoachLines(row, index, snapshot, responses);
     }
+    // A coach counted with another team of the club is billed there, so any line left here is not theirs to pay.
+    if (attendee.countsForEvent === false) own = [];
     const correction = attendee.attendanceCorrections[0] ?? null;
     return {
       attendeeId: attendee.id,

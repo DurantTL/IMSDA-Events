@@ -30,6 +30,10 @@ reconciled attended count.
 | Promo code | The whole-registration code (`PromoCodeRedemption`) and the discount in the latest pricing snapshot |
 | Responsible party | The RECORDED billing responsibility (#165), grouped per church or per club as the event's setting says |
 
+A coach on several teams of a club is billed on the team that counts them. That seat can move after
+pricing (a team cancels or comes back), so a counted coach with no price line is priced from the form, and
+a coach counted with another team is $0 here.
+
 Not in the codebase, so not invented here: excluded people and complimentary roles. A free person
 is simply a $0 price line. If the conference later needs a "staff and volunteers are not billed"
 rule, it is a new input to this reconciliation (and a rule-version bump), not a hidden exception.

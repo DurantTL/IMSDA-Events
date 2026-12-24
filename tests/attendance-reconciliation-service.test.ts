@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 type Row = Record<string, unknown>;
-type SourcePerson = { id: string; name: string; createdAt?: Date; position?: number };
+type SourcePerson = { id: string; name: string; createdAt?: Date; position?: number; coach?: boolean; countsForEvent?: boolean; answers?: Row };
 type SourceRegistration = {
   id: string;
   code: string;
@@ -74,7 +74,9 @@ function registrationRow(source: SourceRegistration) {
       id: person.id,
       position: person.position ?? index,
       createdAt: person.createdAt ?? created,
-      profileSnapshot: { firstName: person.name, lastName: "Synthetic" },
+      profileSnapshot: { firstName: person.name, lastName: "Synthetic", ...(person.coach ? { teamRole: "COACH" } : {}) },
+      countsForEvent: person.countsForEvent ?? true,
+      formResponses: person.answers ?? {},
       person: { firstName: person.name, lastName: "Synthetic" },
       checkIns: state.checkIns.filter((entry) => entry.registrationAttendeeId === person.id && entry.undoneAt === null),
       attendanceCorrections: state.corrections
@@ -864,5 +866,35 @@ describe("roster changes after submission", () => {
     const people = (state.versions[0]?.snapshot as { groups: Array<{ registrations: Array<{ people: Array<{ name: string; addedAfterSubmission: boolean }> }> }> }).groups[0]!.registrations[0]!.people;
     expect(people.find((entry) => entry.name === "Newcomer Synthetic")?.addedAfterSubmission).toBe(true);
     expect(people.find((entry) => entry.name === "Ann Synthetic")?.addedAfterSubmission).toBe(false);
+  });
+});
+
+describe("a shared coach whose seat moved between a club's teams after pricing", () => {
+  const definition = {
+    title: "Team form",
+    description: "",
+    confirmationMessage: "Received.",
+    attendeeRoster: { enabled: true, minAttendees: 1, maxAttendees: 8, attendeeLabel: "Person", addButtonLabel: "Add person" },
+    sections: [{ id: "people", title: "People", description: "", fields: [
+      { id: "name-field", key: "full_name", label: "Full name", helpText: "", type: "TEXT", scope: "ATTENDEE", required: true, options: [] },
+      { id: "fee-field", key: "fee", label: "Fee", helpText: "", type: "CALCULATED", scope: "ATTENDEE", required: false, options: [], priceCents: 2500 },
+    ] }],
+  };
+
+  async function billed(coach: Partial<SourcePerson>, lines: Row[]) {
+    state.registrations = [{
+      id: "reg-1", code: "CAM-1", club: "Alpha", definition, lines, totalCents: 5000,
+      people: [person("a1", "Ann"), { ...person("a2", "Coach"), coach: true, ...coach }],
+    } satisfies SourceRegistration];
+    await prepareReconciliation({ eventId: "event-1", actorUserId: actor });
+    return (state.versions[0] as { billableCents: number }).billableCents;
+  }
+
+  it("prices the coach on the team that now counts them", async () => {
+    expect(await billed({ countsForEvent: true }, rateLines(1))).toBe(5000);
+  });
+
+  it("does not bill the coach on a team that no longer counts them", async () => {
+    expect(await billed({ countsForEvent: false }, rateLines(2))).toBe(2500);
   });
 });
