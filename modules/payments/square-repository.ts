@@ -171,7 +171,6 @@ const checkoutRegistrationSelect = {
   operations: {
     where: { type: "AMENDMENT" as const },
     orderBy: { createdAt: "desc" as const },
-    take: 1,
     select: { createdAt: true, afterSnapshot: true },
   },
   paymentChoiceOperations: {
@@ -288,8 +287,15 @@ export function checkoutFromRegistration(
       - sumAppliedSurchargeCents(registration.payments)
     : 0;
   // A fee paid on a card choice that a later amendment left out of the total needs staff: the balance would be short.
-  const paidFeeDropped = Boolean(promotedBasis?.cardFeeMissing) && registration.payments.some(
-    (payment) => payment.createdAt < registration.operations[0]!.createdAt,
+  // Only a payment made while the choice's fee was in the total counts: after the choice, before the first amendment
+  // that followed it, and not one that carried a card fee of its own.
+  const chosenAt = latestPaymentChoice?.createdAt;
+  const firstAmendedAt = chosenAt
+    ? registration.operations?.filter((operation) => operation.createdAt > chosenAt).at(-1)?.createdAt
+    : undefined;
+  const paidFeeDropped = Boolean(promotedBasis?.cardFeeMissing && chosenAt && firstAmendedAt) && registration.payments.some(
+    (payment) => payment.createdAt > chosenAt! && payment.createdAt < firstAmendedAt!
+      && !((payment.paymentAttempt?.surchargeCents ?? 0) > 0),
   );
   const promotedChoiceConsistent = Boolean(
     promotedBasis

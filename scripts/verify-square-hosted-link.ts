@@ -213,6 +213,8 @@ async function createRegistration(
     cashPaidCents?: number;
     promoted?: "CARD" | "PAY_LATER";
     status?: "CONFIRMED" | "SUBMITTED";
+    /** The priced subtotal and the card fee quoted on it, when not one $100 place. */
+    priced?: { subtotalCents: number; cardFeeCents: number };
   },
 ): Promise<Fixture> {
   counter += 1;
@@ -239,7 +241,7 @@ async function createRegistration(
       idempotencyKey: randomUUID(),
       requestHash: "hash",
       responses: { payment_method: options.method },
-      pricingSnapshot: { currency: "USD", subtotalCents: 10_000 },
+      pricingSnapshot: { currency: "USD", subtotalCents: options.priced?.subtotalCents ?? 10_000 },
     },
   });
   if (options.cashPaidCents) {
@@ -259,7 +261,8 @@ async function createRegistration(
       data: { eventId, registrationId: registration.id, position: counter, attendeeCount: 1, status: "PROMOTED", promotedAt: new Date() },
     });
     const operationId = randomUUID();
-    const fee = options.promoted === "CARD" ? 330 : 0;
+    const subtotal = options.priced?.subtotalCents ?? 10_000;
+    const fee = options.promoted === "CARD" ? options.priced?.cardFeeCents ?? 330 : 0;
     await prisma.registrationPaymentChoiceOperation.create({
       data: {
         id: operationId,
@@ -269,9 +272,9 @@ async function createRegistration(
         clientRequestId: randomUUID(),
         requestFingerprint: "fingerprint",
         choice: options.promoted,
-        baseSubtotalCents: 10_000,
+        baseSubtotalCents: subtotal,
         processingFeeCents: fee,
-        resultingTotalCents: 10_000 + fee,
+        resultingTotalCents: subtotal + fee,
         responseSnapshot: {},
       },
     });
@@ -991,6 +994,85 @@ async function main() {
     ));
     assert(answers.held_note === "kept" && answers.shirt_size === "Adult M", `both edits are kept, got ${JSON.stringify(answers)}`);
     console.log("ok  a shirt-size save during another edit keeps both");
+  }
+
+  // ---- Cash and card payments around several amendments of a promoted registration that chose card. ----
+  {
+    const amendEvent = `${P}_event_amend`;
+    const { previewRegistrationAmendment, amendRegistration } = await import("../modules/registrations/amendments-repository");
+
+    /** A promoted card-choice registration with one or two people on it, and a way to change who is on it. */
+    async function party(people: 1 | 2) {
+      const fixture = await createRegistration(amendEvent, people === 1
+        ? { totalCents: 10_330, method: "Pay later", promoted: "CARD" }
+        : { totalCents: 20_629, method: "Pay later", promoted: "CARD", priced: { subtotalCents: 20_000, cardFeeCents: 629 } });
+      const holder = await prisma.registration.findUniqueOrThrow({ where: { id: fixture.registrationId }, select: { accountHolderPersonId: true, accountHolderPerson: { select: { lastName: true } } } });
+      const email = `party-${counter}@example.test`;
+      const lastName = holder.accountHolderPerson.lastName;
+      await prisma.publicRegistrationSubmission.update({ where: { registrationId: fixture.registrationId }, data: { responses: { payment_method: "Pay later", email } } });
+      for (let position = 0; position < people; position += 1) {
+        const personId = position === 0
+          ? holder.accountHolderPersonId
+          : (await prisma.person.create({ data: { id: `${P}_person_${counter}_${position}`, firstName: "Second", lastName }, select: { id: true } })).id;
+        await prisma.registrationAttendee.create({
+          data: {
+            eventId: amendEvent, registrationId: fixture.registrationId, personId, position, attendeeType: "ADULT",
+            profileSnapshot: { firstName: position === 0 ? "Hosted" : "Second", lastName }, formResponses: { first_name: position === 0 ? "Hosted" : "Second", last_name: lastName },
+          },
+        });
+      }
+      const resize = async (count: number) => {
+        const row = await prisma.registration.findUniqueOrThrow({ where: { id: fixture.registrationId }, select: { updatedAt: true, attendees: { orderBy: { position: "asc" }, select: { id: true, formResponses: true } } } });
+        const attendees = Array.from({ length: count }, (_, index) => {
+          const current = row.attendees[index];
+          return current
+            ? { attendeeId: current.id, clientId: `p${index}`, responses: current.formResponses as Record<string, unknown> }
+            : { attendeeId: null, clientId: `p${index}`, responses: { first_name: `Added${index}`, last_name: lastName } };
+        });
+        const change = { clientRequestId: randomUUID(), expectedUpdatedAt: row.updatedAt.toISOString(), reason: "Synthetic check", responses: { payment_method: "Pay later", email }, attendees, previewOnly: true };
+        const preview = await previewRegistrationAmendment(amendEvent, fixture.registrationId, change);
+        await amendRegistration(amendEvent, fixture.registrationId, { ...change, previewOnly: false, quoteFingerprint: preview.quoteFingerprint }, { kind: "STAFF", id: adminId, displayName: "Hosted Link Check Admin" });
+      };
+      const cash = (amountCents: number) => recordManualPayment(amendEvent, fixture.registrationId, adminId, { amountCents, method: "CASH", reference: "" });
+      const checkout = async () => {
+        const view = await getAttendeeSquareCheckout(access(fixture), { configuration });
+        assert(view && "balanceCents" in view && view.state === "READY", `the balance can be paid by card, got ${JSON.stringify(view)}`);
+        return view;
+      };
+      return { fixture, resize, cash, checkout };
+    }
+
+    // Only cash taken, then one person removed: the kept card fee is no more than the fee on what is left.
+    const smaller = await party(2);
+    await smaller.cash(5_000);
+    await smaller.resize(1);
+    assert(await totalCents(smaller.fixture.registrationId) === 10_330, `the fee follows the lower total, got ${await totalCents(smaller.fixture.registrationId)}`);
+    const lower = await smaller.checkout();
+    assert(lower.amountCents === 5_330 && lower.surchargeCents === 0, `the rest is charged once, got ${JSON.stringify(lower)}`);
+    console.log("ok  with only cash taken, a lower total carries the fee for that total");
+
+    // A person added before anything was paid, then cash, then another person: the balance is payable by card.
+    const cashAfter = await party(1);
+    await cashAfter.resize(2);
+    await cashAfter.cash(5_000);
+    await cashAfter.resize(3);
+    const owed = await cashAfter.checkout();
+    assert(owed.balanceCents === 25_000 && (owed.surchargeCents ?? 0) > 0 && owed.amountCents === 25_000 + owed.surchargeCents!, `the whole balance is charged with its fee, got ${JSON.stringify(owed)}`);
+    console.log("ok  cash paid after the fee left the total does not stop a card payment");
+
+    // The rest is then paid by card with its fee, and another person is added: that amount is payable by card too.
+    const fee = owed.surchargeCents!;
+    const paid = await prisma.payment.create({
+      data: { eventId: amendEvent, registrationId: cashAfter.fixture.registrationId, amount: (25_000 + fee) / 100, status: "SUCCEEDED", method: "CARD_REFERENCE", receivedAt: new Date() },
+    });
+    await prisma.paymentAttempt.create({
+      data: { eventId: amendEvent, registrationId: cashAfter.fixture.registrationId, paymentId: paid.id, environment: "sandbox", clientIdempotencyKey: randomUUID(), providerIdempotencyKey: randomUUID(), amountCents: 25_000 + fee, surchargeCents: fee, status: "SUCCEEDED" },
+    });
+    await prisma.registration.update({ where: { id: cashAfter.fixture.registrationId }, data: { totalAmount: (30_000 + fee) / 100 } });
+    await cashAfter.resize(4);
+    const added = await cashAfter.checkout();
+    assert(added.balanceCents === 10_000 && (added.surchargeCents ?? 0) > 0 && added.amountCents === 10_000 + added.surchargeCents!, `the added amount is charged with its fee, got ${JSON.stringify(added)}`);
+    console.log("ok  a card payment with its own fee does not stop the next one");
   }
 
   console.log("Square hosted link verification passed.");
