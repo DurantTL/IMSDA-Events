@@ -119,3 +119,37 @@ export function unavailableReason(
   if (offering.perClubLimit !== null && clubSeatsTakenOf(offering) >= offering.perClubLimit) return "club limit reached";
   return null;
 }
+
+type Picks = Readonly<Record<string, readonly string[]>>;
+
+/** The same classes, whatever their order. */
+export function samePicks(left: readonly string[] = [], right: readonly string[] = []) {
+  return [...left].sort().join() === [...right].sort().join();
+}
+
+/**
+ * Brings a class picker up to date with what the server now holds. A person with no unsaved change takes the saved picks.
+ * An unsaved change is kept while that person's saved picks are as they were; when they have changed, the saved picks
+ * show and the person is listed in `replaced` with the classes to choose again. People no longer registered drop out.
+ */
+export function mergeClassPicks(
+  previousSaved: Picks,
+  onScreen: Picks,
+  next: { attendees: ReadonlyArray<{ id: string }>; offerings: ReadonlyArray<{ id: string }>; selections: Picks },
+) {
+  const offered = new Set(next.offerings.map((offering) => offering.id));
+  const selections: Record<string, string[]> = {};
+  const replaced: Array<{ attendeeId: string; offeringIds: string[] }> = [];
+  for (const { id } of next.attendees) {
+    const before = previousSaved[id] ?? [];
+    const mine = onScreen[id] ?? [];
+    const saved = next.selections[id] ?? [];
+    if (samePicks(mine, before)) selections[id] = [...saved];
+    else if (samePicks(before, saved)) selections[id] = mine.filter((offeringId) => offered.has(offeringId));
+    else {
+      selections[id] = [...saved];
+      if (!samePicks(mine, saved)) replaced.push({ attendeeId: id, offeringIds: mine.filter((offeringId) => !saved.includes(offeringId)) });
+    }
+  }
+  return { selections, replaced };
+}

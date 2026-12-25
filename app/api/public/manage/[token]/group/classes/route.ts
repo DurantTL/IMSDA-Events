@@ -16,6 +16,8 @@ const privateHeaders = {
 
 const selectionsSchema = z.object({
   selections: z.record(z.string().min(1).max(64), z.array(z.string().min(1).max(64)).max(6)),
+  /** The classes each person in `selections` had when the page last read them. */
+  startedFrom: z.record(z.string().min(1).max(64), z.array(z.string().min(1).max(64))).optional(),
 }).strict().refine((input) => Object.keys(input.selections).length <= 50, "Too many people in one save.");
 
 type Context = { params: Promise<{ token: string }> };
@@ -34,8 +36,8 @@ async function putHandler(request: Request, context: Context) {
         rateLimit,
       );
     }
-    const { selections } = selectionsSchema.parse(await readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES));
-    const classes = await setGroupClassesByToken(token, selections);
+    const { selections, startedFrom } = selectionsSchema.parse(await readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES));
+    const classes = await setGroupClassesByToken(token, selections, new Date(), startedFrom ?? {});
     // Same shape as a club's class save, so the one class picker reads both.
     return applyRateLimitHeaders(Response.json({ workspace: classes }, { headers: privateHeaders }), rateLimit);
   } catch (error) {

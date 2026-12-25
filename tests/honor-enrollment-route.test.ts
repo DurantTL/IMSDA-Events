@@ -41,7 +41,7 @@ describe("class selection route", () => {
   it("saves for the director's own club", async () => {
     const response = await PUT(request({ selections: { "attendee-1": ["knots"] } }), ctx);
     expect(response.status).toBe(200);
-    expect(mocks.setClassSelections).toHaveBeenCalledWith("club-a", "event-1", { accountId: "director-1" }, { "attendee-1": ["knots"] }, expect.any(Date), { confirmations: undefined, overrides: undefined });
+    expect(mocks.setClassSelections).toHaveBeenCalledWith("club-a", "event-1", { accountId: "director-1" }, { "attendee-1": ["knots"] }, expect.any(Date), { confirmations: undefined, overrides: undefined }, {});
   });
 
   it("passes the director's confirmations and staff's override reasons through (#832)", async () => {
@@ -54,7 +54,13 @@ describe("class selection route", () => {
     expect(mocks.setClassSelections).toHaveBeenCalledWith("club-a", "event-1", { accountId: "director-1" }, body.selections, expect.any(Date), {
       confirmations: body.confirmations,
       overrides: { "attendee-2": { advanced: "Approved by the Area Coordinator" } },
-    });
+    }, {});
+  });
+
+  it("passes on what each person started from", async () => {
+    const body = { selections: { "attendee-1": ["knots"] }, startedFrom: { "attendee-1": ["birds"] } };
+    expect((await PUT(request(body), ctx)).status).toBe(200);
+    expect(mocks.setClassSelections.mock.calls.at(-1)![6]).toEqual(body.startedFrom);
   });
 
   it("refuses an override without a real reason, and too long a reason, before saving (#832)", async () => {

@@ -5,6 +5,7 @@ import { loadEventEmailSettings } from "@/modules/communications/effective-deliv
 import { Prisma } from "@prisma/client";
 import { getServerEnv } from "@/lib/env";
 import { recordRegistrationClassChanges } from "@/modules/honors/class-change-log";
+import { consumesClassSeat } from "@/modules/honors/enrollment-domain";
 import { loadOfferings, seatCounts, type SeatOwner, type Snapshot } from "@/modules/honors/enrollment-repository";
 import { contactOf, promoteClassWaitlists } from "@/modules/honors/waitlist-repository";
 import { classChangesOpen } from "@/modules/honors/locations";
@@ -45,10 +46,12 @@ export type RestoredClassSeats = {
   dropped: DroppedClassPicks;
   droppedCount: number;
   keptOverCount: number;
+  /** Picks that started or stopped using a seat because the person's roster type changed. */
+  seatUseChangedCount: number;
   pendingMessageIds: string[];
 };
 
-const nothing = (pendingMessageIds: string[] = []): RestoredClassSeats => ({ dropped: { report: [], items: [] }, droppedCount: 0, keptOverCount: 0, pendingMessageIds });
+const nothing = (seatUseChangedCount: number, pendingMessageIds: string[] = []): RestoredClassSeats => ({ dropped: { report: [], items: [] }, droppedCount: 0, keptOverCount: 0, seatUseChangedCount, pendingMessageIds });
 
 type RestoreInput = {
   eventId: string;
@@ -84,12 +87,16 @@ async function restoreClassSeatsCore(tx: Prisma.TransactionClient, input: Restor
       weekendCompletions: { select: { id: true }, take: 1 },
     },
   });
+  const seatUseChanged = await matchPicksToRosterTypes(tx, picks);
   const seatPicks = picks
     // A seat a system administrator placed by hand into a full class (#962) is on top of the class's limit, so bringing the
     // registration back never drops it for a full class: only a human removes it. A placement that took a free seat is a normal seat.
     .filter((pick) => pick.consumesSeat && !pick.adminPlacementOverCapacity)
     .map((pick) => ({ ...pick, hasMarks: pick.instructorMark !== null || pick.weekendCompletions.length > 0 }));
-  if (seatPicks.length === 0) return nothing();
+  if (seatPicks.length === 0) {
+    await writeSeatUse(tx, seatUseChanged);
+    return nothing(seatUseChanged.length);
+  }
 
   // This registration's own places on class waitlists. They stay as they are (the places of a registration being brought back
   // are not "cancelled"), and a live offer it holds takes its seat again when it is active, so it counts as reserved below.
@@ -99,8 +106,9 @@ async function restoreClassSeatsCore(tx: Prisma.TransactionClient, input: Restor
   });
 
   // The locks a pick takes, in the same fixed order, so a concurrent pick, offer or restore queues instead of racing.
-  const lockIds = [...new Set([...seatPicks.map((pick) => pick.offeringId), ...ownEntries.map((entry) => entry.offeringId)])].sort();
+  const lockIds = [...new Set([...seatPicks, ...seatUseChanged, ...ownEntries].map((entry) => entry.offeringId))].sort();
   await tx.$queryRaw`SELECT id FROM "HonorOffering" WHERE id IN (${Prisma.join(lockIds)}) ORDER BY id FOR UPDATE`;
+  await writeSeatUse(tx, seatUseChanged);
 
   // A class with a line gives its free seats to the line first: offers that ran out lapse and the seats go to the next
   // youth, so a restored pick can only use a seat nobody is waiting for (#831).
@@ -148,7 +156,7 @@ async function restoreClassSeatsCore(tx: Prisma.TransactionClient, input: Restor
     { ...counts, reserved, clubReserved },
     changesOpen,
   );
-  if (plan.dropped.length === 0 && plan.keptOver.length === 0) return nothing(waitlistMessageIds);
+  if (plan.dropped.length === 0 && plan.keptOver.length === 0) return nothing(seatUseChanged.length, waitlistMessageIds);
 
   const droppedIds = plan.dropped.map((entry) => entry.pickId);
   if (droppedIds.length > 0) await tx.honorEnrollment.deleteMany({ where: { id: { in: droppedIds } } });
@@ -207,8 +215,42 @@ async function restoreClassSeatsCore(tx: Prisma.TransactionClient, input: Restor
     dropped: { report: notRestoredReport(items), items },
     droppedCount: plan.dropped.length,
     keptOverCount: plan.keptOver.length,
+    seatUseChangedCount: seatUseChanged.length,
     pendingMessageIds,
   };
+}
+
+/**
+ * A registration that was inactive may hold picks made before a roster member's type changed. Each such pick takes or gives
+ * up its seat by the person's current type before the seats are counted. A seat a system administrator placed over a
+ * class's limit is left as it is: it is outside the count either way.
+ *
+ * Changes the picks in memory and returns the ones that changed, for writeSeatUse to store once the classes are locked.
+ * The roster rows are held first, in id order, so a type change at the same moment waits or is read after it commits.
+ */
+async function matchPicksToRosterTypes<Pick extends { id: string; offeringId: string; consumesSeat: boolean; adminPlacementOverCapacity: boolean; registrationAttendee: { profileSnapshot: Prisma.JsonValue } }>(
+  tx: Prisma.TransactionClient,
+  picks: Pick[],
+): Promise<Pick[]> {
+  const memberIdOf = (pick: Pick) => (pick.registrationAttendee.profileSnapshot as Snapshot).clubRosterMemberId;
+  const memberIds = [...new Set(picks.map(memberIdOf).filter((id): id is string => Boolean(id)))].sort();
+  if (memberIds.length === 0) return [];
+  await tx.$queryRaw`SELECT "id" FROM "ClubRosterMember" WHERE "id" IN (${Prisma.join(memberIds)}) ORDER BY "id" FOR NO KEY UPDATE`;
+  const members = await tx.clubRosterMember.findMany({ where: { id: { in: memberIds } }, select: { id: true, attendeeType: true } });
+  const typeByMember = new Map(members.map((member) => [member.id, member.attendeeType]));
+  const changed = picks.filter((pick) => {
+    const type = typeByMember.get(memberIdOf(pick) ?? "");
+    return type !== undefined && !pick.adminPlacementOverCapacity && consumesClassSeat(type) !== pick.consumesSeat;
+  });
+  for (const pick of changed) pick.consumesSeat = !pick.consumesSeat;
+  return changed;
+}
+
+async function writeSeatUse(tx: Prisma.TransactionClient, changed: ReadonlyArray<{ id: string; consumesSeat: boolean }>) {
+  for (const consumesSeat of [true, false]) {
+    const ids = changed.filter((pick) => pick.consumesSeat === consumesSeat).map((pick) => pick.id);
+    if (ids.length > 0) await tx.honorEnrollment.updateMany({ where: { id: { in: ids } }, data: { consumesSeat } });
+  }
 }
 
 /** The director's notice, queued in the outbox inside the transaction. Returns the outbox id when it is waiting to be sent. */

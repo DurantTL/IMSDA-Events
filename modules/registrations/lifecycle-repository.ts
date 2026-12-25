@@ -542,6 +542,7 @@ function classSeatsAuditMetadata(restored: ClassSeatsRestored) {
   return {
     ...(restored.droppedCount > 0 ? { classPicksNotRestored: restored.droppedCount } : {}),
     ...(restored.keptOverCount > 0 ? { classPicksKeptOverCapacity: restored.keptOverCount } : {}),
+    ...(restored.seatUseChangedCount > 0 ? { classPicksSeatUseChanged: restored.seatUseChangedCount } : {}),
   };
 }
 

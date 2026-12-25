@@ -439,6 +439,10 @@ function ClubRosterWorkspaceInner({
   const baselineRef = useRef<RosterFormSnapshot | null>(null);
   const savingRef = useRef(false);
   const reviewingRef = useRef(false);
+  // Any other failed save: the message sits under the dialog's buttons, so bring it into view.
+  useEffect(() => {
+    if (error && !connectionLost) formRef.current?.querySelector(".form-actions")?.nextElementSibling?.scrollIntoView?.({ block: "nearest" });
+  }, [connectionLost, error]);
   useEffect(() => {
     savingRef.current = saving;
   }, [saving]);
