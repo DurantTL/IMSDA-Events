@@ -138,7 +138,9 @@ async function liveRules(client: Tx, eventId: string, personIds: readonly string
   const canonical = await resolveCanonicalPersonIds([...personIds, ...rows.flatMap((row) => [row.personAId, row.personBId])], client);
   const idOf = (personId: string) => canonical.get(personId) ?? personId;
   const pairs = rows.map((row) => ({ id: row.id, kind: row.kind as RuleKind, a: idOf(row.personAId), b: idOf(row.personBId), groupTypeId: row.groupTypeId, personAId: row.personAId, personBId: row.personBId }));
-  return { pairs, idOf };
+  // Rules that have a copy under a newer record of the same person (a corrected name).
+  const copied = new Set(rows.flatMap((row) => (row.copiedFromRuleId ? [row.copiedFromRuleId] : [])));
+  return { pairs, idOf, copied };
 }
 
 const rulesFor = <T extends PairRule & { groupTypeId: string | null }>(pairs: readonly T[], groupTypeId: string) =>
@@ -202,7 +204,8 @@ function findViolations(input: {
 function unmatchedKeepApart(types: TypeRow[], rules: Awaited<ReturnType<typeof liveRules>>, attendees: Array<{ personId: string }>, nameOf: Map<string, string>): ViolationView[] {
   const registered = new Set(attendees.map((attendee) => rules.idOf(attendee.personId)));
   return types.flatMap((type) => rulesFor(rules.pairs, type.id)
-    .filter((rule) => rule.kind === "KEEP_APART" && (!registered.has(rule.a) || !registered.has(rule.b)))
+    // A copied rule's original protects nobody by design when the old record is only on a cancelled registration.
+    .filter((rule) => rule.kind === "KEEP_APART" && !rules.copied.has(rule.id) && (!registered.has(rule.a) || !registered.has(rule.b)))
     .map((rule) => ({
       key: `${type.id}:unmatched:${rule.id}`, groupTypeId: type.id, groupIds: [], overrideReason: null,
       text: `The keep-apart rule for ${nameOf.get(rule.a)} and ${nameOf.get(rule.b)} is not protecting anyone now. If they are registered again under a new record, add the rule again.`,
@@ -505,13 +508,21 @@ export async function assignAttendee(eventId: string, groupId: string, attendeeI
       if (!options.overrideReason || ruleKeys.some((key) => !options.overrideRuleKeys?.includes(key))) throw new AttendeeGroupError("RULE_CONFLICT", sentences, { ruleKeys });
     }
 
+    // Who the reason may be about: the other half of each broken rule and, for a split registration, everyone on it.
+    const onRegistration = split.length > 0 ? await tx.registrationAttendee.findMany({ where: { eventId, registrationId: attendee.registrationId }, select: { personId: true } }) : [];
+    const about = [...new Set([
+      attendee.personId,
+      ...[...placed, ...inactive].filter((member) => conflicts.some((conflict) => conflict.partner === member.person)).map((member) => member.row.personId),
+      ...onRegistration.map((row) => row.personId),
+    ])];
+
     const now = new Date();
     if (open.length > 0) await tx.attendeeGroupMembership.updateMany({ where: { id: { in: [...closing] } }, data: { endedAt: now, endedByUserId: actorUserId } });
     const row = await tx.attendeeGroupMembership.create({
       data: {
         eventId, groupTypeId: group.groupTypeId, groupId, personId: attendee.personId, attendeeId, startedAt: now, startedByUserId: actorUserId,
         // A reason is kept only when it overrode something.
-        ...(kinds.length > 0 ? { overrideReason: options.overrideReason, overriddenKinds: kinds, overriddenRuleKeys: ruleKeys } : {}),
+        ...(kinds.length > 0 ? { overrideReason: options.overrideReason, overriddenKinds: kinds, overriddenRuleKeys: ruleKeys, overrideAboutPersonIds: about } : {}),
       },
     });
     const from = open.find((previous) => previous.personId === attendee.personId);

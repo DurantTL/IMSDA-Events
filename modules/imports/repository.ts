@@ -530,8 +530,8 @@ async function syncImportedDetails(
           data: { firstName: attendee.firstName, lastName: attendee.lastName, phone: attendee.phone || null },
         })).id;
         // A renamed source attendee is the same human, so their group rules (#89) follow. A row only matched by its
-        // position may be someone else, and is left alone.
-        if (!data.attendees || existingBySourceId.has(attendee.sourceId)) {
+        // position may be someone else, and so is a staff substitute the source now renames back: both are left alone.
+        if ((!data.attendees || existingBySourceId.has(attendee.sourceId)) && storedProfile.identityUpdatedBy !== "STAFF_ATTENDEE_SUBSTITUTION") {
           await carryRulesToReplacedPerson(tx, { eventId, attendeeId: existing.id, fromPersonId, toPersonId: personId });
         }
       }

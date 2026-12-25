@@ -170,6 +170,51 @@ async function constraints() {
   await withReason(table.id, c!.attendeeId, "Synthetic reason to clear", true);
   await prisma.$transaction((tx) => clearOverrideReasonsForPerson(tx, renamed.id));
   assert((await prisma.attendeeGroupMembership.count({ where: { groupTypeId: tables.id, overrideReason: { not: null } } })) === 0, "reasons are cleared");
+
+  // A reason for splitting a registration goes when anyone on it is anonymized, also after their row was removed.
+  const family = [];
+  for (let index = 30; index < 33; index += 1) family.push(await makeAttendee(eventId, index));
+  const [parent, child, extra] = family;
+  for (const member of [child!, extra!]) {
+    await prisma.registrationAttendee.update({ where: { id: member.attendeeId }, data: { registrationId: parent!.registrationId } });
+  }
+  const buses = await createGroupType(eventId, typeInput("Bus", { keepRegistrationsTogether: true }), actor);
+  const busOne = await createGroup(eventId, buses.id, input("Bus one", 8), actor);
+  const busTwo = await createGroup(eventId, buses.id, input("Bus two", 8), actor);
+  await assignAttendee(eventId, busOne.id, parent!.attendeeId, actor);
+  await withReason(busTwo.id, child!.attendeeId, "Synthetic registration reason");
+  const reasons = () => prisma.attendeeGroupMembership.count({ where: { groupTypeId: buses.id, overrideReason: { not: null } } });
+  assert((await reasons()) === 1, "a split is recorded with its reason");
+  await prisma.$transaction(async (tx) => {
+    await endMembershipsForRemovedAttendees(tx, [extra!.attendeeId], null, new Date());
+    await tx.registrationAttendee.delete({ where: { id: extra!.attendeeId } });
+  });
+  await prisma.$transaction((tx) => clearOverrideReasonsForPerson(tx, extra!.personId));
+  assert((await reasons()) === 0, "cleared for someone removed from the registration, who was never in a group");
+
+  // Rules on a merged record follow a correction of another record in the merge, copied while an old row remains.
+  const pair = [];
+  for (let index = 40; index < 43; index += 1) pair.push(await makeAttendee(eventId, index));
+  const [kept, partner, oldRow] = pair;
+  const vans = await createGroupType(eventId, typeInput("Van"), actor);
+  const van = await createGroup(eventId, vans.id, input("Van one", 8), actor);
+  const rule = await createRule(eventId, { attendeeId: kept!.attendeeId, otherAttendeeId: partner!.attendeeId, kind: "KEEP_APART", groupTypeId: vans.id }, actor);
+  // The row now under the duplicate record; the rule names the one that was kept, which sits only on a cancelled registration.
+  await prisma.registrationAttendee.update({ where: { id: oldRow!.attendeeId }, data: { registrationId: kept!.registrationId } });
+  await prisma.personMerge.create({ data: { primaryPersonId: kept!.personId, secondaryPersonId: oldRow!.personId, actorUserId: actor, reason: "Synthetic duplicate records", evidence: {}, priorState: {} } });
+  await prisma.registrationAttendee.delete({ where: { id: kept!.attendeeId } });
+  const stays = await makeAttendee(eventId, 43);
+  await prisma.registrationAttendee.update({ where: { id: stays.attendeeId }, data: { personId: kept!.personId } });
+  await prisma.registration.update({ where: { id: stays.registrationId }, data: { status: "CANCELLED" } });
+  const corrected = await prisma.person.create({ data: { id: `ag_person_${eventId}_corrected`, firstName: "Synthetic", lastName: "Corrected" } });
+  personIds.push(corrected.id);
+  await prisma.$transaction(async (tx) => {
+    await carryRulesToReplacedPerson(tx, { eventId, attendeeId: oldRow!.attendeeId, fromPersonId: oldRow!.personId, toPersonId: corrected.id });
+    await tx.registrationAttendee.update({ where: { id: oldRow!.attendeeId }, data: { personId: corrected.id } });
+  });
+  await assignAttendee(eventId, van.id, oldRow!.attendeeId, actor);
+  assert((await outcome(assignAttendee(eventId, van.id, partner!.attendeeId, actor))) === "KEEP_APART", "the merged record's rule followed");
+  assert(!(await loadGroupsState(eventId)).violations.some((row) => row.key.includes(`unmatched:${rule.id}`)), "a copied rule's original is not reported");
 }
 
 const input = (name: string, capacity: number) => ({ name, capacity, locationText: "", leaderName: "" });
@@ -286,6 +331,7 @@ async function main() {
 
 async function cleanup() {
   await prisma.event.deleteMany({ where: { id: { in: [eventId, otherEventId] } } });
+  await prisma.personMerge.deleteMany({ where: { primaryPersonId: { in: personIds } } });
   await prisma.person.deleteMany({ where: { id: { in: personIds } } });
   await prisma.user.deleteMany({ where: { id: actor } }).catch(() => undefined);
 }
