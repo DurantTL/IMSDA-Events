@@ -8,7 +8,8 @@ import { ClubReportError } from "@/modules/club-reports/repository";
  * Marks a submitted monthly record Reviewed, or undoes it (#1246). The caller has already passed
  * `requireClubsAdministration()`: only a Clubs Administrator or a system administrator. A draft cannot be marked. The
  * change and its audit entry (who, when) are written together; nothing is written or audited when the record is
- * already in the wanted state.
+ * already in the wanted state. `version` is the record's `updatedAt` as the page loaded it: when the record has been
+ * saved since, nothing changes and the person is asked to reload.
  */
 export async function setClubReportReviewed(
   organizationId: string,
@@ -16,7 +17,9 @@ export async function setClubReportReviewed(
   reviewed: boolean,
   actorUserId: string,
   now = new Date(),
+  version?: string,
 ): Promise<{ reviewedAt: string | null; changed: boolean }> {
+  const changed = () => new ClubReportError("CLUB_REPORT_CONFLICT", "This record changed. Reload to see the latest.");
   const write = getPrisma().$transaction(async (tx) => {
     const report = await tx.clubMonthlyReport.findUnique({
       where: { organizationId_reportMonth: { organizationId, reportMonth } },
@@ -25,6 +28,7 @@ export async function setClubReportReviewed(
     if (!report || report.organization.type !== "CLUB") throw new ClubReportError("CLUB_REPORT_NOT_FOUND", "That record could not be found.");
     if (report.status !== "SUBMITTED") throw new ClubReportError("CLUB_REPORT_NOT_SUBMITTED", "Only a submitted record can be marked reviewed.");
     if (Boolean(report.reviewedAt) === reviewed) return { reviewedAt: report.reviewedAt?.toISOString() ?? null, changed: false };
+    if (version !== undefined && report.updatedAt.toISOString() !== version) throw changed();
     // The mark changes no answer, so `updatedAt` (the version open forms and coordinator reviews send back) stays as it is.
     await tx.clubMonthlyReport.update({
       where: { id: report.id, updatedAt: report.updatedAt },
@@ -43,7 +47,7 @@ export async function setClubReportReviewed(
   return write.catch((error: unknown) => {
     // The record was saved while it was being marked: nothing is marked.
     if (error instanceof Error && "code" in error && error.code === "P2025") {
-      throw new ClubReportError("CLUB_REPORT_CONFLICT", "This record changed. Reload to see the latest.");
+      throw changed();
     }
     throw error;
   });

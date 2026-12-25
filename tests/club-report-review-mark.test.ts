@@ -32,4 +32,17 @@ describe("the reviewed mark", () => {
     mocks.update.mockRejectedValue(Object.assign(new Error("No record"), { code: "P2025" }));
     await expect(setClubReportReviewed("club-1", "2026-10", true, "staff-1")).rejects.toMatchObject({ code: "CLUB_REPORT_CONFLICT" });
   });
+
+  it("marks the record when it is still the one the page loaded", async () => {
+    mocks.findUnique.mockResolvedValue(report(null));
+    mocks.update.mockResolvedValue({});
+    await expect(setClubReportReviewed("club-1", "2026-10", true, "staff-1", new Date(), updatedAt.toISOString())).resolves.toMatchObject({ changed: true });
+  });
+
+  it("asks for a reload when the record was saved after the page loaded", async () => {
+    mocks.findUnique.mockResolvedValue(report(null));
+    await expect(setClubReportReviewed("club-1", "2026-10", true, "staff-1", new Date(), "2026-11-04T15:00:00.000Z"))
+      .rejects.toMatchObject({ code: "CLUB_REPORT_CONFLICT", message: "This record changed. Reload to see the latest." });
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
 });

@@ -6,7 +6,7 @@ import { setClubReportReviewed } from "@/modules/club-reports/review";
 import { requireClubsAdministration } from "@/modules/organizations/access";
 import { withRequestContext } from "@/lib/request-context";
 
-const reviewSchema = z.object({ reviewed: z.boolean() }).strict();
+const reviewSchema = z.object({ reviewed: z.boolean(), version: z.string().max(40).optional() }).strict();
 
 /** A Clubs Administrator or system administrator marks a submitted monthly record Reviewed, or undoes it (#1246). Nobody else can. */
 async function putHandler(request: Request, context: { params: Promise<{ organizationId: string; month: string }> }) {
@@ -22,8 +22,11 @@ async function putHandler(request: Request, context: { params: Promise<{ organiz
     } catch {
       return Response.json({ error: "INVALID_CLUB_REPORT", message: "Send a JSON request body." }, { status: 400 });
     }
-    const { reviewed } = reviewSchema.parse(body);
-    return Response.json(await setClubReportReviewed(organizationId, month, reviewed, actor.id), { headers: { "Cache-Control": "private, no-store, max-age=0" } });
+    const { reviewed, version } = reviewSchema.parse(body);
+    const result = version === undefined
+      ? await setClubReportReviewed(organizationId, month, reviewed, actor.id)
+      : await setClubReportReviewed(organizationId, month, reviewed, actor.id, new Date(), version);
+    return Response.json(result, { headers: { "Cache-Control": "private, no-store, max-age=0" } });
   } catch (error) {
     return clubReportApiError(error, "Marking a Monthly Record reviewed");
   }

@@ -94,6 +94,13 @@ describe("what is passed through", () => {
     expect(mocks.setClubFormTemplateRequirement).toHaveBeenLastCalledWith("can_collecting_report", { requirement: "PER_ROLE_MEMBER_YEAR", requiredRoles: ["YOUTH", "STAFF"] }, "u-sys");
   });
 
+  it("passes on the record version the page sends with the mark", async () => {
+    signInAs("clubsAdmin");
+    const response = await reviewRoute(json({ reviewed: true, version: "2026-11-05T15:00:00.000Z" }), { params: Promise.resolve({ organizationId: "club-1", month: "2026-10" }) });
+    expect(response.status).toBe(200);
+    expect(mocks.setClubReportReviewed).toHaveBeenLastCalledWith("club-1", "2026-10", true, "u-clubs", expect.any(Date), "2026-11-05T15:00:00.000Z");
+  });
+
   it("rejects a per-member requirement with no role, and a body with extra fields", async () => {
     signInAs("clubsAdmin");
     expect((await requirementCall({ requirement: "PER_ROLE_MEMBER_YEAR", requiredRoles: [] })).status).toBe(400);

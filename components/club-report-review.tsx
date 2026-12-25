@@ -14,12 +14,15 @@ export function ClubReportReview({
   clubName,
   reviewed,
   compact = false,
+  version,
 }: {
   organizationId: string;
   month: string;
   clubName: string;
   reviewed: boolean;
   compact?: boolean;
+  /** The record's `updatedAt` as the page shows it, so a record saved since then is not marked. */
+  version?: string;
 }) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
@@ -32,7 +35,7 @@ export function ClubReportReview({
       const response = await fetch(`/api/admin/club-reports/${encodeURIComponent(organizationId)}/${encodeURIComponent(month)}/review`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reviewed: next }),
+        body: JSON.stringify({ reviewed: next, ...(version ? { version } : {}) }),
       });
       if (!response.ok) {
         const result = await response.json().catch(() => ({})) as { message?: string };

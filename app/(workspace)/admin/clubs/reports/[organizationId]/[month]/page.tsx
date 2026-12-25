@@ -81,7 +81,7 @@ export default async function StaffClubReportPage({
               ? `Reviewed ${formatInConferenceTime(review.reviewedAt, { month: "short", day: "numeric", year: "numeric" })}${review.reviewedByName ? ` by ${review.reviewedByName}` : ""}.`
               : "Submitted and not reviewed yet. Editing the record below clears the mark."}
           </p>
-          <ClubReportReview clubName={club.name} month={month} organizationId={organizationId} reviewed={Boolean(review)} />
+          <ClubReportReview clubName={club.name} month={month} organizationId={organizationId} reviewed={Boolean(review)} version={report.updatedAt} />
         </section>
       )}
       <ClubReportForm
