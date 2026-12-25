@@ -317,6 +317,11 @@ export function PeopleWorkspace({
   // Meal limits and stock a promotion or reactivation would go over, for the registration and action asked about; the
   // next Confirm continues anyway.
   const [limitWarning, setLimitWarning] = useState<{ key: string; lines: string[] } | null>(null);
+  // Focus rests on the warning, not the button, so pressing Enter again does not continue by itself.
+  const limitWarningRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (limitWarning) limitWarningRef.current?.focus();
+  }, [limitWarning]);
   const edits = useEditedForms();
   const { mark } = edits;
   useEffect(() => { lifecycleReasonRef.current = ""; mark("lifecycleNote", false); }, [lifecycleAction, mark]);
@@ -1227,7 +1232,7 @@ export function PeopleWorkspace({
                       {lifecycleAction === "cancel" && <p className="confirm-scope">This releases the space held by <strong>{attendeeCountPhrase(selected.attendeeCount)}</strong> ({selected.confirmationCode}).</p>}
                       {lifecycleAction === "cancel" && selected.attendees.some((attendee) => attendee.checkedIn) && <div className="inline-notice" role="note">Already checked in. Cancelling does not undo the check-in.</div>}
                       {overLimits.length > 0 && (
-                        <div className="inline-notice error" role="alert">
+                        <div className="inline-notice error" ref={limitWarningRef} role="alert" tabIndex={-1}>
                           <strong>This goes over a limit.</strong>
                           <ul>{overLimits.map((line) => <li key={line}>{line}</li>)}</ul>
                         </div>

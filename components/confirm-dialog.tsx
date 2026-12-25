@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef } from "react";
 import { X } from "lucide-react";
-import { useAccessibleDialog } from "@/components/use-accessible-dialog";
+import { isTopDialogElement, useAccessibleDialog } from "@/components/use-accessible-dialog";
 
 /**
  * A reusable, accessible in-page confirmation dialog (#466), for actions
@@ -61,7 +61,7 @@ export function ConfirmDialog({
   const wasBusy = useRef(false);
   // The buttons are disabled while busy, which drops focus to the page; put it back if the dialog stays open.
   useEffect(() => {
-    if (wasBusy.current && !busy && open && !dialogRef.current?.contains(document.activeElement)) {
+    if (wasBusy.current && !busy && open && isTopDialogElement(dialogRef.current) && !dialogRef.current?.contains(document.activeElement)) {
       (confirmRef.current && !confirmRef.current.disabled ? confirmRef.current : dialogRef.current)?.focus();
     }
     wasBusy.current = busy;
