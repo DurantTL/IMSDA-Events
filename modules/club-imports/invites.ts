@@ -620,7 +620,7 @@ export async function cancelClubTeamInvite(organizationId: string, inviteId: str
 }
 
 /** Sent invites waiting for this account, matched on its verified email. Excludes ones that have expired. */
-export async function listInvitesForAccount(verifiedEmail: string, now = new Date()) {
+export async function listInvitesForAccount(verifiedEmail: string, now = new Date(), accountId?: string) {
   const invites = await getPrisma().clubInvite.findMany({
     where: {
       email: verifiedEmail.trim().toLowerCase(),
@@ -631,7 +631,25 @@ export async function listInvitesForAccount(verifiedEmail: string, now = new Dat
     orderBy: { sentAt: "desc" },
     select: { id: true, role: true, organization: { select: { id: true, name: true } } },
   });
-  return invites.map((invite) => ({ id: invite.id, role: invite.role, clubId: invite.organization.id, clubName: invite.organization.name }));
+  // The roles accepting would replace, so the card can say so: the same rule `acceptClubInvite` applies.
+  const grants = accountId && invites.length > 0
+    ? await getPrisma().clubDirectorGrant.findMany({
+      where: { attendeeAccountId: accountId, organizationId: { in: invites.map((invite) => invite.organization.id) }, revokedAt: null, OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
+      select: { organizationId: true, role: true, effectiveFrom: true },
+    })
+    : [];
+  return invites.map((invite) => {
+    const current = grants.filter((grant) => grant.organizationId === invite.organization.id);
+    const started = current.filter((grant) => grant.effectiveFrom <= now);
+    const keeps = (started.length > 0 ? started : current).some((grant) => grant.role === invite.role);
+    return {
+      id: invite.id,
+      role: invite.role,
+      clubId: invite.organization.id,
+      clubName: invite.organization.name,
+      ...(!keeps && current.length > 0 ? { replacesRoles: [...new Set(current.map((grant) => grant.role))] } : {}),
+    };
+  });
 }
 
 /**
