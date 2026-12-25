@@ -717,7 +717,7 @@ describe("resending and cancelling a staff invite", () => {
     mocks.clubsGrantFindFirst.mockResolvedValue(null);
     await cancelStaffInvite("u-pend-admin", "u-sys", now);
     expect(mocks.userUpdate).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "u-pend-admin" }, data: { globalRole: null } }));
-    expect(mocks.userCount).toHaveBeenCalledWith({ where: expect.objectContaining({ globalRole: "SYSTEM_ADMIN", id: { not: "u-pend-admin" }, NOT: { credential: { is: { disabledAt: { not: null } } } } }) });
+    expect(mocks.userCount).toHaveBeenCalledWith({ where: expect.objectContaining({ globalRole: "SYSTEM_ADMIN", id: { not: "u-pend-admin" }, NOT: { credential: { is: { disabledAt: { not: null } } } }, AND: [{ NOT: { credential: { is: { secondStepHeldAt: { not: null } } } } }] }) });
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "SYSTEM_ADMIN_REVOKED" }), expect.anything());
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "STAFF_INVITE_CANCELLED" }), expect.anything());
   });

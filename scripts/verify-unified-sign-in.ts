@@ -21,6 +21,7 @@
  *
  *   npm run test:unified-sign-in
  */
+import { execFileSync } from "node:child_process";
 import { loadEnvConfig } from "@next/env";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
@@ -42,6 +43,7 @@ import {
 import { createOneTimeCode, hashOneTimeCode } from "../modules/attendee-accounts/codes";
 import { signInWithGoogle } from "../modules/attendee-accounts/federated-sign-in";
 import { changeAttendeeEmail, changeStaffEmail, sendAttendeeVerificationByAdmin } from "../modules/system-admin/user-admin";
+import { listSecondStepHeld } from "../modules/system-admin/people-directory";
 
 loadEnvConfig(process.cwd());
 assertLocalDatabase(process.env, "run this verification");
@@ -394,6 +396,16 @@ async function main() {
   assert((await prisma.userSession.count()) === staffSessionsBefore, "none of them created a staff session");
   assert((await staffSessions(enumStaff.id)) === 0, "the staff address got no staff session from Google");
   assert(existingAccount.id.length > 0, "synthetic existing account present");
+
+  // ---- A sign-in waiting for a two-step reset, and the server-side way back. ----
+  const waiting = await staffUser("waiting-admin", { globalRole: "SYSTEM_ADMIN" });
+  await prisma.authCredential.update({ where: { userId: waiting.id }, data: { secondStepHeldAt: new Date() } });
+  assert((await listSecondStepHeld()).some((person) => person.id === waiting.id), "the waiting account is listed for administrators");
+  execFileSync("npx", ["tsx", "scripts/reset-mfa.ts", "--email", waiting.email], { stdio: "pipe" });
+  assert((await prisma.authCredential.findUniqueOrThrow({ where: { userId: waiting.id } })).secondStepHeldAt === null, "the command ends the wait");
+  assert(!(await listSecondStepHeld()).some((person) => person.id === waiting.id), "and it leaves the list");
+  const cleared = await prisma.auditLog.findFirstOrThrow({ where: { entityId: waiting.id, action: "MFA_RESET_BY_OPERATOR" } });
+  assert(JSON.stringify(cleared.metadata).includes('"signInHoldCleared":true'), "the reset is audited");
 
   console.log("Unified sign-in verification passed.");
 }
