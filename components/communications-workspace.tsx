@@ -2492,9 +2492,11 @@ export function CommunicationsWorkspace({
                             <small>Leave blank to use {selectedMessage.recipientEmail}.</small>
                           </label>
                         ) : (
-                          <p>
-                            This copy goes to {selectedMessage.recipientEmail}. Sending it to a different address needs permission to view sensitive data and manage registrations.
-                          </p>
+                          <div>
+                            <p>
+                              This copy goes to {selectedMessage.recipientEmail}. Sending it to a different address needs permission to view sensitive data and manage registrations.
+                            </p>
+                          </div>
                         )}
                         <label className="message-enabled-toggle">
                           <input

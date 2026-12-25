@@ -397,7 +397,7 @@ Never place real attendee exports, medical details, production identifiers, or c
 - `POST /api/events/:eventId/messages/process` claims committed outbox rows for local capture or the configured external email provider with retry/backoff.
 - `POST /api/events/:eventId/messages/:messageId/retry` requires a stable client UUID and server-issued request fingerprint, then idempotently creates and post-commit processes one audited immutable copy.
 - `GET|POST /api/events/:eventId/balance-reminders` previews the exact current balance audience or idempotently creates the reviewed batch without silently sending external email.
-- `POST /api/events/:eventId/messages/:messageId/resend-confirmation` creates an audited immutable confirmation copy, optionally to one corrected destination without changing the contact record.
+- `POST /api/events/:eventId/messages/:messageId/resend-confirmation` creates an audited immutable confirmation copy, optionally to one corrected destination without changing the contact record. A corrected destination also needs `VIEW_SENSITIVE_DATA` and `MANAGE_REGISTRATION`.
 - `GET /api/events/:eventId/exports/registrations` downloads a formula-safe CSV roster and balance report.
 - `GET|POST /api/events/:eventId/memberships` lists or creates staff assignments for event administrators.
 - `PATCH /api/events/:eventId/memberships/:membershipId` changes a staff role or active status while preserving at least one active event administrator.

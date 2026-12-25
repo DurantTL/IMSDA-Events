@@ -135,7 +135,7 @@ Creating a batch requires that exact fingerprint plus a client-generated UUID. T
 
 ## Confirmation-copy workflow
 
-An original terminal registrant confirmation can be copied from the Delivery log. Staff may enter a validated corrected email for that copy only. The source subject, body, sender, reply-to, registration link sentinel, and template-version reference are copied unchanged; neither `Person` nor the registration contact snapshot is updated.
+An original terminal registrant confirmation can be copied from the Delivery log. Staff who also hold `VIEW_SENSITIVE_DATA` and `MANAGE_REGISTRATION` may enter a validated corrected email for that copy only. The source subject, body, sender, reply-to, registration link sentinel, and template-version reference are copied unchanged; neither `Person` nor the registration contact snapshot is updated.
 
 The action requires a client UUID. Repeating that UUID returns the previously stored destination and row. Corrected confirmation copies and generic staff retries share one database-enforced active-child invariant: a second action is rejected while any child of the same source is `PENDING` or `PROCESSING`. A later intentional copy is allowed after the prior child reaches a terminal state. Local mode captures only, disabled mode suppresses, and external mode queues without automatically processing.
 
