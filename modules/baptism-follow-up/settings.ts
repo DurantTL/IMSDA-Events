@@ -3,7 +3,7 @@ import "server-only";
 import { getPrisma } from "@/lib/prisma";
 import type { MembershipLookup, Session } from "@/modules/access/authorization";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { areaCoordinatorClubKinds, areaCoordinatorVisibleClubIds } from "@/modules/organizations/area-coordinators";
+import { areaCoordinatorClubKinds, areaCoordinatorToolClubIds } from "@/modules/organizations/area-coordinators";
 import { ALL_CLUB_KINDS } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { BAPTISM_FOLLOW_UP_MODULE_KEY, parseLeadEmails, usablePastorEmail } from "@/modules/baptism-follow-up/domain";
 import {
@@ -133,7 +133,7 @@ export type BaptismFollowUpPage = {
 
 /**
  * What the page shows: the switch, the lead addresses, and the notified names by club. Registered clubs with no pastor on
- * file are listed too. A coordinator sees the clubs of their ministries; no name is read while the tool is off.
+ * file are listed too. A one-ministry coordinator sees that ministry's clubs; no club or person name is read while the tool is off.
  */
 export async function loadBaptismFollowUpPage(
   eventId: string,
@@ -149,14 +149,14 @@ export async function loadBaptismFollowUpPage(
       orderBy: [{ notifiedAt: "asc" }, { displayName: "asc" }],
       select: { id: true, organizationId: true, displayName: true, notifiedAt: true, pastorNotified: true, followedUpAt: true, followUpNote: true },
     }),
-    prisma.clubEventRegistration.findMany({
+    !enabled ? [] : prisma.clubEventRegistration.findMany({
       where: { eventId, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } },
       select: { organizationId: true },
     }),
     viewer === "staff" ? true : maySetLeads(viewer),
   ]);
   const listedIds = [...new Set([...rows.map((row) => row.organizationId), ...registered.map((row) => row.organizationId)])];
-  const clubIds = viewer === "staff" ? listedIds : await areaCoordinatorVisibleClubIds({ kind: "ATTENDEE", accountId: viewer.accountId }, listedIds);
+  const clubIds = viewer === "staff" ? listedIds : await areaCoordinatorToolClubIds({ kind: "ATTENDEE", accountId: viewer.accountId }, listedIds);
   const clubs = clubIds.length === 0
     ? []
     : await prisma.organization.findMany({ where: { id: { in: clubIds } }, select: { id: true, name: true, parentOrganizationId: true } });

@@ -16,7 +16,7 @@ import {
   saveClubReportLayout,
   type ClubReportActor,
 } from "@/modules/reporting/club-report-export";
-import { currentAreaCoordinator } from "@/modules/organizations/area-coordinators";
+import { areaCoordinatorMinistryLimit, currentAreaCoordinator } from "@/modules/organizations/area-coordinators";
 import { actAsRoleMarks } from "@/modules/audit/act-as-actor-role";
 import { currentStaffActingContext } from "@/modules/organizations/staff-act-as";
 import { csvDownloadResponse, exportFileName } from "@/modules/reporting/export-response";
@@ -69,7 +69,12 @@ export async function handleClubReportRequest(input: {
   }
   const scope = clubScopeViewer(input.actor);
   // A layout's saved club ids are answered only for the clubs this person may report on.
-  const layouts = async () => listClubReportLayouts(input.eventId, input.viewer, scope ? new Set((await listRegisteredClubs(input.eventId, scope)).map((club) => club.id)) : undefined);
+  const layouts = async () => listClubReportLayouts(
+    input.eventId,
+    input.viewer,
+    scope ? new Set((await listRegisteredClubs(input.eventId, scope)).map((club) => club.id)) : undefined,
+    scope ? (await areaCoordinatorMinistryLimit(scope)) !== null : false,
+  );
   if (request.action === "save-layout") {
     const layout = await saveClubReportLayout(input.eventId, input.viewer, input.actor, request);
     return Response.json({ layout, layouts: await layouts() }, { status: 201, headers: noStore });

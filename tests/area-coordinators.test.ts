@@ -46,6 +46,8 @@ import {
   areaCoordinatorClubKinds,
   areaCoordinatorMaySeeClub,
   areaCoordinatorVisibleClubIds,
+  areaCoordinatorMinistryLimit,
+  areaCoordinatorToolClubIds,
   coordinatorMinistriesForAccount,
   currentAreaCoordinator,
   listClubsForArea,
@@ -296,5 +298,24 @@ describe("Changing an Area Coordinator's ministries (#843)", () => {
     mocks.grantFindUnique.mockResolvedValue(null);
     const response = await post({ action: "area-coordinator-ministries", ministries: ["ADVENTURER"] });
     expect(response.status).toBe(409);
+  });
+});
+
+describe("which clubs the coordinator event tools show", () => {
+  const attendee = { kind: "ATTENDEE" as const, accountId: "acct-1" };
+
+  it("shows every club for a grant covering both ministries, and for staff acting as a coordinator", async () => {
+    mocks.grantFindUnique.mockResolvedValue({ revokedAt: null, expiresAt: null, ministries: ["PATHFINDER", "ADVENTURER"] });
+    for (const viewer of [attendee, { kind: "ACTING" as const, actAsId: "act-1" }]) {
+      await expect(areaCoordinatorMinistryLimit(viewer)).resolves.toBeNull();
+      await expect(areaCoordinatorToolClubIds(viewer, ["club-visiting", "club-inactive"])).resolves.toEqual(["club-visiting", "club-inactive"]);
+    }
+  });
+
+  it("narrows a one-ministry grant, and shows nothing with no grant", async () => {
+    mocks.grantFindUnique.mockResolvedValue({ revokedAt: null, expiresAt: null, ministries: ["ADVENTURER"] });
+    await expect(areaCoordinatorMinistryLimit(attendee)).resolves.toEqual(["ADVENTURER"]);
+    mocks.grantFindUnique.mockResolvedValue(null);
+    await expect(areaCoordinatorToolClubIds(attendee, ["club-1"])).resolves.toEqual([]);
   });
 });

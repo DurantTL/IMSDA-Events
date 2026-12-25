@@ -31,6 +31,11 @@ event administrators and system administrators may switch it and enter scores; s
 scores only. Everyone else is refused on the server. After results are published only the Clubs Administrator and event
 administrators may correct a score, and each correction is audited (ids and numbers only), exactly as in Camporee scoring.
 
+An Area Coordinator whose grant covers one ministry sees, scores and imports only that ministry's clubs; a grant for both
+ministries, and staff, cover every registered club. In a CSV file, a row for a club outside that list is not applied, and
+a name two registered clubs share needs the club id or code column even when only one of them is in the coordinator's
+ministry. No club name is read while Inspections is off.
+
 ## Points
 
 Inspection scores feed Camporee scoring (ranks, ribbons, trophy counts and the published results); they are not added to

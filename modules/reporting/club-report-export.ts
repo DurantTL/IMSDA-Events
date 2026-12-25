@@ -16,7 +16,7 @@ import {
 import { getClubEventRecords } from "@/modules/reporting/club-event-reports-repository";
 import { toCsv } from "@/modules/reporting/csv";
 import { AccessDeniedError } from "@/modules/access/authorization";
-import { areaCoordinatorVisibleClubIds, type AreaCoordinatorViewer } from "@/modules/organizations/area-coordinators";
+import { areaCoordinatorToolClubIds, type AreaCoordinatorViewer } from "@/modules/organizations/area-coordinators";
 import {
   applyClubReportFilters,
   isClubReportRole,
@@ -64,7 +64,7 @@ export function auditActor(actor: ClubReportActor) {
 }
 
 /**
- * Whose ministries limit the clubs in a report: the coordinator's, or the staff act-as (every ministry), or null for
+ * Who the report is narrowed for: a coordinator (only a one-ministry grant narrows it) or the staff act-as, or null for
  * staff, who report on every registered club.
  */
 export function clubScopeViewer(actor: ClubReportActor): AreaCoordinatorViewer | null {
@@ -75,7 +75,7 @@ export function clubScopeViewer(actor: ClubReportActor): AreaCoordinatorViewer |
 /** Only the club records the scope includes, with the grant read now. */
 async function clubsInScope<T extends { organizationId: string }>(clubs: T[], scope: AreaCoordinatorViewer | null): Promise<T[]> {
   if (!scope) return clubs;
-  const visible = new Set(await areaCoordinatorVisibleClubIds(scope, [...new Set(clubs.map((club) => club.organizationId))]));
+  const visible = new Set(await areaCoordinatorToolClubIds(scope, [...new Set(clubs.map((club) => club.organizationId))]));
   return clubs.filter((club) => visible.has(club.organizationId));
 }
 
@@ -259,15 +259,24 @@ function serializeLayout(viewer: ClubReportViewer, row: LayoutRow, registeredClu
   };
 }
 
-/** `registeredClubIds` lets a page that already listed the event's clubs skip a second read. */
-export async function listClubReportLayouts(eventId: string, viewer: ClubReportViewer, registeredClubIds?: ReadonlySet<string>): Promise<ClubReportLayoutRecord[]> {
+/** Whether a layout's club filter names only clubs outside `clubIds`, so loading it would drop the filter altogether. */
+function filtersOnlyOtherClubs(stored: unknown, clubIds: ReadonlySet<string>) {
+  const named = stored && typeof stored === "object" && !Array.isArray(stored) ? (stored as { clubIds?: unknown }).clubIds : undefined;
+  return Array.isArray(named) && named.length > 0 && !named.some((id) => typeof id === "string" && clubIds.has(id));
+}
+
+/**
+ * `registeredClubIds` lets a page that already listed the event's clubs skip a second read. `narrowed` is set when those
+ * are one ministry's clubs only: a layout filtered to other clubs alone is left out rather than shown as all clubs.
+ */
+export async function listClubReportLayouts(eventId: string, viewer: ClubReportViewer, registeredClubIds?: ReadonlySet<string>, narrowed = false): Promise<ClubReportLayoutRecord[]> {
   const registered = registeredClubIds ?? new Set((await listRegisteredClubs(eventId)).map((club) => club.id));
   const rows = await getPrisma().clubReportColumnLayout.findMany({
     where: { scopeKey: await layoutScopeKey(eventId), audience: layoutAudienceFor(viewer) },
     orderBy: { updatedAt: "desc" },
     select: { id: true, name: true, columns: true, filters: true, updatedAt: true },
   });
-  return rows.map((row) => serializeLayout(viewer, row, registered)).filter((layout) => layout.columns.length > 0);
+  return rows.filter((row) => !narrowed || !filtersOnlyOtherClubs(row.filters, registered)).map((row) => serializeLayout(viewer, row, registered)).filter((layout) => layout.columns.length > 0);
 }
 
 function nameTaken() {

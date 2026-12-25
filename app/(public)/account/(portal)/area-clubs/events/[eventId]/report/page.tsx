@@ -5,7 +5,7 @@ import { ClubReportColumnBuilder } from "@/components/club-report-column-builder
 import { CoordinatorUnavailable } from "@/components/coordinator-overview";
 import { logError } from "@/lib/logger";
 import { resolveLocationFilter } from "@/modules/event-locations/filter";
-import { currentAreaCoordinatorViewer } from "@/modules/organizations/area-coordinators";
+import { areaCoordinatorMinistryLimit, currentAreaCoordinatorViewer } from "@/modules/organizations/area-coordinators";
 import { CLUB_REPORT_COLUMNS, DEFAULT_CLUB_REPORT_COLUMNS, clubReportColumnKeysFor, type ClubReportViewer } from "@/modules/reporting/club-report-columns";
 import { ClubReportError, listClubReportLayouts, listRegisteredClubs, requireCoordinatorClubEvent } from "@/modules/reporting/club-report-export";
 
@@ -28,7 +28,7 @@ export default async function AreaClubEventReportPage({ params }: { params: Prom
     requireCoordinatorClubEvent(eventId),
     listRegisteredClubs(eventId, scope),
     resolveLocationFilter(eventId, null),
-  ]).then(async ([event, clubs, { locations }]) => [event, await listClubReportLayouts(eventId, viewer, new Set(clubs.map((club) => club.id))), clubs, locations] as const).catch((error: unknown) => {
+  ]).then(async ([event, clubs, { locations }]) => [event, await listClubReportLayouts(eventId, viewer, new Set(clubs.map((club) => club.id)), (await areaCoordinatorMinistryLimit(scope)) !== null), clubs, locations] as const).catch((error: unknown) => {
     if (error instanceof ClubReportError && error.code === "EVENT_NOT_FOUND") return "missing" as const;
     logError("Coordinator attendee report read failed", error, { eventId });
     return null;

@@ -138,6 +138,25 @@ export async function areaCoordinatorVisibleClubIds(viewer: AreaCoordinatorViewe
   return clubs.map((club) => club.id);
 }
 
+/**
+ * The ministry that narrows the coordinator event tools (the event report, Baptism follow-up, Camporee scoring and
+ * inspections): a grant for one ministry only. Null when nothing is narrowed, which is every ministry on the grant or
+ * staff acting as a coordinator. An empty list (no active grant) sees no club.
+ */
+export async function areaCoordinatorMinistryLimit(viewer: AreaCoordinatorViewer): Promise<ClubKindValue[] | null> {
+  const kinds = await areaCoordinatorClubKinds(viewer);
+  return ALL_CLUB_KINDS.every((kind) => kinds.includes(kind)) ? null : kinds;
+}
+
+/** The ids among `organizationIds` the coordinator event tools show: all of them unless one ministry narrows the viewer. */
+export async function areaCoordinatorToolClubIds(viewer: AreaCoordinatorViewer, organizationIds: readonly string[]): Promise<string[]> {
+  const kinds = await areaCoordinatorMinistryLimit(viewer);
+  if (!kinds) return [...organizationIds];
+  if (kinds.length === 0 || organizationIds.length === 0) return [];
+  const clubs = await getPrisma().organization.findMany({ where: { id: { in: [...organizationIds] }, ...areaClubWhere(kinds) }, select: { id: true } });
+  return clubs.map((club) => club.id);
+}
+
 /** The active clubs of the given ministries, for the Area Coordinator's Clubs list. */
 export async function listClubsForArea(kinds: readonly ClubKindValue[]) {
   if (kinds.length === 0) return [];

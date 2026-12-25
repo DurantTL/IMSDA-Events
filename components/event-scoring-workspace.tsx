@@ -286,9 +286,10 @@ export function EventScoringWorkspace({ endpoint, initial }: { endpoint: string;
                     <span className={styles.itemText}>
                       <strong translate="no">{event.name}</strong>
                       <span className={styles.muted}>{kindLabels[event.kind]} · {unitLabels[event.unit]} · {event.higherWins ? "Higher wins" : "Lower wins"}</span>
-                      <span className={styles.muted}>{ribbonRuleSummary(event)}. {event.scoreCount} {event.scoreCount === 1 ? "score" : "scores"} entered.</span>
+                      <span className={styles.muted}>{ribbonRuleSummary(event)}. {event.scoreCount} {event.scoreCount === 1 ? "score" : "scores"} {state.otherClubsHidden ? "for your clubs" : "entered"}.</span>
+                      {caps.canDefine && !event.canChange && <span className={styles.muted}>Staff change this one: it holds other clubs&apos; scores.</span>}
                     </span>
-                    {caps.canDefine && (!published || caps.canCorrectAfterPublish) && (
+                    {caps.canDefine && event.canChange && (!published || caps.canCorrectAfterPublish) && (
                       <span className={styles.actions}>
                         <button className="secondary-button" disabled={busy !== null} onClick={() => startDraft(editDraft(event.id)!)} type="button">Edit<span className="sr-only">: {event.name}</span></button>
                         <button className="secondary-button" disabled={busy !== null || published} onClick={async () => {
