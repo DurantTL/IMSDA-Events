@@ -7,6 +7,8 @@
  * - moving and removing keep the history with who did it; a cancelled registration leaves the counts; an attendee removed
  *   from a registration keeps their history row;
  * - another event's attendee and group are refused;
+ * - attendee type and age eligibility, advisory and hard capacity, keep-together and keep-apart rules (also when two
+ *   people who must be kept apart are added at once), and the override reason kept in history;
  * - deleting the event removes every row.
  *
  * Uses fictitious rows it creates and removes itself.
@@ -21,11 +23,16 @@ import {
   assignAttendee,
   createGroup,
   createGroupType,
+  createRule,
+  removeGroupType,
+  removeRule,
+  updateGroupType,
   loadGroupsState,
   loadRoster,
   removeMember,
   updateGroup,
 } from "@/modules/attendee-groups/repository";
+import { groupTypeInputSchema, type GroupTypeInput } from "@/modules/attendee-groups/domain";
 import { endMembershipsForRemovedAttendees } from "@/modules/attendee-groups/attendee-removal";
 
 loadEnvConfig(process.cwd());
@@ -55,6 +62,75 @@ async function makeAttendee(event: string, index: number) {
   return { attendeeId: attendee.id, registrationId: registration.id, personId: person.id };
 }
 
+const typeInput = (name: string, settings: Partial<GroupTypeInput> = {}) => groupTypeInputSchema.parse({ name, ...settings });
+const outcome = (promise: Promise<unknown>) => promise.then(() => "OK", (error: { code?: string }) => error.code ?? String(error));
+
+async function constraints() {
+  const people = [];
+  for (let index = 20; index < 26; index += 1) people.push(await makeAttendee(eventId, index));
+  const [a, b, c, d, adult, untyped] = people;
+  const youth = await prisma.eventAttendeeType.create({ data: { eventId, code: "youth", label: "Youth" } });
+  const grown = await prisma.eventAttendeeType.create({ data: { eventId, code: "adult", label: "Adult" } });
+  // The event starts 2027-06-01: born that day in 2015 is 12; a stored age stands in when there is no birth date.
+  for (const person of [a!, b!, c!]) {
+    await prisma.registrationAttendee.update({ where: { id: person.attendeeId }, data: { attendeeTypeDefinitionId: youth.id, formResponses: { date_of_birth: "2015-06-01" } } });
+  }
+  await prisma.registrationAttendee.update({ where: { id: d!.attendeeId }, data: { attendeeTypeDefinitionId: youth.id, profileSnapshot: { ageOnEventDate: 16 } } });
+  await prisma.registrationAttendee.update({ where: { id: adult!.attendeeId }, data: { attendeeTypeDefinitionId: grown.id, profileSnapshot: { ageOnEventDate: 12 } } });
+
+  assert((await outcome(createGroupType(eventId, typeInput("Bad", { eligibleAttendeeTypeIds: ["missing"] }), actor))) === "INVALID_TYPES", "another event's attendee type is refused");
+  assert((await outcome(createGroupType(eventId, typeInput("Open", { isPrivate: false }), actor))) === "FORBIDDEN", "only an administrator makes a type not private");
+  const settings = { eligibleAttendeeTypeIds: [youth.id], minimumAge: 10, maximumAge: 15 };
+  const cabins = await createGroupType(eventId, typeInput("Cabin", settings), actor);
+  assert((await prisma.attendeeGroupType.findUniqueOrThrow({ where: { id: cabins.id } })).isPrivate, "private by default");
+  const one = await createGroup(eventId, cabins.id, input("Cabin one", 2), actor);
+  const two = await createGroup(eventId, cabins.id, input("Cabin two", 8), actor);
+  for (const person of [d!, adult!, untyped!]) {
+    assert((await outcome(assignAttendee(eventId, one.id, person.attendeeId, actor))) === "NOT_ELIGIBLE", "too old, wrong type or no type is refused");
+  }
+
+  // Keep-apart holds when both are added to the same group at once.
+  const apart = await createRule(eventId, { attendeeId: a!.attendeeId, otherAttendeeId: b!.attendeeId, kind: "KEEP_APART", groupTypeId: null }, actor);
+  assert((await outcome(createRule(eventId, { attendeeId: b!.attendeeId, otherAttendeeId: a!.attendeeId, kind: "KEEP_TOGETHER", groupTypeId: null }, actor))) === "RULE_EXISTS", "one rule for a pair");
+  const rush = await Promise.all([a!, b!].map((person) => outcome(assignAttendee(eventId, one.id, person.attendeeId, actor))));
+  assert(rush.sort().join() === "KEEP_APART,OK", `only one of the pair gets in: ${rush.join()}`);
+  const inside = (await loadRoster(eventId, one.id)).members[0]!.attendee.id;
+  const other = inside === a!.attendeeId ? b! : a!;
+  assert((await outcome(assignAttendee(eventId, one.id, other.attendeeId, actor, { overrideReason: "Synthetic reason" }))) === "KEEP_APART", "a reason alone is not enough");
+  assert((await outcome(assignAttendee(eventId, one.id, other.attendeeId, actor, { canOverrideKeepApart: true }))) === "RULE_CONFLICT", "an administrator still needs a reason");
+  await assignAttendee(eventId, one.id, other.attendeeId, actor, { canOverrideKeepApart: true, overrideReason: "Synthetic reason" });
+  const broken = await loadRoster(eventId, one.id);
+  assert(broken.violations.length === 1 && broken.violations[0]!.overrideReason === "Synthetic reason", "the broken rule is shown with its reason");
+  assert(broken.history.some((entry) => entry.overrode.includes("KEEP_APART") && entry.overrideReason === "Synthetic reason"), "history keeps the override");
+  assert((await outcome(removeRule(eventId, apart.id, actor))) === "FORBIDDEN", "only an administrator removes keep-apart");
+  await removeRule(eventId, apart.id, actor, true);
+
+  // Hard capacity refuses; advisory capacity lets the group go over.
+  assert((await outcome(assignAttendee(eventId, one.id, c!.attendeeId, actor))) === "GROUP_FULL", "hard limit");
+  await updateGroupType(eventId, cabins.id, typeInput("Cabin", { ...settings, capacityHardLimit: false }), actor);
+  await assignAttendee(eventId, one.id, c!.attendeeId, actor);
+  assert((await members(one.id)) === 3, "advisory capacity");
+  await updateGroup(eventId, one.id, input("Cabin one", 1), actor);
+
+  // Keep-together needs a reason to split, from ordinary staff.
+  await createRule(eventId, { attendeeId: a!.attendeeId, otherAttendeeId: c!.attendeeId, kind: "KEEP_TOGETHER", groupTypeId: cabins.id }, actor);
+  assert((await outcome(assignAttendee(eventId, two.id, c!.attendeeId, actor))) === "RULE_CONFLICT", "splitting a pair needs a reason");
+  await assignAttendee(eventId, two.id, c!.attendeeId, actor, { overrideReason: "Synthetic split" });
+  assert((await loadGroupsState(eventId)).violations.some((row) => row.overrideReason === "Synthetic split"), "the split is listed");
+
+  // One registration split across groups, when the type asks to keep registrations together.
+  await prisma.registrationAttendee.update({ where: { id: b!.attendeeId }, data: { registrationId: a!.registrationId, position: 1 } });
+  await updateGroupType(eventId, cabins.id, typeInput("Cabin", { capacityHardLimit: false, keepRegistrationsTogether: true }), actor);
+  await assignAttendee(eventId, one.id, a!.attendeeId, actor, { overrideReason: "Synthetic start" });
+  assert((await outcome(assignAttendee(eventId, two.id, b!.attendeeId, actor))) === "RULE_CONFLICT", "splitting a registration needs a reason");
+
+  // A type with keep-apart rules takes an administrator to delete; its rules go with it.
+  await createRule(eventId, { attendeeId: c!.attendeeId, otherAttendeeId: d!.attendeeId, kind: "KEEP_APART", groupTypeId: cabins.id }, actor);
+  assert((await outcome(removeGroupType(eventId, cabins.id, actor))) === "FORBIDDEN", "deleting would drop keep-apart");
+  await removeGroupType(eventId, cabins.id, actor, true);
+  assert((await prisma.attendeeGroupRule.count({ where: { groupTypeId: cabins.id, removedAt: null } })) === 0, "rules removed with the type");
+}
+
 const input = (name: string, capacity: number) => ({ name, capacity, locationText: "", leaderName: "" });
 const members = async (groupId: string) => (await loadGroupsState(eventId)).groups.find((group) => group.id === groupId)!.memberCount;
 const codes = (results: PromiseSettledResult<unknown>[]) => results.map((result) => (result.status === "rejected" ? (result.reason as { code?: string }).code ?? String(result.reason) : "OK"));
@@ -70,7 +146,7 @@ async function main() {
   for (let index = 0; index < 12; index += 1) people.push(await makeAttendee(eventId, index));
   const stranger = await makeAttendee(otherEventId, 100);
 
-  const type = await createGroupType(eventId, { name: "Team", defaultCapacity: 4 }, actor);
+  const type = await createGroupType(eventId, typeInput("Team", { defaultCapacity: 4 }), actor);
   const red = await createGroup(eventId, type.id, input("Red", 4), actor);
   const blue = await createGroup(eventId, type.id, input("Blue", 20), actor);
 
@@ -124,7 +200,7 @@ async function main() {
   assert(crossEvent === "NOT_FOUND", "another event cannot use this group");
 
   // A substitution gives the attendee row to another person: the old membership stops counting, and history keeps the name.
-  const swapType = await createGroupType(eventId, { name: "Crew", defaultCapacity: 1 }, actor);
+  const swapType = await createGroupType(eventId, typeInput("Crew", { defaultCapacity: 1 }), actor);
   const crew = await createGroup(eventId, swapType.id, input("Crew one", 1), actor);
   const [leaving, waiting] = [people[10]!, people[11]!];
   await prisma.registration.updateMany({ where: { id: { in: [leaving.registrationId, waiting.registrationId] } }, data: { status: "CONFIRMED" } });
@@ -154,11 +230,14 @@ async function main() {
   assert((await openRows()).length === 0, "no open membership is left behind");
   assert((await loadRoster(eventId, crew.id)).history.every((entry) => entry.endedAt !== null), "history says when each left");
 
+  await constraints();
+
   await prisma.event.delete({ where: { id: eventId } });
   for (const count of [
     await prisma.attendeeGroupType.count({ where: { eventId } }),
     await prisma.attendeeGroup.count({ where: { eventId } }),
     await prisma.attendeeGroupMembership.count({ where: { eventId } }),
+    await prisma.attendeeGroupRule.count({ where: { eventId } }),
   ]) assert(count === 0, "deleting the event removes every row");
 
   console.log("Attendee groups checks passed.");

@@ -2,6 +2,8 @@
 
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import { assignWithReason } from "@/components/attendee-group-assign";
+import { AttendeeGroupProblems, AttendeeGroupRules } from "@/components/attendee-group-rules";
 import { EditorDialog } from "@/components/editor-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { FormErrorSummary } from "@/components/form-error-summary";
@@ -25,6 +27,7 @@ import {
   spacesText,
   unassignedAttendees,
   type AttendeeView,
+  type AttendeeTypeChoice,
   type GroupTypeView,
   type GroupView,
   type GroupsState,
@@ -58,7 +61,7 @@ const peopleWords: Record<PeopleColumn, string> = { name: "last name", code: "re
 const PAGE_SIZE = 25;
 
 /** Group types, groups and unassigned attendees (#89). The server checks permission, the module switch and capacity on every call. */
-export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initialQuery }: { eventId: string; initial: GroupsState; initialType: string; initialQuery: string }) {
+export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initialQuery, canConfigure }: { eventId: string; initial: GroupsState; initialType: string; initialQuery: string; canConfigure: boolean }) {
   const base = `/api/events/${encodeURIComponent(eventId)}/attendee-groups`;
   const [state, setState] = useState(initial);
   const [typeParam, setTypeParam] = useAddressParam("type", initialType);
@@ -72,7 +75,7 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
   const search = useClientSearch(initialQuery, undefined, "q");
   const groupSort = useAddressSort(GROUP_COLUMNS, GROUP_SORT, () => setGroupPage(1), "group");
   const peopleSort = useAddressSort(PEOPLE_COLUMNS, PEOPLE_SORT, () => setPage(1));
-  const { confirm, confirmDialog } = useConfirm();
+  const { confirm, ask, confirmDialog } = useConfirm();
   useUnsavedChangesGuard(dirty);
 
   const type = state.types.find((row) => row.id === typeParam) ?? state.types[0] ?? null;
@@ -125,7 +128,8 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
     if (!group) { setMessage({ at: "people", tone: "error", text: notSavedMessage(`Choose a group for ${attendee.name} first.`) }); return; }
     setBusy(attendee.id);
     setMessage(null);
-    const result = await sendJson(`${base}/groups/${encodeURIComponent(group.id)}/members`, "POST", { attendeeId: attendee.id });
+    const result = await assignWithReason(`${base}/groups/${encodeURIComponent(group.id)}/members`, attendee.id, attendee.name, ask);
+    if (!result) { setBusy(""); return; }
     setMessage("error" in result ? { at: "people", tone: "error", text: result.error } : { at: "people", tone: "success", text: savedMessage(`${attendee.name} was added to ${group.name}.`) });
     await reload("people");
     setBusy("");
@@ -256,11 +260,15 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
                           <td {...cardCell("Type")} translate="no">{attendee.attendeeType}</td>
                           <td {...cardCell(null)}>
                             <div className={styles.pick}>
+                              {state.ineligible[type.id]?.[attendee.id] ? <span className={styles.muted}>Not eligible. {state.ineligible[type.id]![attendee.id]}</span> : (
+                              <>
                               <select aria-label={`Group for ${attendee.name}`} disabled={groups.length === 0} onChange={(event) => setChoice((current) => ({ ...current, [attendee.id]: event.target.value }))} value={choice[attendee.id] ?? ""}>
                                 <option value="">Choose a group</option>
-                                {groups.map((group) => <option disabled={group.memberCount >= group.capacity} key={group.id} value={group.id}>{group.name}: {spacesText(group)}</option>)}
+                                {groups.map((group) => <option disabled={type.capacityHardLimit && group.memberCount >= group.capacity} key={group.id} value={group.id}>{group.name}: {spacesText(group)}</option>)}
                               </select>
                               <button aria-label={`Add ${attendee.name} to the chosen group`} className="secondary-button" disabled={busy === attendee.id || groups.length === 0} onClick={() => void assign(attendee)} type="button">{busy === attendee.id ? "Saving…" : "Add"}</button>
+                              </>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -275,9 +283,14 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
         </section>
       )}
 
+      {type && <AttendeeGroupRules attendees={state.attendees} base={base} canConfigure={canConfigure} key={`rules-${type.id}`} onChanged={() => reload("types")} rules={state.rules} type={type} types={state.types} />}
+
+      {/* Last, so a problem appearing after a change never moves the button that caused it (rule B17). */}
+      {type && <AttendeeGroupProblems key={`problems-${type.id}`} violations={state.violations.filter((row) => row.groupTypeId === type.id)} />}
+
       {dialog?.kind === "type" && (
         <EditorDialog className={styles.dialog} closeLabel="Close the group type form" onRequestClose={requestClose} title={dialog.type ? "Edit group type" : "Add group type"}>
-          <TypeForm base={base} onCancel={requestClose} onDirty={() => setDirty(true)} onSaved={saved} type={dialog.type} />
+          <TypeForm attendeeTypes={state.attendeeTypes} base={base} canConfigure={canConfigure} onCancel={requestClose} onDirty={() => setDirty(true)} onSaved={saved} type={dialog.type} />
         </EditorDialog>
       )}
       {dialog?.kind === "group" && (
@@ -294,20 +307,34 @@ type FormProps = { base: string; onCancel: () => void; onDirty: () => void; onSa
 /** Empty is "none"; anything that isn't digits is refused by the shared schema as not a whole number. */
 const wholeNumber = (value: string) => (/^\d+$/.test(value.trim()) ? Number(value.trim()) : Number.NaN);
 
-function TypeForm({ base, type, onCancel, onDirty, onSaved }: FormProps & { type: GroupTypeView | null }) {
+type TypeField = "name" | "defaultCapacity" | "minimumAge" | "maximumAge";
+
+function TypeForm({ base, type, attendeeTypes, canConfigure, onCancel, onDirty, onSaved }: FormProps & { type: GroupTypeView | null; attendeeTypes: AttendeeTypeChoice[]; canConfigure: boolean }) {
   const [name, setName] = useState(type?.name ?? "");
   const [capacity, setCapacity] = useState(type?.defaultCapacity?.toString() ?? "");
+  const [hardLimit, setHardLimit] = useState(type?.capacityHardLimit ?? true);
+  const [allowed, setAllowed] = useState<string[]>(type?.eligibleAttendeeTypeIds ?? []);
+  const [youngest, setYoungest] = useState(type?.minimumAge?.toString() ?? "");
+  const [oldest, setOldest] = useState(type?.maximumAge?.toString() ?? "");
+  const [together, setTogether] = useState(type?.keepRegistrationsTogether ?? false);
+  const [isPrivate, setPrivate] = useState(type?.isPrivate ?? true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { summaryRef, summaryItems, ...fields } = useFieldErrors("attendee-group-type", { name: "Name", defaultCapacity: "Usual capacity" });
+  const { summaryRef, summaryItems, ...fields } = useFieldErrors<TypeField>("attendee-group-type", { name: "Name", defaultCapacity: "Usual capacity", minimumAge: "Youngest age", maximumAge: "Oldest age" });
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError("");
-    const input = { name, defaultCapacity: capacity.trim() === "" ? null : wholeNumber(capacity) };
+    const optional = (value: string) => (value.trim() === "" ? null : wholeNumber(value));
+    const input = {
+      name, defaultCapacity: optional(capacity), capacityHardLimit: hardLimit, eligibleAttendeeTypeIds: allowed,
+      minimumAge: optional(youngest), maximumAge: optional(oldest), keepRegistrationsTogether: together, isPrivate,
+    };
     const parsed = groupTypeInputSchema.safeParse(input);
-    const issues = fieldMessages<"name" | "defaultCapacity">(parsed.success ? [] : parsed.error.issues);
-    if (capacity.trim() !== "" && Number.isNaN(input.defaultCapacity)) issues.defaultCapacity = "Enter a whole number, or leave it empty.";
+    const issues = fieldMessages<TypeField>(parsed.success ? [] : parsed.error.issues);
+    for (const key of ["defaultCapacity", "minimumAge", "maximumAge"] as const) {
+      if (Number.isNaN(input[key])) issues[key] = "Enter a whole number, or leave it empty.";
+    }
     if (!fields.report(issues)) return;
     setBusy(true);
     const result = type
@@ -324,6 +351,24 @@ function TypeForm({ base, type, onCancel, onDirty, onSaved }: FormProps & { type
       <label className={styles.field}>Name<input {...fields.props("name")} autoComplete="off" maxLength={MAX_GROUP_NAME_LENGTH} onChange={(event) => { fields.changed("name"); setName(event.target.value); onDirty(); }} required value={name} />{fields.message("name")}</label>
       <label className={styles.field}>Usual capacity (optional)<input {...fields.props("defaultCapacity")} autoComplete="off" inputMode="numeric" onChange={(event) => { fields.changed("defaultCapacity"); setCapacity(event.target.value); onDirty(); }} value={capacity} />{fields.message("defaultCapacity")}</label>
       <p className={styles.muted}>Fills in the capacity of each new group of this type.</p>
+      <label className={styles.check}><input checked={hardLimit} onChange={(event) => { setHardLimit(event.target.checked); onDirty(); }} type="checkbox" />Capacity is a hard limit: nobody can be added to a full group</label>
+      {attendeeTypes.length > 0 && (
+        <fieldset className={styles.choices}>
+          <legend>Attendee types allowed (none checked allows everyone)</legend>
+          {attendeeTypes.map((option) => (
+            <label className={styles.check} key={option.id}>
+              <input checked={allowed.includes(option.id)} onChange={(event) => { setAllowed((current) => (event.target.checked ? [...current, option.id] : current.filter((id) => id !== option.id))); onDirty(); }} type="checkbox" />
+              <span translate="no">{option.label}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <label className={styles.field}>Youngest age (optional)<input {...fields.props("minimumAge")} autoComplete="off" inputMode="numeric" onChange={(event) => { fields.changed("minimumAge"); setYoungest(event.target.value); onDirty(); }} value={youngest} />{fields.message("minimumAge")}</label>
+      <label className={styles.field}>Oldest age (optional)<input {...fields.props("maximumAge")} autoComplete="off" inputMode="numeric" onChange={(event) => { fields.changed("maximumAge"); setOldest(event.target.value); onDirty(); }} value={oldest} />{fields.message("maximumAge")}</label>
+      <p className={styles.muted}>Ages are on the first day of the event. Someone with no age recorded cannot be added when an age is set.</p>
+      <label className={styles.check}><input checked={together} onChange={(event) => { setTogether(event.target.checked); onDirty(); }} type="checkbox" />Keep people on the same registration together</label>
+      <label className={styles.check}><input checked={isPrivate} disabled={isPrivate && !canConfigure} onChange={(event) => { setPrivate(event.target.checked); onDirty(); }} type="checkbox" />Private: only staff may see these groups</label>
+      {!canConfigure && <p className={styles.muted}>Only an event administrator can turn Private off. Ask one if this group type may be shared later.</p>}
       <div className={styles.actions}>
         <button className="primary-button" disabled={busy} type="submit">{busy ? "Saving…" : "Save group type"}</button>
         <button className="secondary-button" disabled={busy} onClick={onCancel} type="button">Cancel</button>

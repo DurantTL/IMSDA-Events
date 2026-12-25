@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { RuleKind } from "@/modules/attendee-groups/constraints";
 import { toCsv } from "@/modules/reporting/csv";
 
 /**
@@ -10,26 +11,66 @@ export const ATTENDEE_GROUPS_MODULE_KEY = "attendee-groups" as const;
 export const MAX_GROUP_NAME_LENGTH = 80;
 export const MAX_GROUP_TEXT_LENGTH = 120;
 export const MAX_GROUP_CAPACITY = 10_000;
+export const MAX_GROUP_AGE = 130;
+export const MAX_OVERRIDE_REASON_LENGTH = 300;
 
 const name = z.string().trim().min(1, "Enter a name.").max(MAX_GROUP_NAME_LENGTH, `Use ${MAX_GROUP_NAME_LENGTH} characters or fewer.`);
 const capacity = z.number({ message: "Enter a whole number." }).int("Enter a whole number.").min(1, "Enter 1 or more.").max(MAX_GROUP_CAPACITY, `Enter ${MAX_GROUP_CAPACITY} or less.`);
 const text = z.string().trim().max(MAX_GROUP_TEXT_LENGTH, `Use ${MAX_GROUP_TEXT_LENGTH} characters or fewer.`).default("");
 
-export const groupTypeInputSchema = z.object({ name, defaultCapacity: capacity.nullable().default(null) }).strict();
+const age = z.number({ message: "Enter a whole number." }).int("Enter a whole number.").min(0, "Enter 0 or more.").max(MAX_GROUP_AGE, `Enter ${MAX_GROUP_AGE} or less.`);
+
+export const groupTypeInputSchema = z.object({
+  name,
+  defaultCapacity: capacity.nullable().default(null),
+  capacityHardLimit: z.boolean().default(true),
+  eligibleAttendeeTypeIds: z.array(z.string().min(1).max(64)).max(100).default([]),
+  minimumAge: age.nullable().default(null),
+  maximumAge: age.nullable().default(null),
+  keepRegistrationsTogether: z.boolean().default(false),
+  isPrivate: z.boolean().default(true),
+}).strict().refine((value) => value.minimumAge === null || value.maximumAge === null || value.minimumAge <= value.maximumAge, {
+  path: ["maximumAge"], message: "Enter an oldest age that is not below the youngest age.",
+});
 export const groupInputSchema = z.object({ name, capacity, locationText: text, leaderName: text }).strict();
-export const assignInputSchema = z.object({ attendeeId: z.string().min(1).max(64) }).strict();
+export const assignInputSchema = z.object({
+  attendeeId: z.string().min(1).max(64),
+  overrideReason: z.string().trim().min(1, "Enter a reason.").max(MAX_OVERRIDE_REASON_LENGTH, `Use ${MAX_OVERRIDE_REASON_LENGTH} characters or fewer.`).optional(),
+}).strict();
+export const ruleInputSchema = z.object({
+  attendeeId: z.string().min(1, "Choose a person.").max(64),
+  otherAttendeeId: z.string().min(1, "Choose a second person.").max(64),
+  kind: z.enum(["KEEP_TOGETHER", "KEEP_APART"]),
+  /** Null applies the rule in every group type. */
+  groupTypeId: z.string().min(1).max(64).nullable(),
+}).strict();
 
 export type GroupTypeInput = z.infer<typeof groupTypeInputSchema>;
 export type GroupInput = z.infer<typeof groupInputSchema>;
+export type RuleInput = z.infer<typeof ruleInputSchema>;
 
-export type GroupTypeView = { id: string; name: string; defaultCapacity: number | null };
+export type GroupTypeView = GroupTypeInput & { id: string };
+export type AttendeeTypeChoice = { id: string; label: string };
+export type RuleView = { id: string; kind: RuleKind; groupTypeId: string | null; firstName: string; secondName: string };
+export type ViolationView = { key: string; groupTypeId: string; groupIds: string[]; text: string; overrideReason: string | null };
+export const ruleKindText = (kind: RuleKind) => (kind === "KEEP_APART" ? "Keep apart" : "Keep together");
 export type GroupView = { id: string; groupTypeId: string; name: string; capacity: number; locationText: string; leaderName: string; memberCount: number };
 export type AttendeeView = { id: string; personId: string; firstName: string; lastName: string; name: string; confirmationCode: string; attendeeType: string };
 export type MembershipView = { id: string; groupTypeId: string; groupId: string; attendeeId: string; personId: string };
-export type GroupsState = { types: GroupTypeView[]; groups: GroupView[]; attendees: AttendeeView[]; memberships: MembershipView[] };
+export type GroupsState = {
+  types: GroupTypeView[];
+  groups: GroupView[];
+  attendees: AttendeeView[];
+  memberships: MembershipView[];
+  attendeeTypes: AttendeeTypeChoice[];
+  rules: RuleView[];
+  violations: ViolationView[];
+  /** By group type id, then attendee id: why that attendee may not be added. Only those who may not. */
+  ineligible: Record<string, Record<string, string>>;
+};
 
 export type RosterMember = { membershipId: string; attendee: AttendeeView; since: string };
-export type HistoryEntry = { id: string; name: string; startedAt: string; startedBy: string; endedAt: string | null; endedBy: string | null; counted: boolean };
+export type HistoryEntry = { id: string; name: string; startedAt: string; startedBy: string; endedAt: string | null; endedBy: string | null; counted: boolean; overrode: RuleKind[]; overrideReason: string | null };
 export type RosterView = {
   group: GroupView;
   type: GroupTypeView;
@@ -37,6 +78,8 @@ export type RosterView = {
   otherGroups: GroupView[];
   members: RosterMember[];
   history: HistoryEntry[];
+  /** What is currently broken that involves this group. */
+  violations: ViolationView[];
 };
 
 export function nameKey(value: string) {

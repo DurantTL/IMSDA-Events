@@ -2,6 +2,8 @@
 
 import { Download, Printer } from "lucide-react";
 import { useState } from "react";
+import { assignWithReason } from "@/components/attendee-group-assign";
+import { AttendeeGroupProblems } from "@/components/attendee-group-rules";
 import { ExportLink } from "@/components/export-link";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
 import { ListPager } from "@/components/list-pager";
@@ -12,7 +14,7 @@ import { sendJson } from "@/components/use-field-errors";
 import { dateTimeInZone } from "@/lib/format-date-time";
 import { sortOrderText, sortRows, type SortState } from "@/lib/list-sort";
 import { paginate } from "@/lib/pagination";
-import { spacesText, type RosterMember, type RosterView } from "@/modules/attendee-groups/domain";
+import { ruleKindText, spacesText, type RosterMember, type RosterView } from "@/modules/attendee-groups/domain";
 import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
 import styles from "@/components/attendee-groups.module.css";
 
@@ -39,7 +41,7 @@ export function AttendeeGroupRoster({ eventId, eventName, initial }: { eventId: 
   const [moveTo, setMoveTo] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const sort = useAddressSort(COLUMNS, DEFAULT_SORT, () => setPage(1));
-  const { confirm, confirmDialog } = useConfirm();
+  const { confirm, ask, confirmDialog } = useConfirm();
   const { group, type, members, otherGroups } = view;
   const rows = sortRows(members, sort.key, sort.dir, accessors);
   const slice = paginate(rows, page, PAGE_SIZE);
@@ -65,7 +67,9 @@ export function AttendeeGroupRoster({ eventId, eventName, initial }: { eventId: 
     setBusy(member.membershipId);
     setAction("move");
     const url = `/api/events/${encodeURIComponent(eventId)}/attendee-groups/groups/${encodeURIComponent(target.id)}/members`;
-    await finish(member, await sendJson(url, "POST", { attendeeId: member.attendee.id }), `${member.attendee.name} was moved to ${target.name}.`);
+    const result = await assignWithReason(url, member.attendee.id, member.attendee.name, ask);
+    if (!result) { setBusy(""); return; }
+    await finish(member, result, `${member.attendee.name} was moved to ${target.name}.`);
   }
 
   async function remove(member: RosterMember) {
@@ -128,7 +132,7 @@ export function AttendeeGroupRoster({ eventId, eventName, initial }: { eventId: 
                           <>
                             <select aria-label={`Move ${member.attendee.name} to`} onChange={(event) => setMoveTo((current) => ({ ...current, [member.membershipId]: event.target.value }))} value={moveTo[member.membershipId] ?? ""}>
                               <option value="">Move to…</option>
-                              {otherGroups.map((row) => <option disabled={row.memberCount >= row.capacity} key={row.id} value={row.id}>{row.name}: {spacesText(row)}</option>)}
+                              {otherGroups.map((row) => <option disabled={type.capacityHardLimit && row.memberCount >= row.capacity} key={row.id} value={row.id}>{row.name}: {spacesText(row)}</option>)}
                             </select>
                             <button aria-label={`Move ${member.attendee.name}`} className="secondary-button" disabled={busy === member.membershipId} onClick={() => void move(member)} type="button">{busy === member.membershipId && action === "move" ? "Saving…" : "Move"}</button>
                           </>
@@ -144,6 +148,7 @@ export function AttendeeGroupRoster({ eventId, eventName, initial }: { eventId: 
         )}
         <ListPager label="Member pages" noun="members" nounOne="member" onPage={setPage} slice={slice} />
       </section>
+      <AttendeeGroupProblems violations={view.violations} />
       <section aria-labelledby="attendee-group-history-heading" className={`panel page-stack ${styles.noPrint}`}>
         <h2 id="attendee-group-history-heading">History</h2>
         {view.history.length === 0 ? (
@@ -157,6 +162,7 @@ export function AttendeeGroupRoster({ eventId, eventName, initial }: { eventId: 
                 {entry.endedAt && (entry.endedBy
                   ? <span>Left {dateTimeInZone(entry.endedAt, CONFERENCE_TIME_ZONE)}, changed by <span translate="no">{entry.endedBy}</span></span>
                   : <span>Left {dateTimeInZone(entry.endedAt, CONFERENCE_TIME_ZONE)}, removed from the registration</span>)}
+                {entry.overrode.length > 0 && <span>Added against a {entry.overrode.map((kind) => ruleKindText(kind).toLowerCase()).join(" and ")} rule. Reason: <span translate="no">{entry.overrideReason}</span></span>}
                 {!entry.endedAt && !entry.counted && <span>Not counted now: the attendee changed or the registration is not active.</span>}
               </li>
             ))}

@@ -2711,6 +2711,7 @@ model Event {
   attendeeGroupTypes                  AttendeeGroupType[]
   attendeeGroups                      AttendeeGroup[]
   attendeeGroupMemberships            AttendeeGroupMembership[]
+  attendeeGroupRules                  AttendeeGroupRule[]
   eventSessions            EventSession[]
   eventSessionOccurrences  EventSessionOccurrence[]
 
@@ -16040,12 +16041,24 @@ model AttendeeGroupType {
   /// Lower-cased name; unique among an event's live types (partial index in the migration).
   nameKey         String
   defaultCapacity Int?
+  /// When false, a group's capacity is advisory and staff can add past it.
+  capacityHardLimit Boolean @default(true)
+  /// EventAttendeeType ids allowed in this type's groups; empty allows every attendee.
+  eligibleAttendeeTypeIds String[] @default([])
+  /// Age on the event's first day; either end may be open.
+  minimumAge      Int?
+  maximumAge      Int?
+  /// People on one registration should be in the same group of this type (shown, and needs a reason to split).
+  keepRegistrationsTogether Boolean @default(false)
+  /// Sensitive by default: a private type is never shown outside staff pages.
+  isPrivate       Boolean   @default(true)
   removedAt       DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
   event  Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
   groups AttendeeGroup[]
+  rules  AttendeeGroupRule[]
 
   @@unique([id, eventId])
   @@index([eventId])
@@ -16087,6 +16100,9 @@ model AttendeeGroupMembership {
   startedByUserId String
   endedAt         DateTime?
   endedByUserId   String?
+  /// Why staff added this person against a keep-together or keep-apart rule, and which kinds they overrode.
+  overrideReason  String?
+  overriddenKinds String[]  @default([])
 
   event    Event                 @relation(fields: [eventId], references: [id], onDelete: Cascade)
   group    AttendeeGroup         @relation(fields: [groupId, groupTypeId], references: [id, groupTypeId], onDelete: Cascade)
@@ -16095,6 +16111,32 @@ model AttendeeGroupMembership {
   @@index([eventId])
   @@index([groupId])
   @@index([attendeeId])
+}
+
+enum AttendeeGroupRuleKind {
+  KEEP_TOGETHER
+  KEEP_APART
+}
+
+/// Two people to keep together or apart, in one group type or (no type) in every one. The migration adds a partial
+/// unique index so a pair has one current rule per place.
+model AttendeeGroupRule {
+  id              String                @id @default(cuid())
+  eventId         String
+  groupTypeId     String?
+  kind            AttendeeGroupRuleKind
+  personAId       String
+  personBId       String
+  createdAt       DateTime              @default(now())
+  createdByUserId String
+  removedAt       DateTime?
+  removedByUserId String?
+
+  event     Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  groupType AttendeeGroupType? @relation(fields: [groupTypeId], references: [id], onDelete: Cascade)
+
+  @@index([eventId])
+  @@index([groupTypeId])
 }
 
 /// A scheduled session (#207, first slice): seminar, workshop or activity. Staff only; nothing enrolls in it yet and no

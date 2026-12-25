@@ -10,8 +10,8 @@ async function postHandler(request: Request, context: { params: Promise<{ eventI
   try {
     const { eventId, groupId } = await context.params;
     const access = await requireAttendeeGroupsAccess(eventId);
-    const { attendeeId } = assignInputSchema.parse(await request.json());
-    return jsonNoStore(await assignAttendee(eventId, groupId, attendeeId, access.user.id));
+    const { attendeeId, overrideReason } = assignInputSchema.parse(await request.json());
+    return jsonNoStore(await assignAttendee(eventId, groupId, attendeeId, access.user.id, { overrideReason, canOverrideKeepApart: access.canConfigure }));
   } catch (error) {
     return attendeeGroupsApiError(error);
   }

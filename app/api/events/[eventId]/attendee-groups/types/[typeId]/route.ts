@@ -10,7 +10,7 @@ async function patchHandler(request: Request, context: { params: Promise<{ event
   try {
     const { eventId, typeId } = await context.params;
     const access = await requireAttendeeGroupsAccess(eventId);
-    await updateGroupType(eventId, typeId, groupTypeInputSchema.parse(await request.json()), access.user.id);
+    await updateGroupType(eventId, typeId, groupTypeInputSchema.parse(await request.json()), access.user.id, access.canConfigure);
     return jsonNoStore({ ok: true });
   } catch (error) {
     return attendeeGroupsApiError(error);
@@ -25,7 +25,7 @@ async function deleteHandler(request: Request, context: { params: Promise<{ even
   try {
     const { eventId, typeId } = await context.params;
     const access = await requireAttendeeGroupsAccess(eventId);
-    await removeGroupType(eventId, typeId, access.user.id);
+    await removeGroupType(eventId, typeId, access.user.id, access.canConfigure);
     return jsonNoStore({ ok: true });
   } catch (error) {
     return attendeeGroupsApiError(error);

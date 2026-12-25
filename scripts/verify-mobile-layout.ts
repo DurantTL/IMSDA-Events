@@ -1691,6 +1691,11 @@ async function seedAttendeeGroups(prisma: PrismaClient): Promise<void> {
       data: [{ id: "mobile_attendee_group_membership", eventId: clubEventId, groupTypeId: "mobile_attendee_group_type", groupId: "mobile_attendee_group", personId: member.personId, attendeeId: member.id, startedByUserId: "mobile_synthetic_staff" }],
       skipDuplicates: true,
     });
+    // A rule, so the rules table is on the page.
+    await prisma.attendeeGroupRule.createMany({
+      data: [{ id: "mobile_attendee_group_rule", eventId: clubEventId, groupTypeId: "mobile_attendee_group_type", kind: "KEEP_TOGETHER", personAId: member.personId, personBId: "mobile_attendee_group_person", createdByUserId: "mobile_synthetic_staff" }],
+      skipDuplicates: true,
+    });
   }
 }
 
