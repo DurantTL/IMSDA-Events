@@ -1,6 +1,6 @@
 import { DIRECTORY_NOT_LISTED_VALUE, choiceDisplayLabel, registrationFormDefinitionSchema, type RegistrationFormField } from "@/modules/forms/definition";
 import { attendeeAnswerRecord } from "@/modules/registrations/choice-answer-filter";
-import { NO_DIETARY_NEEDS, hasDietaryNeeds, shownDietaryText } from "@/modules/registrations/dietary-answers";
+import { NO_DIETARY_NEEDS, hasDietaryNeeds, joinFoodAnswers, shownDietaryText } from "@/modules/registrations/dietary-answers";
 import type { RegistrationRecord } from "@/modules/registrations/repository";
 import { toCsv } from "@/modules/reporting/csv";
 import { formatPersonName } from "@/lib/person-name";
@@ -76,7 +76,7 @@ export type AttendeeListingRow = {
   accountHolderEmail: string;
 };
 
-type Role = "meal" | "dietary" | "allergy" | "childcare" | "volunteer" | "church" | "churchOther";
+type Role = "meal" | "dietary" | "dietaryOther" | "allergy" | "childcare" | "volunteer" | "church" | "churchOther";
 
 /**
  * Fields are found by the keys the built-in form templates and the WR26 import
@@ -89,6 +89,8 @@ type Role = "meal" | "dietary" | "allergy" | "childcare" | "volunteer" | "church
 export const LISTING_FIELD_KEYS: Record<Role, readonly string[]> = {
   meal: ["meal_preference"],
   dietary: ["dietary_needs", "dietary_restrictions"],
+  // The same question under its other name; read as well when a form carries both.
+  dietaryOther: ["dietary_restrictions"],
   allergy: ["food_allergies"],
   childcare: ["childcare_needed"],
   volunteer: ["volunteer"],
@@ -113,6 +115,7 @@ export function resolveListingFields(definition: Record<string, unknown> | null 
       }
     }
   }
+  if (resolved.dietaryOther?.key === resolved.dietary?.key) delete resolved.dietaryOther;
   return resolved;
 }
 
@@ -227,11 +230,11 @@ export function buildAttendeeListingRows(registrations: readonly RegistrationRec
       const mealPreference = answer("meal");
       const mealCategory = mealCategoryOfRow(fields, mealPreference, answer("dietary"));
       // Food allergies (#1665) come first, then the diet choices; the kitchen counts each part on its own.
-      const dietaryAnswer = [answer("allergy"), answer("dietary")].filter(Boolean).join("; ");
+      const dietaryAnswer = joinFoodAnswers([answer("allergy"), answer("dietary"), answer("dietaryOther")]);
       const needs = hasDietaryNeeds(dietaryAnswer);
       let dietaryNeeds = "";
-      const dietaryField = fields.dietary ?? fields.allergy;
-      if (dietaryField && (index === 0 || dietaryField.scope === "ATTENDEE")) {
+      const dietaryFields = [fields.dietary, fields.dietaryOther, fields.allergy].filter((field) => field !== undefined);
+      if (dietaryFields.some((field) => index === 0 || field.scope === "ATTENDEE")) {
         dietaryNeeds = options.showDietaryDetails ? shownDietaryText(dietaryAnswer) : needs ? "Yes" : "No";
       }
       rows.push({

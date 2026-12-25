@@ -57,7 +57,12 @@ export function readFoodAnswers(
       .join("; ");
     return options.maxPerAnswer ? text.slice(0, options.maxPerAnswer) : text;
   };
-  const parts = (options.keys ?? FOOD_ANSWER_KEYS).flatMap((key) => answerParts(answerText(key)));
+  return joinFoodAnswers((options.keys ?? FOOD_ANSWER_KEYS).map(answerText));
+}
+
+/** Answers from several questions as one text: repeats (ignoring case) once, "None"-type parts only when nothing else was answered. */
+export function joinFoodAnswers(answers: readonly string[]): string {
+  const parts = answers.flatMap(answerParts);
   const unique = [...new Map(parts.map((part) => [part.toLowerCase(), part])).values()];
   const real = unique.filter((part) => !NO_DIETARY_NEEDS.test(part));
   return (real.length ? real : unique).join("; ");
