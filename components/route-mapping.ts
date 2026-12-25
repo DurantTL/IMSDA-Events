@@ -324,6 +324,7 @@ export const unmappedDynamicPages: Readonly<Record<string, string>> = {
   "/help/[guideId]": "One Help & learning guide, opened from the Help hub and from search; only for a viewer who may see it.",
   "/more/health-records/[organizationId]/[memberId]": "One member's health record, opened from the club roster; protected data, so no menu entry.",
   "/more/program-assignments/[runId]": "One assignment run, from Seminar assignments.",
+  "/more/sessions/[occurrenceId]": "Who is signed up for one session time, opened from Session schedule.",
   "/more/reports/clubs/packet/[organizationId]": "One club's packet, from club event reports.",
   "/more/reports/clubs/team-form/[registrationId]": "One team form, from Team results.",
 };

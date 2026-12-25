@@ -1,0 +1,133 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useConfirm } from "@/components/use-confirm";
+import type { RegistrantPerson, RegistrantSessionView, RegistrantTime } from "@/modules/event-sessions/signup-domain";
+import styles from "@/components/public-session-signup.module.css";
+
+const spots = (time: RegistrantTime) => (
+  time.cancelled ? "Cancelled" : time.spotsLeft === null ? "" : time.spotsLeft === 0 ? "Full" : `${time.spotsLeft} spot${time.spotsLeft === 1 ? "" : "s"} left`
+);
+
+/** Session sign-up on a registrant's private link (#207). The server decides what is allowed; this only shows it. */
+export function PublicSessionSignup({ token, initialView }: { token: string; initialView: RegistrantSessionView }) {
+  const [view, setView] = useState(initialView);
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ attendeeId: string; text: string; failed: boolean } | null>(null);
+  // The control used may be disabled or gone afterwards, so focus goes to that person's result.
+  const [focusId, setFocusId] = useState<string | null>(null);
+  useEffect(() => {
+    if (focusId) document.getElementById(focusId)?.focus();
+  }, [focusId, message]);
+  const { confirm, confirmDialog } = useConfirm();
+  const timeById = new Map(view.times.map((time) => [time.id, time]));
+
+  async function send(method: "POST" | "DELETE", attendeeId: string, occurrenceId: string, done: string) {
+    setBusy(attendeeId);
+    setMessage(null);
+    setFocusId(null);
+    try {
+      const response = await fetch(`/api/public/manage/${encodeURIComponent(token)}/sessions`, {
+        method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ attendeeId, occurrenceId }), cache: "no-store",
+      });
+      const body = await response.json().catch(() => ({})) as { view?: RegistrantSessionView | null; message?: string };
+      if (!response.ok || body.view === undefined) throw new Error(body.message ?? "That didn't work. Reload the page and try again.");
+      // Nothing left to show, for example when the last listed time was cancelled: the page drops the card.
+      if (body.view === null) { window.location.reload(); return; }
+      setView(body.view);
+      setPicked((current) => ({ ...current, [attendeeId]: "" }));
+      setMessage({ attendeeId, text: done, failed: false });
+    } catch (error) {
+      setMessage({ attendeeId, text: error instanceof TypeError ? "Check your connection and try again." : (error as Error).message, failed: true });
+    } finally {
+      setBusy(null);
+      setFocusId(`session-signup-${attendeeId}-status`);
+    }
+  }
+
+  async function remove(entry: RegistrantPerson, time: RegistrantTime) {
+    if (!(await confirm({ title: "Remove this session?", body: `${entry.name} will give up their place in ${time.title}, ${time.when}.`, confirmLabel: "Remove", cancelLabel: "Keep it", destructive: true }))) return;
+    await send("DELETE", entry.attendeeId, time.id, "Removed.");
+  }
+
+  function person(entry: RegistrantPerson, index: number) {
+    const choices = view.times.filter((time) => !entry.signedUp.includes(time.id) && !time.cancelled);
+    const value = picked[entry.attendeeId] && !entry.unavailable[picked[entry.attendeeId]!] && !entry.signedUp.includes(picked[entry.attendeeId]!) ? picked[entry.attendeeId]! : "";
+    const selectId = `session-signup-${entry.attendeeId}`;
+    const result = message?.attendeeId === entry.attendeeId ? message : null;
+    return (
+      <li className={styles.person} key={entry.attendeeId}>
+        <h3 translate="no">{entry.name}</h3>
+        {entry.signedUp.length === 0 ? (
+          <p className={styles.note}>Not signed up for anything yet.{view.readOnly ? "" : " Choose a session below."}</p>
+        ) : (
+          <ul className={styles.picks}>
+            {entry.signedUp.map((id) => {
+              const time = timeById.get(id);
+              return time ? (
+                <li key={id}>
+                  <span>
+                    <strong translate="no">{time.title}</strong>
+                    <br />
+                    {time.when}
+                    {time.cancelled && <> (cancelled)</>}
+                  </span>
+                  {!view.readOnly && !time.started && (
+                    <button aria-label={`Remove ${entry.name} from ${time.title}, ${time.when}`} className="secondary-button" disabled={busy !== null} onClick={() => void remove(entry, time)} type="button">Remove</button>
+                  )}
+                </li>
+              ) : null;
+            })}
+          </ul>
+        )}
+        {!view.readOnly && choices.length > 0 && (
+          <form
+            className={styles.add}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (value) void send("POST", entry.attendeeId, value, "Signed up.");
+            }}
+          >
+            <label htmlFor={selectId}>Add a session for <span translate="no">{entry.name}</span></label>
+            <select id={selectId} onChange={(event) => { setMessage(null); setPicked((current) => ({ ...current, [entry.attendeeId]: event.target.value })); }} value={value}>
+              <option value="">Choose a session</option>
+              {choices.map((time) => (
+                <option disabled={Boolean(entry.unavailable[time.id])} key={time.id} translate="no" value={time.id}>
+                  {time.title} · {time.when}{entry.unavailable[time.id] ? ` (${entry.unavailable[time.id]})` : ""}
+                </option>
+              ))}
+            </select>
+            <button aria-label={`Sign up ${entry.name}`} className="secondary-button" disabled={busy !== null || !value} type="submit">{busy === entry.attendeeId ? "Saving…" : "Sign up"}</button>
+          </form>
+        )}
+        <p className={result?.failed ? styles.error : styles.status} id={`session-signup-${entry.attendeeId}-status`} role="status" tabIndex={-1}>{result?.text ?? ""}</p>
+        {index < view.people.length - 1 && <hr className={styles.rule} />}
+      </li>
+    );
+  }
+
+  return (
+    <section aria-labelledby="session-signup-title" className="public-manage-card">
+      {confirmDialog}
+      <div className="public-manage-card-heading">
+        <p className="public-registration-eyebrow">Sessions</p>
+        <h2 id="session-signup-title">Session sign-up</h2>
+        <p>{view.readOnly ? "These are the sessions signed up for." : "Choose sessions for each person. You can change this until a session starts."}</p>
+      </div>
+      <ul className={styles.times}>
+        {view.times.map((time) => (
+          <li key={time.id}>
+            <strong translate="no">{time.title}</strong>
+            <span>{time.when}</span>
+            {time.location && <span>Location: <span translate="no">{time.location}</span></span>}
+            {time.leader && <span>Leader: <span translate="no">{time.leader}</span></span>}
+            {spots(time) && <span>{spots(time)}</span>}
+            {time.instructions && <span className={styles.instructions} translate="no">{time.instructions}</span>}
+          </li>
+        ))}
+      </ul>
+      <ul className={styles.people}>{view.people.map(person)}</ul>
+    </section>
+  );
+}

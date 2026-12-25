@@ -378,7 +378,7 @@ export const eventModuleCatalog: readonly EventModuleDefinition[] = [
     key: "event-sessions",
     cardKey: "event-sessions",
     title: "Session schedule",
-    description: "List the event's seminars, workshops and activities with their times, places, leaders and limits, then print or download the schedule. Staff only. Off until a system administrator turns it on.",
+    description: "List the event's seminars, workshops and activities with their times, places, leaders and limits, then print or download the schedule and each time's sign-up list. Registrants can sign up only after sign-up is opened on that page. Off until a system administrator turns it on.",
     appliesTo: "any",
     launcherGroup: "setup",
     alwaysOn: false,

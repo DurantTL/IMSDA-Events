@@ -1,0 +1,105 @@
+/* Session sign-up on a registrant's private link (#207). */
+.times,
+.people,
+.picks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.times li {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+
+.instructions {
+  white-space: pre-line;
+  color: var(--muted);
+}
+
+.people {
+  margin-top: 16px;
+}
+
+.person {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.person h3 {
+  margin: 0;
+  font-size: var(--type-public-label);
+  overflow-wrap: anywhere;
+}
+
+.note,
+.status,
+.error {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--type-public-label);
+}
+
+.error {
+  color: var(--coral);
+  font-weight: 700;
+}
+
+.status:empty {
+  display: none;
+}
+
+.picks li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.picks span {
+  min-width: 0;
+}
+
+.picks button,
+.add button {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.add {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.add select {
+  min-height: 44px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-element);
+  background: var(--field-bg);
+  color: var(--ink);
+  padding: 8px;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+}
+
+.add button {
+  justify-self: start;
+}
+
+.rule {
+  width: 100%;
+  margin: 8px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}

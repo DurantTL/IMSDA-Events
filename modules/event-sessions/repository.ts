@@ -21,7 +21,8 @@ import {
  */
 
 export class EventSessionError extends Error {
-  constructor(public readonly code: "MODULE_OFF" | "NOT_FOUND" | "CANCELLED" | "STALE" | "INVALID_TIME" | "UNKNOWN_TYPE", message: string) {
+  constructor(public readonly code: "MODULE_OFF" | "NOT_FOUND" | "CANCELLED" | "STALE" | "INVALID_TIME" | "UNKNOWN_TYPE"
+    | "SIGNUP_CLOSED" | "ARCHIVED" | "REGISTRATION_INACTIVE" | "STARTED" | "ALREADY" | "NOT_ELIGIBLE" | "FULL" | "OVERLAP", message: string) {
     super(message);
     this.name = "EventSessionError";
   }
@@ -37,14 +38,18 @@ type Tx = Prisma.TransactionClient;
 
 export async function loadSchedule(eventId: string): Promise<ScheduleState> {
   const prisma = getPrisma();
-  const [event, attendeeTypes, sessions, occurrences] = await Promise.all([
+  const [event, attendeeTypes, sessions, occurrences, setting, signups] = await Promise.all([
     prisma.event.findUniqueOrThrow({ where: { id: eventId }, select: { timezone: true } }),
     prisma.eventAttendeeType.findMany({ where: { eventId }, orderBy: [{ sortOrder: "asc" }, { label: "asc" }, { id: "asc" }], select: { id: true, label: true, isActive: true } }),
     prisma.eventSession.findMany({ where: { eventId }, orderBy: [{ title: "asc" }, { id: "asc" }], include: { attendeeTypes: { select: { attendeeTypeId: true } } } }),
     prisma.eventSessionOccurrence.findMany({ where: { eventId }, orderBy: [{ startsAtLocal: "asc" }, { id: "asc" }] }),
+    prisma.eventSessionSignupSetting.findUnique({ where: { eventId }, select: { isOpen: true } }),
+    prisma.eventSessionSignup.groupBy({ by: ["occurrenceId"], where: { eventId }, _count: { _all: true } }),
   ]);
   return {
     timeZone: event.timezone,
+    signupOpen: setting?.isOpen ?? false,
+    signupCounts: Object.fromEntries(signups.map((row) => [row.occurrenceId, row._count._all])),
     attendeeTypes,
     sessions: sessions.map((row) => ({
       id: row.id, title: row.title, instructions: row.instructions, isVisible: row.isVisible, cancelled: row.cancelledAt !== null,
@@ -58,7 +63,7 @@ export async function loadSchedule(eventId: string): Promise<ScheduleState> {
   };
 }
 
-async function lockSession(tx: Tx, eventId: string, sessionId: string) {
+export async function lockSession(tx: Tx, eventId: string, sessionId: string) {
   await tx.$queryRaw`SELECT "id" FROM "EventSession" WHERE "id" = ${sessionId} AND "eventId" = ${eventId} FOR UPDATE`;
   const session = await tx.eventSession.findFirst({ where: { id: sessionId, eventId } });
   if (!session) throw new EventSessionError("NOT_FOUND", "That session no longer exists.");

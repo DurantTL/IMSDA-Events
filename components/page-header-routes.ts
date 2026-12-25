@@ -27,6 +27,7 @@ export const pagesWithOwnHeader: readonly PageOwnsHeaderRoute[] = [
   { pattern: "/more/camp-store" },
   { pattern: "/more/attendee-groups" },
   { pattern: "/more/attendee-groups/[groupId]" },
+  { pattern: "/more/sessions/[occurrenceId]" },
   { pattern: "/more/sessions" },
   { pattern: "/more/tags" },
   { pattern: "/more/event-settings" },

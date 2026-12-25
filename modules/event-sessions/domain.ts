@@ -3,9 +3,8 @@ import { formatSessionWhen, instantToLocal, localToInstant } from "@/modules/onl
 import { toCsv } from "@/modules/reporting/csv";
 
 /**
- * Session schedule (#207, first slice): the rules that need no database. Staff only. Times are wall-clock
- * `YYYY-MM-DDTHH:mm` in the event's time zone. Nothing enrolls in a session yet, so capacity and the attendee type
- * limit are recorded, not enforced, and a leader name grants no access.
+ * Session schedule (#207): the rules that need no database. Times are wall-clock `YYYY-MM-DDTHH:mm` in the event's time
+ * zone. Sign-up rules are in `signup-domain.ts`. A leader name grants no access.
  */
 export const EVENT_SESSIONS_MODULE_KEY = "event-sessions" as const;
 
@@ -47,7 +46,7 @@ export type OccurrenceUpdate = z.infer<typeof occurrenceUpdateSchema>;
 export type AttendeeTypeOption = { id: string; label: string; isActive: boolean };
 export type SessionView = { id: string; title: string; instructions: string; isVisible: boolean; cancelled: boolean; attendeeTypeIds: string[]; updatedAt: string };
 export type OccurrenceView = { id: string; sessionId: string; startsAt: string; endsAt: string; locationText: string; leaderName: string; capacity: number | null; cancelled: boolean; updatedAt: string };
-export type ScheduleState = { timeZone: string; attendeeTypes: AttendeeTypeOption[]; sessions: SessionView[]; occurrences: OccurrenceView[] };
+export type ScheduleState = { timeZone: string; signupOpen: boolean; signupCounts: Record<string, number>; attendeeTypes: AttendeeTypeOption[]; sessions: SessionView[]; occurrences: OccurrenceView[] };
 
 /** Whether that wall-clock time happens in the zone: not 30 February, and not the hour skipped when clocks go forward. */
 export function localTimeExists(local: string, timeZone: string) {
@@ -89,6 +88,8 @@ export function scheduleRows(state: Pick<ScheduleState, "sessions" | "occurrence
     })
     .sort((left, right) => left.startsAt.localeCompare(right.startsAt) || left.session.title.localeCompare(right.session.title) || left.id.localeCompare(right.id));
 }
+
+export const signedUpText = (count: number, capacity: number | null) => (capacity === null ? `${count} (no limit)` : `${count} of ${capacity}`);
 
 export function scheduleCsv(state: ScheduleState) {
   return toCsv([

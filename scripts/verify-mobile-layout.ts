@@ -539,6 +539,7 @@ const pages: PageSpec[] = [
   { ...staff("attendee-group-list", `/more/attendee-groups/mobile_attendee_group?event=${clubEventId}`, "system-admin"), expectText: /History/ },
   // The optional Session schedule (#207), switched on in seedEventSessions.
   { ...staff("session-schedule", `/more/sessions?event=${clubEventId}`, "system-admin"), expectText: /Print schedule/ },
+  { ...staff("session-sign-up-list", `/more/sessions/mobile_event_session_time?event=${clubEventId}`, "system-admin"), expectText: /Signed up:/ },
   staff("program-assignments", "/more/program-assignments"),
   staff("club-forms-staff", "/more/club-forms"),
   staff("reports-packets", "/more/reports/packets"),
@@ -1694,13 +1695,26 @@ async function seedAttendeeGroups(prisma: PrismaClient): Promise<void> {
   }
 }
 
-async function seedEventSessions(prisma: PrismaClient): Promise<void> {
+async function seedEventSessions(prisma: PrismaClient): Promise<PageSpec[]> {
   await prisma.eventModule.createMany({ data: [{ eventId: clubEventId, moduleKey: "event-sessions" }], skipDuplicates: true });
   await prisma.eventSession.createMany({ data: [{ id: "mobile_event_session", eventId: clubEventId, title: "Synthetic workshop with a longer title", instructions: "Bring a pencil and wear closed shoes." }], skipDuplicates: true });
   await prisma.eventSessionOccurrence.createMany({
     data: [{ id: "mobile_event_session_time", eventId: clubEventId, sessionId: "mobile_event_session", startsAtLocal: "2027-06-05T09:00", endsAtLocal: "2027-06-05T10:30", locationText: "North field by the pavilion", leaderName: "Synthetic Leader", capacity: 30 }],
     skipDuplicates: true,
   });
+  // Sign-up (#207) from the cancellation event's private link: one person signed up, a long title, a second time to pick.
+  await prisma.eventModule.createMany({ data: [{ eventId: cancelEventId, moduleKey: "event-sessions" }], skipDuplicates: true });
+  await prisma.eventSessionSignupSetting.createMany({ data: [{ eventId: cancelEventId, isOpen: true }], skipDuplicates: true });
+  await prisma.eventSession.createMany({ data: [{ id: "mobile_signup_session", eventId: cancelEventId, title: "Synthetic workshop with a much longer title about outdoor cooking", instructions: "Bring a pencil and wear closed shoes.", isVisible: true }], skipDuplicates: true });
+  await prisma.eventSessionOccurrence.createMany({
+    data: [9, 13].map((hour) => ({ id: `mobile_signup_time_${hour}`, eventId: cancelEventId, sessionId: "mobile_signup_session", startsAtLocal: `2028-06-05T${String(hour).padStart(2, "0")}:00`, endsAtLocal: `2028-06-05T${String(hour + 1).padStart(2, "0")}:00`, locationText: "North field by the pavilion", leaderName: "Synthetic Leader", capacity: 30 })),
+    skipDuplicates: true,
+  });
+  const attendee = await prisma.registrationAttendee.findFirst({ where: { registrationId: `${P}_reg_cancel` }, orderBy: { position: "asc" }, select: { id: true } });
+  if (attendee) await prisma.eventSessionSignup.createMany({ data: [{ eventId: cancelEventId, occurrenceId: "mobile_signup_time_9", registrationId: `${P}_reg_cancel`, attendeeId: attendee.id }], skipDuplicates: true });
+  const { createRegistrationAccessToken } = await import("../modules/public-access/repository");
+  const issued = await createRegistrationAccessToken({ registrationId: `${P}_reg_cancel` });
+  return [{ name: "session-sign-up-manage-link", path: issued.managePath, role: "visitor", expectText: /Session sign-up/ }];
 }
 
 async function seedCampStore(prisma: PrismaClient): Promise<void> {
@@ -5756,7 +5770,7 @@ async function main() {
     await seedRecognitions(prisma);
     await seedCampStore(prisma);
     await seedAttendeeGroups(prisma);
-    await seedEventSessions(prisma);
+    pages.push(...await seedEventSessions(prisma));
     await seedEventStaffing(prisma);
     await seedInspections(prisma);
     pages.push(...await seedEventTemplatePages(prisma));

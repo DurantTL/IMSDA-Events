@@ -1890,6 +1890,10 @@ async function amendRegistrationInner(
               : null;
             if (personSync?.outcome === "UPDATED") personNameSync.updated += 1;
             if (personSync?.outcome === "REPLACED") personNameSync.replaced += 1;
+            // A corrected name can give the same human a new Person row: their session sign-ups (#207) stay theirs.
+            const heldSignups = personSync?.outcome === "REPLACED"
+              ? await tx.eventSessionSignup.findMany({ where: { attendeeId: current.id } })
+              : [];
             await tx.registrationAttendee.update({
               where: { id: current.id },
               data: {
@@ -1914,6 +1918,7 @@ async function amendRegistrationInner(
                 formResponses: attendee.responses as Prisma.InputJsonValue,
               },
             });
+            if (heldSignups.length > 0) await tx.eventSessionSignup.createMany({ data: heldSignups });
             committedAttendees.push({
               attendeeId: current.id,
               responses: attendee.responses,

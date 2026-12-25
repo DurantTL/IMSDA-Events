@@ -2713,6 +2713,7 @@ model Event {
   attendeeGroupMemberships            AttendeeGroupMembership[]
   eventSessions            EventSession[]
   eventSessionOccurrences  EventSessionOccurrence[]
+  eventSessionSignupSetting EventSessionSignupSetting?
 
   @@index([badgeBackgroundAssetId])
   @@index([archivedAt])
@@ -4779,6 +4780,7 @@ model Registration {
   pdfDocuments            RegistrationPdfDocument[]
   paymentAllocations      PaymentAllocation[]
   refundAllocations       RefundAllocation[]
+  eventSessionSignups EventSessionSignup[]
 
   @@unique([eventId, confirmationCode])
   @@index([eventId, status])
@@ -5001,6 +5003,7 @@ model RegistrationAttendee {
   lodgingPlaceholderLinks EventLodgingPlaceholder[]
   mealSelections         EventMealSelection[]
   groupMemberships       AttendeeGroupMembership[]
+  eventSessionSignups EventSessionSignup[]
 
   @@unique([registrationId, personId])
   @@index([registrationId, position])
@@ -16097,14 +16100,14 @@ model AttendeeGroupMembership {
   @@index([attendeeId])
 }
 
-/// A scheduled session (#207, first slice): seminar, workshop or activity. Staff only; nothing enrolls in it yet and no
-/// attendee page reads it. Cancelled, never deleted. Honors and online sessions have their own models.
+/// A scheduled session (#207): seminar, workshop or activity. Registrants sign up from their private link only while
+/// `EventSessionSignupSetting.isOpen`. Cancelled, never deleted. Honors and online sessions have their own models.
 model EventSession {
   id           String    @id @default(cuid())
   eventId      String
   title        String
   instructions String    @default("")
-  /// Stored for later; nothing shows sessions to attendees yet.
+  /// Whether registrants see it on the sign-up list.
   isVisible    Boolean   @default(false)
   cancelledAt  DateTime?
   createdAt    DateTime  @default(now())
@@ -16136,12 +16139,14 @@ model EventSessionOccurrence {
 
   event   Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
   session EventSession @relation(fields: [sessionId, eventId], references: [id, eventId], onDelete: Cascade)
+  signups EventSessionSignup[]
 
+  @@unique([id, eventId])
   @@index([eventId, startsAtLocal])
   @@index([sessionId])
 }
 
-/// The attendee types a session is limited to, by id. No rows means everyone. Nothing enforces it until enrollment exists.
+/// The attendee types a session is limited to, by id. No rows means everyone. Sign-up enforces it on the server.
 model EventSessionAttendeeType {
   sessionId      String
   attendeeTypeId String
@@ -16151,6 +16156,38 @@ model EventSessionAttendeeType {
 
   @@id([sessionId, attendeeTypeId])
   @@index([attendeeTypeId])
+}
+
+/// Session sign-up from the private registration page (#207): its own switch per event. No row means off.
+model EventSessionSignupSetting {
+  eventId         String   @id
+  isOpen          Boolean  @default(false)
+  updatedByUserId String?
+  updatedAt       DateTime @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
+/// One attendee's place in one session time. Removed rows are deleted (the audit log keeps the history). Database
+/// triggers remove them when the registration stops being active or the row gets another person.
+model EventSessionSignup {
+  id             String   @id @default(cuid())
+  eventId        String
+  occurrenceId   String
+  registrationId String
+  attendeeId     String
+  /// Null when the registrant signed up from their private link.
+  createdByUserId String?
+  createdAt      DateTime @default(now())
+
+  occurrence   EventSessionOccurrence @relation(fields: [occurrenceId, eventId], references: [id, eventId], onDelete: Cascade)
+  registration Registration           @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  attendee     RegistrationAttendee   @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
+
+  @@unique([occurrenceId, attendeeId])
+  @@index([eventId])
+  @@index([registrationId])
+  @@index([attendeeId])
 }
 
 enum EadventistList {
