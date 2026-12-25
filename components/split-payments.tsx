@@ -132,7 +132,7 @@ export function SplitPayments({ eventId, enabled, candidates, initialSplits }: {
               <label>Method<select value={method} onChange={(event) => setMethod(event.target.value as "CHECK" | "CASH")}><option value="CHECK">Check</option><option value="CASH">Cash</option></select></label>
               <label>Check number or note<input maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} /></label>
               <label>Reason<textarea minLength={3} maxLength={300} rows={2} required value={reason} onChange={(event) => setReason(event.target.value)} placeholder="For example: one family check for two registrations" /></label>
-              <label className={`search-field ${styles.search}`}><Search aria-hidden="true" size={18} /><span className="sr-only">Search registrations with a balance</span><input {...search.inputProps} placeholder="Search payer name or confirmation code" /></label>
+              <label className={`search-field ${styles.search}`}><Search aria-hidden="true" size={18} /><span className="sr-only">Search registrations with a balance</span><input {...search.inputProps} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); search.applyNow(); } }} placeholder="Search payer name or confirmation code" /></label>
               <SearchResultStatus message={`${listed.length} ${listed.length === 1 ? "registration" : "registrations"} shown.`} />
               {candidates.length === 0
                 ? <p className="quiet-copy">No registration in this event has a balance due, so there is nothing to share a payment across.</p>
