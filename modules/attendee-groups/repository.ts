@@ -12,18 +12,37 @@ import {
   type GroupsState,
   type GroupView,
   type RosterView,
+  type RuleInput,
+  type RuleView,
+  type ViolationView,
 } from "@/modules/attendee-groups/domain";
+import {
+  brokenRules,
+  conflictsFor,
+  eligibilityProblem,
+  hasAgeLimit,
+  hasEligibility,
+  type AttendeeFacts,
+  type PairRule,
+  type RuleKind,
+} from "@/modules/attendee-groups/constraints";
 import { isModuleEnabled } from "@/modules/event-modules/service";
+import { eventStartDate, minorStatusAt, personAgeFromAnswers } from "@/modules/guardian-authority/domain";
+import { resolveCanonicalPersonIds } from "@/modules/people/person-merge-repository";
 import { formatPersonName } from "@/lib/person-name";
 
 /**
  * Attendee groups (#89). Every change locks its group type row first, so two staff working in the same type take turns:
- * capacity is counted and "one group of a type per person" is checked while nobody else can add to it. The partial unique
- * index on current memberships backs the second rule. Audit entries hold ids and counts, never names.
+ * capacity is counted and "one group of a type per person", eligibility and keep-apart are checked while nobody else can
+ * add to it. The partial unique index on current memberships backs the second rule. A rule change locks every type it
+ * applies to. Audit entries hold ids and counts, never names or typed reasons.
  */
 
 export class AttendeeGroupError extends Error {
-  constructor(public readonly code: "MODULE_OFF" | "NOT_FOUND" | "NAME_TAKEN" | "GROUP_FULL" | "CAPACITY_TOO_LOW" | "NOT_ELIGIBLE" | "CHANGED", message: string) {
+  constructor(public readonly code: "MODULE_OFF" | "NOT_FOUND" | "NAME_TAKEN" | "GROUP_FULL" | "CAPACITY_TOO_LOW" | "NOT_ELIGIBLE" | "CHANGED"
+    | "RULE_CONFLICT" | "KEEP_APART" | "RULE_EXISTS" | "SAME_PERSON" | "FORBIDDEN" | "INVALID_TYPES", message: string,
+    /** For RULE_CONFLICT: the keys of what would be overridden. */
+    public readonly details?: { ruleKeys: string[] }) {
     super(message);
     this.name = "AttendeeGroupError";
   }
@@ -40,7 +59,7 @@ type Tx = Prisma.TransactionClient;
 /** Who counts: on a submitted or confirmed registration, and holding a seat of their own (#2080). */
 const liveAttendee = { countsForEvent: true, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } } satisfies Prisma.RegistrationAttendeeWhereInput;
 const attendeeSelect = {
-  id: true, personId: true, attendeeType: true, profileSnapshot: true,
+  id: true, personId: true, registrationId: true, attendeeType: true, profileSnapshot: true,
   person: { select: { firstName: true, lastName: true, anonymizedAt: true } },
   registration: { select: { confirmationCode: true } },
 } satisfies Prisma.RegistrationAttendeeSelect;
@@ -71,7 +90,7 @@ async function currentMemberships(client: Tx, where: Prisma.AttendeeGroupMembers
   const rows = await client.attendeeGroupMembership.findMany({
     where: currentLive(where),
     orderBy: [{ startedAt: "asc" }, { id: "asc" }],
-    select: { id: true, groupTypeId: true, groupId: true, attendeeId: true, personId: true, startedAt: true, attendee: { select: attendeeSelect } },
+    select: { id: true, groupTypeId: true, groupId: true, attendeeId: true, personId: true, startedAt: true, overrideReason: true, overriddenRuleKeys: true, attendee: { select: attendeeSelect } },
   });
   return rows.filter(samePerson);
 }
@@ -88,9 +107,111 @@ const groupView = (row: GroupRow, memberCount: number): GroupView => ({
   locationText: row.locationText, leaderName: row.leaderName, memberCount,
 });
 
+type TypeRow = Prisma.AttendeeGroupTypeGetPayload<object>;
+const typeView = (type: TypeRow) => ({
+  id: type.id, name: type.name, defaultCapacity: type.defaultCapacity, capacityHardLimit: type.capacityHardLimit,
+  eligibleAttendeeTypeIds: type.eligibleAttendeeTypeIds, minimumAge: type.minimumAge, maximumAge: type.maximumAge,
+  keepRegistrationsTogether: type.keepRegistrationsTogether, isPrivate: type.isPrivate,
+});
+
+/**
+ * Each attendee's stable type id and age on the event's first day, for eligibility. The answers and snapshot are read
+ * here and never leave the server.
+ */
+async function attendeeFacts(client: Tx, eventId: string, where: Prisma.RegistrationAttendeeWhereInput = {}) {
+  const event = await client.event.findUniqueOrThrow({ where: { id: eventId }, select: { startsAt: true, timezone: true } });
+  const startDate = eventStartDate(event.startsAt, event.timezone);
+  const rows = await client.registrationAttendee.findMany({
+    where: { eventId, ...liveAttendee, ...where },
+    select: { id: true, attendeeTypeDefinitionId: true, formResponses: true, profileSnapshot: true },
+  });
+  const record = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
+  return new Map<string, AttendeeFacts>(rows.map((row) => [row.id, {
+    attendeeTypeDefinitionId: row.attendeeTypeDefinitionId,
+    age: minorStatusAt(personAgeFromAnswers(record(row.formResponses), record(row.profileSnapshot)), startDate).age,
+  }]));
+}
+
+/** The current rules, and the one id that stands for each person named by them or by `personIds` (merged records). */
+async function liveRules(client: Tx, eventId: string, personIds: readonly string[]) {
+  const rows = await client.attendeeGroupRule.findMany({ where: { eventId, removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+  const canonical = await resolveCanonicalPersonIds([...personIds, ...rows.flatMap((row) => [row.personAId, row.personBId])], client);
+  const idOf = (personId: string) => canonical.get(personId) ?? personId;
+  const pairs = rows.map((row) => ({ id: row.id, kind: row.kind as RuleKind, a: idOf(row.personAId), b: idOf(row.personBId), groupTypeId: row.groupTypeId, personAId: row.personAId, personBId: row.personBId }));
+  return { pairs, idOf };
+}
+
+const rulesFor = <T extends PairRule & { groupTypeId: string | null }>(pairs: readonly T[], groupTypeId: string) =>
+  pairs.filter((rule) => rule.groupTypeId === null || rule.groupTypeId === groupTypeId);
+
+type CurrentRow = Awaited<ReturnType<typeof currentMemberships>>[number];
+
+/** Everything currently broken in these group types. Nothing is removed automatically: staff see it and decide. */
+function findViolations(input: {
+  types: TypeRow[];
+  groups: Array<{ id: string; groupTypeId: string; name: string; capacity: number }>;
+  memberships: CurrentRow[];
+  facts: Map<string, AttendeeFacts>;
+  rules: Awaited<ReturnType<typeof liveRules>>;
+}) {
+  const groupName = new Map(input.groups.map((group) => [group.id, group.name]));
+  const named = (ids: string[]) => ids.map((id) => groupName.get(id) ?? "a group").sort().join(" and ");
+  const found: ViolationView[] = [];
+  for (const type of input.types) {
+    const rows = input.memberships.filter((row) => row.groupTypeId === type.id);
+    // The reason shown is the newest one given by someone involved for overriding this kind of rule.
+    const add = (key: string, groupIds: string[], text: string, involved: CurrentRow[] = [], overrideKey?: string) => {
+      const overridden = overrideKey ? [...involved].reverse().find((row) => row.overrideReason && row.overriddenRuleKeys.includes(overrideKey)) : undefined;
+      found.push({ key: `${type.id}:${key}`, groupTypeId: type.id, groupIds, text, overrideReason: overridden?.overrideReason ?? null });
+    };
+    const members = rows.map((row) => ({ row, person: input.rules.idOf(row.personId), groupId: row.groupId }));
+    for (const { rule, groupIds } of brokenRules(rulesFor(input.rules.pairs, type.id), members)) {
+      // Members are in the order they were added.
+      const involved = members.filter((member) => (member.person === rule.a || member.person === rule.b) && groupIds.includes(member.groupId));
+      const who = [rule.a, rule.b].map((person) => attendeeView(involved.find((member) => member.person === person)!.row.attendee!).name).join(" and ");
+      add(`rule:${rule.id}`, groupIds, rule.kind === "KEEP_APART"
+        ? `${who} must be kept apart but are both in ${named(groupIds)}.`
+        : `${who} should be kept together but are in ${named(groupIds)}.`, involved.map((member) => member.row), rule.id);
+    }
+    if (type.keepRegistrationsTogether) {
+      const byRegistration = new Map<string, CurrentRow[]>();
+      for (const row of rows) byRegistration.set(row.attendee!.registrationId, [...(byRegistration.get(row.attendee!.registrationId) ?? []), row]);
+      for (const [registrationId, together] of byRegistration) {
+        const groupIds = [...new Set(together.map((row) => row.groupId))];
+        if (groupIds.length > 1) add(`registration:${registrationId}`, groupIds, `Registration ${together[0]!.attendee!.registration.confirmationCode} is split between ${named(groupIds)}.`, together, `registration:${registrationId}`);
+      }
+    }
+    if (hasEligibility(type)) {
+      for (const row of rows) {
+        const facts = input.facts.get(row.attendeeId as string);
+        const problem = facts && eligibilityProblem(type, facts);
+        if (problem) add(`eligibility:${row.id}`, [row.groupId], `${attendeeView(row.attendee!).name} is in ${named([row.groupId])}. ${problem}`);
+      }
+    }
+    if (type.capacityHardLimit) {
+      for (const group of input.groups.filter((candidate) => candidate.groupTypeId === type.id)) {
+        const count = rows.filter((row) => row.groupId === group.id).length;
+        if (count > group.capacity) add(`capacity:${group.id}`, [group.id], `${group.name} has ${count} people and a limit of ${group.capacity}.`);
+      }
+    }
+  }
+  return found;
+}
+
+/** A keep-apart rule whose person isn't registered now protects nobody: they may be registered again under another record. */
+function unmatchedKeepApart(types: TypeRow[], rules: Awaited<ReturnType<typeof liveRules>>, attendees: Array<{ personId: string }>, nameOf: Map<string, string>): ViolationView[] {
+  const registered = new Set(attendees.map((attendee) => rules.idOf(attendee.personId)));
+  return types.flatMap((type) => rulesFor(rules.pairs, type.id)
+    .filter((rule) => rule.kind === "KEEP_APART" && (!registered.has(rule.a) || !registered.has(rule.b)))
+    .map((rule) => ({
+      key: `${type.id}:unmatched:${rule.id}`, groupTypeId: type.id, groupIds: [], overrideReason: null,
+      text: `The keep-apart rule for ${nameOf.get(rule.a)} and ${nameOf.get(rule.b)} is not protecting anyone now. If they are registered again under a new record, add the rule again.`,
+    })));
+}
+
 export async function loadGroupsState(eventId: string): Promise<GroupsState> {
   const prisma = getPrisma();
-  const [types, groups, memberships, attendees] = await Promise.all([
+  const [types, groups, memberships, attendees, attendeeTypes] = await Promise.all([
     prisma.attendeeGroupType.findMany({ where: { eventId, removedAt: null }, orderBy: [{ nameKey: "asc" }, { id: "asc" }] }),
     prisma.attendeeGroup.findMany({ where: { eventId, removedAt: null }, orderBy: [{ nameKey: "asc" }, { id: "asc" }] }),
     currentMemberships(prisma, { eventId }),
@@ -99,13 +220,41 @@ export async function loadGroupsState(eventId: string): Promise<GroupsState> {
       orderBy: [{ registration: { confirmationCode: "asc" } }, { position: "asc" }, { id: "asc" }],
       select: attendeeSelect,
     }),
+    prisma.eventAttendeeType.findMany({ where: { eventId }, orderBy: [{ sortOrder: "asc" }, { label: "asc" }, { id: "asc" }], select: { id: true, label: true } }),
   ]);
+  const facts = types.some(hasEligibility) ? await attendeeFacts(prisma, eventId) : new Map<string, AttendeeFacts>();
+  const rules = await liveRules(prisma, eventId, attendees.map((row) => row.personId));
   const counts = countByGroup(memberships);
+  const views = attendees.map(attendeeView);
+
+  const ineligible: GroupsState["ineligible"] = {};
+  for (const type of types.filter(hasEligibility)) {
+    ineligible[type.id] = Object.fromEntries(views.flatMap((attendee) => {
+      const known = facts.get(attendee.id);
+      const problem = known && eligibilityProblem(type, known);
+      return problem ? [[attendee.id, problem]] : [];
+    }));
+  }
+
+  // A rule's people are named from the attendee list, or from their person record when they are not registered now.
+  const nameOf = new Map(views.map((attendee) => [rules.idOf(attendee.personId), attendee.name]));
+  const missing = rules.pairs.flatMap((rule) => [[rule.a, rule.personAId], [rule.b, rule.personBId]]).filter(([id]) => !nameOf.has(id!));
+  const people = await prisma.person.findMany({ where: { id: { in: missing.map(([, personId]) => personId!) } }, select: { id: true, firstName: true, lastName: true } });
+  for (const [id, personId] of missing) {
+    const person = people.find((row) => row.id === personId);
+    nameOf.set(id!, person ? `${formatPersonName(person) || "Attendee"} (not registered now)` : "Attendee");
+  }
+  const ruleViews: RuleView[] = rules.pairs.map((rule) => ({ id: rule.id, kind: rule.kind, groupTypeId: rule.groupTypeId, firstName: nameOf.get(rule.a)!, secondName: nameOf.get(rule.b)! }));
+
   return {
-    types: types.map((type) => ({ id: type.id, name: type.name, defaultCapacity: type.defaultCapacity })),
+    types: types.map(typeView),
     groups: groups.map((group) => groupView(group, counts.get(group.id) ?? 0)),
-    attendees: attendees.map(attendeeView),
+    attendees: views,
     memberships: memberships.map((row) => ({ id: row.id, groupTypeId: row.groupTypeId, groupId: row.groupId, attendeeId: row.attendeeId as string, personId: row.personId })),
+    attendeeTypes,
+    rules: ruleViews,
+    violations: [...findViolations({ types, groups, memberships, facts, rules }), ...unmatchedKeepApart(types, rules, views, nameOf)],
+    ineligible,
   };
 }
 
@@ -122,6 +271,10 @@ export async function loadRoster(eventId: string, groupId: string): Promise<Rost
     }),
     prisma.attendeeGroup.findMany({ where: { eventId, groupTypeId: group.groupTypeId, removedAt: null, id: { not: groupId } }, orderBy: [{ nameKey: "asc" }, { id: "asc" }] }),
   ]);
+  const facts = hasEligibility(group.groupType) ? await attendeeFacts(prisma, eventId) : new Map<string, AttendeeFacts>();
+  const rules = await liveRules(prisma, eventId, inType.map((row) => row.personId));
+  const violations = findViolations({ types: [group.groupType], groups: [group, ...siblings], memberships: inType, facts, rules })
+    .filter((violation) => violation.groupIds.includes(groupId));
   const current = inType.filter((row) => row.groupId === groupId);
   const currentIds = new Set(current.map((row) => row.id));
   const countOf = countByGroup(inType);
@@ -136,7 +289,8 @@ export async function loadRoster(eventId: string, groupId: string): Promise<Rost
   const personName = new Map(people.map((person) => [person.id, formatPersonName(person) || "Attendee"]));
   return {
     group: groupView(group, countOf.get(group.id) ?? 0),
-    type: { id: group.groupType.id, name: group.groupType.name, defaultCapacity: group.groupType.defaultCapacity },
+    type: typeView(group.groupType),
+    violations,
     otherGroups: siblings.map((row) => groupView(row, countOf.get(row.id) ?? 0)),
     members: current
       .map((row) => ({ membershipId: row.id, attendee: attendeeView(row.attendee!), since: row.startedAt.toISOString() })),
@@ -148,6 +302,8 @@ export async function loadRoster(eventId: string, groupId: string): Promise<Rost
       startedBy: userName.get(row.startedByUserId) ?? "Staff",
       endedAt: row.endedAt?.toISOString() ?? null,
       endedBy: row.endedByUserId ? userName.get(row.endedByUserId) ?? "Staff" : null,
+      overrode: row.overriddenKinds as RuleKind[],
+      overrideReason: row.overrideReason,
     })),
   };
 }
@@ -178,11 +334,25 @@ function nameTaken(error: unknown, what: string): never {
 const audit = (tx: Tx, eventId: string, actorUserId: string, action: string, entityType: string, entityId: string, summary: string, metadata: Record<string, string | number> = {}) =>
   writeAuditLog({ eventId, actorUserId, action, entityType, entityId, summary, metadata }, tx);
 
-export async function createGroupType(eventId: string, input: GroupTypeInput, actorUserId: string) {
+const FORBIDDEN_PUBLISH = "Only an event administrator can mark a group type as not private.";
+
+/** Attendee type ids must be this event's own. Stored once each. */
+async function typeData(tx: Tx, eventId: string, input: GroupTypeInput) {
+  const eligibleAttendeeTypeIds = [...new Set(input.eligibleAttendeeTypeIds)];
+  if (eligibleAttendeeTypeIds.length > 0) {
+    const known = await tx.eventAttendeeType.count({ where: { eventId, id: { in: eligibleAttendeeTypeIds } } });
+    if (known !== eligibleAttendeeTypeIds.length) throw new AttendeeGroupError("INVALID_TYPES", "One of those attendee types is not part of this event. Reload the page.");
+  }
+  return { ...input, eligibleAttendeeTypeIds, nameKey: nameKey(input.name) };
+}
+
+/** `canConfigure` (CONFIGURE_EVENT) is needed to take a group type out of private. */
+export async function createGroupType(eventId: string, input: GroupTypeInput, actorUserId: string, canConfigure = false) {
+  if (!input.isPrivate && !canConfigure) throw new AttendeeGroupError("FORBIDDEN", FORBIDDEN_PUBLISH);
   try {
     return await getPrisma().$transaction(async (tx) => {
-      const row = await tx.attendeeGroupType.create({ data: { eventId, name: input.name, nameKey: nameKey(input.name), defaultCapacity: input.defaultCapacity } });
-      await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_TYPE_CREATED", "AttendeeGroupType", row.id, "Added an attendee group type.");
+      const row = await tx.attendeeGroupType.create({ data: { eventId, ...await typeData(tx, eventId, input) } });
+      await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_TYPE_CREATED", "AttendeeGroupType", row.id, "Added an attendee group type.", { isPrivate: String(input.isPrivate) });
       return { id: row.id };
     });
   } catch (error) {
@@ -190,12 +360,14 @@ export async function createGroupType(eventId: string, input: GroupTypeInput, ac
   }
 }
 
-export async function updateGroupType(eventId: string, groupTypeId: string, input: GroupTypeInput, actorUserId: string) {
+export async function updateGroupType(eventId: string, groupTypeId: string, input: GroupTypeInput, actorUserId: string, canConfigure = false) {
   try {
     await getPrisma().$transaction(async (tx) => {
       await lockType(tx, eventId, groupTypeId);
-      await tx.attendeeGroupType.update({ where: { id: groupTypeId }, data: { name: input.name, nameKey: nameKey(input.name), defaultCapacity: input.defaultCapacity } });
-      await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_TYPE_UPDATED", "AttendeeGroupType", groupTypeId, "Changed an attendee group type.");
+      const before = await tx.attendeeGroupType.findUniqueOrThrow({ where: { id: groupTypeId }, select: { isPrivate: true } });
+      if (before.isPrivate && !input.isPrivate && !canConfigure) throw new AttendeeGroupError("FORBIDDEN", FORBIDDEN_PUBLISH);
+      await tx.attendeeGroupType.update({ where: { id: groupTypeId }, data: await typeData(tx, eventId, input) });
+      await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_TYPE_UPDATED", "AttendeeGroupType", groupTypeId, "Changed an attendee group type.", { isPrivate: String(input.isPrivate) });
     });
   } catch (error) {
     nameTaken(error, "group type");
@@ -203,10 +375,15 @@ export async function updateGroupType(eventId: string, groupTypeId: string, inpu
 }
 
 /** Removes the type and its groups from view. Current memberships end, with who did it; history rows stay. */
-export async function removeGroupType(eventId: string, groupTypeId: string, actorUserId: string) {
+export async function removeGroupType(eventId: string, groupTypeId: string, actorUserId: string, canRemoveKeepApart = false) {
   await getPrisma().$transaction(async (tx) => {
     await lockType(tx, eventId, groupTypeId);
+    // Deleting the type would drop its keep-apart rules, so it needs what removing one needs.
+    if (!canRemoveKeepApart && (await tx.attendeeGroupRule.count({ where: { eventId, groupTypeId, kind: "KEEP_APART", removedAt: null } })) > 0) {
+      throw new AttendeeGroupError("FORBIDDEN", "This group type has keep-apart rules. Only an event administrator can delete it.");
+    }
     const now = new Date();
+    await tx.attendeeGroupRule.updateMany({ where: { eventId, groupTypeId, removedAt: null }, data: { removedAt: now, removedByUserId: actorUserId } });
     const ended = await tx.attendeeGroupMembership.updateMany({ where: { eventId, groupTypeId, endedAt: null }, data: { endedAt: now, endedByUserId: actorUserId } });
     await tx.attendeeGroup.updateMany({ where: { eventId, groupTypeId, removedAt: null }, data: { removedAt: now } });
     await tx.attendeeGroupType.update({ where: { id: groupTypeId }, data: { removedAt: now } });
@@ -230,9 +407,10 @@ export async function createGroup(eventId: string, groupTypeId: string, input: G
 export async function updateGroup(eventId: string, groupId: string, input: GroupInput, actorUserId: string) {
   try {
     await getPrisma().$transaction(async (tx) => {
-      await lockGroup(tx, eventId, groupId);
+      const group = await lockGroup(tx, eventId, groupId);
+      const { capacityHardLimit } = await tx.attendeeGroupType.findUniqueOrThrow({ where: { id: group.groupTypeId }, select: { capacityHardLimit: true } });
       const members = (await currentMemberships(tx, { eventId, groupId })).length;
-      if (input.capacity < members) {
+      if (capacityHardLimit && input.capacity < members) {
         throw new AttendeeGroupError("CAPACITY_TOO_LOW", `This group has ${members} members. Move or remove some first, or choose a capacity of ${members} or more.`);
       }
       await tx.attendeeGroup.update({ where: { id: groupId }, data: { ...input, nameKey: nameKey(input.name) } });
@@ -253,30 +431,152 @@ export async function removeGroup(eventId: string, groupId: string, actorUserId:
   });
 }
 
-/** Puts an attendee in a group, moving them out of their current group of the same type. */
-export async function assignAttendee(eventId: string, groupId: string, attendeeId: string, actorUserId: string) {
+export type AssignOptions = {
+  /** Why staff are going against a keep-together or keep-apart rule. */
+  overrideReason?: string;
+  /** The conflict keys that reason was given for. */
+  overrideRuleKeys?: readonly string[];
+  /** Whether this person may override keep-apart (CONFIGURE_EVENT). */
+  canOverrideKeepApart?: boolean;
+};
+
+/**
+ * Puts an attendee in a group, moving them out of their current group of the same type. Refused when they are not
+ * eligible or a hard capacity is reached. Splitting a keep-together pair (or registration) needs a reason; joining a
+ * keep-apart pair needs a reason and `canOverrideKeepApart`.
+ */
+export async function assignAttendee(eventId: string, groupId: string, attendeeId: string, actorUserId: string, options: AssignOptions = {}) {
   return getPrisma().$transaction(async (tx) => {
     const group = await lockGroup(tx, eventId, groupId);
-    const attendee = await tx.registrationAttendee.findFirst({ where: { id: attendeeId, eventId, ...liveAttendee }, select: { personId: true } });
+    const attendee = await tx.registrationAttendee.findFirst({ where: { id: attendeeId, eventId, ...liveAttendee }, select: { personId: true, registrationId: true } });
     if (!attendee) throw new AttendeeGroupError("NOT_ELIGIBLE", "Only attendees on a submitted or confirmed registration for this event can be put in a group.");
     // Every open row of this type for this person or this attendee row, including ones that no longer count.
     const open = await tx.attendeeGroupMembership.findMany({
       where: { eventId, groupTypeId: group.groupTypeId, endedAt: null, OR: [{ personId: attendee.personId }, { attendeeId }] },
     });
     if (open.length === 1 && open[0]!.groupId === groupId && open[0]!.attendeeId === attendeeId && open[0]!.personId === attendee.personId) return { changed: false };
+    const type = await tx.attendeeGroupType.findUniqueOrThrow({ where: { id: group.groupTypeId } });
+    if (hasEligibility(type)) {
+      const facts = (await attendeeFacts(tx, eventId, { id: attendeeId })).get(attendeeId)!;
+      const problem = eligibilityProblem(type, hasAgeLimit(type) ? facts : { ...facts, age: null });
+      if (problem) throw new AttendeeGroupError("NOT_ELIGIBLE", problem);
+    }
     const closing = new Set(open.map((row) => row.id));
-    const others = (await currentMemberships(tx, { eventId, groupId })).filter((row) => !closing.has(row.id)).length;
-    if (others >= group.capacity) throw new AttendeeGroupError("GROUP_FULL", `That group is full (${others} of ${group.capacity}).`);
+    const staying = (await currentMemberships(tx, { eventId, groupTypeId: group.groupTypeId })).filter((row) => !closing.has(row.id));
+    const others = staying.filter((row) => row.groupId === groupId).length;
+    if (type.capacityHardLimit && others >= group.capacity) throw new AttendeeGroupError("GROUP_FULL", `That group is full (${others} of ${group.capacity}).`);
+
+    // Keep-apart also counts places still held on registrations that are not live now (cancelled, or a seat counted on
+    // another team): bringing one back must not put a kept-apart pair together unnoticed.
+    const held = (await tx.attendeeGroupMembership.findMany({
+      where: { eventId, groupTypeId: group.groupTypeId, endedAt: null, attendeeId: { not: null }, id: { notIn: [...closing, ...staying.map((row) => row.id)] } },
+      select: { groupId: true, personId: true, attendee: { select: attendeeSelect } },
+    })).filter(samePerson);
+    const rules = await liveRules(tx, eventId, [attendee.personId, ...[...staying, ...held].map((row) => row.personId)]);
+    const person = rules.idOf(attendee.personId);
+    const placed = staying.map((row) => ({ person: rules.idOf(row.personId), groupId: row.groupId, row, live: true }));
+    const inactive = held.map((row) => ({ person: rules.idOf(row.personId), groupId: row.groupId, row, live: false }));
+    const typeRules = rulesFor(rules.pairs, group.groupTypeId);
+    const conflicts = [
+      ...conflictsFor(typeRules, placed, person, groupId),
+      ...conflictsFor(typeRules.filter((rule) => rule.kind === "KEEP_APART"), inactive, person, groupId),
+    ];
+    const split = type.keepRegistrationsTogether
+      ? staying.filter((row) => row.attendee!.registrationId === attendee.registrationId && row.groupId !== groupId)
+      : [];
+    const kinds = [...new Set<RuleKind>([...conflicts.map((conflict) => conflict.kind), ...(split.length > 0 ? ["KEEP_TOGETHER" as const] : [])])];
+    const ruleKeys = [...new Set([...conflicts.map((conflict) => conflict.ruleId), ...(split.length > 0 ? [`registration:${attendee.registrationId}`] : [])])];
+    if (kinds.length > 0) {
+      const names = new Map((await tx.attendeeGroup.findMany({ where: { eventId, groupTypeId: group.groupTypeId }, select: { id: true, name: true } })).map((row) => [row.id, row.name]));
+      const sentences = [
+        ...conflicts.map((conflict) => {
+          const there = [...placed, ...inactive].find((member) => member.person === conflict.partner && member.groupId === conflict.partnerGroupId)!;
+          const partner = attendeeView(there.row.attendee!).name;
+          return conflict.kind === "KEEP_APART"
+            ? `They must be kept apart from ${partner}, who ${there.live ? "is in" : "is not counted now (for example a cancelled registration) but still has a place in"} ${names.get(conflict.partnerGroupId)}.`
+            : `They should be kept with ${partner}, who is in ${names.get(conflict.partnerGroupId)}.`;
+        }),
+        ...(split.length > 0 ? [`Others on their registration are in ${[...new Set(split.map((row) => names.get(row.groupId)))].sort().join(" and ")}.`] : []),
+      ].join(" ");
+      if (kinds.includes("KEEP_APART") && !options.canOverrideKeepApart) {
+        throw new AttendeeGroupError("KEEP_APART", `${sentences} Only an event administrator can override a keep-apart rule.`);
+      }
+      // A reason covers only what the person was shown; anything new since then is asked about again.
+      if (!options.overrideReason || ruleKeys.some((key) => !options.overrideRuleKeys?.includes(key))) throw new AttendeeGroupError("RULE_CONFLICT", sentences, { ruleKeys });
+    }
+
     const now = new Date();
     if (open.length > 0) await tx.attendeeGroupMembership.updateMany({ where: { id: { in: [...closing] } }, data: { endedAt: now, endedByUserId: actorUserId } });
     const row = await tx.attendeeGroupMembership.create({
-      data: { eventId, groupTypeId: group.groupTypeId, groupId, personId: attendee.personId, attendeeId, startedAt: now, startedByUserId: actorUserId },
+      data: {
+        eventId, groupTypeId: group.groupTypeId, groupId, personId: attendee.personId, attendeeId, startedAt: now, startedByUserId: actorUserId,
+        // A reason is kept only when it overrode something.
+        ...(kinds.length > 0 ? { overrideReason: options.overrideReason, overriddenKinds: kinds, overriddenRuleKeys: ruleKeys } : {}),
+      },
     });
     const from = open.find((previous) => previous.personId === attendee.personId);
     await audit(tx, eventId, actorUserId, from ? "ATTENDEE_GROUP_MEMBER_MOVED" : "ATTENDEE_GROUP_MEMBER_ADDED", "AttendeeGroupMembership", row.id,
       from ? "Moved an attendee to another group." : "Added an attendee to a group.",
-      { groupId, attendeeId, ...(from ? { fromGroupId: from.groupId } : {}) });
+      { groupId, attendeeId, ...(from ? { fromGroupId: from.groupId } : {}), ...(kinds.length > 0 ? { overrode: kinds.join(","), overriddenRules: ruleKeys.join(",") } : {}) });
     return { changed: true };
+  });
+}
+
+/** Locks every group type a rule applies to, in one order, so it can't be added or removed during an assignment. */
+async function lockRuleScope(tx: Tx, eventId: string, groupTypeId: string | null) {
+  if (groupTypeId) return lockType(tx, eventId, groupTypeId);
+  await tx.$queryRaw`SELECT "id" FROM "AttendeeGroupType" WHERE "eventId" = ${eventId} AND "removedAt" IS NULL ORDER BY "id" FOR UPDATE`;
+}
+
+/** The names of the group types where the memberships as they stand already break this rule. */
+async function typesBreaking(tx: Tx, eventId: string, rule: { id: string; kind: RuleKind; groupTypeId: string | null; personAId: string; personBId: string }) {
+  const memberships = await currentMemberships(tx, { eventId, ...(rule.groupTypeId ? { groupTypeId: rule.groupTypeId } : {}) });
+  const ids = await resolveCanonicalPersonIds([rule.personAId, rule.personBId, ...memberships.map((row) => row.personId)], tx);
+  const idOf = (personId: string) => ids.get(personId) ?? personId;
+  const pair = [{ id: rule.id, kind: rule.kind, a: idOf(rule.personAId), b: idOf(rule.personBId) }];
+  const broken = [...new Set(memberships.map((row) => row.groupTypeId))].filter((groupTypeId) => (
+    brokenRules(pair, memberships.filter((row) => row.groupTypeId === groupTypeId).map((row) => ({ person: idOf(row.personId), groupId: row.groupId }))).length > 0
+  ));
+  const types = await tx.attendeeGroupType.findMany({ where: { eventId, id: { in: broken } }, orderBy: { nameKey: "asc" }, select: { name: true } });
+  return types.map((type) => type.name);
+}
+
+export async function createRule(eventId: string, input: RuleInput, actorUserId: string) {
+  const exists = () => new AttendeeGroupError("RULE_EXISTS", "There is already a rule for these two people there. Remove it first to change it.");
+  try {
+    return await getPrisma().$transaction(async (tx) => {
+      await lockRuleScope(tx, eventId, input.groupTypeId);
+      const attendees = await tx.registrationAttendee.findMany({
+        where: { eventId, ...liveAttendee, id: { in: [input.attendeeId, input.otherAttendeeId] } },
+        select: { id: true, personId: true },
+      });
+      const first = attendees.find((row) => row.id === input.attendeeId);
+      const second = attendees.find((row) => row.id === input.otherAttendeeId);
+      if (!first || !second) throw new AttendeeGroupError("NOT_FOUND", "One of those people is not registered for this event now. Reload the page.");
+      const rules = await liveRules(tx, eventId, [first.personId, second.personId]);
+      const pair = [rules.idOf(first.personId), rules.idOf(second.personId)].sort();
+      if (pair[0] === pair[1]) throw new AttendeeGroupError("SAME_PERSON", "Choose two different people.");
+      if (rules.pairs.some((rule) => rule.groupTypeId === input.groupTypeId && [rule.a, rule.b].sort().join() === pair.join())) throw exists();
+      const [personAId, personBId] = [first.personId, second.personId].sort() as [string, string];
+      const row = await tx.attendeeGroupRule.create({ data: { eventId, groupTypeId: input.groupTypeId, kind: input.kind, personAId, personBId, createdByUserId: actorUserId } });
+      await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_RULE_CREATED", "AttendeeGroupRule", row.id, "Added a keep-together or keep-apart rule.", { kind: input.kind });
+      return { id: row.id, brokenIn: await typesBreaking(tx, eventId, { id: row.id, kind: input.kind, groupTypeId: input.groupTypeId, personAId, personBId }) };
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw exists();
+    throw error;
+  }
+}
+
+export async function removeRule(eventId: string, ruleId: string, actorUserId: string, canRemoveKeepApart = false) {
+  await getPrisma().$transaction(async (tx) => {
+    const found = await tx.attendeeGroupRule.findFirst({ where: { id: ruleId, eventId, removedAt: null } });
+    if (!found) throw new AttendeeGroupError("NOT_FOUND", "That rule no longer exists.");
+    if (found.kind === "KEEP_APART" && !canRemoveKeepApart) throw new AttendeeGroupError("FORBIDDEN", "Only an event administrator can remove a keep-apart rule.");
+    await lockRuleScope(tx, eventId, found.groupTypeId);
+    const removed = await tx.attendeeGroupRule.updateMany({ where: { id: ruleId, removedAt: null }, data: { removedAt: new Date(), removedByUserId: actorUserId } });
+    if (removed.count === 0) throw new AttendeeGroupError("NOT_FOUND", "That rule no longer exists.");
+    await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_RULE_REMOVED", "AttendeeGroupRule", ruleId, "Removed a keep-together or keep-apart rule.", { kind: found.kind });
   });
 }
 

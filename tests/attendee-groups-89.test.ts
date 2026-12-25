@@ -6,7 +6,7 @@ vi.unmock("@/modules/events/archived-read-only");
 /** Attendee groups (#89): the gate every route passes, the pure rules and the archived-event guard. The database rules are proven by `npm run test:attendee-groups`. */
 const mocks = vi.hoisted(() => ({ getCurrentSession: vi.fn(), findActiveMembership: vi.fn(), moduleOn: { value: true }, repository: {
   loadGroupsState: vi.fn(), loadRoster: vi.fn(), createGroupType: vi.fn(), updateGroupType: vi.fn(), removeGroupType: vi.fn(),
-  createGroup: vi.fn(), updateGroup: vi.fn(), removeGroup: vi.fn(), assignAttendee: vi.fn(), removeMember: vi.fn(), recordRosterExport: vi.fn(),
+  createGroup: vi.fn(), updateGroup: vi.fn(), removeGroup: vi.fn(), assignAttendee: vi.fn(), removeMember: vi.fn(), recordRosterExport: vi.fn(), createRule: vi.fn(), removeRule: vi.fn(),
 } }));
 
 vi.mock("server-only", () => ({}));
@@ -26,13 +26,17 @@ import { POST as addGroup } from "@/app/api/events/[eventId]/attendee-groups/typ
 import { DELETE as deleteGroup, GET as getRoster, PATCH as editGroup } from "@/app/api/events/[eventId]/attendee-groups/groups/[groupId]/route";
 import { POST as assign } from "@/app/api/events/[eventId]/attendee-groups/groups/[groupId]/members/route";
 import { DELETE as remove } from "@/app/api/events/[eventId]/attendee-groups/groups/[groupId]/members/[membershipId]/route";
+import { POST as addRule } from "@/app/api/events/[eventId]/attendee-groups/rules/route";
+import { DELETE as deleteRule } from "@/app/api/events/[eventId]/attendee-groups/rules/[ruleId]/route";
 import { GET as exportCsv } from "@/app/api/events/[eventId]/attendee-groups/groups/[groupId]/export/route";
-import { groupInputSchema, rosterCsv, spacesText, unassignedAttendees, type AttendeeView, type RosterView } from "@/modules/attendee-groups/domain";
+import { brokenRules, conflictsFor, eligibilityProblem, type PairRule } from "@/modules/attendee-groups/constraints";
+import { assignInputSchema, groupInputSchema, groupTypeInputSchema, rosterCsv, spacesText, unassignedAttendees, type AttendeeView, type RosterView } from "@/modules/attendee-groups/domain";
 import { eventModuleDefinition, defaultModuleKeys } from "@/modules/event-modules/catalog";
 import { archivedWriteTarget } from "@/modules/events/archived-read-only";
 
 const as = (role: string | null) => mocks.findActiveMembership.mockImplementation(async () => (role ? { eventId: "event-1", userId: "u1", role, status: "ACTIVE", permissions: [] } : null));
-const context = { params: Promise.resolve({ eventId: "event-1", typeId: "type-1", groupId: "group-1", membershipId: "membership-1" }) };
+const context = { params: Promise.resolve({ eventId: "event-1", typeId: "type-1", groupId: "group-1", membershipId: "membership-1", ruleId: "rule-1" }) };
+const rule = { attendeeId: "a1", otherAttendeeId: "a2", kind: "KEEP_APART", groupTypeId: null };
 const get = () => new Request("https://events.imsda.test/x");
 const send = (body: unknown, method = "POST") => new Request("https://events.imsda.test/x", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const group = { name: "Red", capacity: 8, locationText: "", leaderName: "" };
@@ -40,7 +44,8 @@ const group = { name: "Red", capacity: 8, locationText: "", leaderName: "" };
 const attendee = (id: string, personId: string, firstName = "Sam"): AttendeeView => ({ id, personId, firstName, lastName: "Sample", name: `${firstName} Sample`, confirmationCode: "TEST-1", attendeeType: "ADULT" });
 const view = (first: string): RosterView => ({
   group: { id: "group-1", groupTypeId: "type-1", memberCount: 1, ...group, name: "=Red", leaderName: "@lead" },
-  type: { id: "type-1", name: "Team", defaultCapacity: null },
+  type: { id: "type-1", ...groupTypeInputSchema.parse({ name: "Team" }) },
+  violations: [],
   otherGroups: [],
   members: [{ membershipId: "m1", since: "2027-01-01T00:00:00.000Z", attendee: attendee("a1", "p1", first) }],
   history: [],
@@ -51,6 +56,7 @@ const everyRoute = () => [
   addType(send({ name: "Team" }), context), editType(send({ name: "Team" }, "PATCH"), context), deleteType(send({}, "DELETE"), context),
   addGroup(send(group), context), editGroup(send(group, "PATCH"), context), deleteGroup(send({}, "DELETE"), context),
   assign(send({ attendeeId: "a1" }), context), remove(send({}, "DELETE"), context),
+  addRule(send(rule), context), deleteRule(send({}, "DELETE"), context),
 ];
 const changes = () => Object.entries(mocks.repository).filter(([name]) => !name.startsWith("load")).map(([, mock]) => mock);
 
@@ -71,23 +77,41 @@ describe("attendee groups permissions and module switch (#89)", () => {
   it("refuses read-only, check-in, finance and signed-out callers on every route and changes nothing", async () => {
     for (const role of ["READ_ONLY_STAFF", "CHECK_IN_STAFF", "FINANCE_MANAGER", null]) {
       as(role);
-      expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(11).fill(403));
+      expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(13).fill(403));
     }
     mocks.getCurrentSession.mockResolvedValue({ user: null });
-    expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(11).fill(401));
+    expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(13).fill(401));
     for (const mock of changes()) expect(mock).not.toHaveBeenCalled();
   });
 
   it("refuses every route while the module is off", async () => {
     mocks.moduleOn.value = false;
-    expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(11).fill(409));
+    expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(13).fill(409));
     for (const mock of changes()) expect(mock).not.toHaveBeenCalled();
+  });
+
+  it("lets only event administrators override keep-apart, remove it or take a type out of private", async () => {
+    const flags = () => [
+      mocks.repository.assignAttendee.mock.lastCall![4].canOverrideKeepApart,
+      mocks.repository.removeRule.mock.lastCall![3],
+      mocks.repository.removeGroupType.mock.lastCall![3],
+      mocks.repository.createGroupType.mock.lastCall![3],
+      mocks.repository.updateGroupType.mock.lastCall![4],
+    ];
+    await Promise.all(everyRoute());
+    expect(flags()).toEqual(Array(5).fill(false));
+    as("EVENT_ADMIN");
+    await Promise.all(everyRoute());
+    expect(flags()).toEqual(Array(5).fill(true));
   });
 
   it("refuses bad input before any change", async () => {
     expect((await addType(send({ name: " " }), context)).status).toBe(400);
     expect((await addGroup(send({ ...group, capacity: 0 }), context)).status).toBe(400);
     expect((await assign(send({ attendeeId: "a1", personId: "p1" }), context)).status).toBe(400);
+    expect((await assign(send({ attendeeId: "a1", overrideReason: "  " }), context)).status).toBe(400);
+    expect((await addType(send({ name: "Team", minimumAge: 12, maximumAge: 10 }), context)).status).toBe(400);
+    expect((await addRule(send({ ...rule, kind: "MAYBE" }), context)).status).toBe(400);
     for (const mock of changes()) expect(mock).not.toHaveBeenCalled();
   });
 
@@ -95,7 +119,7 @@ describe("attendee groups permissions and module switch (#89)", () => {
     expect(eventModuleDefinition("attendee-groups").offByDefault).toBe(true);
     expect(defaultModuleKeys("CLUB")).not.toContain("attendee-groups");
     expect(defaultModuleKeys("GENERAL")).not.toContain("attendee-groups");
-    for (const [method, path] of [["POST", "types"], ["PATCH", "types/t"], ["DELETE", "types/t"], ["POST", "types/t/groups"], ["PATCH", "groups/g"], ["DELETE", "groups/g"], ["POST", "groups/g/members"], ["DELETE", "groups/g/members/m"]]) {
+    for (const [method, path] of [["POST", "types"], ["PATCH", "types/t"], ["DELETE", "types/t"], ["POST", "types/t/groups"], ["PATCH", "groups/g"], ["DELETE", "groups/g"], ["POST", "groups/g/members"], ["DELETE", "groups/g/members/m"], ["POST", "rules"], ["DELETE", "rules/r"]]) {
       expect(archivedWriteTarget(method!, `/api/events/e1/attendee-groups/${path}`)).toEqual({ kind: "event", eventId: "e1" });
     }
   });
@@ -125,5 +149,30 @@ describe("attendee groups rules (#89)", () => {
     expect(spacesText({ memberCount: 8, capacity: 8 })).toBe("8 of 8 (full)");
     expect(spacesText({ memberCount: 9, capacity: 8 })).toBe("9 of 8 (over)");
     expect(groupInputSchema.safeParse({ ...group, capacity: 1.5 }).success).toBe(false);
+  });
+});
+
+describe("attendee group eligibility and rules (#89)", () => {
+  const limits = { eligibleAttendeeTypeIds: ["type-youth"], minimumAge: 10, maximumAge: 15 };
+  const apart: PairRule = { id: "r1", kind: "KEEP_APART", a: "p1", b: "p2" };
+  const together: PairRule = { id: "r2", kind: "KEEP_TOGETHER", a: "p1", b: "p3" };
+
+  it("is private by default and treats a missing type or age as not eligible", () => {
+    expect(groupTypeInputSchema.parse({ name: "Team" })).toMatchObject({ isPrivate: true, capacityHardLimit: true, eligibleAttendeeTypeIds: [] });
+    expect(assignInputSchema.safeParse({ attendeeId: "a1", overrideReason: "x".repeat(301) }).success).toBe(false);
+    expect(eligibilityProblem(limits, { attendeeTypeDefinitionId: "type-youth", age: 10 })).toBeNull();
+    expect(eligibilityProblem(limits, { attendeeTypeDefinitionId: null, age: 12 })).toMatch(/No attendee type/);
+    expect(eligibilityProblem(limits, { attendeeTypeDefinitionId: "type-adult", age: 12 })).toMatch(/not allowed/);
+    expect(eligibilityProblem(limits, { attendeeTypeDefinitionId: "type-youth", age: null })).toMatch(/No age/);
+    expect(eligibilityProblem(limits, { attendeeTypeDefinitionId: "type-youth", age: 16 })).toMatch(/outside 10 to 15/);
+    expect(eligibilityProblem({ eligibleAttendeeTypeIds: [], minimumAge: null, maximumAge: null }, { attendeeTypeDefinitionId: null, age: null })).toBeNull();
+  });
+
+  it("finds what an assignment would break and what is broken now", () => {
+    const others = [{ person: "p2", groupId: "red" }, { person: "p3", groupId: "blue" }];
+    expect(conflictsFor([apart, together], others, "p1", "red").map((row) => row.kind)).toEqual(["KEEP_APART", "KEEP_TOGETHER"]);
+    expect(conflictsFor([apart, together], others, "p1", "blue")).toEqual([]);
+    expect(brokenRules([apart, together], [...others, { person: "p1", groupId: "red" }]).map((row) => row.rule.id)).toEqual(["r1", "r2"]);
+    expect(brokenRules([apart, together], others)).toEqual([]);
   });
 });

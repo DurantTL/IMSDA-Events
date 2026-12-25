@@ -39,11 +39,11 @@ export function useFieldErrors<K extends string>(prefix: string, labels: Record<
 }
 
 /** Sends JSON and returns the parsed body, or the server's plain reason. */
-export async function sendJson<T>(url: string, method: string, body: unknown): Promise<{ data: T } | { error: string; code?: string; reason?: string }> {
+export async function sendJson<T>(url: string, method: string, body: unknown): Promise<{ data: T } | { error: string; code?: string; reason?: string; details?: unknown }> {
   try {
     const response = await fetch(url, { method, cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const data = await response.json().catch(() => ({})) as T & { message?: string; error?: string };
-    return response.ok ? { data } : { error: notSavedMessage(data.message ?? "Try again."), code: data.error, reason: data.message };
+    const data = await response.json().catch(() => ({})) as T & { message?: string; error?: string; details?: unknown };
+    return response.ok ? { data } : { error: notSavedMessage(data.message ?? "Try again."), code: data.error, reason: data.message, details: data.details };
   } catch {
     return { error: notSavedMessage("Check your connection and try again.") };
   }

@@ -1,5 +1,6 @@
 import "server-only";
 import { IMPORTED_SUBMISSION_KEY_PREFIX } from "@/modules/imports/submission-keys";
+import { carryRulesToReplacedPerson } from "@/modules/attendee-groups/person-records";
 import { personUseBatch } from "@/modules/registrations/shared-person";
 import { appendSubmissionCharge, appendTotalChange, staffLedgerActor } from "@/modules/ledger/entries";
 import { moneyToCents } from "@/modules/payments/square-domain";
@@ -528,9 +529,15 @@ async function syncImportedDetails(
         // The same sheet row with a corrected name is the same human; a match by position alone may not be.
         samePersonRenamed = existingBySourceId.has(attendee.sourceId);
         people.changed(personId);
+        const fromPersonId = personId;
         personId = (await tx.person.create({
           data: { firstName: attendee.firstName, lastName: attendee.lastName, phone: attendee.phone || null },
         })).id;
+        // A renamed source attendee is the same human, so their group rules (#89) follow. A row only matched by its
+        // position may be someone else, and is left alone.
+        if (!data.attendees || existingBySourceId.has(attendee.sourceId)) {
+          await carryRulesToReplacedPerson(tx, { eventId, attendeeId: existing.id, fromPersonId, toPersonId: personId });
+        }
       }
     } else {
       const emailMatch = attendee.email

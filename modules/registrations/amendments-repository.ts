@@ -1,6 +1,7 @@
 import "server-only";
 
 import { endMembershipsForRemovedAttendees } from "@/modules/attendee-groups/attendee-removal";
+import { carryRulesToReplacedPerson } from "@/modules/attendee-groups/person-records";
 import { appendAmendmentDelta } from "@/modules/ledger/entries";
 import { ledgerActor, moneyOnlyPricingSnapshot, type LedgerActor } from "@/modules/ledger/domain";
 import { isNotificationEnabled } from "@/modules/notifications/settings";
@@ -1890,7 +1891,11 @@ async function amendRegistrationInner(
               ? await syncAttendeePersonName(tx, current, identity)
               : null;
             if (personSync?.outcome === "UPDATED") personNameSync.updated += 1;
-            if (personSync?.outcome === "REPLACED") personNameSync.replaced += 1;
+            if (personSync?.outcome === "REPLACED") {
+              personNameSync.replaced += 1;
+              // A corrected name, the same human: their keep-together and keep-apart rules (#89) follow the new record.
+              await carryRulesToReplacedPerson(tx, { eventId, attendeeId: current.id, fromPersonId: current.personId, toPersonId: personSync.personId });
+            }
             const saveAttendee = () => tx.registrationAttendee.update({
               where: { id: current.id },
               data: {
