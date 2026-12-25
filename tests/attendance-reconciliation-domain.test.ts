@@ -227,7 +227,7 @@ describe("grouping, fingerprint, location filter", () => {
     };
     expect(fingerprintInput(build(false))).toBe(fingerprintInput(build(false, "B", "t2")));
     expect(fingerprintInput(build(false))).not.toBe(fingerprintInput(build(true)));
-    expect(fingerprintInput({ ...build(false), ruleVersion: "attended-v2" })).not.toBe(fingerprintInput(build(false)));
+    expect(fingerprintInput({ ...build(false), ruleVersion: "attended-v3" })).not.toBe(fingerprintInput(build(false)));
   });
 
   it("filters a view by location and recomputes group and event figures", () => {

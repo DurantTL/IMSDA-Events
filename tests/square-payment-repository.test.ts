@@ -425,6 +425,7 @@ describe("Square payment repository", () => {
       ...registration(),
       waitlistEntry: { status: "PROMOTED" },
       paymentChoiceOperations: [],
+      payments: [],
     };
     client.registration.findUnique.mockResolvedValue(promoted);
 
@@ -1276,5 +1277,104 @@ describe("card dispute notices (#119)", () => {
       dependencies.dispatchAlerts.mockClear();
       expect(tx.squareWebhookEvent.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "IGNORED" }) }));
     }
+  });
+});
+
+describe("a promoted registration whose total changed after its quote", () => {
+  const cardChoice = {
+    id: "04a18ff0-a05a-487a-9e1b-8bd7d01adb05",
+    choice: "CARD",
+    baseSubtotalCents: 8_000,
+    processingFeeCents: 270,
+    resultingTotalCents: 8_270,
+    createdAt: new Date("2026-08-01T12:00:00.000Z"),
+  };
+  const amendment = {
+    createdAt: new Date("2026-08-02T12:00:00.000Z"),
+    afterSnapshot: { pricingSnapshot: { currency: "USD", subtotalCents: 9_000, processingFeeCents: 0, totalCents: 9_000 } },
+  };
+
+  async function checkoutFor(overrides: Record<string, unknown>) {
+    const client = transactionClient();
+    client.registration.findUnique.mockResolvedValue({
+      ...registration(),
+      status: "SUBMITTED",
+      totalAmount: 82.70,
+      payments: [],
+      waitlistEntry: { status: "PROMOTED" },
+      paymentChoiceOperations: [cardChoice],
+      publicFormSubmission: {
+        responses: {},
+        pricingSnapshot: { currency: "USD", subtotalCents: 8_000 },
+        formVersion: { status: "ARCHIVED", definition: formDefinition },
+      },
+      ...overrides,
+    });
+    return getPublicSquareCheckout("a".repeat(43), { client: client as never, configuration });
+  }
+
+  it("charges the current balance after a staff adjustment or meal charge", async () => {
+    const checkout = await checkoutFor({ totalAmount: 94.70, adjustments: [{ amountCents: 1_200 }] });
+    expect(checkout).toMatchObject({ state: "READY", amountCents: 9_470 });
+  });
+
+  it("asks for the card choice again when an amendment took the card fee out of the total", async () => {
+    const checkout = await checkoutFor({ totalAmount: 90, operations: [amendment] });
+    expect(checkout).toMatchObject({
+      state: "CHOICE_REQUIRED",
+      paymentChoice: { selected: null, currentOperationId: cardChoice.id, baseSubtotalCents: 9_000 },
+    });
+  });
+
+  const paid = { amount: "82.70", isDeposit: false, createdAt: new Date("2026-08-01T13:00:00.000Z"), refunds: [] };
+  const amendmentKeepingFee = {
+    createdAt: new Date("2026-08-02T12:00:00.000Z"),
+    afterSnapshot: { pricingSnapshot: { currency: "USD", subtotalCents: 9_000, processingFeeCents: 0, totalCents: 9_000, choiceCardFeeCents: 270 } },
+  };
+
+  it("charges the added amount and its card fee after an amendment to a paid registration", async () => {
+    const checkout = await checkoutFor({ totalAmount: 92.70, operations: [amendmentKeepingFee], payments: [paid] });
+    expect(checkout).toMatchObject({ state: "READY", balanceCents: 1_000 });
+    const charge = checkout as { amountCents: number; surchargeCents: number };
+    expect(charge.surchargeCents).toBeGreaterThan(0);
+    expect(charge.amountCents).toBe(1_000 + charge.surchargeCents);
+  });
+
+  it("asks staff to look when an amendment left out a fee that had been paid", async () => {
+    const checkout = await checkoutFor({ totalAmount: 90, operations: [amendment], payments: [paid] });
+    expect(checkout).toMatchObject({ state: "FORM_UNAVAILABLE" });
+  });
+
+  it("adds the card fee to the balance when the choice lost its fee before any card payment", async () => {
+    const checkout = await checkoutFor({
+      totalAmount: 90,
+      operations: [amendment],
+      payments: [{ ...paid, amount: "20.00", createdAt: new Date("2026-08-03T12:00:00.000Z") }],
+    });
+    expect(checkout).toMatchObject({ state: "READY", balanceCents: 7_000 });
+    const charge = checkout as { amountCents: number; surchargeCents: number };
+    expect(charge.amountCents).toBe(7_000 + charge.surchargeCents);
+    expect(charge.surchargeCents).toBeGreaterThan(0);
+  });
+
+  it("accepts a total changed by a shared coach seat since the latest pricing", async () => {
+    const checkout = await checkoutFor({
+      totalAmount: 97.70,
+      ledgerEntries: [{ createdAt: new Date("2026-08-02T00:00:00.000Z"), amountCents: 1_500 }],
+    });
+    expect(checkout).toMatchObject({ state: "READY", amountCents: 9_770 });
+  });
+
+  it("lets a registration with a payment and no choice pay the rest by card with the fee", async () => {
+    const checkout = await checkoutFor({ totalAmount: 80, paymentChoiceOperations: [], payments: [{ ...paid, amount: "20.00" }] });
+    expect(checkout).toMatchObject({ state: "READY", balanceCents: 6_000, paymentChoice: { locked: true, selected: null } });
+    const charge = checkout as { amountCents: number; surchargeCents: number };
+    expect(charge.surchargeCents).toBeGreaterThan(0);
+  });
+
+  it("still asks staff to look at a total nothing explains", async () => {
+    const checkout = await checkoutFor({ totalAmount: 99 });
+    expect(checkout).toMatchObject({ state: "FORM_UNAVAILABLE" });
+    expect(checkout?.square).toBeNull();
   });
 });

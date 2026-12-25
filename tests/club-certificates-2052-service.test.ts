@@ -283,6 +283,6 @@ describe("the public lookup", () => {
 
 describe("a person with printed certificates is never renamed in place", () => {
   it("counts certificates in the amendment's only-this-attendee check", () => {
-    expect(readFileSync("modules/registrations/amendments-repository.ts", "utf8")).toContain("clubCertificates: true");
+    expect(readFileSync("modules/registrations/shared-person.ts", "utf8")).toContain("clubCertificates: true");
   });
 });

@@ -5,6 +5,7 @@
  * - the link is quoted by the same checkout the embedded form uses, so its amount and fee match
  *   the Pay Later to Pay Now path (#317) for a pay-later, a card-priced, a fee-absorbed and a
  *   promoted-waitlist registration, and creating it never changes the registration total;
+ * - a promoted registration that paid on a card choice and is then amended owes exactly the added amount and its fee;
  * - creating a link is idempotent: the same key, or a new key for the same balance, returns the one
  *   link and makes one Square order; an unconfirmed creation is retried with the same Square key;
  * - only the verified webhook confirms payment: an approved payment is pending and moves no
@@ -34,6 +35,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { createOpaqueToken, hashOpaqueToken } from "../modules/access/tokens";
 import { createFakeSquare } from "./support/fake-square";
+import { saveDuringHeldEdit } from "./support/held-edit";
 import { assertLocalDatabase } from "./support/local-only-guard";
 import { fillBlankSyntheticEnv } from "./support/synthetic-env";
 import {
@@ -156,6 +158,10 @@ async function cleanup() {
     // The payment-choice ledger is append-only; event deletion is the one path allowed to remove it.
     await tx.$executeRaw`SELECT set_config('imsda.event_deletion', 'on', true)`;
     await tx.registrationPaymentChoiceOperation.deleteMany({ where: { eventId: startsWithP } });
+    // Amendment records are immutable by trigger; this script's own synthetic rows are removed with it off.
+    await tx.$executeRawUnsafe('ALTER TABLE "RegistrationOperation" DISABLE TRIGGER "RegistrationOperation_immutable"');
+    await tx.registrationOperation.deleteMany({ where: { eventId: startsWithP } });
+    await tx.$executeRawUnsafe('ALTER TABLE "RegistrationOperation" ENABLE TRIGGER "RegistrationOperation_immutable"');
     await tx.event.deleteMany({ where: { id: startsWithP } });
   });
   await prisma.person.deleteMany({ where: { id: startsWithP } });
@@ -207,6 +213,8 @@ async function createRegistration(
     cashPaidCents?: number;
     promoted?: "CARD" | "PAY_LATER";
     status?: "CONFIRMED" | "SUBMITTED";
+    /** The priced subtotal and the card fee quoted on it, when not one $100 place. */
+    priced?: { subtotalCents: number; cardFeeCents: number };
   },
 ): Promise<Fixture> {
   counter += 1;
@@ -233,7 +241,7 @@ async function createRegistration(
       idempotencyKey: randomUUID(),
       requestHash: "hash",
       responses: { payment_method: options.method },
-      pricingSnapshot: { currency: "USD", subtotalCents: 10_000 },
+      pricingSnapshot: { currency: "USD", subtotalCents: options.priced?.subtotalCents ?? 10_000 },
     },
   });
   if (options.cashPaidCents) {
@@ -253,7 +261,8 @@ async function createRegistration(
       data: { eventId, registrationId: registration.id, position: counter, attendeeCount: 1, status: "PROMOTED", promotedAt: new Date() },
     });
     const operationId = randomUUID();
-    const fee = options.promoted === "CARD" ? 330 : 0;
+    const subtotal = options.priced?.subtotalCents ?? 10_000;
+    const fee = options.promoted === "CARD" ? options.priced?.cardFeeCents ?? 330 : 0;
     await prisma.registrationPaymentChoiceOperation.create({
       data: {
         id: operationId,
@@ -263,9 +272,9 @@ async function createRegistration(
         clientRequestId: randomUUID(),
         requestFingerprint: "fingerprint",
         choice: options.promoted,
-        baseSubtotalCents: 10_000,
+        baseSubtotalCents: subtotal,
         processingFeeCents: fee,
-        resultingTotalCents: 10_000 + fee,
+        resultingTotalCents: subtotal + fee,
         responseSnapshot: {},
       },
     });
@@ -912,6 +921,161 @@ async function main() {
     await expectOperationError(createPublicSquarePaymentLink(await tokenFor(other, { revoked: true }), { idempotencyKey: newKey(), returnId: newReturnId() }, { configuration, appBaseUrl }), "REGISTRATION_ACCESS_UNAVAILABLE", "a revoked token opens nothing");
     await expectOperationError(createPublicSquarePaymentLink(await tokenFor(other, { expired: true }), { idempotencyKey: newKey(), returnId: newReturnId() }, { configuration, appBaseUrl }), "REGISTRATION_ACCESS_UNAVAILABLE", "an expired token opens nothing");
     await expectOperationError(createPublicSquarePaymentLink(token, { idempotencyKey: key, returnId }, { configuration, appBaseUrl }).then(() => createAttendeeSquarePaymentLink(access(other), { idempotencyKey: key, returnId }, { configuration, appBaseUrl })), "PAYMENT_IDEMPOTENCY_CONFLICT", "a request key belongs to its own registration");
+  }
+
+  // ---- Paying after an amendment to a promoted registration that already paid by card choice. ----
+  {
+    const amendEvent = `${P}_event_amend`;
+    const versionId = await createEvent(amendEvent, { hosted: false, passFee: true });
+    const base = formDefinition(true);
+    await prisma.registrationFormVersion.update({
+      where: { id: versionId },
+      data: { definition: {
+        ...base,
+        attendeeRoster: { enabled: true, minAttendees: 1, maxAttendees: 4, attendeeLabel: "Person", addButtonLabel: "Add person" },
+        sections: [...base.sections, { id: "people", title: "People", description: "", fields: [
+          { id: "email", key: "email", label: "Email", helpText: "", type: "EMAIL", scope: "REGISTRATION", required: true, options: [] },
+          { id: "first", key: "first_name", label: "First name", helpText: "", type: "TEXT", scope: "ATTENDEE", required: true, options: [] },
+          { id: "last", key: "last_name", label: "Last name", helpText: "", type: "TEXT", scope: "ATTENDEE", required: true, options: [] },
+          { id: "fee", key: "fee", label: "Fee", helpText: "", type: "CALCULATED", scope: "ATTENDEE", required: false, options: [], priceCents: 10_000 },
+        ] }],
+      } },
+    });
+    formVersions.set(amendEvent, versionId);
+    const fixture = await createRegistration(amendEvent, { totalCents: 10_330, method: "Pay later", promoted: "CARD" });
+    const holder = await prisma.registration.findUniqueOrThrow({ where: { id: fixture.registrationId }, select: { accountHolderPersonId: true, accountHolderPerson: { select: { lastName: true } } } });
+    const name = { first_name: "Hosted", last_name: holder.accountHolderPerson.lastName };
+    await prisma.publicRegistrationSubmission.update({ where: { registrationId: fixture.registrationId }, data: { responses: { payment_method: "Pay later", email: "hosted-payer@example.test" } } });
+    const attendee = await prisma.registrationAttendee.create({
+      data: {
+        eventId: amendEvent, registrationId: fixture.registrationId, personId: holder.accountHolderPersonId, position: 0, attendeeType: "ADULT",
+        profileSnapshot: { firstName: name.first_name, lastName: name.last_name }, formResponses: name,
+      },
+    });
+    await prisma.payment.create({
+      data: { eventId: amendEvent, registrationId: fixture.registrationId, amount: 103.3, status: "SUCCEEDED", method: "CARD_REFERENCE", receivedAt: new Date() },
+    });
+    const { previewRegistrationAmendment, amendRegistration } = await import("../modules/registrations/amendments-repository");
+    const row = await prisma.registration.findUniqueOrThrow({ where: { id: fixture.registrationId }, select: { updatedAt: true } });
+    const input = {
+      clientRequestId: randomUUID(),
+      expectedUpdatedAt: row.updatedAt.toISOString(),
+      reason: "Synthetic check",
+      responses: { payment_method: "Pay later", email: "hosted-payer@example.test" },
+      attendees: [
+        { attendeeId: attendee.id, clientId: "one", responses: name },
+        { attendeeId: null, clientId: "two", responses: { first_name: "Added", last_name: "Person" } },
+      ],
+      previewOnly: true,
+    };
+    const preview = await previewRegistrationAmendment(amendEvent, fixture.registrationId, input);
+    await amendRegistration(amendEvent, fixture.registrationId, { ...input, previewOnly: false, quoteFingerprint: preview.quoteFingerprint }, { kind: "STAFF", id: adminId, displayName: "Hosted Link Check Admin" });
+    assert(await totalCents(fixture.registrationId) === 20_330, `the paid card fee stays in the total, got ${await totalCents(fixture.registrationId)}`);
+    assert(await balanceCents(fixture.registrationId) === 10_000, "the balance is the added amount");
+    const view = await getAttendeeSquareCheckout(access(fixture), { configuration });
+    assert(view && "balanceCents" in view && view.state === "READY" && view.balanceCents === 10_000 && view.surchargeCents === 330 && view.amountCents === 10_330, `the added amount is charged with its fee, got ${JSON.stringify(view)}`);
+    const { loadRegistrationFacts } = await import("../modules/cancellation-policy/repository");
+    const { loadRegistrationPdfSource } = await import("../modules/registration-pdf/repository");
+    const cancellation = await loadRegistrationFacts(amendEvent, fixture.registrationId);
+    const fees = JSON.stringify(cancellation.facts).match(/"label":"Card processing fee[^"]*"/g) ?? [];
+    assert(fees.length === 1 && !JSON.stringify(cancellation.facts).includes("not itemized"), `cancellation facts list the fee once, got ${JSON.stringify(cancellation.facts)}`);
+    const pdf = await loadRegistrationPdfSource(prisma, amendEvent, fixture.registrationId);
+    const pdfLines = pdf?.source.fees?.kind === "AMOUNTS" ? pdf.source.fees.lines : [];
+    assert(pdfLines.filter((line) => /processing/i.test(line.label)).length === 1 && !pdfLines.some((line) => line.label === "Other charges and adjustments"), `the PDF lists the fee once, got ${JSON.stringify(pdfLines)}`);
+    console.log("ok  an amendment after a card payment leaves the paid fee in place and charges the added amount");
+
+    // A shirt-size save that arrives during another edit of the same answers keeps both.
+    await prisma.event.update({ where: { id: amendEvent }, data: { collectsShirtSizes: true } });
+    const seated = await prisma.registrationAttendee.findMany({ where: { registrationId: fixture.registrationId }, select: { id: true } });
+    const token = await tokenFor(fixture);
+    const { confirmPublicRegistrationShirtSizes } = await import("../modules/public-access/repository");
+    const answers = await saveDuringHeldEdit(prisma, { registrationId: fixture.registrationId, attendeeId: seated[0]!.id }, () => (
+      confirmPublicRegistrationShirtSizes(token, { attendees: seated.map((row) => ({ attendeeId: row.id, shirtSize: "Adult M" })) } as never)
+    ));
+    assert(answers.held_note === "kept" && answers.shirt_size === "Adult M", `both edits are kept, got ${JSON.stringify(answers)}`);
+    console.log("ok  a shirt-size save during another edit keeps both");
+  }
+
+  // ---- Cash and card payments around several amendments of a promoted registration that chose card. ----
+  {
+    const amendEvent = `${P}_event_amend`;
+    const { previewRegistrationAmendment, amendRegistration } = await import("../modules/registrations/amendments-repository");
+
+    /** A promoted card-choice registration with one or two people on it, and a way to change who is on it. */
+    async function party(people: 1 | 2) {
+      const fixture = await createRegistration(amendEvent, people === 1
+        ? { totalCents: 10_330, method: "Pay later", promoted: "CARD" }
+        : { totalCents: 20_629, method: "Pay later", promoted: "CARD", priced: { subtotalCents: 20_000, cardFeeCents: 629 } });
+      const holder = await prisma.registration.findUniqueOrThrow({ where: { id: fixture.registrationId }, select: { accountHolderPersonId: true, accountHolderPerson: { select: { lastName: true } } } });
+      const email = `party-${counter}@example.test`;
+      const lastName = holder.accountHolderPerson.lastName;
+      await prisma.publicRegistrationSubmission.update({ where: { registrationId: fixture.registrationId }, data: { responses: { payment_method: "Pay later", email } } });
+      for (let position = 0; position < people; position += 1) {
+        const personId = position === 0
+          ? holder.accountHolderPersonId
+          : (await prisma.person.create({ data: { id: `${P}_person_${counter}_${position}`, firstName: "Second", lastName }, select: { id: true } })).id;
+        await prisma.registrationAttendee.create({
+          data: {
+            eventId: amendEvent, registrationId: fixture.registrationId, personId, position, attendeeType: "ADULT",
+            profileSnapshot: { firstName: position === 0 ? "Hosted" : "Second", lastName }, formResponses: { first_name: position === 0 ? "Hosted" : "Second", last_name: lastName },
+          },
+        });
+      }
+      const resize = async (count: number) => {
+        const row = await prisma.registration.findUniqueOrThrow({ where: { id: fixture.registrationId }, select: { updatedAt: true, attendees: { orderBy: { position: "asc" }, select: { id: true, formResponses: true } } } });
+        const attendees = Array.from({ length: count }, (_, index) => {
+          const current = row.attendees[index];
+          return current
+            ? { attendeeId: current.id, clientId: `p${index}`, responses: current.formResponses as Record<string, unknown> }
+            : { attendeeId: null, clientId: `p${index}`, responses: { first_name: `Added${index}`, last_name: lastName } };
+        });
+        const change = { clientRequestId: randomUUID(), expectedUpdatedAt: row.updatedAt.toISOString(), reason: "Synthetic check", responses: { payment_method: "Pay later", email }, attendees, previewOnly: true };
+        const preview = await previewRegistrationAmendment(amendEvent, fixture.registrationId, change);
+        await amendRegistration(amendEvent, fixture.registrationId, { ...change, previewOnly: false, quoteFingerprint: preview.quoteFingerprint }, { kind: "STAFF", id: adminId, displayName: "Hosted Link Check Admin" });
+      };
+      const cash = (amountCents: number) => recordManualPayment(amendEvent, fixture.registrationId, adminId, { amountCents, method: "CASH", reference: "" });
+      const checkout = async () => {
+        const view = await getAttendeeSquareCheckout(access(fixture), { configuration });
+        assert(view && "balanceCents" in view && view.state === "READY", `the balance can be paid by card, got ${JSON.stringify(view)}`);
+        return view;
+      };
+      return { fixture, resize, cash, checkout };
+    }
+
+    // Only cash taken, then one person removed: the kept card fee is no more than the fee on what is left.
+    const smaller = await party(2);
+    await smaller.cash(5_000);
+    await smaller.resize(1);
+    assert(await totalCents(smaller.fixture.registrationId) === 10_330, `the fee follows the lower total, got ${await totalCents(smaller.fixture.registrationId)}`);
+    const lower = await smaller.checkout();
+    assert(lower.amountCents === 5_330 && lower.surchargeCents === 0, `the rest is charged once, got ${JSON.stringify(lower)}`);
+    console.log("ok  with only cash taken, a lower total carries the fee for that total");
+    await smaller.resize(2);
+    assert(await totalCents(smaller.fixture.registrationId) === 20_629, `adding the person back restores the chosen fee, got ${await totalCents(smaller.fixture.registrationId)}`);
+    console.log("ok  adding the person back restores the chosen fee");
+
+    // A person added before anything was paid, then cash, then another person: the balance is payable by card.
+    const cashAfter = await party(1);
+    await cashAfter.resize(2);
+    await cashAfter.cash(5_000);
+    await cashAfter.resize(3);
+    const owed = await cashAfter.checkout();
+    assert(owed.balanceCents === 25_000 && (owed.surchargeCents ?? 0) > 0 && owed.amountCents === 25_000 + owed.surchargeCents!, `the whole balance is charged with its fee, got ${JSON.stringify(owed)}`);
+    console.log("ok  cash paid after the fee left the total does not stop a card payment");
+
+    // The rest is then paid by card with its fee, and another person is added: that amount is payable by card too.
+    const fee = owed.surchargeCents!;
+    const paid = await prisma.payment.create({
+      data: { eventId: amendEvent, registrationId: cashAfter.fixture.registrationId, amount: (25_000 + fee) / 100, status: "SUCCEEDED", method: "CARD_REFERENCE", receivedAt: new Date() },
+    });
+    await prisma.paymentAttempt.create({
+      data: { eventId: amendEvent, registrationId: cashAfter.fixture.registrationId, paymentId: paid.id, environment: "sandbox", clientIdempotencyKey: randomUUID(), providerIdempotencyKey: randomUUID(), amountCents: 25_000 + fee, surchargeCents: fee, status: "SUCCEEDED" },
+    });
+    await prisma.registration.update({ where: { id: cashAfter.fixture.registrationId }, data: { totalAmount: (30_000 + fee) / 100 } });
+    await cashAfter.resize(4);
+    const added = await cashAfter.checkout();
+    assert(added.balanceCents === 10_000 && (added.surchargeCents ?? 0) > 0 && added.amountCents === 10_000 + added.surchargeCents!, `the added amount is charged with its fee, got ${JSON.stringify(added)}`);
+    console.log("ok  a card payment with its own fee does not stop the next one");
   }
 
   console.log("Square hosted link verification passed.");

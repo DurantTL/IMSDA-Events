@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   registrationUpdate: vi.fn(),
   registrationAttendeeUpdate: vi.fn(),
   personUpdate: vi.fn(),
+  personFindUnique: vi.fn(),
+  reservationUpdateMany: vi.fn(),
   paymentFindFirst: vi.fn(),
   paymentUpdate: vi.fn(),
   paymentCreate: vi.fn(),
@@ -25,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   registrationAggregate: vi.fn(),
   attendeeCount: vi.fn(),
   auditLogCreate: vi.fn(),
+  registrationCreate: vi.fn(),
+  personCreate: vi.fn(),
 }));
 
 const existingRegistrationId = "reg_1";
@@ -105,11 +109,19 @@ vi.mock("@/lib/prisma", () => ({
           findUnique: mocks.registrationFindUnique,
           update: mocks.registrationUpdate,
           aggregate: mocks.registrationAggregate,
+          create: mocks.registrationCreate,
+          findMany: vi.fn().mockResolvedValue([{ accountHolderPersonId: existingPersonId, attendees: [{ personId: existingPersonId }] }]),
         },
-        registrationAttendee: { update: mocks.registrationAttendeeUpdate, count: mocks.attendeeCount },
-        person: { update: mocks.personUpdate },
+        registrationAttendee: { update: mocks.registrationAttendeeUpdate, count: mocks.attendeeCount, findMany: vi.fn().mockResolvedValue([]) },
+        person: { update: mocks.personUpdate, findUnique: mocks.personFindUnique, create: mocks.personCreate, findMany: vi.fn().mockResolvedValue([{ id: existingPersonId, firstName: "Casey", lastName: "Sample", normalizedEmail: normalizedData.email, phone: null }]) },
+        // Read to see whether anything else uses the Person before renaming them.
+        backgroundCheckRejectedPairing: { findMany: vi.fn().mockResolvedValue([]) },
+        backgroundCheckRememberedMatch: { findMany: vi.fn().mockResolvedValue([]) },
+        networkingReport: { findMany: vi.fn().mockResolvedValue([]) },
+        registrationCapacityReservation: { updateMany: mocks.reservationUpdateMany },
+        honorEnrollment: { findMany: vi.fn().mockResolvedValue([]) },
         payment: { findFirst: mocks.paymentFindFirst, update: mocks.paymentUpdate, create: mocks.paymentCreate },
-        importRecord: { update: mocks.importRecordUpdate },
+        importRecord: { update: mocks.importRecordUpdate, findMany: vi.fn().mockResolvedValue([]) },
         auditLog: { create: mocks.auditLogCreate },
         // The event's stored state, read before a payment or refund row is written.
         $queryRaw: vi.fn().mockResolvedValue([{ lifecycleState: "FINANCIAL_RECONCILIATION" }]),
@@ -121,6 +133,19 @@ vi.mock("@/lib/prisma", () => ({
 
 import { commitImportRun } from "@/modules/imports/repository";
 
+/** A Person's use counts: nothing uses them unless a count says so. */
+function usedPerson(counts: Record<string, number> = {}) {
+  return {
+    _count: {
+      householdMembers: 0, heldRegistrations: 0, groupBillingRegistrations: 0, groupContactOperations: 0, registrationEvents: 0,
+      ...counts,
+    },
+    backgroundCheckMatch: null,
+    driverVerification: null,
+    pendingMemberTransfer: null,
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.importRunFindFirst.mockResolvedValue(importRun);
@@ -129,6 +154,8 @@ beforeEach(() => {
     id: existingRegistrationId,
     accountHolderPersonId: existingPersonId,
     totalAmount: 100,
+    contactSnapshot: {},
+    accountHolderPerson: { id: existingPersonId, firstName: "Casey", lastName: "Sample", normalizedEmail: normalizedData.email, phone: null },
     attendees: [{ id: existingAttendeeId }],
   });
   mocks.registrationFindUnique.mockResolvedValue({
@@ -142,6 +169,8 @@ beforeEach(() => {
   mocks.registrationUpdate.mockResolvedValue({});
   mocks.registrationAttendeeUpdate.mockResolvedValue({ id: existingAttendeeId, sourceId: normalizedData.sourceId });
   mocks.personUpdate.mockResolvedValue({});
+  mocks.personFindUnique.mockResolvedValue(usedPerson());
+  mocks.reservationUpdateMany.mockResolvedValue({ count: 0 });
   mocks.paymentFindFirst.mockResolvedValue({
     id: existingPaymentId,
     status: "SUCCEEDED",
@@ -173,5 +202,65 @@ describe("commitImportRun payment preservation", () => {
 
     expect(mocks.paymentCreate).toHaveBeenCalledTimes(1);
     expect(mocks.paymentUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe("commitImportRun updates to an existing registration", () => {
+  const contactSaved = () => mocks.registrationUpdate.mock.calls.map(([call]) => call.data.contactSnapshot).find(Boolean);
+  const rowWarnings = () => mocks.importRecordUpdate.mock.calls.at(-1)?.[0].data.warnings;
+
+  it("leaves a Person that other records use as they are", async () => {
+    mocks.personFindUnique.mockResolvedValue(usedPerson({ householdMembers: 1 }));
+
+    await commitImportRun("evt_1", "imp_1", "usr_1");
+
+    expect(mocks.personUpdate).not.toHaveBeenCalled();
+  });
+
+  it("saves new contact details on the registration when the Person is used elsewhere", async () => {
+    mocks.personFindUnique.mockResolvedValue(usedPerson({ householdMembers: 1 }));
+
+    await commitImportRun("evt_1", "imp_1", "usr_1");
+
+    expect(contactSaved()).toMatchObject({ firstName: "Caleb", lastName: "Durant", email: normalizedData.email });
+    expect(contactSaved()).not.toHaveProperty("phone");
+    expect(rowWarnings()).toEqual(["Contact details saved on this registration only: the person record is used elsewhere."]);
+  });
+
+  it("saves the row's contact on a new registration that matches an existing Person with another name", async () => {
+    mocks.importRunFindFirst.mockResolvedValue({
+      ...importRun,
+      records: [{ ...importRun.records[0], proposedAction: "CREATE", matchedRegistrationId: null }],
+    });
+    mocks.registrationCreate.mockResolvedValue({ id: existingRegistrationId });
+    mocks.personFindUnique.mockResolvedValue(null);
+    mocks.personCreate.mockResolvedValue({ id: "per_new" });
+
+    await commitImportRun("evt_1", "imp_1", "usr_1");
+
+    expect(mocks.personUpdate).not.toHaveBeenCalled();
+    expect(contactSaved()).toMatchObject({ firstName: "Caleb", lastName: "Durant" });
+    expect(rowWarnings()).toHaveLength(1);
+  });
+
+  it("does not clear a stored phone number from a blank cell", async () => {
+    await commitImportRun("evt_1", "imp_1", "usr_1");
+
+    expect(mocks.personUpdate).toHaveBeenCalled();
+    for (const [call] of mocks.personUpdate.mock.calls) expect(call.data).not.toHaveProperty("phone");
+  });
+
+  it("releases option seats when the sheet cancels the registration", async () => {
+    mocks.importRunFindFirst.mockResolvedValue({
+      ...importRun,
+      records: [{ ...importRun.records[0], normalizedData: { ...normalizedData, status: "CANCELLED" } }],
+    });
+
+    await commitImportRun("evt_1", "imp_1", "usr_1");
+
+    expect(mocks.reservationUpdateMany).toHaveBeenCalledWith({
+      where: { registrationId: existingRegistrationId, releasedAt: null },
+      data: { releasedAt: expect.any(Date) },
+    });
   });
 });

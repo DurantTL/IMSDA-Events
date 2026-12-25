@@ -53,6 +53,14 @@ export function isTopDialog(token: symbol) {
   return openDialogs.at(-1) === token;
 }
 
+const dialogTokens = new WeakMap<Element, symbol>();
+
+/** Whether this dialog element is the top-most open one, for callers that hold the element and not the token. */
+export function isTopDialogElement(element: Element | null) {
+  const token = element ? dialogTokens.get(element) : undefined;
+  return Boolean(token && isTopDialog(token));
+}
+
 export function openDialogCount() {
   return openDialogs.length;
 }
@@ -143,6 +151,7 @@ export function useAccessibleDialog<T extends HTMLElement>(
     if (!dialog) return;
     const dialogElement = dialog;
     const token = pushOpenDialog();
+    dialogTokens.set(dialogElement, token);
 
     const focusableElements = () => Array.from(
       dialogElement.querySelectorAll<HTMLElement>(focusableSelector),

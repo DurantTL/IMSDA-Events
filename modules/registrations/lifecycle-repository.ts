@@ -7,11 +7,12 @@ import { noteLodgingOnAdmission } from "@/modules/lodging/registration-form";
 import { locationWaitlistPlace, recordLocationWaitlistChange } from "@/modules/event-locations/waitlist";
 import { reconcileSharedCoachSeats } from "@/modules/club-teams/shared-coach-seats";
 import { ClubTeamError } from "@/modules/club-teams/errors";
+import { admissionOverLimits } from "@/modules/registrations/admission-limits";
 
 import { Prisma, type RegistrationStatus } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { logWarn } from "@/lib/logger";
-import { isSerializationFailure, pauseBeforeRetry } from "@/lib/prisma-errors";
+import { isDeadlockError, isLockTimeoutError, isSerializationFailure, pauseBeforeRetry } from "@/lib/prisma-errors";
 import { refreshBackgroundCheckMatchesForRegistrations } from "@/modules/background-checks/refresh-after-write";
 import {
   enqueueRegistrationCancelledMessage,
@@ -37,6 +38,7 @@ import { getRegistrationById, type RegistrationRecord } from "@/modules/registra
 import type { RestoredClassSeats } from "@/modules/honors/restore-seats";
 import { recordRegistrationClassChanges, withClassChangeKick } from "@/modules/honors/class-change-log";
 import { registrationStatusWordOrRaw } from "@/modules/registrations/status-words";
+import { storedRegistrationResponses } from "@/modules/registrations/stored-responses";
 
 export type RegistrationLifecycleErrorCode =
   | "REGISTRATION_NOT_FOUND"
@@ -46,6 +48,7 @@ export type RegistrationLifecycleErrorCode =
   | "EVENT_CAPACITY_UNAVAILABLE"
   | "OPTION_CAPACITY_UNAVAILABLE"
   | "OPTION_CONFIGURATION_INVALID"
+  | "ADMISSION_LIMITS_EXCEEDED"
   | "REGISTRATION_TRANSITION_CONFLICT";
 
 export class RegistrationLifecycleError extends Error {
@@ -74,6 +77,13 @@ const lifecycleRegistrationInclude = {
     },
   },
   waitlistEntry: true,
+  // Latest first: registration-level answers come from the newest amendment (`storedRegistrationResponses`).
+  operations: {
+    where: { type: "AMENDMENT" as const },
+    orderBy: { createdAt: "desc" as const },
+    take: 1,
+    select: { afterSnapshot: true },
+  },
   // A club team's club (#2080): where a coach on several of its teams counts is settled when the team's status changes.
   clubRegistration: { select: { organizationId: true } },
 } satisfies Prisma.RegistrationInclude;
@@ -196,7 +206,7 @@ function claimsFromPublicSubmission(
 ): ReservationClaim[] {
   const submission = registration.publicFormSubmission;
   if (!submission) return [];
-  const registrationResponses = recordFromJson(submission.responses);
+  const registrationResponses = storedRegistrationResponses(registration);
   const claims: ReservationClaim[] = [];
 
   for (const section of definition.sections) {
@@ -384,6 +394,26 @@ async function checkOptionCapacity(
   return { fits: true, reason: null, details: {} };
 }
 
+/**
+ * Meal limits and merchandise stock are not held by the option reservations, so they are rechecked before a registration
+ * becomes active. Over a limit is refused until staff confirm; the returned list goes into the audit entry.
+ */
+async function requireAdmissionLimits(tx: Prisma.TransactionClient, registrationId: string, confirmed: boolean) {
+  const overLimits = await admissionOverLimits(tx, registrationId);
+  if (overLimits.length > 0 && !confirmed) {
+    throw new RegistrationLifecycleError(
+      "ADMISSION_LIMITS_EXCEEDED",
+      `This would go over a limit. ${overLimits.join(" ")}`,
+      { overLimits },
+    );
+  }
+  return overLimits;
+}
+
+function overLimitAuditMetadata(overLimits: readonly string[]) {
+  return overLimits.length > 0 ? { limitsExceededConfirmed: [...overLimits] } : {};
+}
+
 async function releaseOptionReservations(
   tx: Prisma.TransactionClient,
   registrationId: string,
@@ -554,6 +584,7 @@ async function promoteWithinTransaction(
   now: Date,
   action: "REGISTRATION_PROMOTED_FROM_WAITLIST" | "REGISTRATION_AUTO_PROMOTED_FROM_WAITLIST",
   correlationId: string,
+  overLimits: readonly string[] = [],
 ) {
   const claims = desiredReservationClaims(registration);
   const optionCapacity = await checkOptionCapacity(tx, registration, claims);
@@ -610,6 +641,7 @@ async function promoteWithinTransaction(
       paymentHistoryPreserved: true,
       lodgingRequestHeld: lodging.hasRequest,
       ...classSeatsAuditMetadata(classSeats),
+      ...overLimitAuditMetadata(overLimits),
     },
   });
   await recordLocationWaitlistChange(tx, {
@@ -638,15 +670,17 @@ async function promoteWithinTransaction(
 }
 
 const maximumPromotionRounds = 50;
+const noteRefreshMs = 10 * 60 * 1000;
 const maxRetryAttempts = 6;
 
 /**
  * Records why a waiting club was not promoted, unless that is already what the
  * entry says. Concurrent promotion passes then do not each write the same row
- * (and wait on each other outside a savepoint) just to repeat a reason.
+ * (and wait on each other outside a savepoint) just to repeat a reason. An
+ * older note is written again so it shows when it was last checked.
  */
-async function noteBlocked(tx: Prisma.TransactionClient, entryId: string, currentReason: string | null, reason: string) {
-  if (currentReason === reason) return;
+async function noteBlocked(tx: Prisma.TransactionClient, entryId: string, currentReason: string | null, reason: string, checkedAt?: Date | null, now?: Date) {
+  if (currentReason === reason && !(checkedAt && now && now.getTime() - checkedAt.getTime() > noteRefreshMs)) return;
   await tx.registrationWaitlistEntry.update({ where: { id: entryId }, data: { lastBlockedReason: reason } });
 }
 
@@ -666,7 +700,7 @@ async function autoPromoteEarliestFitting(
   const queued = await tx.registrationWaitlistEntry.findMany({
     where: { eventId: event.id, status: "WAITING" },
     orderBy: { position: "asc" },
-    select: { id: true, registrationId: true, position: true, registration: { select: { locationId: true } } },
+    select: { id: true, registrationId: true, position: true, updatedAt: true, registration: { select: { locationId: true } } },
   });
   // Seats freed at a location go to the next club waiting at that location
   // first, in its own first-come order (#599). Clubs at other locations, or
@@ -683,8 +717,9 @@ async function autoPromoteEarliestFitting(
     if (entryLocationId && busyLocationIds.has(entryLocationId)) continue;
     const candidate = await loadRegistration(tx, event.id, entry.registrationId);
     const currentReason = candidate.waitlistEntry?.lastBlockedReason ?? null;
+    const blocked = (reason: string) => noteBlocked(tx, entry.id, currentReason, reason, entry.updatedAt, now);
     if (candidate.status !== "WAITLISTED" || candidate.waitlistEntry?.status !== "WAITING") {
-      await noteBlocked(tx, entry.id, currentReason, "Registration is no longer in a promotable waitlist state.");
+      await blocked("Registration is no longer in a promotable waitlist state.");
       continue;
     }
 
@@ -701,12 +736,12 @@ async function autoPromoteEarliestFitting(
       if (!locationSavepoint || !(error instanceof EventLocationError && error.code === "LOCATION_BUSY")) throw error;
       await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT auto_promote_candidate");
       busyLocationIds.add(locationSavepoint);
-      await noteBlocked(tx, entry.id, currentReason, "The registration's location was busy, so it was not promoted automatically. Promote it by hand.");
+      await blocked("The registration's location was busy, so it was not promoted automatically. Promote it by hand.");
       continue;
     }
     if (locationSavepoint) await tx.$executeRawUnsafe("RELEASE SAVEPOINT auto_promote_candidate");
     if (!eventCapacity.fits) {
-      await noteBlocked(tx, entry.id, currentReason, eventCapacity.reason?.slice(0, 500) ?? "Event capacity is unavailable.");
+      await blocked(eventCapacity.reason?.slice(0, 500) ?? "Event capacity is unavailable.");
       continue;
     }
 
@@ -715,12 +750,33 @@ async function autoPromoteEarliestFitting(
       claims = desiredReservationClaims(candidate);
     } catch (error) {
       if (!(error instanceof RegistrationLifecycleError)) throw error;
-      await noteBlocked(tx, entry.id, currentReason, error.message.slice(0, 500));
+      await blocked(error.message.slice(0, 500));
       continue;
     }
     const optionCapacity = await checkOptionCapacity(tx, candidate, claims);
     if (!optionCapacity.fits) {
-      await noteBlocked(tx, entry.id, currentReason, optionCapacity.reason?.slice(0, 500) ?? "Option capacity is unavailable.");
+      await blocked(optionCapacity.reason?.slice(0, 500) ?? "Option capacity is unavailable.");
+      continue;
+    }
+
+    // Automatic promotion never goes over a meal limit or merchandise stock: the club stays waiting, and staff see why.
+    // The limit check locks meal and merchandise rows, so like the location lock it waits only so long inside a
+    // savepoint: a busy one passes over this candidate rather than failing the change that freed the seats.
+    await tx.$executeRawUnsafe("SAVEPOINT auto_promote_limits");
+    let overLimits: string[];
+    try {
+      await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '5s'");
+      overLimits = await admissionOverLimits(tx, candidate.id);
+      await tx.$executeRawUnsafe("SET LOCAL lock_timeout = 0");
+    } catch (error) {
+      if (!isLockTimeoutError(error) && !isDeadlockError(error)) throw error;
+      await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT auto_promote_limits");
+      await blocked("A meal or item limit was busy, so it was not promoted automatically. Promote it by hand.");
+      continue;
+    }
+    await tx.$executeRawUnsafe("RELEASE SAVEPOINT auto_promote_limits");
+    if (overLimits.length > 0) {
+      await blocked(`Over a limit, so it was not promoted automatically. ${overLimits.join(" ")}`.slice(0, 500));
       continue;
     }
 
@@ -742,7 +798,7 @@ async function autoPromoteEarliestFitting(
     } catch (error) {
       if (!teamSavepoint || !(error instanceof RegistrationLifecycleError && error.details.sharedCoachPaid === true)) throw error;
       await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT auto_promote_team");
-      await noteBlocked(tx, entry.id, currentReason, error.message.slice(0, 500));
+      await blocked(error.message.slice(0, 500));
       continue;
     }
     if (teamSavepoint) await tx.$executeRawUnsafe("RELEASE SAVEPOINT auto_promote_team");
@@ -1077,6 +1133,7 @@ async function promoteRegistrationFromWaitlistInner(
   actorUserId: string,
   reason = "",
   now = new Date(),
+  options: { confirmOverLimits?: boolean } = {},
 ) {
   const result = await runSerializable(async (tx) => {
     const event = await loadEvent(tx, eventId);
@@ -1096,6 +1153,7 @@ async function promoteRegistrationFromWaitlistInner(
         eventCapacity.details,
       );
     }
+    const overLimits = await requireAdmissionLimits(tx, registration.id, options.confirmOverLimits === true);
     const correlationId = crypto.randomUUID();
     const queued = await promoteWithinTransaction(
       tx,
@@ -1105,6 +1163,7 @@ async function promoteRegistrationFromWaitlistInner(
       now,
       "REGISTRATION_PROMOTED_FROM_WAITLIST",
       correlationId,
+      overLimits,
     );
     return {
       registrationId: registration.id,
@@ -1126,6 +1185,7 @@ async function reactivateRegistrationInner(
   actorUserId: string,
   reason = "",
   now = new Date(),
+  options: { confirmOverLimits?: boolean } = {},
 ) {
   const result = await runSerializable(async (tx) => {
     const event = await loadEvent(tx, eventId);
@@ -1157,6 +1217,8 @@ async function reactivateRegistrationInner(
         optionCapacity.details,
       );
     }
+
+    const overLimits = await requireAdmissionLimits(tx, registration.id, options.confirmOverLimits === true);
 
     const previousCancellation = await tx.auditLog.findFirst({
       where: {
@@ -1214,6 +1276,7 @@ async function reactivateRegistrationInner(
         totalAmountPreserved: true,
         paymentHistoryPreserved: true,
         ...classSeatsAuditMetadata(classSeats),
+        ...overLimitAuditMetadata(overLimits),
       },
     });
     const queued = await enqueueRegistrationReactivatedMessage(tx, {

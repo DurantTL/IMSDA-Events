@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 type Row = Record<string, unknown>;
-type SourcePerson = { id: string; name: string; createdAt?: Date; position?: number };
+type SourcePerson = { id: string; name: string; createdAt?: Date; position?: number; coach?: boolean; countsForEvent?: boolean; answers?: Row };
 type SourceRegistration = {
   id: string;
   code: string;
@@ -74,7 +74,9 @@ function registrationRow(source: SourceRegistration) {
       id: person.id,
       position: person.position ?? index,
       createdAt: person.createdAt ?? created,
-      profileSnapshot: { firstName: person.name, lastName: "Synthetic" },
+      profileSnapshot: { firstName: person.name, lastName: "Synthetic", ...(person.coach ? { teamRole: "COACH" } : {}) },
+      countsForEvent: person.countsForEvent ?? true,
+      formResponses: person.answers ?? {},
       person: { firstName: person.name, lastName: "Synthetic" },
       checkIns: state.checkIns.filter((entry) => entry.registrationAttendeeId === person.id && entry.undoneAt === null),
       attendanceCorrections: state.corrections
@@ -189,7 +191,10 @@ const fakeDb = {
       return { count: hit.length };
     }),
   },
-  auditLog: { create: vi.fn(async ({ data }: { data: Row }) => { state.audits.push({ ...data }); }) },
+  auditLog: {
+    create: vi.fn(async ({ data }: { data: Row }) => { state.audits.push({ ...data }); }),
+    findMany: vi.fn(async ({ where }: { where: { action: string } }) => state.audits.filter((entry) => entry.action === where.action)),
+  },
   $executeRaw: vi.fn(async () => 1),
   $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback(fakeDb)),
 };
@@ -264,7 +269,7 @@ describe("preparing a reconciliation", () => {
     const outcome = await prepareReconciliation({ eventId: "event-1", actorUserId: actor });
     expect(outcome).toMatchObject({ created: true, versionNumber: 1, status: "DRAFT" });
     const stored = state.versions[0]!;
-    expect(stored).toMatchObject({ registeredCount: 4, checkedInCount: 2, noShowCount: 2, addedByStaffCount: 0, removedByStaffCount: 0, billableCount: 2, estimatedCents: 10000, billableCents: 5000, ruleVersion: "attended-v1" });
+    expect(stored).toMatchObject({ registeredCount: 4, checkedInCount: 2, noShowCount: 2, addedByStaffCount: 0, removedByStaffCount: 0, billableCount: 2, estimatedCents: 10000, billableCents: 5000, ruleVersion: "attended-v2" });
     expect((stored.snapshot as { groups: unknown[] }).groups).toHaveLength(1);
     expect(state.audits.map((entry) => entry.action)).toEqual(["ATTENDANCE_RECONCILIATION_PREPARED"]);
   });
@@ -864,5 +869,40 @@ describe("roster changes after submission", () => {
     const people = (state.versions[0]?.snapshot as { groups: Array<{ registrations: Array<{ people: Array<{ name: string; addedAfterSubmission: boolean }> }> }> }).groups[0]!.registrations[0]!.people;
     expect(people.find((entry) => entry.name === "Newcomer Synthetic")?.addedAfterSubmission).toBe(true);
     expect(people.find((entry) => entry.name === "Ann Synthetic")?.addedAfterSubmission).toBe(false);
+  });
+});
+
+describe("a shared coach whose seat moved between a club's teams after pricing", () => {
+  const definition = {
+    title: "Team form",
+    description: "",
+    confirmationMessage: "Received.",
+    attendeeRoster: { enabled: true, minAttendees: 1, maxAttendees: 8, attendeeLabel: "Person", addButtonLabel: "Add person" },
+    sections: [{ id: "people", title: "People", description: "", fields: [
+      { id: "name-field", key: "full_name", label: "Full name", helpText: "", type: "TEXT", scope: "ATTENDEE", required: true, options: [] },
+      { id: "fee-field", key: "fee", label: "Fee", helpText: "", type: "CALCULATED", scope: "ATTENDEE", required: false, options: [], priceCents: 2500 },
+    ] }],
+  };
+
+  async function billed(coach: Partial<SourcePerson>, lines: Row[]) {
+    state.registrations = [{
+      id: "reg-1", code: "CAM-1", club: "Alpha", definition, lines, totalCents: 5000,
+      people: [person("a1", "Ann"), { ...person("a2", "Coach"), coach: true, ...coach }],
+    } satisfies SourceRegistration];
+    await prepareReconciliation({ eventId: "event-1", actorUserId: actor });
+    return (state.versions[0] as { billableCents: number }).billableCents;
+  }
+
+  it("prices the coach on the team that now counts them", async () => {
+    expect(await billed({ countsForEvent: true }, rateLines(1))).toBe(5000);
+  });
+
+  it("adds nothing for a seat that arrived with its charge left on another registration", async () => {
+    state.audits.push({ action: "CLUB_TEAM_SHARED_COACH_SEAT", metadata: { attendees: [{ attendeeId: "a2", countsForEvent: true, chargeLeftInPlace: true }] } });
+    expect(await billed({ countsForEvent: true }, rateLines(1))).toBe(2500);
+  });
+
+  it("does not bill the coach on a team that no longer counts them", async () => {
+    expect(await billed({ countsForEvent: false }, rateLines(2))).toBe(2500);
   });
 });

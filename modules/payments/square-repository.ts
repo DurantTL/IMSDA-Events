@@ -11,6 +11,7 @@ import {
   type RefundStatus,
 } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { sumAppliedSurchargeCents } from "@/modules/payments/applied-surcharge";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { runSerializableTransaction } from "@/modules/payments/serializable";
 import { lockSquarePayment } from "@/modules/payments/square-payment-lock";
@@ -36,7 +37,7 @@ import {
   type SquareRuntimeConfiguration,
 } from "@/modules/payments/square-config";
 import {
-  promotedWaitlistPaymentQuote,
+  promotedWaitlistPaymentBasis,
   type PromotedWaitlistPaymentChoiceView,
 } from "@/modules/payments/payment-choice-domain";
 import {
@@ -139,7 +140,9 @@ const checkoutRegistrationSelect = {
     where: { status: "SUCCEEDED" as const },
     select: {
       amount: true,
+      createdAt: true,
       isDeposit: true,
+      paymentAttempt: { select: { surchargeCents: true, duplicateReason: true } },
       refunds: {
         where: { status: "SUCCEEDED" as const },
         select: { amount: true },
@@ -159,6 +162,18 @@ const checkoutRegistrationSelect = {
   waitlistEntry: {
     select: { status: true },
   },
+  // Staff adjustments, meal charges and amendments can change a promoted registration's total after its quote.
+  adjustments: { select: { amountCents: true } },
+  // A shared coach's seat moving to or from this team changes the total without an amendment.
+  ledgerEntries: {
+    where: { sourceType: "SHARED_COACH_SEAT" as const },
+    select: { createdAt: true, amountCents: true },
+  },
+  operations: {
+    where: { type: "AMENDMENT" as const },
+    orderBy: { createdAt: "desc" as const },
+    select: { createdAt: true, afterSnapshot: true },
+  },
   paymentChoiceOperations: {
     orderBy: { sequence: "desc" as const },
     take: 1,
@@ -168,6 +183,7 @@ const checkoutRegistrationSelect = {
       baseSubtotalCents: true,
       processingFeeCents: true,
       resultingTotalCents: true,
+      createdAt: true,
     },
   },
   publicFormSubmission: {
@@ -255,31 +271,47 @@ export function checkoutFromRegistration(
   }
   const submission = registration.publicFormSubmission;
   const promotedWaitlist = registration.waitlistEntry?.status === "PROMOTED";
-  const promotedQuote = promotedWaitlist && submission
-    ? promotedWaitlistPaymentQuote(
-        submission.formVersion.definition,
-        submission.pricingSnapshot,
-      )
-    : null;
   const latestPaymentChoice = registration.paymentChoiceOperations[0] ?? null;
-  const promotedChoiceConsistent = Boolean(
-    promotedQuote
-    && moneyToCents(registration.totalAmount)
-      === (
-        latestPaymentChoice?.resultingTotalCents
-        ?? promotedQuote.payLaterTotalCents
-      )
-    && (
-      !latestPaymentChoice
-      || (
-        latestPaymentChoice.baseSubtotalCents
-          === promotedQuote.baseSubtotalCents
-        && latestPaymentChoice.resultingTotalCents
-          === latestPaymentChoice.baseSubtotalCents
-            + latestPaymentChoice.processingFeeCents
-      )
-    )
+  const promotedBasis = promotedWaitlist && submission
+    ? promotedWaitlistPaymentBasis({
+        definition: submission.formVersion.definition,
+        submissionPricingSnapshot: submission.pricingSnapshot,
+        latestAmendment: registration.operations?.[0] ?? null,
+        latestChoice: latestPaymentChoice,
+        seatChanges: registration.ledgerEntries,
+      })
+    : null;
+  const promotedQuote = promotedBasis?.quote ?? null;
+  // The total less staff adjustments (meal charges included) and card fees already paid must be what the latest pricing
+  // and choice explain. The amount charged is always the current balance, never a quoted figure.
+  const totalBeforeChangesCents = promotedBasis
+    ? moneyToCents(registration.totalAmount)
+      - (registration.adjustments ?? []).reduce((sum, adjustment) => sum + adjustment.amountCents, 0)
+      - sumAppliedSurchargeCents(registration.payments)
+    : 0;
+  // A fee paid on a card choice that a later amendment left out of the total needs staff: the balance would be short.
+  // Only a payment made while the choice's fee was in the total counts: after the choice, before the first amendment
+  // that followed it, and not one that carried a card fee of its own.
+  const chosenAt = latestPaymentChoice?.createdAt;
+  const firstAmendedAt = chosenAt
+    ? registration.operations?.filter((operation) => operation.createdAt > chosenAt).at(-1)?.createdAt
+    : undefined;
+  const paidFeeDropped = Boolean(promotedBasis?.cardFeeMissing && chosenAt && firstAmendedAt) && registration.payments.some(
+    (payment) => payment.createdAt > chosenAt! && payment.createdAt < firstAmendedAt!
+      && !((payment.paymentAttempt?.surchargeCents ?? 0) > 0),
   );
+  const promotedChoiceConsistent = Boolean(
+    promotedBasis
+    && promotedBasis.choiceConsistent
+    && !paidFeeDropped
+    && totalBeforeChangesCents === promotedBasis.expectedTotalCents
+  );
+  const paymentStarted = registration.paymentAttempts.length > 0
+    || registration.payments.length > 0;
+  // A card choice whose fee an amendment took out of the total is made again while nothing has been paid; after that
+  // it cannot change, so the fee is added to the balance being paid, as for any other card payment.
+  const cardChoiceRedo = Boolean(promotedBasis?.cardFeeMissing) && !paymentStarted;
+  const effectiveChoice = cardChoiceRedo ? null : latestPaymentChoice;
   const paymentChoice: PromotedWaitlistPaymentChoiceView | null =
     promotedWaitlist && promotedQuote
       ? {
@@ -287,9 +319,8 @@ export function checkoutFromRegistration(
             registration.status === "SUBMITTED"
             || registration.status === "CONFIRMED"
           ) && promotedChoiceConsistent,
-          locked: registration.paymentAttempts.length > 0
-            || registration.payments.length > 0,
-          selected: latestPaymentChoice?.choice ?? null,
+          locked: paymentStarted,
+          selected: effectiveChoice?.choice ?? null,
           currentOperationId: latestPaymentChoice?.id ?? null,
           ...promotedQuote,
           cardAvailable: configuration.paymentConfigured,
@@ -298,8 +329,8 @@ export function checkoutFromRegistration(
   const paymentSelection = promotedWaitlist
     ? {
         configured: Boolean(promotedQuote),
-        cardSelected: latestPaymentChoice?.choice === "CARD",
-        cardChosen: latestPaymentChoice?.choice === "CARD",
+        cardSelected: effectiveChoice?.choice === "CARD",
+        cardChosen: effectiveChoice?.choice === "CARD",
       }
     : submission
     ? selectedCardPayment({
@@ -317,20 +348,22 @@ export function checkoutFromRegistration(
   // surcharge the card path always charged — computed on what is actually
   // being run through the card, which is the outstanding balance.
   //
-  // A promoted waitlist registration is excluded because it already owns this
-  // decision: its payment choice re-prices the total and records the fee as an
-  // operation, and it asserts the total still matches that record. Two things
-  // writing one total is how a registration ends up disagreeing with itself,
-  // so a promoted registrant adds the fee by switching their choice to card,
-  // not by being surcharged here.
-  const surchargeCents = promotedWaitlist
-    || paymentSelection.cardSelected
-    || !submission
+  // A promoted waitlist registration owns this decision: its payment choice re-prices the total and records the fee as
+  // an operation, so before any payment it adds the fee by choosing card. Once a payment has locked the choice, the fee
+  // is added here to whatever the total does not already carry it for.
+  const promotedSurchargeBaseCents = () => {
+    if (!paymentStarted) return 0;
+    if (!latestPaymentChoice || promotedBasis?.cardFeeMissing) return balanceCents;
+    if (latestPaymentChoice.choice !== "CARD" || promotedBasis?.choiceApplies) return 0;
+    // An amendment kept the chosen fee: only what was added beyond the choice has none yet.
+    return Math.min(balanceCents, Math.max(totalBeforeChangesCents - latestPaymentChoice.resultingTotalCents, 0));
+  };
+  const surchargeBaseCents = promotedWaitlist
+    ? promotedSurchargeBaseCents()
+    : paymentSelection.cardSelected ? 0 : balanceCents;
+  const surchargeCents = !submission || surchargeBaseCents <= 0
     ? 0
-    : cardSurchargeForBalance(
-        submission.formVersion.definition,
-        balanceCents,
-      );
+    : cardSurchargeForBalance(submission.formVersion.definition, surchargeBaseCents);
   // A fixed reservation deposit (#415), offered only while none is recorded and the registration did not price the
   // card fee into its total. A promoted-waitlist registration owns its own payment choice and is never offered one.
   const parsedDefinition = submission && !promotedWaitlist
@@ -395,7 +428,8 @@ export function checkoutFromRegistration(
         : "This registration is not currently eligible for online payment.",
     };
   }
-  if (promotedWaitlist && !latestPaymentChoice) {
+  // With a payment already taken the choice can no longer be made, so the rest is paid by card with its fee.
+  if (promotedWaitlist && !effectiveChoice && !paymentStarted) {
     return {
       ...base,
       state: "CHOICE_REQUIRED",
@@ -428,7 +462,9 @@ export function checkoutFromRegistration(
     // reminder that says "pay now" has to land on a page that can take the
     // payment, so an outstanding balance opens the card form either way. The
     // total is untouched: no card processing fee is added after the fact.
-    message: paymentKind === "DEPOSIT"
+    message: chargedSurchargeCents > 0 && promotedWaitlist
+      ? "The card processing fee is added to the balance when you pay by card."
+      : paymentKind === "DEPOSIT"
       ? "Pay the deposit now to hold your reservation. The card processing fee applies to the deposit only; the rest stays as your balance."
       : paymentSelection.cardSelected || surchargeCents === 0
         ? "Secure card payment is available through Square."

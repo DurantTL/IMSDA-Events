@@ -111,6 +111,15 @@ beforeEach(() => {
 
 describe("registration lifecycle action route", () => {
   it.each([
+    ["reactivate", mocks.reactivateRegistration],
+    ["promote", mocks.promoteRegistrationFromWaitlist],
+  ])("passes the staff confirmation to the %s action", async (action, operation) => {
+    await POST(request({ reason: "", confirmOverLimits: true }), context(action));
+
+    expect(operation).toHaveBeenCalledWith("event-1", "registration-1", "user-1", "", undefined, { confirmOverLimits: true });
+  });
+
+  it.each([
     ["cancel", mocks.cancelRegistration],
     ["reactivate", mocks.reactivateRegistration],
     ["waitlist", mocks.moveRegistrationToWaitlist],
@@ -131,6 +140,8 @@ describe("registration lifecycle action route", () => {
       "registration-1",
       "user-1",
       "Reviewed by event staff.",
+      // Reactivation and promotion also say whether staff confirmed going over a limit.
+      ...(action === "reactivate" || action === "promote" ? [undefined, { confirmOverLimits: undefined }] : []),
     );
     if (action !== "reactivate") {
       expect(mocks.processQueuedMessageIdsAfterCommit).toHaveBeenCalledOnce();

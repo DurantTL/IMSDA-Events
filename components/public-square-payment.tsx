@@ -822,7 +822,8 @@ export function PublicSquarePayment({
       <span>{hostedReturnMessage(returnState ?? "CONFIRMING")}</span>
     </div>
   );
-  const paymentChoicePanel = paymentChoice && (
+  // A payment taken before any choice leaves nothing to choose: the rest is paid by card below.
+  const paymentChoicePanel = paymentChoice && !(paymentChoice.locked && !paymentChoice.selected) && (
     <section className="public-payment-choice" aria-labelledby="public-payment-choice-heading">
       <div className="public-payment-choice-heading">
         <span><CreditCard size={20} aria-hidden="true" /></span>

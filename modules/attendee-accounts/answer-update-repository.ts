@@ -9,6 +9,7 @@ import {
   prepareTieredAttendeeAnswerUpdate,
 } from "@/modules/attendee-accounts/registration-answer-policy";
 import { syncAttendeeChoiceSelections } from "@/modules/registrations/amendments-repository";
+import { storedRegistrationResponses } from "@/modules/registrations/stored-responses";
 import { isNotAttendingAnswer } from "@/modules/forms/definition";
 import { enqueueRegistrationUpdatedMessage } from "@/modules/communications/transactional-messages";
 import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
@@ -73,6 +74,12 @@ export async function updateTieredRegistrationAnswersWithClient(
           seminarPreferenceClosesOn: true,
           seminarPreferenceSelfServiceLocked: true,
         },
+      },
+      operations: {
+        where: { type: "AMENDMENT" },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { afterSnapshot: true },
       },
       publicFormSubmission: {
         select: {
@@ -165,11 +172,12 @@ export async function updateTieredRegistrationAnswersWithClient(
   }
 
   const submission = registration.publicFormSubmission;
+  const registrationResponses = storedRegistrationResponses(registration);
   // Stored definitions hold no directory choices (#482); hydrate them (via
   // this transaction) before the answers are checked against the form.
   const definition = await hydrateFormOptions(
     registrationFormDefinitionSchema.parse(submission.formVersion.definition),
-    { client: tx, retainedResponses: recordFromJson(submission.responses) },
+    { client: tx, retainedResponses: registrationResponses },
   );
   const editable = editableAttendeeFields(
     definition,
@@ -236,7 +244,7 @@ export async function updateTieredRegistrationAnswersWithClient(
     const preparedUpdate = prepareTieredAttendeeAnswerUpdate({
       definition,
       policy: registration.event.attendeeEditPolicy,
-      registrationResponses: recordFromJson(submission.responses),
+      registrationResponses,
       currentResponses,
       changes: attendeeInput.responses,
     });
@@ -292,7 +300,7 @@ export async function updateTieredRegistrationAnswersWithClient(
       formVersionId: submission.formVersionId,
       registrationId: registration.id,
       definition,
-      registrationResponses: recordFromJson(submission.responses),
+      registrationResponses,
       attendees: prepared
         .filter((update) => update.changedKeys.length > 0)
         .map((update) => ({ attendeeId: update.attendee.id, responses: update.responses })),

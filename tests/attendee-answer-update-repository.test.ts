@@ -53,6 +53,7 @@ function fixture() {
       seminarPreferenceClosesOn: "2026-08-15" as string | null,
       seminarPreferenceSelfServiceLocked: false,
     },
+    operations: [],
     publicFormSubmission: {
       responses: { immutable_registration_answer: "original" },
       formVersionId: "form-version-1",

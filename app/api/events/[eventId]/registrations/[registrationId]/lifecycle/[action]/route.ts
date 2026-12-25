@@ -104,7 +104,7 @@ async function postHandler(
       findActiveMembership
     );
     const body = await request.text();
-    const { reason } = registrationLifecycleReasonSchema.parse(
+    const { reason, confirmOverLimits } = registrationLifecycleReasonSchema.parse(
       body.trim() ? JSON.parse(body) : {}
     );
 
@@ -127,7 +127,9 @@ async function postHandler(
         eventId,
         registrationId,
         access.user.id,
-        reason
+        reason,
+        undefined,
+        { confirmOverLimits },
       );
       await processMessagesAfterCommit(result.pendingMessageIds);
       return Response.json({
@@ -137,7 +139,7 @@ async function postHandler(
     }
     const result = action.data === "waitlist"
       ? await moveRegistrationToWaitlist(eventId, registrationId, access.user.id, reason)
-      : await promoteRegistrationFromWaitlist(eventId, registrationId, access.user.id, reason);
+      : await promoteRegistrationFromWaitlist(eventId, registrationId, access.user.id, reason, undefined, { confirmOverLimits });
     await processMessagesAfterCommit(result.pendingMessageIds);
     const registration = result.registration;
     return Response.json({

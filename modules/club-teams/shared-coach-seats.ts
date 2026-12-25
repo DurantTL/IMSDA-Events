@@ -25,6 +25,56 @@ function cents(value: { toString(): string } | number) {
 }
 
 /**
+ * The attendee rows of a transferred coach's seat: the seat arrived without its charge, which stays on the registration
+ * they moved from (a member transfer). Attendance reconciliation decides which of the person's rows is billed.
+ */
+export async function seatsWithoutCharge(client: Pick<Tx, "auditLog">, eventId: string, registrationIds?: string[]) {
+  const changes = await client.auditLog.findMany({
+    where: { eventId, action: "CLUB_TEAM_SHARED_COACH_SEAT", entityType: "Registration", ...(registrationIds ? { entityId: { in: registrationIds } } : {}) },
+    orderBy: { createdAt: "asc" },
+    select: { metadata: true },
+  });
+  const latest = new Map<string, boolean>();
+  for (const change of changes) {
+    const metadata = record(change.metadata);
+    for (const raw of Array.isArray(metadata.attendees) ? metadata.attendees : []) {
+      const entry = record(raw);
+      if (typeof entry.attendeeId !== "string") continue;
+      // Older entries carry the mark for the whole change only.
+      latest.set(entry.attendeeId, typeof entry.chargeLeftInPlace === "boolean" ? entry.chargeLeftInPlace : metadata.chargeLeftInPlace === true);
+    }
+  }
+  return new Set([...latest].flatMap(([attendeeId, left]) => (left ? [attendeeId] : [])));
+}
+
+/**
+ * The transferred coaches among `personIds` (a seat of theirs on one of this club's teams already arrived without its
+ * charge, cancelled teams included), and those of them whose stored charge is still held: the registration they first
+ * moved from is submitted or confirmed, so a further move must not add it to a team's total.
+ */
+async function transferredCoaches(tx: Tx, eventId: string, organizationId: string, personIds: string[]) {
+  const none = { transferred: [] as string[], chargeStillHeld: [] as string[] };
+  const rows = await tx.registrationAttendee.findMany({
+    where: { eventId, personId: { in: personIds }, registration: { clubRegistration: { is: { organizationId } } } },
+    select: { id: true, personId: true, registrationId: true },
+  });
+  if (rows.length === 0) return none;
+  const uncharged = await seatsWithoutCharge(tx, eventId, [...new Set(rows.map((row) => row.registrationId))]);
+  const transferred = [...new Set(rows.flatMap((row) => (uncharged.has(row.id) ? [row.personId] : [])))];
+  if (transferred.length === 0) return none;
+  const moves = await tx.memberTransferRegistrationMove.findMany({
+    where: { eventId, status: "APPROVED", transfer: { is: { personId: { in: transferred } } } },
+    orderBy: { decidedAt: "asc" },
+    select: { transfer: { select: { personId: true } }, fromRegistration: { select: { status: true } } },
+  });
+  const chargeStillHeld = transferred.filter((personId) => {
+    const first = moves.find((move) => move.transfer.personId === personId);
+    return SEATED_STATUSES.some((status) => status === first?.fromRegistration?.status);
+  });
+  return { transferred, chargeStillHeld };
+}
+
+/**
  * The people (of `personIds`) who already have a counted coach row on another submitted or confirmed team of this club for
  * this event: a coach row for them on a new team is not counted (#2080). Run inside the caller's transaction.
  */
@@ -182,6 +232,12 @@ export async function reconcileSharedCoachSeats(
   const flips = sharedCoachSeatChanges(rows);
   if (flips.length === 0) return nothing;
 
+  // Two questions, kept apart. A transferred coach's seat stays marked on every further move, for reconciliation to
+  // decide who is billed; its stored total is left alone only while the earlier charge is still held.
+  const held = await transferredCoaches(tx, input.eventId, input.organizationId, [...new Set(flips.map((flip) => flip.row.personId))]);
+  const markedPeople = new Set([...unrepricedPeople, ...held.transferred]);
+  for (const personId of held.chargeStillHeld) unrepricedPeople.add(personId);
+
   const flipByRow = new Map(flips.map((flip) => [flip.row.rowId, flip.countsForEvent]));
   const changes: SharedCoachSeatChange[] = flips.map((flip) => ({
     registrationId: flip.row.registrationId,
@@ -245,10 +301,16 @@ export async function reconcileSharedCoachSeats(
       entityId: registration.id,
       summary: `${names.join(", ")} ${counted ? "now counted on" : "now counted with another team, not on"} team registration ${registration.confirmationCode}. Total ${previousTotalCents / 100} to ${totalCents / 100}.`,
       metadata: {
-        attendees: touched.map((attendee) => ({ attendeeId: attendee.id, countsForEvent: flipByRow.get(attendee.id) === true })),
+        attendees: touched.map((attendee) => ({
+          attendeeId: attendee.id,
+          countsForEvent: flipByRow.get(attendee.id) === true,
+          // Read by attendance reconciliation: this seat arrived without its charge.
+          chargeLeftInPlace: markedPeople.has(attendee.personId),
+          storedTotalRepriced: !unrepricedPeople.has(attendee.personId),
+        })),
         previousTotalCents,
         totalCents,
-        ...(touched.some((attendee) => unrepricedPeople.has(attendee.personId)) ? { chargeLeftInPlace: true } : {}),
+        ...(touched.some((attendee) => markedPeople.has(attendee.personId)) ? { chargeLeftInPlace: true } : {}),
         ...(input.actorAccountId ? { actorAccountId: input.actorAccountId } : {}),
       } as Prisma.InputJsonValue,
     }, tx);

@@ -29,11 +29,12 @@
  *   npm run test:invoices
  */
 import { loadEnvConfig } from "@next/env";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { assertLocalDatabase } from "./support/local-only-guard";
 import { fillBlankSyntheticEnv } from "./support/synthetic-env";
-import { prepareReconciliation, approveReconciliation, recordAttendanceCorrection } from "@/modules/attendance-reconciliation/repository";
+import { prepareReconciliation, approveReconciliation, getAttendanceReconciliationView, recordAttendanceCorrection } from "@/modules/attendance-reconciliation/repository";
+import { fingerprintInput, type ReconciliationResult } from "@/modules/attendance-reconciliation/domain";
 import { resolveEventBillingResponsibility } from "@/modules/billing-responsibility/repository";
 import { parseManualLines } from "@/modules/invoices/manual-lines";
 import {
@@ -86,8 +87,9 @@ const ids = {
   eventC: `${P}_ev_c`,
   eventD: `${P}_ev_d`,
   eventF: `${P}_ev_f`,
+  eventG: `${P}_ev_g`,
 };
-const events = [ids.eventA, ids.eventB, ids.eventC, ids.eventD, ids.eventF];
+const events = [ids.eventA, ids.eventB, ids.eventC, ids.eventD, ids.eventF, ids.eventG];
 const people = ["Ann", "Bo", "Cy", "Di", "Ed", "Flo"].map((name) => ({ id: `${P}_person_${name}`, name }));
 const EMAIL = { first: `${P}.first@contact.test`, second: `${P}.second@contact.test`, third: `${P}.third@contact.test` };
 
@@ -193,6 +195,41 @@ async function approveReconciled(eventId: string, actorUserId = ids.staff) {
 
 const finalize = (eventId: string, versionId: string, key: string, options: { canFinalize?: boolean; confirm?: boolean; actor?: string } = {}) =>
   finalizeInvoiceVersion({ eventId, versionId, actorUserId: options.actor ?? ids.treasurer, idempotencyKey: key, confirm: options.confirm ?? true, canFinalizeInvoices: options.canFinalize ?? true });
+
+/** An approved version saved under the earlier rule version, as one approved before the rules changed. */
+async function approveUnderEarlierRules(eventId: string) {
+  const prepared = await prepareReconciliation({ eventId, actorUserId: ids.staff });
+  const draft = await prisma.attendanceReconciliationVersion.findUniqueOrThrow({ where: { id: prepared.versionId } });
+  const snapshot = { ...(draft.snapshot as unknown as ReconciliationResult), ruleVersion: "attended-v1" };
+  await prisma.attendanceReconciliationVersion.update({ where: { id: draft.id }, data: { status: "SUPERSEDED", supersededAt: new Date() } });
+  const earlier = await prisma.attendanceReconciliationVersion.create({
+    data: {
+      eventId,
+      versionNumber: draft.versionNumber + 1,
+      status: "DRAFT",
+      fingerprint: createHash("sha256").update(fingerprintInput(snapshot)).digest("hex"),
+      ruleVersion: snapshot.ruleVersion,
+      invoiceGrouping: draft.invoiceGrouping,
+      registeredCount: draft.registeredCount,
+      checkedInCount: draft.checkedInCount,
+      noShowCount: draft.noShowCount,
+      addedByStaffCount: draft.addedByStaffCount,
+      removedByStaffCount: draft.removedByStaffCount,
+      billableCount: draft.billableCount,
+      estimatedCents: draft.estimatedCents,
+      billableCents: draft.billableCents,
+      snapshot: snapshot as never,
+      preparedByUserId: ids.staff,
+    },
+  });
+  await approveReconciliation({ eventId, versionId: earlier.id, actorUserId: ids.staff });
+  return earlier.id;
+}
+
+async function approvedFreshness(eventId: string) {
+  const view = await getAttendanceReconciliationView(eventId);
+  return view.isDeferred ? view.approvedFreshness : null;
+}
 
 const key = (label: string) => `${label}-${P}-${randomUUID()}`;
 
@@ -613,6 +650,40 @@ async function main() {
   const audits = JSON.stringify(await prisma.auditLog.findMany({ where: { eventId: { in: events } } }));
   assert(audits.includes("INVOICE_FINALIZED") && audits.includes("INVOICE_DRAFTS_CREATED") && audits.includes("INVOICE_REVISION_STARTED") && audits.includes("INVOICE_CODE_SET"), "the actions are audited");
   assert(!audits.includes("Tina Treasurer") && !audits.includes("Sam Successor") && !audits.includes("Carl Clerk") && !audits.includes(EMAIL.first) && !audits.includes(EMAIL.second) && !audits.includes(EMAIL.third), "no audit row holds a contact's name or email");
+
+  // A version approved under an earlier rule version is compared under that version.
+  const formG = await newEvent(ids.eventG, "Verify Camporee G", "2027-06-01T12:00:00Z", "PER_CHURCH");
+  const text = (name: string, label: string) => ({ id: name, key: name, label, helpText: "", type: "TEXT", scope: "ATTENDEE", required: true, options: [] });
+  await prisma.registrationFormVersion.update({ where: { id: formG }, data: { definition: {
+    title: "Synthetic form", description: "", confirmationMessage: "Received.",
+    attendeeRoster: { enabled: true, minAttendees: 1, maxAttendees: 4, attendeeLabel: "Person", addButtonLabel: "Add person" },
+    sections: [{ id: "people", title: "People", description: "", fields: [
+      text("first_name", "First name"), text("last_name", "Last name"),
+      { id: "fee", key: "fee", label: "Fee", helpText: "", type: "CALCULATED", scope: "ATTENDEE", required: false, options: [], priceCents: 2500 },
+    ] }],
+  } } });
+  const g1 = await registration(ids.eventG, formG, ids.club3, ["Ann", "Bo"]);
+  await checkIn(ids.eventG, g1.attendees.Ann!);
+  await checkIn(ids.eventG, g1.attendees.Bo!);
+  await resolveEventBillingResponsibility(ids.eventG, { apply: true, actorUserId: ids.staff });
+  const earlierId = await approveUnderEarlierRules(ids.eventG);
+  assert((await approvedFreshness(ids.eventG)) === "CURRENT", "unchanged figures approved under the earlier rules stay current");
+  const again = await prepareReconciliation({ eventId: ids.eventG, actorUserId: ids.staff });
+  assert(!again.created && again.versionId === earlierId, "preparing again returns the version already approved");
+  assert((await createInvoiceDrafts({ eventId: ids.eventG, actorUserId: ids.staff })).created === 1, "and it can still be invoiced");
+  const invoiceG = await prisma.invoice.findFirstOrThrow({ where: { eventId: ids.eventG }, include: { versions: true } });
+  await finalize(ids.eventG, invoiceG.versions[0]!.id, key("g1"), { actor: ids.admin });
+  assert(code(await failure(reviseInvoice({ eventId: ids.eventG, invoiceId: invoiceG.id, mode: "FROM_RECONCILIATION", reason: "Check", actorUserId: ids.staff }))) === "NO_CHANGE", "a revision is judged on the figures, not the rule version");
+
+  // A coach with no price line: the earlier approval was made while nothing priced them.
+  const snapshot = { firstName: "Ann", lastName: "Verify" };
+  await prisma.registrationAttendee.update({ where: { id: g1.attendees.Ann! }, data: { formResponses: { first_name: "Ann", last_name: "Verify" } } });
+  await prisma.publicRegistrationSubmission.update({ where: { registrationId: g1.id }, data: { pricingSnapshot: { lineItems: [{ key: "attendees.1.fee", label: "Fee", amountCents: 2500, attendeeIndex: 1 }] } } });
+  await approveUnderEarlierRules(ids.eventG);
+  assert((await approvedFreshness(ids.eventG)) === "CURRENT", "the earlier approval matches before the coach is priced");
+  await prisma.registrationAttendee.update({ where: { id: g1.attendees.Ann! }, data: { profileSnapshot: { ...snapshot, teamRole: "COACH" } } });
+  assert((await approvedFreshness(ids.eventG)) === "FACTS_CHANGED", "a moved coach who is now priced shows as changed");
+  assert(code(await failure(createInvoiceDrafts({ eventId: ids.eventG, actorUserId: ids.staff }))) === "FACTS_CHANGED", "and must be approved again before invoicing");
 
   // Foreign-key actions: deleting the approver keeps their name on the invoice; deleting the event removes its invoices.
   await prisma.user.delete({ where: { id: ids.treasurer } });

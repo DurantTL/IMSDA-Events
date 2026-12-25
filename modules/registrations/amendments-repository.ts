@@ -11,6 +11,7 @@ import { ROLE_FIELD_KEY, formAsksRole } from "@/modules/club-teams/rules";
 import { deliverPermissionMessages } from "@/modules/club-teams/permission-repository";
 import { checkLocationSeats } from "@/modules/event-locations/admission";
 import { LODGING_LINE_KEY } from "@/modules/lodging/pricing";
+import { isOnlyOwnUse, loadPersonUse } from "@/modules/registrations/shared-person";
 import { promoteWaitlistAfterSeatsFreed } from "@/modules/registrations/lifecycle-repository";
 import { EventLocationError, locationTransactionTimeoutMs } from "@/modules/event-locations/errors";
 import { locationChangeBlock } from "@/modules/honors/locations";
@@ -30,6 +31,7 @@ import {
   getAvailabilityMode,
   isChoiceFieldType,
   isFieldVisible,
+  processingFeeForSubtotal,
   registrationFormDefinitionSchema,
   summarizeChoiceUsage,
   type FormCalculation,
@@ -51,9 +53,13 @@ import {
 } from "@/modules/promo-codes/domain";
 import { storedPromoDiscount } from "@/modules/promo-codes/stored-discount";
 import { adjustmentTotalCents } from "@/modules/registrations/adjustments";
+import { storedRegistrationResponses } from "@/modules/registrations/stored-responses";
+
+export { storedRegistrationResponses };
 import { cancelMealSelectionsForAttendees, plannedAttendeeMealCredit, syncFormMealSelections } from "@/modules/meals/selection-repository";
 import { MealError } from "@/modules/meals/errors";
 import { appliedCardSurchargeCents } from "@/modules/payments/applied-surcharge";
+import { carriedChoiceCardFeeCents } from "@/modules/payments/payment-choice-domain";
 import { isCardFeeDeferred, withoutDeferredCardFee } from "@/modules/payments/online-card-fee";
 import { lockRegistrationLodging, recomputeChurchShare } from "@/modules/lodging/preferences-service";
 import { issuesOnChangedAnswers, sameAnswer, splitUnconfiguredAnswers } from "@/modules/registrations/amendment-answers";
@@ -331,6 +337,7 @@ const amendmentRegistrationInclude = {
     where: { status: "SUCCEEDED" as const },
     select: {
       amount: true,
+      method: true,
       refunds: {
         where: { status: "SUCCEEDED" as const },
         select: { amount: true },
@@ -342,6 +349,11 @@ const amendmentRegistrationInclude = {
     orderBy: { createdAt: "asc" as const },
   },
   promoCodeRedemption: true,
+  paymentChoiceOperations: {
+    orderBy: { sequence: "desc" as const },
+    take: 1,
+    select: { choice: true, processingFeeCents: true, createdAt: true },
+  },
   operations: {
     where: { type: "AMENDMENT" as const },
     orderBy: { createdAt: "desc" as const },
@@ -389,21 +401,6 @@ function storedPricingSnapshot(registration: AmendmentRegistration) {
   return Object.keys(current).length > 0
     ? current
     : recordFromJson(registration.publicFormSubmission?.pricingSnapshot);
-}
-
-/**
- * A registration's current registration-level answers: the latest amendment's snapshot, else the original
- * submission's. Exported so the church-owed report (#606) reads the same source the amendment engine does.
- */
-export function storedRegistrationResponses(registration: {
-  operations: ReadonlyArray<{ afterSnapshot: unknown }>;
-  publicFormSubmission: { responses: unknown } | null;
-}) {
-  const latest = recordFromJson(registration.operations[0]?.afterSnapshot);
-  const current = recordFromJson(latest.registrationResponses);
-  return Object.keys(current).length > 0
-    ? current
-    : recordFromJson(registration.publicFormSubmission?.responses);
 }
 
 function protectedRegistrationFieldKeys(definition: RegistrationFormDefinition) {
@@ -870,66 +867,15 @@ async function resolveNewAttendeePerson(
 }
 
 /**
- * Whether a Person is used by this one registration attendee and nothing else
- * (#650): not a contact or billing person, not on another registration, not
- * linked to an account, household, roster, Sterling Volunteers, transfer, honor
- * record, or anything else that holds a Person id. Anything that might hold the
+ * Whether a Person is used by this one registration attendee and nothing else (#650). Anything that might hold the
  * person makes the answer no, so a shared identity is never edited.
  */
-async function personIsOnlyThisAttendee(tx: Prisma.TransactionClient, personId: string, attendeeId: string) {
-  const person = await tx.person.findUnique({
-    where: { id: personId },
-    select: {
-      _count: {
-        select: {
-          householdMembers: true,
-          heldRegistrations: true,
-          groupBillingRegistrations: true,
-          groupContactOperations: true,
-          registrationEvents: true,
-          externalIdentities: true,
-          notes: true,
-          attendeeAccountLinks: true, exhibitorLeads: true, networkingProfiles: true,
-          userLinks: true,
-          matchCandidatesAsA: true,
-          matchCandidatesAsB: true,
-          clubRosterMemberships: true,
-          memberHonorEntries: true,
-          memberTransfers: true,
-          clubOrderNeeds: true,
-          memberClassCompletions: true,
-          clubCertificates: true,
-        },
-      },
-      backgroundCheckMatch: { select: { id: true } },
-      driverVerification: { select: { id: true } },
-      pendingMemberTransfer: { select: { id: true } },
-    },
-  });
-  if (!person) return false;
-  const { registrationEvents, ...others } = person._count;
-  if (Object.values(others).some((count) => count > 0)) return false;
-  if (person.backgroundCheckMatch || person.driverVerification || person.pendingMemberTransfer) return false;
-  // The retired pre-#527 Sterling Volunteers table is hidden from the client.
-  const [legacy] = await tx.$queryRaw<Array<{ count: bigint }>>`
-    SELECT count(*)::bigint AS count FROM "BackgroundCheck_pre527" WHERE "personId" = ${personId}
-  `;
-  if (legacy && Number(legacy.count) > 0) return false;
-  // Tables that hold a Person id with no foreign key: a rename must never orphan or redirect them.
-  const [review] = await tx.$queryRaw<Array<{ count: bigint }>>`
-    SELECT count(*)::bigint AS count FROM "BackgroundCheckReview" WHERE "candidatePersonIds"::jsonb @> to_jsonb(${personId}::text)
-  `;
-  if (review && Number(review.count) > 0) return false;
-  const [rejected, remembered, imported] = await Promise.all([
-    tx.backgroundCheckRejectedPairing.count({ where: { personId } }),
-    tx.backgroundCheckRememberedMatch.count({ where: { personId } }),
-    tx.importRecord.count({ where: { matchedPersonId: personId } }),
-  ]);
-  if (rejected > 0 || remembered > 0 || imported > 0) return false;
-  if (registrationEvents !== 1) return false;
-  if (await tx.networkingReport.count({ where: { reportedPersonId: personId } }) > 0) return false;
-  const holder = await tx.registrationAttendee.findFirst({ where: { personId }, select: { id: true } });
-  return holder?.id === attendeeId;
+export async function personIsOnlyThisAttendee(
+  tx: Prisma.TransactionClient,
+  personId: string,
+  attendeeId: string,
+) {
+  return isOnlyOwnUse((await loadPersonUse(tx, [personId])).get(personId), { attendeeId });
 }
 
 /**
@@ -955,7 +901,7 @@ async function syncAttendeePersonName(
   return { personId: created.id, outcome: "REPLACED" };
 }
 
-function paidCents(registration: AmendmentRegistration) {
+function paidCents(registration: Pick<AmendmentRegistration, "payments">) {
   return registration.payments.reduce((total, payment) => (
     total
     + cents(payment.amount)
@@ -1564,7 +1510,25 @@ async function prepareAmendment(
     attendeeIds: removedAttendees.map((attendee) => attendee.id),
     registrationStatus: registration.status,
   });
-  const newTotalCents = Math.max(pricedCalculation.totalCents + adjustmentsCents + appliedFeesCents + mealCreditCents, 0);
+  // A promoted registration's chosen card fee stays in the total once a payment has been taken on it. Until a card
+  // payment has been taken, it is the chosen fee, limited to the fee quoted on the new subtotal.
+  const latestChoice = registration.paymentChoiceOperations?.[0];
+  const latestAmendment = registration.operations[0];
+  const keptCardFeeCents = netPaidCents > 0 && !pricedCalculation.processingFeeCents
+    ? carriedChoiceCardFeeCents(pricingSnapshot)
+      || (latestChoice?.choice === "CARD" && (!latestAmendment || latestChoice.createdAt > latestAmendment.createdAt)
+        ? latestChoice.processingFeeCents
+        : 0)
+    : 0;
+  const paidByCard = paidCents({ payments: registration.payments.filter((payment) => payment.method === "CARD_REFERENCE") }) > 0;
+  const choiceCardFeeCents = paidByCard || keptCardFeeCents === 0
+    ? keptCardFeeCents
+    : Math.min(
+      // From the original choice, so a total that comes back up gets its fee back.
+      latestChoice?.choice === "CARD" ? latestChoice.processingFeeCents : keptCardFeeCents,
+      processingFeeForSubtotal(definition.payment, pricedCalculation.totalCents, true),
+    );
+  const newTotalCents = Math.max(pricedCalculation.totalCents + choiceCardFeeCents + adjustmentsCents + appliedFeesCents + mealCreditCents, 0);
   if (newTotalCents < netPaidCents) {
     throw new RegistrationAmendmentError(
       "PAYMENT_ADJUSTMENT_REQUIRED",
@@ -1583,6 +1547,8 @@ async function prepareAmendment(
   ));
   const nextPricingSnapshot = {
     ...pricingSnapshot,
+    // Set each time: the previous amendment's figure never carries over by itself.
+    ...(choiceCardFeeCents > 0 || "choiceCardFeeCents" in pricingSnapshot ? { choiceCardFeeCents } : {}),
     lineItems: pricedCalculation.lineItems,
     preDiscountSubtotalCents:
       "preDiscountSubtotalCents" in pricedCalculation

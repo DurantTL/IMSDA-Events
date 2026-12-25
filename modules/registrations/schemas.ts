@@ -42,6 +42,8 @@ export type RegistrationUpdateInput = z.infer<typeof registrationUpdateSchema>;
 
 export const registrationLifecycleReasonSchema = z.strictObject({
   reason: z.string().trim().max(500).default(""),
+  /** Staff saw that reinstating or promoting goes over a meal limit or merchandise stock, and continue on purpose. */
+  confirmOverLimits: z.boolean().optional(),
 });
 
 export type RegistrationLifecycleReasonInput = z.infer<typeof registrationLifecycleReasonSchema>;

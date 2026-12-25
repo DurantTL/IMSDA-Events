@@ -969,6 +969,9 @@ describe("private registration access repository", () => {
         findUnique: vi.fn().mockResolvedValue(record),
       },
       registrationAttendee,
+      // The row lock, and the registration's updatedAt moving so another open editor notices.
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      registration: { update: vi.fn().mockResolvedValue({}) },
       auditLog: {
         create: vi.fn().mockResolvedValue({ id: "audit-shirt" }),
       },
@@ -1017,6 +1020,11 @@ describe("private registration access repository", () => {
       }),
     });
     expect(JSON.stringify(tx.auditLog.create.mock.calls)).not.toContain(token);
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(registrationAttendee.update.mock.invocationCallOrder[0]!);
+    expect(tx.registration.update).toHaveBeenCalledWith({
+      where: { id: record.registration.id },
+      data: { updatedAt: new Date("2026-08-02T15:30:00.000Z") },
+    });
   });
 
   it("revokes a link by hash and never stores the raw token", async () => {

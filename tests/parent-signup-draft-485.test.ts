@@ -23,7 +23,7 @@ vi.mock("@/lib/prisma", () => ({
     clubEventRegistration: { findMany: async () => [] },
     clubRegistrationDraft: {
       findMany: async () => [mocks.draft],
-      findUniqueOrThrow: async () => mocks.draft,
+      findUnique: async () => mocks.draft,
       updateMany: mocks.updateDraft,
     },
     clubParentSubmission: { findFirst: async () => mocks.submission },
@@ -66,6 +66,37 @@ describe("a child in a saved draft", () => {
         },
       }),
     }));
+  });
+});
+
+describe("a draft saved while a contact answer is being written", () => {
+  it("reads the draft again and writes onto the newer answers", async () => {
+    const { applyContactAnswers } = await import("@/modules/parent-signups/apply");
+    mocks.updateDraft.mockImplementationOnce(async () => {
+      mocks.draft.attendeeResponses = { ...mocks.draft.attendeeResponses, "member-1": { shirt_note: "Medium" } };
+      return { count: 0 };
+    });
+    await applyContactAnswers("club-1", "event-1", "member-1", { child_phone: "(515) 555-0100" });
+    expect(mocks.updateDraft).toHaveBeenCalledTimes(2);
+    expect(mocks.updateDraft).toHaveBeenLastCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        attendeeResponses: expect.objectContaining({ "member-1": { shirt_note: "Medium", child_phone: "(515) 555-0100" } }),
+      }),
+    }));
+  });
+});
+
+describe("a child taken off the draft while a contact answer is being written", () => {
+  it("has nothing written for them", async () => {
+    const { applyContactAnswers } = await import("@/modules/parent-signups/apply");
+    const selected = mocks.draft.selectedMemberIds;
+    mocks.updateDraft.mockImplementationOnce(async () => {
+      mocks.draft.selectedMemberIds = ["member-2"];
+      return { count: 0 };
+    });
+    await applyContactAnswers("club-1", "event-1", "member-1", { child_phone: "(515) 555-0100" });
+    expect(mocks.updateDraft).toHaveBeenCalledTimes(1);
+    mocks.draft.selectedMemberIds = selected;
   });
 });
 

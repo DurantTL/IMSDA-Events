@@ -90,6 +90,7 @@ async function cleanup() {
   await prisma.eventTemplate.deleteMany({ where: { id: { in: created } } });
   await prisma.clubRosterMember.deleteMany({ where: { organizationId: { startsWith: `${P}_` } } });
   await prisma.clubDirectorGrant.deleteMany({ where: { organizationId: { startsWith: `${P}_club_` } } });
+  await prisma.memberTransfer.deleteMany({ where: { toOrganizationId: { startsWith: `${P}_club_` } } });
   await prisma.organization.deleteMany({ where: { id: { startsWith: `${P}_club_` } } });
   await prisma.organization.deleteMany({ where: { id: churchId } });
   await prisma.person.deleteMany({ where: { id: { startsWith: `${P}_` } } });
@@ -123,7 +124,7 @@ async function main() {
   await cleanup();
   await prisma.user.create({ data: { id: staffUserId, email: `${P}-staff@example.test`, displayName: "PBE Check Staff", globalRole: "SYSTEM_ADMIN" } });
   await prisma.organization.create({ data: { id: churchId, type: "CHURCH", name: `Pbe Church ${P}`, normalizedName: `pbe church ${P}` } });
-  const clubKeys = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
+  const clubKeys = ["a", "b", "c", "d", "e", "f", "g", "h", "i"] as const;
   await prisma.organization.createMany({
     data: clubKeys.map((key) => ({ id: clubOf(key), type: "CLUB" as const, name: `Pbe Club ${key} ${P}`, normalizedName: `pbe club ${key} ${P}`, parentOrganizationId: churchId })),
   });
@@ -1012,6 +1013,118 @@ async function main() {
   assert(oneLedger._sum.amountCents === 3500 && twoLedgerAfter._sum.amountCents === 2000, `each team's ledger adds up to its total: got ${oneLedger._sum.amountCents} and ${twoLedgerAfter._sum.amountCents}`);
   await prisma.event.update({ where: { id: eventId }, data: { waitlistEnabled: false } });
   console.log("ok  a coach on two teams counts and pays once; an edit keeps it; a cancel moves it; a reinstated, added-to or promoted team gives way");
+
+  // 20. The shared coach transfers to another club: the seat on the second team carries no charge, because the charge
+  // moves with the person. Billing adds the same amount before and after.
+  const transfers = await import("../modules/club-transfers/repository");
+  await prisma.event.update({ where: { id: eventId }, data: { billingMode: "DEFERRED_ORGANIZATION_INVOICE" } });
+  // The receiving club's team is registered on the priced form, so it has price lines of its own.
+  for (const key of ["y1", "y2"]) await addMember("i", key, "youth", "YOUTH", "PbeIris", `Ii${key}`);
+  await submit("i", "Priced Team", [person("i", "y1"), person("i", "y2")]);
+  for (const key of ["y5", "y6"]) await addMember("h", key, "youth", "YOUTH", "PbeHana", `Hh${key}`);
+  await submit("h", "Shared Three", [person("h", "y5"), person("h", "y6"), coach("h", "coach1")]);
+  const billedCents = async () => {
+    const { result } = await loadReconciliationFacts(prisma, eventId);
+    const mine = new Set((await prisma.clubEventRegistration.findMany({ where: { eventId, organizationId: { in: [clubOf("h"), clubOf("i")] } } })).map((row) => row.registrationId));
+    return result.groups.flatMap((group) => group.registrations)
+      .filter((entry) => mine.has(entry.registrationId))
+      .flatMap((entry) => entry.people)
+      .reduce((total, entry) => total + entry.chargeCents, 0);
+  };
+  const billedBefore = await billedCents();
+  const request = await transfers.requestTransfer(clubOf("i"), { fromOrganizationId: clubOf("h"), firstName: "PbeCoach", lastName: "Shared", reason: "Synthetic transfer" }, actor as never, now);
+  await transfers.staffOverrideTransfer(request.transferId, { note: "Synthetic check" }, { userId: staffUserId }, now);
+  const move = await prisma.memberTransferRegistrationMove.findFirstOrThrow({ where: { transferId: request.transferId, fromRegistrationId: shared.one.registrationId } });
+  await transfers.approveRegistrationMove(move.id, "Synthetic check", { userId: staffUserId }, now);
+  shared = await (async () => {
+    const two = await rowOf("h", "Shared Two");
+    return { ...shared, two, twoCoach: two.registration.attendees.find((attendee) => attendee.personId === sharedCoach)!, twoTotal: Number(two.registration.totalAmount) };
+  })();
+  assert(shared.twoCoach.countsForEvent && shared.twoTotal === 20, `the second team holds the seat without a charge: got ${shared.twoTotal}`);
+  const billedAfter = await billedCents();
+  assert(billedAfter === billedBefore, `a transferred shared coach is billed once: ${billedBefore} before, ${billedAfter} after`);
+  console.log("ok  a transferred shared coach is billed once");
+
+  // The seat moves again, to a third team: it still arrives without the charge.
+  const threeBefore = await rowOf("h", "Shared Three");
+  await cancelRegistration(eventId, shared.two.registrationId, staffUserId, "Synthetic check", now);
+  const three = await rowOf("h", "Shared Three");
+  const threeCoach = three.registration.attendees.find((attendee) => attendee.personId === sharedCoach)!;
+  assert(threeCoach.countsForEvent && Number(three.registration.totalAmount) === Number(threeBefore.registration.totalAmount), `the third team holds the seat without a charge: got ${Number(three.registration.totalAmount)}`);
+  const { result } = await loadReconciliationFacts(prisma, eventId);
+  const billedThree = result.groups.flatMap((group) => group.registrations).flatMap((entry) => entry.people).find((entry) => entry.attendeeId === threeCoach.id);
+  assert(billedThree?.chargeCents === 0, `the coach is not billed again on the third team: got ${billedThree?.chargeCents}`);
+  console.log("ok  a seat moved again still carries no charge");
+
+  // Which row carries the transferred coach's $15, over every order of cancelling the sending club's three teams and the
+  // receiving team, then bringing each back, with check-in on neither, the sending side, the receiving side and both.
+  await reactivateRegistration(eventId, shared.two.registrationId, staffUserId, "Synthetic check", now);
+  const teams = {
+    one: shared.one.registrationId,
+    two: shared.two.registrationId,
+    three: three.registrationId,
+    receiving: (await rowOf("i", "Priced Team")).registrationId,
+  };
+  const attendance = { neither: [], sending: ["h"], receiving: ["i"], both: ["h", "i"] } as const;
+  let checks = 0;
+  const failures: string[] = [];
+  const billedOnce = async (state: string) => {
+    const seats = await prisma.registrationAttendee.findMany({
+      where: { eventId, personId: sharedCoach, countsForEvent: true, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } },
+      select: { id: true, registration: { select: { clubRegistration: { select: { organizationId: true } } } } },
+    });
+    for (const [label, sides] of Object.entries(attendance)) {
+      const present = seats.filter((seat) => (sides as readonly string[]).some((side) => seat.registration.clubRegistration?.organizationId === clubOf(side)));
+      for (const seat of present) await prisma.checkIn.create({ data: { eventId, registrationAttendeeId: seat.id, idempotencyKey: `${P}-coach-${checks}-${seat.id}` } });
+      const facts = await loadReconciliationFacts(prisma, eventId);
+      const coach = facts.result.groups.flatMap((group) => group.registrations).flatMap((entry) => entry.people).filter((entry) => seats.some((seat) => seat.id === entry.attendeeId));
+      // With anyone checked in, only attended rows are invoiced; with no one, this is the figure on the rows.
+      const billed = coach.filter((entry) => present.length === 0 || entry.checkedIn).reduce((total, entry) => total + entry.chargeCents, 0);
+      const expected = seats.length > 0 ? 1500 : 0;
+      if (billed !== expected) failures.push(`${state}, check-in ${label}: ${billed}`);
+      checks += 1;
+      // Removed rather than undone, so the later steps can still take the coach off a team.
+      if (present.length > 0) await prisma.checkIn.deleteMany({ where: { registrationAttendeeId: { in: present.map((seat) => seat.id) } } });
+    }
+  };
+  const orders = (names: string[]): string[][] => (names.length <= 1 ? [names] : names.flatMap((name) => orders(names.filter((other) => other !== name)).map((rest) => [name, ...rest])));
+  for (const order of orders(Object.keys(teams))) {
+    const path = order.join(" > ");
+    for (const [index, name] of order.entries()) {
+      await cancelRegistration(eventId, teams[name as keyof typeof teams], staffUserId, "Synthetic check", now);
+      await billedOnce(`cancelled ${order.slice(0, index + 1).join(" > ")}`);
+    }
+    for (const [index, name] of order.entries()) {
+      await reactivateRegistration(eventId, teams[name as keyof typeof teams], staffUserId, "Synthetic check", now);
+      await billedOnce(`cancelled ${path}, back ${order.slice(0, index + 1).join(" > ")}`);
+    }
+  }
+  assert(failures.length === 0, `the coach is billed once: ${failures.length} of ${checks} states are not, first ${failures.slice(0, 5).join("; ")}`);
+  console.log(`ok  a transferred coach is billed once in all ${checks} team and check-in states`);
+
+  // A staff correction counts as attendance, like a check-in.
+  const { recordAttendanceCorrection } = await import("../modules/attendance-reconciliation/repository");
+  const sendingSeat = await prisma.registrationAttendee.findFirstOrThrow({ where: { eventId, personId: sharedCoach, countsForEvent: true, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] }, clubRegistration: { organizationId: clubOf("h") } } } });
+  await recordAttendanceCorrection({ eventId, attendeeId: sendingSeat.id, kind: "MARK_ATTENDED", reason: "Synthetic check", actorUserId: staffUserId });
+  const corrected = (await loadReconciliationFacts(prisma, eventId)).result.groups.flatMap((group) => group.registrations).flatMap((entry) => entry.people).find((entry) => entry.attendeeId === sendingSeat.id);
+  assert(corrected?.chargeCents === 1500, `a corrected seat carries the charge, got ${corrected?.chargeCents}`);
+  await recordAttendanceCorrection({ eventId, attendeeId: sendingSeat.id, kind: "CLEAR", reason: "Synthetic check", actorUserId: staffUserId });
+  console.log("ok  a staff correction decides the billed seat too");
+
+  const receiving = await rowOf("i", "Priced Team");
+  await club.amendClubRegistration(clubOf("i"), eventId, actor, {
+    clientRequestId: randomUUID(), expectedUpdatedAt: receiving.registration.updatedAt.toISOString(), selectedMemberIds: ["y1", "y2"].map((key) => members.get(`i:${key}`)!),
+    keptGuestIds: [] as string[], keptOffRosterAttendeeIds: [] as string[], newGuests: [] as never[],
+    attendeeResponses: Object.fromEntries(["y1", "y2"].map((key) => [clientId("i", key), { attendee_type: "Pathfinder" }])),
+    teamKey: "priced team",
+  }, now);
+  assert(!(await rowOf("i", "Priced Team")).registration.attendees.some((attendee) => attendee.personId === sharedCoach), "the coach is off the receiving team");
+  await billedOnce("coach taken off the receiving team");
+  const counted = await prisma.registrationAttendee.findFirstOrThrow({ where: { eventId, personId: sharedCoach, countsForEvent: true, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } } });
+  await cancelRegistration(eventId, counted.registrationId, staffUserId, "Synthetic check", now);
+  await billedOnce("coach taken off and the holding team cancelled");
+  assert(failures.length === 0, `the coach is billed once after being taken off: ${failures.join("; ")}`);
+  console.log("ok  a coach the receiving team drops is billed once on the sending club");
 }
 
 main()

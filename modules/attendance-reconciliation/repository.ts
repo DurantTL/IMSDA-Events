@@ -1,7 +1,8 @@
 import "server-only";
 
-import { isLateRateLine } from "@/modules/forms/definition";
+import { calculateRosterLineItems, isLateRateLine, registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { teamLabel } from "@/modules/club-teams/domain";
+import { seatsWithoutCharge } from "@/modules/club-teams/shared-coach-seats";
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
@@ -16,6 +17,7 @@ import {
   type RosterReviewReason,
   RECONCILIATION_RULE_VERSION,
   blockerReasonLabel,
+  isAttended,
   filterResultByLocation,
   fingerprintInput,
   planCorrection,
@@ -140,7 +142,10 @@ const factsSelect = {
       id: true,
       position: true,
       createdAt: true,
+      personId: true,
       profileSnapshot: true,
+      formResponses: true,
+      countsForEvent: true,
       person: { select: { firstName: true, lastName: true } },
       attendeeTypeDefinition: { select: { code: true } },
       checkIns: { where: { undoneAt: null }, select: { id: true } },
@@ -196,6 +201,9 @@ type AcknowledgementRef = { id: string; choice: ReviewChoice };
 /** What the reconciliation knows about the registrations beyond the registration rows themselves. */
 type SourceContext = {
   substitutedAttendeeIds: ReadonlySet<string>;
+  seatsWithoutCharge: ReadonlySet<string>;
+  /** A transferred coach's arrival row chosen to carry their charge, when the sender's line cannot. */
+  priceFromForm: ReadonlySet<string>;
   /** Approved member transfers touching the billed registrations. */
   moves: readonly MoveRow[];
   /** Active roster-review acknowledgements by registration, as review key to the acknowledgement. */
@@ -234,6 +242,24 @@ function placesOf(row: FactsRow, context: SourceContext): Places {
 
 function linesAt(lines: readonly LineRow[], index: number | undefined | null) {
   return index === undefined || index === null ? [] : lines.filter((line) => line.attendeeIndex === index);
+}
+
+/**
+ * A coach on several teams of a club is charged on one of them (#2080), and the seat can move after pricing. The stored
+ * lines do not move with it, so a coach counted here with no line of their own is priced from the form, as the
+ * registration's total was when the seat arrived. A seat that arrived with its charge left on the old registration
+ * (a member transfer) adds nothing here.
+ */
+function movedCoachLines(row: FactsRow, index: number, pricingSnapshot: Record<string, unknown>, responses: Record<string, unknown>): LineRow[] {
+  const attendee = row.attendees[index]!;
+  if (!row.clubRegistration || record(attendee.profileSnapshot).teamRole !== "COACH") return [];
+  const submission = row.publicFormSubmission;
+  const definition = registrationFormDefinitionSchema.safeParse(submission?.formVersion.definition);
+  if (!submission || !definition.success) return [];
+  const uncounted = new Set(row.attendees.flatMap((entry, position) => (entry.countsForEvent === false ? [position] : [])));
+  const pricingDate = typeof pricingSnapshot.pricingDate === "string" ? pricingSnapshot.pricingDate : submission.createdAt.toISOString().slice(0, 10);
+  return calculateRosterLineItems(definition.data, responses, row.attendees.map((entry) => record(entry.formResponses)), pricingDate, uncounted)
+    .filter((line) => line.attendeeIndex === index);
 }
 
 function clubLabel(link: { teamName: string | null; organization: { name: string } } | null | undefined) {
@@ -275,7 +301,7 @@ function sourceFor(row: FactsRow, context: SourceContext, placesFor: (registrati
   };
 
   const unmatched: Array<{ id: string; name: string }> = [];
-  const people: PersonSource[] = row.attendees.map((attendee) => {
+  const people: PersonSource[] = row.attendees.map((attendee, index) => {
     const arrival = places.transfers.find((move) => move.toRegistrationId === row.id && move.attendeeId === attendee.id) ?? null;
     let own: LineRow[];
     let transferredFrom: string | null = null;
@@ -286,8 +312,14 @@ function sourceFor(row: FactsRow, context: SourceContext, placesFor: (registrati
       transferredFrom = labelOf(arrival.fromRegistrationId);
       own = position !== null && senderPricing ? linesAt(senderPricing.lines, position) : [];
       if (position === null) unmatched.push({ id: attendee.id, name: attendeeName(attendee) });
+      if (own.length === 0 && context.priceFromForm.has(attendee.id)) own = movedCoachLines(row, index, snapshot, responses);
     } else {
       own = linesAt(lines, attendee.position);
+      if (own.length === 0 && lines.length > 0 && attendee.countsForEvent !== false && !context.seatsWithoutCharge.has(attendee.id)) {
+        own = movedCoachLines(row, index, snapshot, responses);
+      }
+      // A coach counted with another team of the club is billed there, so any line left here is not theirs to pay.
+      if (attendee.countsForEvent === false) own = [];
     }
     const correction = attendee.attendanceCorrections[0] ?? null;
     return {
@@ -418,8 +450,15 @@ export async function loadReconciliationFacts(client: Client, eventId: string) {
   for (const entry of acknowledgementRows) {
     acknowledgements.set(entry.registrationId, (acknowledgements.get(entry.registrationId) ?? new Map()).set(entry.reviewKey, { id: entry.id, choice: entry.choice }));
   }
+  const uncharged = rows.some((row) => row.clubRegistration) ? await seatsWithoutCharge(client, eventId) : new Set<string>();
+  // Coaches with such a seat, on any registration of the event (a cancelled one included).
+  const transferredCoaches = uncharged.size > 0
+    ? new Set((await client.registrationAttendee.findMany({ where: { eventId, id: { in: [...uncharged] } }, select: { personId: true } })).map((attendee) => attendee.personId))
+    : new Set<string>();
   const rowsById = new Map(rows.map((row) => [row.id, row]));
-  const context: SourceContext = { substitutedAttendeeIds: substituted, moves, acknowledgements, rows: rowsById, pricing: new Map(rows.map((row) => [row.id, pricingOf(row)])) };
+  const heldElsewhere = new Set(uncharged);
+  const priceFromForm = new Set<string>();
+  const context: SourceContext = { substitutedAttendeeIds: substituted, seatsWithoutCharge: heldElsewhere, priceFromForm, moves, acknowledgements, rows: rowsById, pricing: new Map(rows.map((row) => [row.id, pricingOf(row)])) };
   const placesCache = new Map<string, Places>();
   const placesFor = (registrationId: string) => {
     const row = rowsById.get(registrationId);
@@ -431,6 +470,26 @@ export async function loadReconciliationFacts(client: Client, eventId: string) {
     return computed;
   };
   const built = new Map(rows.map((row) => [row.id, sourceFor(row, context, placesFor)]));
+  // A transferred coach is billed once: on a row they attended if they attended any, else on any one of their rows. A
+  // held seat stays at $0 while another of their rows already carries that charge.
+  for (const personId of transferredCoaches) {
+    const seats = rows.flatMap((row) => row.attendees.flatMap((attendee, index) => (
+      attendee.personId === personId && attendee.countsForEvent !== false
+        ? [{ row, attendee, person: built.get(row.id)!.source.people[index]! }]
+        : []
+    )));
+    const attended = seats.filter((seat) => isAttended(seat.person));
+    const candidates = attended.length > 0 ? attended : seats;
+    if (candidates.some((seat) => seat.person.chargeCents > 0)) continue;
+    const held = (seat: (typeof seats)[number]) => Number(uncharged.has(seat.attendee.id));
+    for (const { row, attendee } of [...candidates].sort((left, right) => held(right) - held(left))) {
+      heldElsewhere.delete(attendee.id);
+      priceFromForm.add(attendee.id);
+      const rebuilt = sourceFor(row, context, placesFor);
+      built.set(row.id, rebuilt);
+      if (rebuilt.source.people.some((person) => person.attendeeId === attendee.id && person.chargeCents > 0)) break;
+    }
+  }
   const byId = new Map([...built].map(([id, entry]) => [id, entry.source]));
   const reviewKeys = new Map([...built].flatMap(([id, entry]) => (entry.reviewKey ? [[id, entry.reviewKey] as const] : [])));
 
@@ -462,7 +521,7 @@ export async function loadReconciliationFacts(client: Client, eventId: string) {
     });
   }
   const result = reconcileEvent(groups, event.invoiceGrouping);
-  const fingerprint = createHash("sha256").update(fingerprintInput(result)).digest("hex");
+  const fingerprint = fingerprintUnder(result, result.ruleVersion);
   return { event, result, fingerprint, blockers, reviewPending: reviewPending(result), reviewKeys };
 }
 
@@ -704,6 +763,19 @@ function blockedError(blockers: ResponsibilityBlocker[]) {
 }
 
 /**
+ * The fingerprint a result has under the rule version a stored version was saved with. A stored version is compared
+ * this way, so a newer rule version on its own never reads as a change of facts.
+ */
+export function fingerprintUnder(result: ReconciliationResult, ruleVersion: string) {
+  return createHash("sha256").update(fingerprintInput({ ...result, ruleVersion })).digest("hex");
+}
+
+/** Whether a stored version still matches the facts now, under its own rule version. */
+export function freshnessOf(version: { status: VersionStatus; fingerprint: string; ruleVersion: string }, live: ReconciliationResult) {
+  return versionFreshness(version, fingerprintUnder(live, version.ruleVersion));
+}
+
+/**
  * Prepares a DRAFT reconciliation from the facts now. Refused while billing responsibility has
  * unrecorded, out-of-date or unresolved registrations. Idempotent: when the facts and the rules
  * match a version that is still a draft or approved, that version is returned and nothing is
@@ -723,10 +795,12 @@ export async function prepareReconciliation(input: { eventId: string; actorUserI
         if (facts.result.groups.length === 0) {
           throw new AttendanceReconciliationError("There are no submitted or confirmed registrations to reconcile yet.", "NOTHING_TO_RECONCILE");
         }
-        const existing = await tx.attendanceReconciliationVersion.findFirst({
-          where: { eventId: input.eventId, fingerprint: facts.fingerprint, status: { not: "SUPERSEDED" } },
-          select: { id: true, versionNumber: true, status: true },
+        const live = await tx.attendanceReconciliationVersion.findMany({
+          where: { eventId: input.eventId, status: { not: "SUPERSEDED" } },
+          orderBy: { versionNumber: "desc" },
+          select: { id: true, versionNumber: true, status: true, fingerprint: true, ruleVersion: true },
         });
+        const existing = live.find((version) => version.fingerprint === fingerprintUnder(facts.result, version.ruleVersion));
         if (existing) return { created: false as const, versionId: existing.id, versionNumber: existing.versionNumber, status: existing.status };
         const latest = await tx.attendanceReconciliationVersion.findFirst({
           where: { eventId: input.eventId },
@@ -798,7 +872,7 @@ export async function approveReconciliation(input: { eventId: string; versionId:
       await lockEvent(tx, input.eventId);
       const version = await tx.attendanceReconciliationVersion.findFirst({
         where: { id: input.versionId, eventId: input.eventId },
-        select: { id: true, versionNumber: true, status: true, fingerprint: true },
+        select: { id: true, versionNumber: true, status: true, fingerprint: true, ruleVersion: true },
       });
       if (!version) throw new AttendanceReconciliationError("That reconciliation does not belong to this event.", "VERSION_NOT_FOUND");
       if (version.status === "APPROVED") return { changed: false as const, versionId: version.id, versionNumber: version.versionNumber };
@@ -813,7 +887,7 @@ export async function approveReconciliation(input: { eventId: string; versionId:
           "REVIEW_REQUIRED",
         );
       }
-      if (facts.fingerprint !== version.fingerprint) {
+      if (freshnessOf(version, facts.result) === "FACTS_CHANGED") {
         throw new AttendanceReconciliationError("Attendance or billing facts changed since this draft was prepared. Prepare it again and review the new numbers.", "FACTS_CHANGED");
       }
       const now = new Date();
@@ -907,7 +981,7 @@ export async function getAttendanceReconciliationView(eventId: string, options: 
   const versions = rows.map(toSummary);
   const approved = versions.find((version) => version.status === "APPROVED") ?? null;
   const draft = versions.find((version) => version.status === "DRAFT") ?? null;
-  const freshness = (version: VersionSummary | null) => (version ? versionFreshness(version, facts.fingerprint) : null);
+  const freshness = (version: VersionSummary | null) => (version ? freshnessOf(version, facts.result) : null);
 
   let shown: { kind: "LIVE" } | { kind: "VERSION"; version: VersionSummary };
   let result: ReconciliationResult = facts.result;
@@ -928,7 +1002,8 @@ export async function getAttendanceReconciliationView(eventId: string, options: 
     acknowledgementDetails: await acknowledgementDetails(prisma, eventId, result),
     reviewPending: facts.reviewPending,
     liveTotals: facts.result.totals,
-    liveFingerprint: facts.fingerprint,
+    // Under the shown version's rule version, so the export compares like with like.
+    liveFingerprint: fingerprintUnder(facts.result, shown.kind === "VERSION" ? shown.version.ruleVersion : facts.result.ruleVersion),
     blockers: facts.blockers,
     approved,
     approvedFreshness: freshness(approved),
