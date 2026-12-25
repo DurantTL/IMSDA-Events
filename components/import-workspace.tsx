@@ -175,10 +175,13 @@ export function ImportWorkspace({ eventId, initialRuns, initialReconciliation }:
   async function commit() {
     if (!selected) return;
     setBusy("commit"); setError(""); setNotice(""); setConfirming(false);
+    // No answer, or one from a gateway that gave up: the server may still be writing the rows.
+    const unfinished = "The import request did not finish. It may still be running. Reload this page and check this run before trying again.";
     try {
-      const response = await fetch(`/api/events/${eventId}/imports/${selected.id}/commit`, { method: "POST" });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message ?? "Unable to commit this import.");
+      const response = await fetch(`/api/events/${eventId}/imports/${selected.id}/commit`, { method: "POST" })
+        .catch(() => { throw new Error(unfinished); });
+      const result = await response.json().catch(() => { throw new Error(unfinished); });
+      if (!response.ok) throw new Error(result.message ?? unfinished);
       const run = result.run as ImportRunView;
       setSelected(run);
       setRuns((current) => [run, ...current.filter((item) => item.id !== run.id)]);
