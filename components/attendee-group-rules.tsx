@@ -12,6 +12,7 @@ import { fieldMessages, sendJson, useFieldErrors } from "@/components/use-field-
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { sortOrderText, sortRows, type SortState } from "@/lib/list-sort";
 import { paginate } from "@/lib/pagination";
+import { formatPersonName } from "@/lib/person-name";
 import { ruleInputSchema, ruleKindText, type AttendeeView, type GroupTypeView, type RuleView, type ViolationView } from "@/modules/attendee-groups/domain";
 import styles from "@/components/attendee-groups.module.css";
 
@@ -203,9 +204,9 @@ function RuleForm({ base, type, attendees, onCancel, onDirty, onSaved }: {
 
   const person = (key: Field, label: string) => (
     <label className={styles.field}>{label}
-      <select {...fields.props(key)} onChange={(event) => { fields.changed(key); setChosen((current) => ({ ...current, [key]: event.target.value })); onDirty(); }} required translate="no" value={chosen[key]}>
+      <select {...fields.props(key)} onChange={(event) => { fields.changed(key); setChosen((current) => ({ ...current, [key]: event.target.value })); onDirty(); }} required value={chosen[key]}>
         <option value="">Choose a person</option>
-        {people.map((attendee) => <option key={attendee.id} value={attendee.id}>{attendee.lastName}, {attendee.firstName} ({attendee.confirmationCode})</option>)}
+        {people.map((attendee) => <option key={attendee.id} translate="no" value={attendee.id}>{formatPersonName(attendee, "sorted")} ({attendee.confirmationCode})</option>)}
       </select>
       {fields.message(key)}
     </label>
