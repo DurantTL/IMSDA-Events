@@ -8,3 +8,10 @@
 .problem { margin: 0; color: var(--coral); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 .spaced { margin-top: 16px; }
 .addresses { width: 100%; max-width: 32rem; min-width: 0; min-height: 88px; }
+.designs { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.designs li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.designLink { min-height: 44px; display: inline-flex; align-items: center; }
+.words { display: grid; gap: 8px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.words summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; }
+.words ul { display: grid; gap: 4px; margin: 8px 0 0; padding-left: 20px; }
+.words code { overflow-wrap: anywhere; }

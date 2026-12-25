@@ -255,6 +255,7 @@ const systemTitleRules: readonly SystemTitleRule[] = [
   [/^\/admin\/clubs\/invites(\/|$)/, "Club leaders"],
   [/^\/admin\/clubs\/leaders(\/|$)/, "Club leaders"],
   [/^\/admin\/clubs\/reports\/year-end(\/|$)/, "Club Year-End Reports"],
+  [/^\/admin\/clubs\/reports\/reminder-design(\/|$)/, "Design a Monthly Record reminder"],
   [/^\/admin\/clubs\/reports\/[^/]+\/[^/]+(\/|$)/, "Club Monthly Record"],
   [/^\/admin\/clubs\/reports(\/|$)/, "Review monthly records"],
   [/^\/admin\/clubs\/records-export(\/|$)/, "Export Monthly Records and Points"],

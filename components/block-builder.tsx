@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
 import { BUILDER_BLOCK_TYPES, blockLabel, blockSummary, newBlock, type BuilderBlockType } from "@/modules/content-blocks/block-catalog";
@@ -32,6 +32,11 @@ export type BlockBuilderProps = {
   clubSend?: { clubName: string; clubKind?: string | null; sentAt: string | null };
   /** Sending a staff draft to chosen clubs (#2248): the clubs to choose from, whether several may be chosen at once (staff, #2190), and whether the draft was already sent. */
   staffSend?: { clubs: { id: string; name: string; clubKind?: string | null }[]; multiple?: boolean; sentAt: string | null; /** Where the draft a copy makes opens. Defaults to the staff builder. */ copyOpenBase?: string };
+  /**
+   * The design of an automatic email (#2190): no draft name and nothing to delete, and the screen's own publish controls
+   * under "When this is used". `actions` is told whether there are unsaved changes and which saved version is on screen.
+   */
+  automatic?: { previewNote: string; actions: (state: { dirty: boolean; busy: boolean; updatedAt: string }) => ReactNode };
   initial: { title: string; subject: string; preheader: string; document: BlockDocument; updatedAt: string };
   canTestSend: boolean;
   ownAddress: string;
@@ -44,7 +49,7 @@ const STAFF_SEND_NOTE = { text: "Sending to real people is not part of this scre
 export function BlockBuilder({
   draftId, initial, canTestSend, ownAddress,
   apiBase = "/api/admin/message-drafts", listHref = "/admin/clubs/message-builder", blockTypes = BUILDER_BLOCK_TYPES,
-  nameLabel = "Draft name (staff only)", sendNote = STAFF_SEND_NOTE, clubSend, staffSend,
+  nameLabel = "Draft name (staff only)", sendNote = STAFF_SEND_NOTE, clubSend, staffSend, automatic,
 }: BlockBuilderProps) {
   const router = useRouter();
   const [title, setTitle] = useState(initial.title);
@@ -213,16 +218,18 @@ export function BlockBuilder({
   return (
     <div className="page-stack">
       <div className={styles.topBar}>
-        <label className={styles.field}>
-          {nameLabel}
-          <input maxLength={120} onChange={(event) => { setTitle(event.target.value); touch(); }} value={title} />
-        </label>
+        {!automatic && (
+          <label className={styles.field}>
+            {nameLabel}
+            <input maxLength={120} onChange={(event) => { setTitle(event.target.value); touch(); }} value={title} />
+          </label>
+        )}
         <span className={styles.spacer} />
-        <button className="secondary-button" disabled={busy !== null || !dirty || sentAt !== null} onClick={() => void save()} type="button">{busy === "save" ? "Saving…" : "Save draft"}</button>
+        <button className="secondary-button" disabled={busy !== null || !dirty || sentAt !== null} onClick={() => void save()} type="button">{busy === "save" ? "Saving…" : automatic ? "Save design" : "Save draft"}</button>
         {canTestSend && (
           <button className="secondary-button" disabled={busy !== null || title.trim().length === 0} onClick={() => void sendTest()} type="button">{busy === "test" ? "Sending…" : "Send test to me"}</button>
         )}
-        {sentAt === null && <button className="secondary-button" disabled={busy !== null} onClick={() => void deleteDraft()} type="button">Delete draft</button>}
+        {sentAt === null && !automatic && <button className="secondary-button" disabled={busy !== null} onClick={() => void deleteDraft()} type="button">Delete draft</button>}
       </div>
       {notice
         ? <FormMessage message={notice.text} tone={notice.tone === "error" ? "error" : "success"} />
@@ -279,7 +286,7 @@ export function BlockBuilder({
               <iframe className={`${styles.frame} ${mode === "desktop" ? styles.frameWide : ""}`} sandbox="" srcDoc={preview.html} title={`Email preview, ${mode}`} />
             )}
           </div>
-          <p className={styles.note}>The unsubscribe link and the &ldquo;why you got this&rdquo; line are added automatically and cannot be removed. A test email is sent to your own address only.</p>
+          <p className={styles.note}>{automatic ? automatic.previewNote : <>The unsubscribe link and the &ldquo;why you got this&rdquo; line are added automatically and cannot be removed. A test email is sent to your own address only.</>}</p>
         </section>
 
         <section aria-labelledby="bb-edit" className={styles.panel} ref={editorRef}>
@@ -298,7 +305,7 @@ export function BlockBuilder({
 
           <h2 className={styles.panelTitle}>Send Check</h2>
           {!preview ? <p className={styles.note}>Checking…</p> : preview.issues.length === 0 ? (
-            <ul className={styles.issues}><li className={`${styles.issue} ${styles.issueOk}`}><span className={styles.issueLevel}>All clear</span>Nothing to fix. The unsubscribe link and sender details are in place.</li></ul>
+            <ul className={styles.issues}><li className={`${styles.issue} ${styles.issueOk}`}><span className={styles.issueLevel}>All clear</span>{automatic ? "Nothing to fix." : "Nothing to fix. The unsubscribe link and sender details are in place."}</li></ul>
           ) : (
             <ul className={styles.issues}>
               {preview.issues.map((issue, index) => (
@@ -312,8 +319,13 @@ export function BlockBuilder({
               ))}
             </ul>
           )}
-          {errorCount > 0 && <p className={styles.note}>A test cannot be sent until the items marked &ldquo;Fix before sending&rdquo; are fixed.</p>}
-          {clubSend ? (
+          {errorCount > 0 && <p className={styles.note}>{automatic ? "This design cannot be published or tested" : "A test cannot be sent"} until the items marked &ldquo;Fix before sending&rdquo; are fixed.</p>}
+          {automatic ? (
+            <>
+              <h2 className={styles.panelTitle}>When this is used</h2>
+              {automatic.actions({ dirty, busy: busy !== null, updatedAt: baseUpdatedAt })}
+            </>
+          ) : clubSend ? (
             <>
               <h2 className={styles.panelTitle} id="bb-send">Send to your club</h2>
               <BlockDraftSend apiBase={apiBase} clubKind={clubSend.clubKind} clubName={clubSend.clubName} dirty={dirty} disabled={busy !== null} draftId={draftId} onSent={setSentAt} save={save} sentAt={sentAt} />

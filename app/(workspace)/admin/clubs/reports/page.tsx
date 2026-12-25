@@ -23,6 +23,7 @@ import { MonthlyRecordSubmissionNotices } from "@/components/monthly-record-subm
 import { getSubmissionNoticeRecipients } from "@/modules/club-reports/submission-notices";
 import { getAreaReviewSwitch } from "@/modules/club-reports/area-review";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
+import { reminderDesignStatuses } from "@/modules/club-reports/monthly-reminder-design";
 import { getMonthlyRecordReminderOverview } from "@/modules/club-reports/monthly-reminders";
 import {
   REMINDER_LOG_DEFAULT_SORT,
@@ -64,6 +65,7 @@ export default async function ClubReportsAdminPage({ searchParams }: { searchPar
     sort: reminderSorting.order,
     page: Number(one(search[sortParamNames(REMINDER_LOG_PREFIX).page]) ?? 1) || 1,
   });
+  const designs = await reminderDesignStatuses();
   const areaReview = await getAreaReviewSwitch(now);
   const noticeRecipients = await getSubmissionNoticeRecipients();
   const reminderPageHref = (page: number) => {
@@ -104,6 +106,10 @@ export default async function ClubReportsAdminPage({ searchParams }: { searchPar
         slice={reminders.slice}
         isSystemAdmin={user.globalRole === "SYSTEM_ADMIN"}
         sorting={reminderSorting}
+        designPublishedLabels={{
+          early: designs.early ? formatInConferenceTime(designs.early, { dateStyle: "medium" }) : null,
+          overdue: designs.overdue ? formatInConferenceTime(designs.overdue, { dateStyle: "medium" }) : null,
+        }}
       />
       <MonthlyRecordAreaReview clubYear={areaReview.clubYear} enabled={areaReview.enabled} />
     </>

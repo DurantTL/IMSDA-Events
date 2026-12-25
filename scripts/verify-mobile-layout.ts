@@ -658,6 +658,7 @@ const pages: PageSpec[] = [
   staff("club-reports-summary-events", "/admin/clubs/summary?view=events", "system-admin"),
   staff("club-reports", "/admin/clubs/reports", "system-admin"),
   staff("club-reports-to-review", `/admin/clubs/reports?year=2026-27&month=${reportMonth}&review=to-review`, "system-admin"),
+  staff("club-reports-reminder-design", "/admin/clubs/reports/reminder-design/early", "system-admin"),
   staff("clubs-forms-missing", "/admin/club-forms?view=missing&year=2026-27", "system-admin"),
   staff("club-leaders", "/admin/clubs/leaders", "system-admin"),
   staff("club-transfers", "/admin/clubs/transfers", "system-admin"),

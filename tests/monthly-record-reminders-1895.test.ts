@@ -76,6 +76,8 @@ vi.mock("@/lib/prisma", () => {
         return { count };
       },
     },
+    // No block design published (#2190): the built-in wording.
+    automaticEmailDesign: { findUnique: async () => null },
     monthlyRecordReminderSetting: {
       findUnique: async ({ where }: { where: { clubYear: string } }) => state.settings.find((row) => row.clubYear === where.clubYear) ?? null,
       findFirst: async () => state.settings[0] ?? null,
@@ -483,5 +485,36 @@ describe("the log a Clubs Administrator sees", () => {
     ]);
     expect(JSON.stringify(overview)).not.toContain("example.test");
     expect(overview.slice.items[0]!.sentAt).toBe("2026-11-11T15:00:00.000Z");
+  });
+});
+
+describe("a published block design (#2190)", () => {
+  it("changes the wording only: the same people, keys and claim, with an HTML part", async () => {
+    const { starterReminderDesign } = await import("@/modules/club-reports/monthly-reminder-design-domain");
+    const design = { ...starterReminderDesign("overdue"), subject: "{{club_name}}: designed for {{month}}" };
+    const prisma = (await import("@/lib/prisma")).getPrisma() as unknown as { automaticEmailDesign: { findUnique: (args: { where: { key: string } }) => Promise<unknown> } };
+    const original = prisma.automaticEmailDesign.findUnique;
+    prisma.automaticEmailDesign.findUnique = async ({ where }) => (where.key === "MONTHLY_RECORD_REMINDER_OVERDUE"
+      ? { publishedSubject: design.subject, publishedPreheader: "", publishedDocument: design.document }
+      : null);
+    try {
+      at("2026-11-11T15:00:00Z");
+      expect(await sendDueMonthlyRecordReminders()).toMatchObject({ reminded: 2, failed: 0 });
+    } finally {
+      prisma.automaticEmailDesign.findUnique = original;
+    }
+    const reminders = outboxFor("MONTHLY_RECORD_REMINDER");
+    expect(reminders.map((row) => row.recipientEmail).sort()).toEqual(["aspen.deputy@example.test", "aspen.director@example.test", "cedar.director@example.test"]);
+    const aspen = reminders.find((row) => row.recipientEmail === "aspen.director@example.test")!;
+    expect(aspen.subjectSnapshot).toBe("Aspen Pathfinders: designed for October 2026");
+    expect(aspen.bodyHtmlSnapshot).toContain('href="https://events.example.test/account/clubs/club-a/records"');
+    expect(aspen.bodyTextSnapshot).toContain("Hello Pat Person,");
+    expect(aspen.idempotencyKey).toBe("monthly-record-reminder:club-a:2026-10:aspen.director@example.test");
+  });
+
+  it("with no design published writes no HTML part", async () => {
+    at("2026-11-11T15:00:00Z");
+    await sendDueMonthlyRecordReminders();
+    for (const row of outboxFor("MONTHLY_RECORD_REMINDER")) expect(row).not.toHaveProperty("bodyHtmlSnapshot");
   });
 });

@@ -1771,7 +1771,7 @@ async function runDeliveryLoop(
       // ends with the same footer block as the HTML (#1443), continuing the unsubscribe block when there is one.
       const bodyTextForSend = appendEmailPlainTextFooter(
         // A problem report copy quotes a person's own words, so its text part is never flattened as Markdown (#1715).
-        withDocumentLinks((parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" && message.templateKey !== "BLOCK_EMAIL_TEST" && !DESIGNED_BODY_TEMPLATE_KEYS.has(message.templateKey) && !isBlockEmailRow(message) ? markdownToPlainText : (text: string) => text)(preparedBody.bodyText), documentLinks?.text) + (unsubscribe
+        withDocumentLinks((parts.bodyHtml && message.templateKey !== "PROBLEM_REPORT_COPY" && message.templateKey !== "BLOCK_EMAIL_TEST" && message.templateKey !== "MONTHLY_RECORD_REMINDER" && !DESIGNED_BODY_TEMPLATE_KEYS.has(message.templateKey) && !isBlockEmailRow(message) ? markdownToPlainText : (text: string) => text)(preparedBody.bodyText), documentLinks?.text) + (unsubscribe
           ? `\n\n--\n${message.templateKey === CLUB_DRAFT_REMINDER_OPT_OUT_TEMPLATE_KEY ? "To stop getting reminders and announcements for this event, or change what you get" : message.templateKey === YOUTH_DIRECTOR_MESSAGE_TEMPLATE_KEY ? "To stop all announcements and reminders from the conference, or change what you get" : message.templateKey === CLUB_MESSAGE_TEMPLATE_KEY ? "To stop getting messages from this club, or change what you get" : message.templateKey === CLUB_CALENDAR_REMINDER_TEMPLATE_KEY ? "To stop getting calendar reminders from this club, or change what you get" : "To stop getting event announcements, or change what you get"}: ${unsubscribe.pageUrl}`
           : ""),
         layout,
@@ -2088,6 +2088,11 @@ async function prepareAccountEmailBody(
   // sentinel and nothing is rewritten. The text part is already plain text and is never read as Markdown.
   if (input.templateKey === "BLOCK_EMAIL_TEST") {
     return { bodyText: input.bodyText, bodyHtml: input.bodyHtml ?? null };
+  }
+  // A Monthly Record reminder with a published block design (#2190): the body was rendered from a validated block document
+  // and holds no sentinel, so both parts go out as written. Without a design there is no HTML and the text path applies.
+  if (input.templateKey === "MONTHLY_RECORD_REMINDER" && input.bodyHtml) {
+    return { bodyText: input.bodyText, bodyHtml: input.bodyHtml };
   }
   // Module request email (#741) carries free text and no sentinel: never replace anything in it.
   if (input.templateKey?.startsWith("MODULE_REQUEST_")) {
