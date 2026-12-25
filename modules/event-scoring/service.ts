@@ -171,9 +171,9 @@ async function loadSubjects(eventId: string): Promise<Subjects> {
  * The clubs among these that a coordinator may see and score (the grant read now), or null for staff. A grant for one
  * ministry narrows the list to that ministry's clubs; a grant for every ministry narrows nothing.
  */
-async function ministryClubIds(actor: EventScoringActor, organizationIds: readonly string[]): Promise<ReadonlySet<string> | null> {
+async function ministryClubIds(actor: EventScoringActor, organizationIds: readonly string[], tx?: Prisma.TransactionClient): Promise<ReadonlySet<string> | null> {
   if (actor.kind === "staff") return null;
-  return new Set(await areaCoordinatorToolClubIds({ kind: "ATTENDEE", accountId: actor.accountId }, organizationIds));
+  return new Set(await areaCoordinatorToolClubIds({ kind: "ATTENDEE", accountId: actor.accountId }, organizationIds, tx));
 }
 
 type ScoringClub = { organizationId: string; name: string; orgCode: string | null };
@@ -468,7 +468,7 @@ async function requireOwnScoresOnly(tx: Prisma.TransactionClient, actor: EventSc
   await tx.$executeRaw`SELECT "id" FROM "ScoredActivity" WHERE "id" = ${scoredEventId} FOR UPDATE`;
   const scores = await tx.activityScore.findMany({ where: { scoredEventId }, select: { organizationId: true } });
   const organizationIds = [...new Set(scores.map((score) => score.organizationId))];
-  const visible = await ministryClubIds(actor, organizationIds);
+  const visible = await ministryClubIds(actor, organizationIds, tx);
   if (organizationIds.some((organizationId) => !visible!.has(organizationId))) {
     throw new EventScoringError("NOT_PERMITTED", "Staff change a scored event that holds other clubs' scores.");
   }

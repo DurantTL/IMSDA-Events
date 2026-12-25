@@ -19,6 +19,7 @@
 import { randomUUID } from "node:crypto";
 import { loadEnvConfig } from "@next/env";
 import { PrismaClient } from "@prisma/client";
+import { saveOnOneConnection } from "./support/coordinator-tool-pool";
 import { assertLocalDatabase } from "./support/local-only-guard";
 import { fillBlankSyntheticEnv } from "./support/synthetic-env";
 import type { AuthenticatedUser } from "@/modules/access/authorization";
@@ -275,6 +276,11 @@ async function main() {
   await act(acActor, { action: "saveScoredEvent", scoredEvent: race });
   const raceId = (await state()).scoredEvents.find((event) => event.name === "Sack race")!.id;
   await refused(() => act(acActor, { action: "saveScore", entry: { scoredEventId: raceId, subjectId: ids.clubE, value: "5" } }), "a club outside the coordinator's ministry cannot be scored", "INVALID");
+  // The coordinator's own-scores check runs inside the save's transaction and needs no second connection.
+  await act(acActor, { action: "saveScore", entry: { scoredEventId: raceId, subjectId: ids.clubC, value: "4" } });
+  const took = saveOnOneConnection({ tool: "scoring", accountId: ids.ac, eventId: ids.event, rowId: raceId });
+  assert(took < 3000, `a coordinator's save on a one-connection pool does not wait for a second connection (took ${took} ms)`);
+  await act(acActor, { action: "saveScore", entry: { scoredEventId: raceId, subjectId: ids.clubC, value: null } });
   await act(adminActor, { action: "saveScore", entry: { scoredEventId: raceId, subjectId: ids.clubE, value: "5" } });
   const narrowed = await state(acActor);
   assert(narrowed.otherClubsHidden && !narrowed.clubs.some((club) => club.organizationId === ids.clubE), "the other ministry's club is not listed");

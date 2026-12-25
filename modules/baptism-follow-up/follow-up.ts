@@ -30,7 +30,7 @@ export async function updateBaptismFollowUp(actor: ScopedToggleActor, eventId: s
   return getPrisma().$transaction(async (tx) => {
     const row = await tx.baptismFollowUp.findFirst({ where: { id: followUpId, eventId }, select: { id: true, organizationId: true, followedUpAt: true, followUpNote: true } });
     // A name of a club outside a coordinator's ministries answers like a missing one.
-    if (row && actor.kind === "area-coordinator" && (await areaCoordinatorToolClubIds({ kind: "ATTENDEE", accountId: actor.accountId }, [row.organizationId])).length === 0) {
+    if (row && actor.kind === "area-coordinator" && (await areaCoordinatorToolClubIds({ kind: "ATTENDEE", accountId: actor.accountId }, [row.organizationId], tx)).length === 0) {
       throw new BaptismFollowUpError("FOLLOW_UP_NOT_FOUND", "That name could not be found.");
     }
     if (!row) throw new BaptismFollowUpError("FOLLOW_UP_NOT_FOUND", "That name could not be found.");

@@ -19,6 +19,7 @@
 import { randomUUID } from "node:crypto";
 import { loadEnvConfig } from "@next/env";
 import { Prisma, PrismaClient } from "@prisma/client";
+import { saveOnOneConnection } from "./support/coordinator-tool-pool";
 import { assertLocalDatabase } from "./support/local-only-guard";
 import { fillBlankSyntheticEnv } from "./support/synthetic-env";
 import { recordBaptismListViewed, updateBaptismFollowUp } from "@/modules/baptism-follow-up/follow-up";
@@ -240,6 +241,9 @@ async function main() {
   assert(!/Ava|Coordinator note|Called the family|Visited/.test(JSON.stringify(await statusAudits())), "no audit entry holds a name or a note");
   await refused(() => saveUpToDate({ kind: "area-coordinator", accountId: ids.revoked }, ids.event, { followedUp: false }), "NOT_AVAILABLE", "a revoked grant is refused");
   await refused(() => saveBaptismLeadEmails(coordinator, ids.event, `${P}-lead3@example.test`), "NOT_PERMITTED", "a coordinator of one ministry does not set the lead addresses");
+  // The coordinator's club check runs inside the save's transaction and needs no second connection.
+  const took = saveOnOneConnection({ tool: "baptism", accountId: ids.ac, eventId: ids.event, rowId: target.id });
+  assert(took < 3000, `a coordinator's save on a one-connection pool does not wait for a second connection (took ${took} ms)`);
   // A club of the other ministry: not listed, and its name answers like a missing one.
   await prisma.organization.create({ data: { id: ids.clubOther, type: "CLUB", clubKind: "ADVENTURER", name: `Sample Little Club ${P}`, normalizedName: `sample little club ${P}` } });
   await register(ids.clubOther, "Gil Sample");

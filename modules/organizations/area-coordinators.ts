@@ -105,9 +105,9 @@ export async function coordinatorMinistriesForAccount(attendeeAccountId: string,
 }
 
 /** The ministries a viewer sees: their grant's list for a coordinator, every ministry for staff acting as one (#843). */
-export async function areaCoordinatorClubKinds(viewer: AreaCoordinatorViewer): Promise<ClubKindValue[]> {
+export async function areaCoordinatorClubKinds(viewer: AreaCoordinatorViewer, client?: Prisma.TransactionClient): Promise<ClubKindValue[]> {
   if (viewer.kind === "ACTING") return [...ALL_CLUB_KINDS];
-  return coordinatorMinistriesForAccount(viewer.accountId);
+  return coordinatorMinistriesForAccount(viewer.accountId, new Date(), client);
 }
 
 /** The signed-in coordinator viewer's ministries, or null when nobody is viewing as an Area Coordinator (the pages answer notFound). */
@@ -143,17 +143,20 @@ export async function areaCoordinatorVisibleClubIds(viewer: AreaCoordinatorViewe
  * inspections): a grant for one ministry only. Null when nothing is narrowed, which is every ministry on the grant or
  * staff acting as a coordinator. An empty list (no active grant) sees no club.
  */
-export async function areaCoordinatorMinistryLimit(viewer: AreaCoordinatorViewer): Promise<ClubKindValue[] | null> {
-  const kinds = await areaCoordinatorClubKinds(viewer);
+export async function areaCoordinatorMinistryLimit(viewer: AreaCoordinatorViewer, client?: Prisma.TransactionClient): Promise<ClubKindValue[] | null> {
+  const kinds = await areaCoordinatorClubKinds(viewer, client);
   return ALL_CLUB_KINDS.every((kind) => kinds.includes(kind)) ? null : kinds;
 }
 
-/** The ids among `organizationIds` the coordinator event tools show: all of them unless one ministry narrows the viewer. */
-export async function areaCoordinatorToolClubIds(viewer: AreaCoordinatorViewer, organizationIds: readonly string[]): Promise<string[]> {
-  const kinds = await areaCoordinatorMinistryLimit(viewer);
+/**
+ * The ids among `organizationIds` the coordinator event tools show: all of them unless one ministry narrows the viewer.
+ * Pass the transaction's client when calling from inside one, so no second pool connection is needed.
+ */
+export async function areaCoordinatorToolClubIds(viewer: AreaCoordinatorViewer, organizationIds: readonly string[], client?: Prisma.TransactionClient): Promise<string[]> {
+  const kinds = await areaCoordinatorMinistryLimit(viewer, client);
   if (!kinds) return [...organizationIds];
   if (kinds.length === 0 || organizationIds.length === 0) return [];
-  const clubs = await getPrisma().organization.findMany({ where: { id: { in: [...organizationIds] }, ...areaClubWhere(kinds) }, select: { id: true } });
+  const clubs = await (client ?? getPrisma()).organization.findMany({ where: { id: { in: [...organizationIds] }, ...areaClubWhere(kinds) }, select: { id: true } });
   return clubs.map((club) => club.id);
 }
 
