@@ -77,8 +77,9 @@ async function main() {
     );
     assert(await prisma.payment.count({ where: { eventId } }) === 0, "a refused payment writes nothing");
 
-    await recordSplitPayment(eventId, actor, input);
-    await recordSplitPayment(eventId, actor, input);
+    const first = await recordSplitPayment(eventId, actor, input);
+    const retry = await recordSplitPayment(eventId, actor, input);
+    assert(first.replayedAt === null && retry.replayedAt !== null && retry.splitPayments?.length === 1, "a retry says it was already saved");
     await rejects(recordSplitPayment(eventId, actor, { ...input, reference: "1002" }), "already used", "a changed retry");
     await rejects(recordSplitPayment(eventId, actor, { ...input, reason: "Another reason" }), "already used", "a retry with another reason");
     const [split, ...more] = await listSplitPayments(eventId);

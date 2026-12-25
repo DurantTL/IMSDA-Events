@@ -15,3 +15,5 @@
 @media (max-width: 480px) {
   .candidates > li { grid-template-columns: minmax(0, 1fr); }
 }
+.dialog .search:has([aria-invalid="true"]) { border-color: var(--danger, var(--coral)); }
+.dialog .search input[aria-invalid="true"] { box-shadow: none; }

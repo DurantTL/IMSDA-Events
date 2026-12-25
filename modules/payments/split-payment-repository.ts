@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { formatPersonName } from "@/lib/person-name";
+import { logError } from "@/lib/logger";
 import { assertEventOpenForMoney } from "@/modules/events/money-lock";
 import { runSerializableTransaction } from "@/modules/payments/serializable";
 import {
@@ -43,13 +44,13 @@ const cents = (value: { toString(): string } | number) => Math.round(Number(valu
 const shareKey = (shares: ReadonlyArray<{ registrationId: string; amountCents: number }>) =>
   shares.map((share) => `${share.registrationId}:${share.amountCents}`).sort().join("|");
 
-/** True when this key already saved this same payment. Throws when the saved one differs in any way. */
+/** When this key already saved this same payment, the time it did; else null. Throws when the saved one differs in any way. */
 async function isReplay(client: Pick<Prisma.TransactionClient, "splitPayment">, eventId: string, input: SplitPaymentInput) {
   const existing = await client.splitPayment.findUnique({
     where: { eventId_idempotencyKey: { eventId, idempotencyKey: input.idempotencyKey } },
     include: { payments: { select: { registrationId: true, amount: true } } },
   });
-  if (!existing) return false;
+  if (!existing) return null;
   if (
     existing.amountCents !== input.amountCents
     || existing.method !== input.method
@@ -59,7 +60,7 @@ async function isReplay(client: Pick<Prisma.TransactionClient, "splitPayment">, 
   ) {
     throw new SplitPaymentError("PAYMENT_IDEMPOTENCY_KEY_REUSED");
   }
-  return true;
+  return existing.receivedAt;
 }
 
 export async function recordSplitPayment(
@@ -70,11 +71,12 @@ export async function recordSplitPayment(
   // Sorted, so two entries naming the same registrations take the row locks in the same order.
   const portions = [...input.portions].sort((a, b) => a.registrationId.localeCompare(b.registrationId));
 
-  await runSerializableTransaction(async (tx) => {
+  const replayedAt = await runSerializableTransaction(async (tx) => {
     const settings = await tx.platformSettings.findUnique({ where: { id: "platform" }, select: { splitPaymentsEnabled: true } });
     if (settings?.splitPaymentsEnabled !== true) throw new SplitPaymentError("SPLIT_PAYMENTS_OFF");
-    // A retry of a saved payment answers as saved: no second record and no balance check.
-    if (await isReplay(tx, eventId, input)) return;
+    // A retry of a saved payment writes nothing and is not checked against balances again; the answer says so.
+    const savedAt = await isReplay(tx, eventId, input);
+    if (savedAt) return savedAt;
     await assertEventOpenForMoney(tx, eventId, "staff");
 
     // Locked and read in one go each, so fifty registrations do not take a hundred round trips.
@@ -170,10 +172,18 @@ export async function recordSplitPayment(
         },
       },
     });
+    return null;
   }, () => new SplitPaymentError("PAYMENT_CONFLICT"), undefined, { timeout: 30_000, maxWait: 10_000 });
 
-  for (const portion of portions) await flushHostedDeletionsAfterResponse({ registrationId: portion.registrationId });
-  return listSplitPayments(eventId);
+  // The money is saved by now: nothing below may turn the answer into a failure.
+  let splitPayments: SplitPaymentRecord[] | null = null;
+  try {
+    for (const portion of portions) await flushHostedDeletionsAfterResponse({ registrationId: portion.registrationId });
+    splitPayments = await listSplitPayments(eventId);
+  } catch (error) {
+    logError("A shared payment was saved, but the follow-up failed", error);
+  }
+  return { splitPayments, replayedAt: replayedAt?.toISOString() ?? null };
 }
 
 export type SplitPaymentRecord = {

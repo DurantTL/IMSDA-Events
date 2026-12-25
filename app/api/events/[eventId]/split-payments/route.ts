@@ -17,8 +17,8 @@ async function postHandler(request: Request, context: { params: Promise<{ eventI
     const { eventId } = await context.params;
     const access = await requirePermission(await getCurrentSession(), eventId, "MANAGE_FINANCE", findActiveMembership);
     const input = splitPaymentSchema.parse(await request.json());
-    const splitPayments = await recordSplitPayment(eventId, access.user, input);
-    return Response.json({ splitPayments }, { status: 201 });
+    const result = await recordSplitPayment(eventId, access.user, input);
+    return Response.json(result, { status: result.replayedAt ? 200 : 201 });
   } catch (error) {
     if (error instanceof z.ZodError) return Response.json({ error: "INVALID_PAYMENT", issues: error.issues }, { status: 400 });
     if (error instanceof SyntaxError) return Response.json({ error: "INVALID_PAYMENT" }, { status: 400 });

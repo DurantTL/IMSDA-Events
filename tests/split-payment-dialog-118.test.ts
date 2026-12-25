@@ -92,6 +92,44 @@ describe("shared payment dialog (#118)", () => {
     expect(sent[4]!.idempotencyKey).not.toBe(sent[3]!.idempotencyKey);
   });
 
+  it("says a replay recorded nothing new, then uses a new key for a second payment", async () => {
+    mounted = await mount(view());
+    await fill();
+    answers.push(() => Promise.resolve(new Response(JSON.stringify({ splitPayments: [], replayedAt: "2027-01-01T12:00:00.000Z" }), { status: 200 })), saved);
+    await review();
+    await press("Record this payment");
+    expect(mounted.container.textContent).toContain("Nothing new was recorded");
+    expect(mounted.container.textContent).not.toContain("Payment of $30.00 recorded.");
+    await fill();
+    await review();
+    await press("Record this payment");
+    expect(sent[1]!.idempotencyKey).not.toBe(sent[0]!.idempotencyKey);
+  });
+
+  it("treats a server error and a success without the list as unknown, keeping the key", async () => {
+    mounted = await mount(view());
+    await fill();
+    answers.push(
+      () => Promise.resolve(new Response(JSON.stringify({ message: "Unable to record the payment." }), { status: 500 })),
+      () => Promise.resolve(new Response(JSON.stringify({ splitPayments: null, replayedAt: null }), { status: 201 })),
+    );
+    await review();
+    await press("Record this payment");
+    expect(mounted.container.textContent).toContain("may or may not have been saved");
+    await press("Record this payment");
+    expect(mounted.container.textContent).toContain("may or may not have been saved");
+    expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+  });
+
+  it("refuses part of a cent instead of rounding it", async () => {
+    mounted = await mount(view());
+    await fill("10.555");
+    await review();
+    expect(box("split-amount").getAttribute("aria-invalid")).toBe("true");
+    expect(dialog().textContent).toContain("Use dollars and cents");
+    expect(sent).toHaveLength(0);
+  });
+
   it("keeps a chosen share when the page refreshes under the dialog, and says the balance changed", async () => {
     mounted = await mount(view());
     await fill();

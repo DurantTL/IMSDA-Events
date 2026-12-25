@@ -49,7 +49,7 @@ const asRole = (role: string) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.recordSplitPayment.mockResolvedValue([]);
+  mocks.recordSplitPayment.mockResolvedValue({ splitPayments: [], replayedAt: null });
   mocks.setSplitPaymentsEnabled.mockResolvedValue({ enabled: true, setAt: null });
 });
 
@@ -79,6 +79,14 @@ describe("recording a shared payment (#118)", () => {
     expect((await post({ ...valid, amountCents: 1_500 })).status).toBe(400);
     expect((await post({ ...valid, portions: valid.portions.slice(0, 1) })).status).toBe(400);
     expect(mocks.recordSplitPayment).not.toHaveBeenCalled();
+  });
+
+  it("answers 200, not 201, for a replay and says when it was saved", async () => {
+    asRole("FINANCE_MANAGER");
+    mocks.recordSplitPayment.mockResolvedValue({ splitPayments: [], replayedAt: "2027-01-01T12:00:00.000Z" });
+    const response = await post();
+    expect(response.status).toBe(200);
+    expect((await response.json()).replayedAt).toBe("2027-01-01T12:00:00.000Z");
   });
 
   it("answers 403 while the switch is off", async () => {

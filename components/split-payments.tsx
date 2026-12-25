@@ -24,6 +24,10 @@ import styles from "@/components/split-payments.module.css";
 export type SplitPaymentCandidate = { registrationId: string; confirmationCode: string; name: string; balanceCents: number };
 
 const toCents = (value: string) => Math.round(Number(value || 0) * 100);
+/** More than two decimal places would be rounded without saying so. */
+const partCents = (value: string) => Math.abs(Number(value || 0) * 100 - toCents(value)) > 1e-6;
+const WHOLE_CENTS = "Use dollars and cents, for example 10.50.";
+const receivedLabel = (iso: string) => formatInConferenceTime(iso, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 
 const PAGE_SIZE = 25;
 const SORT: Record<"received" | "amount" | "unallocated" | "recordedBy" | "shares", ColumnSpec<SplitPaymentRecord>> = {
@@ -34,7 +38,7 @@ const SORT: Record<"received" | "amount" | "unallocated" | "recordedBy" | "share
   shares: { label: "Shared between", kind: "number", noteLabel: "number of registrations", value: (split) => split.shares.length },
 };
 
-const OUTCOME_UNKNOWN = "The connection failed, so this may or may not have been saved. Check the list of shared payments before trying again. Trying again with the same details will not record it twice.";
+const OUTCOME_UNKNOWN = "The connection failed, so this may or may not have been saved. Check the list of shared payments before trying again. While this page stays open, trying again with the same details will not record it twice.";
 
 /** One check or cash across several registrations (#118): record it, and see what was received and what is unallocated. */
 export function SplitPayments({ eventId, enabled, candidates, initialSplits }: {
@@ -110,14 +114,16 @@ export function SplitPayments({ eventId, enabled, candidates, initialSplits }: {
   function startReview(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const found: Array<[id: string, label: string, message: string]> = [];
-    if (toCents(amount) <= 0) found.push(["split-amount", "Amount received", "Enter the amount received."]);
+    if (partCents(amount)) found.push(["split-amount", "Amount received", WHOLE_CENTS]);
+    else if (toCents(amount) <= 0) found.push(["split-amount", "Amount received", "Enter the amount received."]);
     else if (leftCents < 0) found.push(["split-amount", "Amount received", "The shares add up to more than the amount received."]);
     if (reason.trim().length < 3) found.push(["split-reason", "Reason", "A reason is required."]);
     if (chosen.length < 2) found.push(["split-search", "Registrations", "Choose at least two registrations. For one registration, use Record payment."]);
     for (const candidate of chosen) {
       const value = toCents(shares[candidate.registrationId]!);
       const label = `Share for ${candidate.confirmationCode}`;
-      if (value <= 0) found.push([`split-share-${candidate.registrationId}`, label, "Enter an amount, or untick the registration."]);
+      if (partCents(shares[candidate.registrationId]!)) found.push([`split-share-${candidate.registrationId}`, label, WHOLE_CENTS]);
+      else if (value <= 0) found.push([`split-share-${candidate.registrationId}`, label, "Enter an amount, or untick the registration."]);
       else if (value > candidate.balanceCents) found.push([`split-share-${candidate.registrationId}`, label, `No more than the ${formatCents(candidate.balanceCents)} owed.`]);
     }
     setProblems(Object.fromEntries(found.map(([id, , message]) => [id, message])));
@@ -142,7 +148,7 @@ export function SplitPayments({ eventId, enabled, candidates, initialSplits }: {
     setSaving(true); setError("");
     try {
       let response: Response;
-      let result: { splitPayments?: SplitPaymentRecord[]; message?: string };
+      let result: { splitPayments?: SplitPaymentRecord[] | null; replayedAt?: string | null; message?: string };
       try {
         response = await fetch(`/api/events/${eventId}/split-payments`, {
           method: "POST",
@@ -155,6 +161,12 @@ export function SplitPayments({ eventId, enabled, candidates, initialSplits }: {
         router.refresh();
         return;
       }
+      // A server error, or a success without the list, does not say whether it was saved.
+      if (response.status >= 500 || (response.ok && !result.splitPayments)) {
+        setError(OUTCOME_UNKNOWN);
+        router.refresh();
+        return;
+      }
       if (!response.ok || !result.splitPayments) {
         setError(result.message ?? "Unable to record payment.");
         router.refresh();
@@ -162,8 +174,11 @@ export function SplitPayments({ eventId, enabled, candidates, initialSplits }: {
       }
       const rows = result.splitPayments;
       setState((now) => ({ ...now, rows }));
-      setNotice(`Payment of ${formatCents(review.amountCents)} recorded.`);
-      keys.current.clear();
+      setNotice(result.replayedAt
+        ? `This ${formatCents(review.amountCents)} payment was already saved on ${receivedLabel(result.replayedAt)}. Nothing new was recorded. If this is a second payment, record it again.`
+        : `Payment of ${formatCents(review.amountCents)} recorded.`);
+      // Only this content's key: another one still waiting for an answer keeps its own.
+      for (const [signature, key] of keys.current) if (key === review.idempotencyKey) keys.current.delete(signature);
       setPage(1);
       reset();
       router.refresh();
@@ -190,7 +205,7 @@ export function SplitPayments({ eventId, enabled, candidates, initialSplits }: {
               <tbody role="rowgroup">
                 {slice.items.map((split) => (
                   <tr role="row" key={split.id}>
-                    <th role="rowheader" scope="row">{formatInConferenceTime(split.receivedAt, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</th>
+                    <th role="rowheader" scope="row">{receivedLabel(split.receivedAt)}</th>
                     <td {...cardCell("Payment")}><Money cents={split.amountCents} /> · {split.method === "CHECK" ? "check" : "cash"}{split.reference ? <> <span translate="no">{split.reference}</span></> : null}</td>
                     <td {...cardCell("Unallocated")}><Money cents={split.unallocatedCents} /></td>
                     <td {...cardCell("Recorded by")}><span translate="no">{split.recordedBy}</span></td>
