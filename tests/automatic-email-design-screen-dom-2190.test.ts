@@ -40,6 +40,26 @@ describe("the reminder design screen", () => {
     expect(text()).not.toContain("Saved.");
   });
 
+  it("still shows a publish error that arrives after the person typed, then clears it on the next change", async () => {
+    let answer = () => {};
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.endsWith("/publish")) {
+        await new Promise<void>((resolve) => { answer = resolve; });
+        return new Response(JSON.stringify({ message: "Not published: synthetic reason." }), { status: 422 });
+      }
+      return new Response(JSON.stringify({ html: "", text: "", issues: [], hasErrors: false }), { status: 200 });
+    }));
+    await open(true);
+    await click(buttons("Publish design")[0]!);
+    await click([...document.querySelectorAll('[role="dialog"] button, dialog button')].find((button) => button.textContent === "Publish design")!);
+    const subject = [...document.querySelectorAll("label")].find((label) => label.textContent === "Subject")!.querySelector("input")!;
+    await typeInto(subject, "Typed while waiting");
+    await act(async () => { answer(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(text()).toContain("Not published: synthetic reason.");
+    await typeInto(subject, "Changed again");
+    expect(text()).not.toContain("Not published: synthetic reason.");
+  });
+
   it("clears a publish message once the design is edited", async () => {
     await open(true);
     await click(buttons("Publish design")[0]!);

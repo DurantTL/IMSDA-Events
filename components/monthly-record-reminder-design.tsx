@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BlockBuilder } from "@/components/block-builder";
 import { FormMessage } from "@/components/form-message";
@@ -10,6 +10,18 @@ import type { ReminderDesignSlug } from "@/modules/club-reports/monthly-reminder
 import styles from "./monthly-record-reminders.module.css";
 
 const API = "/api/admin/club-reports/reminder-designs";
+
+type Notice = { id: number; tone: "success" | "error"; text: string; version: string };
+
+/**
+ * A publish or go-back message goes away once the design is edited or saved. A success belongs to the version that was
+ * sent; an error is always shown when it arrives, even if the person typed while waiting, and clears on the next change.
+ */
+function PublishNotice({ notice, version }: { notice: Notice; version: string }) {
+  const [shownAt] = useState(version);
+  const current = notice.tone === "error" ? shownAt : notice.version;
+  return current === version ? <FormMessage message={notice.text} tone={notice.tone} /> : null;
+}
 
 /** The builder for one Monthly Record reminder (#2190), with publish and "use the built-in wording". Neither sends anything. */
 export function MonthlyRecordReminderDesign({ slug, title, initial, stored, publishedLabel, canTestSend, ownAddress }: {
@@ -26,12 +38,13 @@ export function MonthlyRecordReminderDesign({ slug, title, initial, stored, publ
   const router = useRouter();
   const { confirm, confirmDialog } = useConfirm();
   const [working, setWorking] = useState<null | "POST" | "DELETE">(null);
-  // A publish or go-back message belongs to the version it was about: it goes away once the design is edited or saved.
-  const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string; version: string } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const noticeId = useRef(0);
 
   async function call(method: "POST" | "DELETE", version: string, body: unknown, done: string) {
     setWorking(method);
     setNotice(null);
+    const id = (noticeId.current += 1);
     try {
       const response = await fetch(`${API}/${slug}/publish`, {
         method,
@@ -39,11 +52,11 @@ export function MonthlyRecordReminderDesign({ slug, title, initial, stored, publ
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
       const answer = (await response.json().catch(() => ({}))) as { message?: string };
-      if (!response.ok) { setNotice({ tone: "error", text: answer.message ?? "That did not work. Try again.", version }); return; }
-      setNotice({ tone: "success", text: done, version });
+      if (!response.ok) { setNotice({ id, tone: "error", text: answer.message ?? "That did not work. Try again.", version }); return; }
+      setNotice({ id, tone: "success", text: done, version });
       router.refresh();
     } catch {
-      setNotice({ tone: "error", text: "That did not work. Check your connection and try again.", version });
+      setNotice({ id, tone: "error", text: "That did not work. Check your connection and try again.", version });
     } finally {
       setWorking(null);
     }
@@ -89,7 +102,7 @@ export function MonthlyRecordReminderDesign({ slug, title, initial, stored, publ
                 {publishedLabel && <button className="secondary-button" disabled={busy || working !== null} onClick={() => void builtIn(version)} type="button">{working === "DELETE" ? "Changing…" : "Use built-in wording"}</button>}
               </div>
               {dirty && <p className={styles.note}>Save your changes before you publish.</p>}
-              {notice?.version === version && <FormMessage message={notice.text} tone={notice.tone} />}
+              {notice && <PublishNotice key={notice.id} notice={notice} version={version} />}
             </div>
             );
           },

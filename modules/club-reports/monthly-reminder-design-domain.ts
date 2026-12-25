@@ -67,7 +67,6 @@ const MARKERS: ReminderValues = {
   record_link: "https://r.zz/",
 };
 const MARKER_PATTERN = /zzqdzz|zzqczz|zzqmzz|zzquzz|https:\/\/r\.zz\//g;
-const RECORD_LINK_ONLY = /^\{\{\s*record_link\s*\}\}$/;
 const PLACEHOLDER_PATTERN = /\{\{\s*([A-Za-z0-9_]*)\s*\}\}/g;
 
 function isPlaceholder(name: string): name is ReminderPlaceholder {
@@ -117,18 +116,20 @@ function hasVisibleRecordLink(html: string, values: ReminderValues) {
 
 /** Every link address a person wrote: buttons, linked banners, event list items and links inside message and story text. */
 function writtenLinks(document: DraftBlockDocument): string[] {
+  // Read from the marked document, so a placeholder written across two lines is seen as the one it will be filled as.
   return document.blocks.flatMap((block) => {
     if (block.type === "button") return [block.url];
     if (block.type === "banner") return [block.linkUrl ?? ""];
     if (block.type === "eventList") return block.items.map((item) => item.url ?? "");
-    if (block.type === "message" || block.type === "story") return [...block.markdown.matchAll(/\]\(([^)\n]*)\)/g)].map((match) => match[1]!);
+    if (block.type === "message" || block.type === "story") return [...block.markdown.matchAll(/\]\(([^)]*)\)/g)].map((match) => match[1]!);
     return [];
   });
 }
 
 /** Link addresses that use a placeholder any other way than `{{record_link}}` on its own. */
 function misusedLinks(document: DraftBlockDocument) {
-  return writtenLinks(document).map((link) => link.trim()).filter((link) => link.includes("{{") && !RECORD_LINK_ONLY.test(link));
+  return writtenLinks(markDocument(document)).map((link) => link.trim())
+    .filter((link) => link !== MARKERS.record_link && (link.includes("{{") || link.search(MARKER_PATTERN) >= 0));
 }
 
 const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();

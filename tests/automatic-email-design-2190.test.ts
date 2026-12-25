@@ -169,6 +169,15 @@ describe("filling a design", () => {
     expect(errorsOf(withBlocks([linkButton, { id: "c", type: "button", label: "Go", url: "https://example.org/help" }]))).toEqual([]);
   });
 
+  it("is not fooled by a placeholder written across two lines in a link address", () => {
+    for (const url of ["https://example.org/?c={{\nclub_name}}", "{{record_link}}?who={{director_name\n}}"]) {
+      const design = withBlocks([linkButton, { id: "c", type: "message", markdown: `[Go](${url})` }]);
+      expect(errorsOf(design).join(" ")).toContain("A link address can use only {{record_link}}");
+      expect(renderReminderDesign(design, values)).toBeNull();
+    }
+    expect(errorsOf(withBlocks([{ id: "c", type: "message", markdown: "[Go]({{\nrecord_link}})" }]))).toEqual([]);
+  });
+
   it("never shows an internal marker in a Send Check message", () => {
     const messages = checkReminderDesign(withBlocks([
       linkButton,
