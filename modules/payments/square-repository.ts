@@ -13,6 +13,7 @@ import {
 import { getPrisma } from "@/lib/prisma";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { runSerializableTransaction } from "@/modules/payments/serializable";
+import { lockSquarePayment } from "@/modules/payments/square-payment-lock";
 import { registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import {
   depositOffer,
@@ -206,6 +207,8 @@ type AppliedProviderPayment = {
   pendingMessageIds: string[];
   /** Raised after the transaction commits: a duplicate charge pages staff. */
   alerts?: Alert[];
+  /** Nothing was recorded on the attempt: its Square payment is already on a row staff must check. */
+  heldForStaff?: boolean;
 };
 
 function record(value: unknown): Record<string, unknown> {
@@ -726,6 +729,8 @@ function auditActionForAttemptStatus(status: PaymentAttemptStatus) {
 async function successConflict(
   tx: Prisma.TransactionClient,
   attempt: AttemptRecord,
+  /** The row about to become this attempt's payment: it is not competing money. */
+  adoptedPaymentId?: string,
 ) {
   // The same row lock staff payment recording takes (`recordManualPayment`), under the same SERIALIZABLE retry
   // (`runSerializable`). The lock queues the two; SERIALIZABLE is what protects the one that read first: if staff
@@ -742,7 +747,7 @@ async function successConflict(
       status: true,
       totalAmount: true,
       payments: {
-        where: { status: "SUCCEEDED" },
+        where: { status: "SUCCEEDED", ...(adoptedPaymentId ? { id: { not: adoptedPaymentId } } : {}) },
         orderBy: { createdAt: "desc" },
         select: {
           id: true,
@@ -767,6 +772,72 @@ async function successConflict(
   return reason
     ? { reason, winningPaymentId: registration.payments[0]?.id ?? null }
     : null;
+}
+
+const heldElsewhereReason = "Held for review: this Square payment is already recorded on another payment row.";
+
+/** Counted rows that carry this Square payment id with no attempt behind them: staff attached them, or an import did. */
+function paymentsWithoutAttempt(tx: Prisma.TransactionClient, providerPaymentId: string) {
+  return tx.payment.findMany({
+    where: {
+      externalReference: providerPaymentId,
+      method: "CARD_REFERENCE",
+      status: "SUCCEEDED",
+      paymentAttempt: { is: null },
+    },
+    select: {
+      id: true,
+      registrationId: true,
+      receivedAt: true,
+      refunds: { where: { status: { not: "FAILED" } }, select: { id: true } },
+    },
+    take: 2,
+  });
+}
+
+/** Lets the registration start another card payment; the attempt itself is left as it is for staff. */
+function releaseCardSlot(tx: Prisma.TransactionClient, attemptId: string) {
+  return tx.paymentAttempt.update({ where: { id: attemptId }, data: { activeRegistrationKey: null } });
+}
+
+/**
+ * The attempt's payment is already on a row that cannot safely become its payment (another registration, more than one
+ * row, or one with refunds). Nothing is added or moved; staff are told to check it.
+ */
+async function holdRecordedElsewhere(
+  tx: Prisma.TransactionClient,
+  attempt: AttemptRecord,
+  providerPaymentId: string,
+  paymentIds: string[],
+  /** Why the card payment no longer fits its registration, when that is what stopped it. */
+  why?: string,
+): Promise<AppliedProviderPayment> {
+  const summary = `Square payment for registration ${attempt.registration.confirmationCode} is already recorded on another payment row`;
+  await tx.auditLog.create({
+    data: {
+      eventId: attempt.eventId,
+      action: "SQUARE_PAYMENT_ALREADY_RECORDED_ELSEWHERE",
+      entityType: "PaymentAttempt",
+      entityId: attempt.id,
+      correlationId: randomUUID(),
+      summary: `${summary}. Nothing was added; check it in Finance.`,
+      metadata: { priority: "HIGH", provider: "SQUARE", providerPaymentId, paymentIds },
+    },
+  });
+  return {
+    attempt,
+    pendingMessageIds: [],
+    heldForStaff: true,
+    alerts: [{
+      key: `payments.recorded-elsewhere.${providerPaymentId}`,
+      severity: "URGENT",
+      summary,
+      detail: why
+        ? `Square payment ${providerPaymentId} is already recorded on a payment row and still counts there, but for the card payment on registration ${attempt.registration.confirmationCode} ${why}. Nothing was changed. Check the registration's total and status, and refund in Square only what is not owed.`
+        : `Square payment ${providerPaymentId} belongs to a card payment on registration ${attempt.registration.confirmationCode} but is already recorded elsewhere. Do not refund it until the two are checked. If the other row is wrong, reverse it, then attach the payment to this registration.`,
+      context: { registrationId: attempt.registrationId, providerPaymentId },
+    }],
+  };
 }
 
 const duplicateReasonText: Record<string, string> = {
@@ -798,7 +869,7 @@ async function recordDuplicateCharge(
   provider: SquarePaymentResult & { orderId?: string | null },
   providerStatusAt: Date,
   now: Date,
-  source: "CREATE_PAYMENT" | "WEBHOOK",
+  source: PaymentSource,
   conflict: { reason: string; winningPaymentId: string | null },
   options: { holdOnAttempt: boolean } = { holdOnAttempt: true },
 ): Promise<AppliedProviderPayment> {
@@ -816,6 +887,11 @@ async function recordDuplicateCharge(
     externalReference: provider.id,
     receivedAt: providerStatusAt,
   };
+  // A counted row for this Square payment is never turned into held evidence.
+  const counted = await paymentsWithoutAttempt(tx, provider.id);
+  if (counted.length > 0) {
+    return holdRecordedElsewhere(tx, attempt, provider.id, counted.map((row) => row.id), duplicateReasonText[conflict.reason] ?? conflict.reason);
+  }
   const reusePayment = options.holdOnAttempt ? attempt.payment : null;
   const payment = reusePayment
     ? await tx.payment.update({ where: { id: reusePayment.id }, data: paymentData })
@@ -919,13 +995,15 @@ async function recordDuplicateCharge(
   };
 }
 
+type PaymentSource = "CREATE_PAYMENT" | "WEBHOOK" | "STAFF_MATCH";
+
 async function applyProviderPayment(
   tx: Prisma.TransactionClient,
   attempt: AttemptRecord,
   provider: SquarePaymentResult & { orderId?: string | null },
   providerStatusAt: Date,
   now: Date,
-  source: "CREATE_PAYMENT" | "WEBHOOK",
+  source: PaymentSource,
 ): Promise<AppliedProviderPayment> {
   const state = internalPaymentState(provider.status);
   const stale = Boolean(
@@ -939,8 +1017,33 @@ async function applyProviderPayment(
     return { attempt, pendingMessageIds: [] };
   }
 
+  // Money already recorded without the attempt becomes the attempt's payment rather than a second row.
+  const rows = attempt.payment?.externalReference === provider.id ? [] : await paymentsWithoutAttempt(tx, provider.id);
+  const adopted = rows[0];
+  if (adopted) {
+    // An older, unsettled notice never undoes money already recorded.
+    if (state.attemptStatus !== "SUCCEEDED") return { attempt, pendingMessageIds: [] };
+    if (
+      rows.length > 1
+      || adopted.registrationId !== attempt.registrationId
+      || attempt.status === "SUCCEEDED"
+      || (attempt.surchargeCents > 0 && adopted.refunds.length > 0)
+    ) {
+      // Money counted on this registration is not in flight, so the registrant is not left waiting on it. A new
+      // checkout quotes what is still owed with that money already counted.
+      if (rows.every((row) => row.registrationId === attempt.registrationId)) await releaseCardSlot(tx, attempt.id);
+      return holdRecordedElsewhere(tx, attempt, provider.id, rows.map((row) => row.id));
+    }
+  }
+
   if (state.attemptStatus === "SUCCEEDED" && attempt.status !== "SUCCEEDED") {
-    const conflict = await successConflict(tx, attempt);
+    const conflict = await successConflict(tx, attempt, adopted?.id);
+    // Money already counted never stops counting because its attempt no longer fits: nothing moves and staff check it.
+    if (conflict && adopted) {
+      // This money is recorded, so no card payment is in flight for the registration.
+      await releaseCardSlot(tx, attempt.id);
+      return holdRecordedElsewhere(tx, attempt, provider.id, [adopted.id], duplicateReasonText[conflict.reason] ?? conflict.reason);
+    }
     if (conflict) {
       return recordDuplicateCharge(
         tx,
@@ -969,7 +1072,17 @@ async function applyProviderPayment(
   }
 
   const priorStatus = attempt.status;
-  const payment = attempt.payment
+  const payment = adopted
+    ? await tx.payment.update({
+        where: { id: adopted.id },
+        data: {
+          amount: attempt.amountCents / 100,
+          isDeposit: attempt.isDeposit,
+          status: state.paymentStatus,
+          receivedAt: adopted.receivedAt ?? providerStatusAt,
+        },
+      })
+    : attempt.payment
     ? await tx.payment.update({
         where: { id: attempt.payment.id },
         data: {
@@ -1124,6 +1237,29 @@ async function applyProviderPayment(
     attempt: updated,
     pendingMessageIds: receipt?.pendingMessageIds ?? [],
   };
+}
+
+/**
+ * Confirms a card payment started on this site from a completed Square payment a staff member chose to attach. It runs
+ * the attempt's own path, so the surcharge, receipt, deposit flag and duplicate rules are the webhook's.
+ */
+export async function settleAttemptFromStaffMatch(
+  tx: Prisma.TransactionClient,
+  attemptId: string,
+  provider: SquarePaymentResult & { orderId?: string | null },
+  now = new Date(),
+) {
+  const attempt = await tx.paymentAttempt.findUniqueOrThrow({ where: { id: attemptId }, include: attemptInclude });
+  return applyProviderPayment(tx, attempt, provider, providerTimestamp(provider.updatedAt ?? provider.createdAt, now), now, "STAFF_MATCH");
+}
+
+/** What follows `settleAttemptFromStaffMatch` once its transaction has committed. */
+export async function finishStaffSettlement(applied: AppliedProviderPayment, configuration: SquareRuntimeConfiguration) {
+  await processPaymentMessagesAfterCommit(applied.pendingMessageIds);
+  await dispatchPaymentAlerts(applied.alerts);
+  if (applied.attempt.status === "SUCCEEDED") {
+    await flushHostedDeletionsAfterResponse({ registrationId: applied.attempt.registrationId, configuration });
+  }
 }
 
 async function processPaymentMessagesAfterCommit(messageIds: string[]) {
@@ -1325,6 +1461,7 @@ async function createSquarePaymentWithAuthorization(
   }
 
   const applied = await runSerializable(async (tx) => {
+    await lockSquarePayment(tx, provider.id);
     const attempt = await tx.paymentAttempt.findUnique({
       where: { id: prepared.attempt.id },
       include: attemptInclude,
@@ -1705,8 +1842,8 @@ async function applyPaymentWebhook(
           eventType: event.eventType,
           objectId: payment.id,
           payloadHash,
-          status: "PROCESSED",
-          reason: `Held for review: ${duplicateReasonText[reason]}.`,
+          status: held.heldForStaff ? "IGNORED" : "PROCESSED",
+          reason: held.heldForStaff ? heldElsewhereReason : `Held for review: ${duplicateReasonText[reason]}.`,
           occurredAt: event.occurredAt,
           receivedAt,
           processedAt: receivedAt,
@@ -1851,10 +1988,12 @@ async function applyPaymentWebhook(
       eventType: event.eventType,
       objectId: payment.id,
       payloadHash,
-      status: "PROCESSED",
-      reason: applied.attempt.duplicateReason
-        ? `Duplicate charge: ${duplicateReasonText[applied.attempt.duplicateReason] ?? applied.attempt.duplicateReason}.`
-        : null,
+      status: applied.heldForStaff ? "IGNORED" : "PROCESSED",
+      reason: applied.heldForStaff
+        ? heldElsewhereReason
+        : applied.attempt.duplicateReason
+          ? `Duplicate charge: ${duplicateReasonText[applied.attempt.duplicateReason] ?? applied.attempt.duplicateReason}.`
+          : null,
       occurredAt: event.occurredAt,
       receivedAt,
       processedAt: receivedAt,
@@ -1888,26 +2027,45 @@ function refundWouldExceedPayment(input: {
   return alreadyRefunded + input.refundAmountCents > input.paymentAmountCents;
 }
 
-async function applyRefundWebhook(
-  tx: Prisma.TransactionClient,
-  event: ParsedSquareWebhookEvent,
-  payloadHash: string,
-  configuration: SquareRuntimeConfiguration,
-  receivedAt: Date,
+const squareRefundReason = "Square card refund";
+/** Stored on a refund notice that staff must check; `square-ignored-refunds.ts` finds it by this text. */
+export const refundNeedsReviewReason = "This payment already shows a refund under another reference. Check it before recording this one.";
+
+/**
+ * Refunds on a payment that are not known to carry a Square refund id: not written from a Square refund notice and not
+ * sent by the cancellation flow, both of which store Square's id.
+ */
+async function refundsUnderAnotherReference<T extends { status: string; reason: string | null; externalReference: string | null }>(
+  client: Prisma.TransactionClient,
+  refunds: T[],
 ) {
-  const providerRefund = event.refund!;
+  const unexplained = refunds.filter((refund) => refund.status !== "FAILED" && refund.reason !== squareRefundReason);
+  const references = unexplained.flatMap((refund) => refund.externalReference ? [refund.externalReference] : []);
+  if (references.length === 0) return unexplained;
+  const sent = await client.cancellationExecutionRefund.findMany({
+    where: { providerRefundId: { in: references } },
+    select: { providerRefundId: true },
+  });
+  const sentIds = new Set(sent.map((leg) => leg.providerRefundId));
+  return unexplained.filter((refund) => !refund.externalReference || !sentIds.has(refund.externalReference));
+}
+
+/**
+ * Which recorded payment a Square refund comes out of, and why it cannot be recorded if not. Reads only, so the same
+ * answer serves the webhook and the later recording of stored notices (`square-ignored-refunds.ts`).
+ */
+export async function matchSquareRefund(
+  client: PaymentClient,
+  providerRefund: NonNullable<ParsedSquareWebhookEvent["refund"]>,
+  configuration: SquareRuntimeConfiguration,
+  /** A person has compared the refunds already on the payment and says this is a different one. */
+  options: { reviewed?: boolean } = {},
+) {
   if (
     providerRefund.location_id
     && providerRefund.location_id !== configuration.locationId
   ) {
-    return storeIgnoredWebhook(
-      tx,
-      event,
-      payloadHash,
-      receivedAt,
-      "The Square location does not match this application.",
-      providerRefund.id
-    );
+    return { ignoredReason: "The Square location does not match this application." };
   }
   const refundedPaymentInclude = {
     paymentAttempt: true,
@@ -1915,7 +2073,7 @@ async function applyRefundWebhook(
     registration: { select: { confirmationCode: true } },
   } satisfies Prisma.PaymentInclude;
   // A payment held as evidence (#327) may sit beside the attempt rather than on it.
-  const heldCandidate = await tx.squareDuplicateCharge.findUnique({
+  const heldCandidate = await client.squareDuplicateCharge.findUnique({
     where: { providerPaymentId: providerRefund.payment_id },
     select: { paymentId: true, reason: true, environment: true },
   });
@@ -1923,7 +2081,7 @@ async function applyRefundWebhook(
   const heldRecord = heldCandidate?.environment === configuration.environment
     ? heldCandidate
     : null;
-  const payment = (await tx.payment.findFirst({
+  let payment = (await client.payment.findFirst({
     where: {
       externalReference: providerRefund.payment_id,
       method: "CARD_REFERENCE",
@@ -1937,22 +2095,30 @@ async function applyRefundWebhook(
     },
     include: refundedPaymentInclude,
   })) ?? (heldRecord?.paymentId
-    ? await tx.payment.findFirst({
+    ? await client.payment.findFirst({
         where: { id: heldRecord.paymentId, method: "CARD_REFERENCE" },
         include: refundedPaymentInclude,
       })
     : null);
-  if (!payment) {
-    return storeIgnoredWebhook(
-      tx,
-      event,
-      payloadHash,
-      receivedAt,
-      `No ${(await loadBranding(tx)).productName} Square payment matches this provider refund.`,
-      providerRefund.id
-    );
+  // Money Square took outside this checkout (matched by confirmation code or attached by staff) has no attempt.
+  // Only a counted payment, and only when exactly one carries this Square id.
+  if (!payment && !heldCandidate) {
+    const outside = await client.payment.findMany({
+      where: {
+        externalReference: providerRefund.payment_id,
+        method: "CARD_REFERENCE",
+        status: "SUCCEEDED",
+        paymentAttempt: { is: null },
+      },
+      include: refundedPaymentInclude,
+      take: 2,
+    });
+    payment = outside.length === 1 ? outside[0]! : null;
   }
-  const existing = await tx.refund.findFirst({
+  if (!payment) {
+    return { ignoredReason: `No ${(await loadBranding(client)).productName} Square payment matches this provider refund.` };
+  }
+  const existing = await client.refund.findFirst({
     where: {
       paymentId: payment.id,
       externalReference: providerRefund.id,
@@ -1960,6 +2126,13 @@ async function applyRefundWebhook(
   });
   const status = internalRefundStatus(providerRefund.status);
   const amountCents = providerRefund.amount_money.amount;
+  // An imported payment can already carry this refund under the import's own reference.
+  const otherRefunds = !existing && !options.reviewed
+    ? await refundsUnderAnotherReference(client, payment.refunds)
+    : [];
+  if (otherRefunds.length > 0) {
+    return { ignoredReason: refundNeedsReviewReason, reviewRefunds: otherRefunds };
+  }
   const invalidAmount = amountCents <= 0
     || providerRefund.amount_money.currency !== "USD"
     || (existing && Math.round(Number(existing.amount) * 100) !== amountCents)
@@ -1970,15 +2143,42 @@ async function applyRefundWebhook(
       refunds: payment.refunds,
     }));
   if (invalidAmount) {
-    return storeIgnoredWebhook(
+    return { ignoredReason: "The provider refund amount or currency was invalid for this payment." };
+  }
+  return { ignoredReason: null, payment, heldRecord, existing, status, amountCents };
+}
+
+async function applyRefundWebhook(
+  tx: Prisma.TransactionClient,
+  event: ParsedSquareWebhookEvent,
+  payloadHash: string,
+  configuration: SquareRuntimeConfiguration,
+  receivedAt: Date,
+  recordedLater: boolean,
+  reviewed: boolean,
+) {
+  const providerRefund = event.refund!;
+  const match = await matchSquareRefund(tx, providerRefund, configuration, { reviewed });
+  if (match.ignoredReason !== null) {
+    const ignored = await storeIgnoredWebhook(
       tx,
       event,
       payloadHash,
       receivedAt,
-      "The provider refund amount or currency was invalid for this payment.",
+      match.ignoredReason,
       providerRefund.id
     );
+    if (match.ignoredReason !== refundNeedsReviewReason) return ignored;
+    const alerts: Alert[] = [{
+      key: `payments.refund-needs-review.${providerRefund.id}`,
+      severity: "URGENT",
+      summary: "A Square refund needs a check before it is recorded",
+      detail: `Square refund ${providerRefund.id}: ${refundNeedsReviewReason} See npm run payments:ignored-refunds.`,
+      context: { providerRefundId: providerRefund.id, providerPaymentId: providerRefund.payment_id },
+    }];
+    return { ...ignored, alerts, needsReview: true as const };
   }
+  const { payment, heldRecord, existing, status, amountCents } = match;
 
   const terminalExisting = existing?.status === "SUCCEEDED"
     || existing?.status === "FAILED";
@@ -1995,7 +2195,7 @@ async function applyRefundWebhook(
           amount: amountCents / 100,
           status,
           externalReference: providerRefund.id,
-          reason: "Square card refund",
+          reason: squareRefundReason,
         },
       });
   // A surcharge that has been refunded in full was never really charged, so
@@ -2129,12 +2329,13 @@ async function applyRefundWebhook(
           providerStatus: providerRefund.status,
           amountCents,
           currency: providerRefund.amount_money.currency,
-          source: "WEBHOOK",
+          source: recordedLater ? "RECORDED_LATER" : "WEBHOOK",
         },
       },
     });
   }
-  const notice = effectiveStatus === "SUCCEEDED" && existing?.status !== "SUCCEEDED"
+  // A refund recorded after the fact sends nothing: telling people about it is a separate, human decision.
+  const notice = !recordedLater && effectiveStatus === "SUCCEEDED" && existing?.status !== "SUCCEEDED"
     ? await enqueueRefundNoticeMessage(tx, {
         eventId: payment.eventId,
         registrationId: payment.registrationId,
@@ -2234,6 +2435,10 @@ export async function processSquareWebhook(
   options: {
     receivedAt?: Date;
     configuration?: SquareRuntimeConfiguration;
+    /** A stored refund notice being recorded after the fact: no refund notice email is queued. */
+    recordedLater?: boolean;
+    /** With `recordedLater`: a person has checked the refunds already on the payment. */
+    reviewed?: boolean;
   } = {},
 ) {
   const receivedAt = options.receivedAt ?? new Date();
@@ -2245,6 +2450,9 @@ export async function processSquareWebhook(
     );
   }
   const result = await runSerializable(async (tx) => {
+    // Payment and refund notices, staff matching and the repair script all queue on the Square payment id.
+    if (event.kind === "PAYMENT") await lockSquarePayment(tx, event.payment!.id);
+    if (event.kind === "REFUND") await lockSquarePayment(tx, event.refund!.payment_id);
     const duplicate = await tx.squareWebhookEvent.findUnique({
       where: { providerEventId: event.providerEventId },
       select: { status: true },
@@ -2281,7 +2489,9 @@ export async function processSquareWebhook(
           event,
           payloadHash,
           configuration,
-          receivedAt
+          receivedAt,
+          options.recordedLater ?? false,
+          options.reviewed ?? false,
         );
   });
   const pendingMessageIds = "pendingMessageIds" in result
@@ -2310,6 +2520,9 @@ export async function processSquareWebhook(
     };
   }
   // The route answers Square with this: the alert text stays here.
+  if ("needsReview" in result) {
+    return { status: result.status, duplicate: result.duplicate };
+  }
   if ("disputeId" in result) return { status: result.status, duplicate: result.duplicate };
   if ("pendingMessageIds" in result && "refundStatus" in result) {
     return {

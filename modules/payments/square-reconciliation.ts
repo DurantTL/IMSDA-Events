@@ -13,6 +13,7 @@
  */
 import type { PrismaClient } from "@prisma/client";
 import { merchandiseReviewWords, type MerchandiseReviewReason } from "@/modules/merchandise/card-payment-domain";
+import { findAttemptForSquarePayment } from "@/modules/payments/square-attempt-match";
 import {
   listSquarePayments,
   type Fetcher,
@@ -47,6 +48,13 @@ export type SquareReconciliationFindingCode =
    * a payment belonging to someone else, as a real second payment.
    */
   | "ALREADY_SETTLED"
+  /**
+   * Belongs to a card payment started on this site that has not recorded it. Attaching it to that registration
+   * confirms the card payment.
+   */
+  | "ATTEMPT_UNSETTLED"
+  | "ATTEMPT_AMOUNT_DIFFERS"
+  | "ATTEMPT_SECOND_PAYMENT"
   /** A merchandise order payment not recorded here; replaying its webhook records it. */
   | "MERCHANDISE_APPLICABLE"
   /** A merchandise order payment whose amount is not the quote, which replaying cannot record. */
@@ -107,6 +115,9 @@ export type SquareReconciliationReport = {
 
 const actionableCodes = new Set<SquareReconciliationFindingCode>([
   "APPLICABLE",
+  "ATTEMPT_UNSETTLED",
+  "ATTEMPT_AMOUNT_DIFFERS",
+  "ATTEMPT_SECOND_PAYMENT",
   "NO_CONFIRMATION_CODE",
   "NO_REGISTRATION",
   "AMBIGUOUS_REGISTRATION",
@@ -140,29 +151,38 @@ async function classify(
     registrationId: null as string | null,
   };
 
+  const recordedSelect = { id: true, registration: { select: { confirmationCode: true } } } as const;
   const recorded = await prisma.payment.findFirst({
-    where: { externalReference: payment.id },
-    select: { id: true, registration: { select: { confirmationCode: true } } },
+    where: { externalReference: payment.id, status: { not: "VOIDED" } },
+    select: recordedSelect,
   });
+  const onSite = { ...base, code: "RECORDED" as const, detail: "Recorded on this site." };
   if (recorded) {
-    return {
-      ...base,
-      code: "RECORDED",
-      confirmationCode: recorded.registration.confirmationCode,
-      detail: "Recorded on this site.",
-    };
+    return { ...onSite, confirmationCode: recorded.registration.confirmationCode };
   }
-  const attempt = await prisma.paymentAttempt.findFirst({
-    where: { providerPaymentId: payment.id },
-    select: { status: true, registration: { select: { confirmationCode: true } } },
+  const attempt = await findAttemptForSquarePayment(prisma, configuration.environment, {
+    id: payment.id,
+    referenceId: payment.referenceId,
+    orderId: payment.orderId,
   });
   if (attempt) {
-    return {
-      ...base,
-      code: "RECORDED",
-      confirmationCode: attempt.registration.confirmationCode,
-      detail: `Tracked by a payment attempt in state ${attempt.status}.`,
-    };
+    const confirmationCode = attempt.registration.confirmationCode;
+    if (attempt.providerPaymentId === payment.id) {
+      return { ...base, code: "RECORDED", confirmationCode, detail: `Tracked by a payment attempt in state ${attempt.status}.` };
+    }
+    const unsettled = { ...base, confirmationCode, registrationId: attempt.registrationId };
+    if (attempt.providerPaymentId || attempt.status === "SUCCEEDED" || attempt.duplicateReason) {
+      return { ...unsettled, code: "ATTEMPT_SECOND_PAYMENT", detail: "A second Square payment for one card payment started on this site. It cannot be attached. Replay its webhook from Square so it is recorded for a finance check." };
+    }
+    if (attempt.amountCents !== payment.amountCents || attempt.currency !== payment.currency) {
+      return { ...unsettled, code: "ATTEMPT_AMOUNT_DIFFERS", detail: "Its amount differs from the card payment started on this site, so it cannot be attached. Replay its webhook from Square; if it stays listed, check the amount in Square." };
+    }
+    return { ...unsettled, code: "ATTEMPT_UNSETTLED", detail: "From a card payment started on this site that has not recorded it yet. Attach it to that registration." };
+  }
+  // A voided row on its own: a reversed attachment stays quiet.
+  const voided = await prisma.payment.findFirst({ where: { externalReference: payment.id }, select: recordedSelect });
+  if (voided) {
+    return { ...onSite, confirmationCode: voided.registration.confirmationCode };
   }
   // Merchandise is its own ledger. Only a row this very payment completed counts as recorded.
   const merchandise = await prisma.merchandiseCardPayment.findFirst({

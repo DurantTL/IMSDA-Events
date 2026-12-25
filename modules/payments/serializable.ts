@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 
 /** A transaction PostgreSQL rolled back so it can run again against what the winner committed. */
@@ -36,11 +36,12 @@ export function retryableTransactionError(error: unknown) {
 export async function runSerializableTransaction<T>(
   operation: (tx: Prisma.TransactionClient) => Promise<T>,
   exhausted: () => Error,
+  /** An operator script passes its own client; the app uses the shared one. */
+  client: Pick<PrismaClient, "$transaction"> = getPrisma(),
 ) {
-  const prisma = getPrisma();
   for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
-      return await prisma.$transaction(operation, {
+      return await client.$transaction(operation, {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       });
     } catch (error) {

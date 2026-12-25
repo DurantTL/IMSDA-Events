@@ -31,7 +31,9 @@ Owns manual payment history plus the Square Sandbox card-payment boundary.
   hash and the minimal provider references are retained; raw webhook bodies are
   not stored.
 - Card refunds must be initiated in Square. The webhook updates IMSDA Events
-  after Square confirms the refund. The local refund action is intentionally
+  after Square confirms the refund. That includes payments taken outside the app
+  (matched by confirmation code or attached by staff): the refund is recorded
+  when exactly one counted payment carries the Square payment id. The local refund action is intentionally
   limited to cash, check, and other manual payments.
 
 Sandbox is the default. Production requires both
@@ -181,6 +183,31 @@ at all means Square is not reaching the endpoint: check
 `SQUARE_WEBHOOK_SIGNATURE_KEY` and `SQUARE_WEBHOOK_NOTIFICATION_URL` against
 Square, since a mismatch rejects every real payment result.
 
+## Refund notices stored as ignored
+
+A refund notice that matched no payment is stored as `IGNORED`, and Square does
+not need to send it again for it to be recorded:
+
+```
+npm run payments:ignored-refunds             # dry run: lists, writes nothing
+npm run payments:ignored-refunds -- --apply  # records the completed ones
+```
+
+Each refund is read again from Square and then follows the webhook's rules (this
+environment, USD, never more than the payment, once per Square refund id). It
+queues no refund email. Running it again records nothing twice. Running
+`--apply` against Production is a person's decision.
+
+A payment can already show the refund under another reference (the WR26 import
+stores `wr26:<id>`), with or without a card payment attempt. Refunds written from
+Square notices or sent by the cancellation flow carry Square's id and do not
+count. Such a refund notice is stored for review
+with an urgent alert, and the tool lists it as `NEEDS_REVIEW` with the refunds
+already recorded. Compare them in Square. Only when it is a different refund:
+`npm run payments:ignored-refunds -- --apply --reviewed <refundId>`. `--apply`
+also records every other refund listed as `WOULD_RECORD`, and a reviewed id that
+matches no notice prints a warning.
+
 ## Matching a payment by hand
 
 **Finance → Unmatched Square payments** lists every completed Square payment
@@ -203,6 +230,18 @@ The rules that keep it honest:
   to infer.
 - A provider payment already recorded anywhere is refused, inside the
   transaction, so two staff working the same list cannot double-record it.
+  Every transaction that records a Square payment id (staff and station
+  matching, the webhook, checkout) first takes an advisory lock on that id
+  (`square-payment-lock.ts`) and runs SERIALIZABLE.
+- A card payment started on this site is never attached as a second row. Matching
+  finds its attempt by Square payment id, reference (attempt id) or Pay on Square
+  order, and confirms it through the card payment's own path (surcharge,
+  receipt, deposit flag, duplicate rules) when the registration and amount agree.
+  Otherwise it is refused. In the other direction, the webhook and checkout adopt
+  a row already recorded for the same registration; one on another registration,
+  or one whose card payment no longer fits the registration, is left counted as
+  it is and staff are alerted. A second or differing Square payment for one card
+  payment is listed for a webhook replay, not for attaching.
 - No receipt is sent. These payments are routinely weeks old, and a surprise
   receipt for money already paid causes more confusion than it settles.
 - Every attachment writes a `SQUARE_PAYMENT_MANUALLY_MATCHED` audit record
@@ -297,6 +336,12 @@ Two repairs follow from that:
   leaving the bad reference in place. Use it when the existing payment is
   genuinely unrelated. Reconciliation will keep reporting that Square payment
   as unrecorded, because as far as the database is concerned it still is.
+
+`--link`, `--relink` and `--void` take the Square payment id lock, run
+SERIALIZABLE and re-check the rows before writing. `--link` refuses an id already
+on another row, one belonging to a card payment started here, or one held as a
+duplicate charge. `--relink` and `--void` refuse a payment that has refunds or a
+card payment recorded on it.
 
 Both mark payments `VOIDED` rather than deleting them: balances count only
 successful payments, so the money stops counting while the history and its

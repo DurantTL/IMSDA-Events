@@ -4,7 +4,11 @@ import { randomUUID } from "node:crypto";
 import { getPrisma } from "@/lib/prisma";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { assertEventOpenForMoney } from "@/modules/events/money-lock";
+import { runSerializableTransaction } from "@/modules/payments/serializable";
 import { getSquarePayment } from "@/modules/payments/square-http";
+import { lockSquarePayment } from "@/modules/payments/square-payment-lock";
+import { findAttemptForSquarePayment } from "@/modules/payments/square-attempt-match";
+import { finishStaffSettlement, settleAttemptFromStaffMatch } from "@/modules/payments/square-repository";
 import {
   getSquareConfiguration,
   type SquareRuntimeConfiguration,
@@ -29,6 +33,9 @@ export class SquareMatchOperationError extends Error {
       | "PROVIDER_PAYMENT_WRONG_LOCATION"
       | "PAYMENT_ALREADY_RECORDED"
       | "PAYMENT_LIKELY_DUPLICATE"
+      | "PAYMENT_CONFLICT"
+      | "PAYMENT_BELONGS_TO_CARD_PAYMENT"
+      | "PAYMENT_HELD_FOR_REVIEW"
       | "REGISTRATION_NOT_FOUND"
       | "REGISTRATION_NOT_PAYABLE",
     message: string,
@@ -275,13 +282,22 @@ export async function attachSquarePaymentToRegistration(
     );
   }
 
-  const payment = await prisma.$transaction(async (tx) => {
+  // Serializable, like the webhook and checkout, so a writer whose snapshot is older than another's commit runs again.
+  const outcome = await runSerializableTransaction(async (tx) => {
+    await lockSquarePayment(tx, provider.id);
     // A Closed event takes no new payments; checked in this transaction, before anything is written.
     await assertEventOpenForMoney(tx, eventId, "staff");
     // Inside the transaction: two staff members working the same list must not
     // both record the same provider payment.
+    // A card payment started on this site records its own money, so it is looked for under the same lock.
+    const attempt = await findAttemptForSquarePayment(tx, configuration.environment, {
+      id: provider.id,
+      referenceId: provider.referenceId,
+      orderId: provider.orderId,
+    });
     const existing = await tx.payment.findFirst({
-      where: { externalReference: provider.id },
+      // A reversed attachment does not stop the card payment it belongs to from being confirmed.
+      where: { externalReference: provider.id, ...(attempt ? { status: { not: "VOIDED" as const } } : {}) },
       select: { id: true },
     });
     if (existing) {
@@ -289,6 +305,61 @@ export async function attachSquarePaymentToRegistration(
         "PAYMENT_ALREADY_RECORDED",
         "That Square payment is already recorded against a registration.",
       );
+    }
+    if (attempt) {
+      if (
+        attempt.registrationId !== registration.id
+        || attempt.amountCents !== provider.amountCents
+        || attempt.currency !== provider.currency
+        || attempt.duplicateReason !== null
+        || attempt.status === "SUCCEEDED"
+        || (attempt.providerPaymentId !== null && attempt.providerPaymentId !== provider.id)
+      ) {
+        throw new SquareMatchOperationError(
+          "PAYMENT_BELONGS_TO_CARD_PAYMENT",
+          `That Square payment belongs to a card payment started on this site for registration ${attempt.registration.confirmationCode}, so it cannot be attached here. Refresh the page to see its current state.`,
+        );
+      }
+      const applied = await settleAttemptFromStaffMatch(tx, attempt.id, {
+        id: provider.id,
+        status: "COMPLETED",
+        amountCents: provider.amountCents,
+        currency: provider.currency,
+        createdAt: provider.createdAt,
+        updatedAt: provider.updatedAt ?? null,
+        orderId: provider.orderId,
+      });
+      const held = Boolean(applied.heldForStaff || applied.attempt.duplicateReason);
+      // Success is only reported for money that is now on the attempt; anything else writes nothing.
+      if (!held && (applied.attempt.status !== "SUCCEEDED" || !applied.attempt.paymentId)) {
+        throw new SquareMatchOperationError(
+          "PAYMENT_BELONGS_TO_CARD_PAYMENT",
+          `That card payment could not be recorded from here. Refresh the page to see its current state, or replay its webhook from Square.`,
+        );
+      }
+      await tx.auditLog.create({
+        data: {
+          eventId,
+          actorUserId,
+          // Not the hand-attachment action: this row is the card payment's own and is not reversed by the repair script.
+          action: held ? "SQUARE_CARD_PAYMENT_MATCH_HELD" : "SQUARE_CARD_PAYMENT_CONFIRMED_BY_STAFF",
+          entityType: "PaymentAttempt",
+          entityId: attempt.id,
+          correlationId: randomUUID(),
+          summary: held
+            ? `Tried to confirm the card payment for registration ${registration.confirmationCode} from Square; it was held for a finance check and not counted.`
+            : `Confirmed the card payment for registration ${registration.confirmationCode} from Square.`,
+          metadata: {
+            providerPaymentId: provider.id,
+            amountCents: provider.amountCents,
+            staffNote: input.note?.slice(0, 500) ?? null,
+            ...(options.auditContext
+              ? { channel: "CHECK_IN_STATION", station: { id: options.auditContext.station.id, label: options.auditContext.station.label } }
+              : {}),
+          },
+        },
+      });
+      return { applied, paymentId: held ? null : applied.attempt.paymentId };
     }
     const created = await tx.payment.create({
       data: {
@@ -333,15 +404,29 @@ export async function attachSquarePaymentToRegistration(
         },
       },
     });
-    return created;
-  });
+    return { applied: null, paymentId: created.id };
+  }, () => new SquareMatchOperationError(
+    "PAYMENT_CONFLICT",
+    "Another payment changed this registration at the same time. Refresh and try again.",
+  ));
+
+  if (outcome.applied) {
+    await finishStaffSettlement(outcome.applied, configuration);
+    if (outcome.applied.heldForStaff || outcome.applied.attempt.duplicateReason) {
+      throw new SquareMatchOperationError(
+        "PAYMENT_HELD_FOR_REVIEW",
+        "That Square payment was not counted and needs a finance check. Refresh the page.",
+      );
+    }
+  }
 
   return {
-    paymentId: payment.id,
+    paymentId: outcome.paymentId!,
     registrationId: registration.id,
     confirmationCode: registration.confirmationCode,
     amountCents: provider.amountCents,
     balanceBeforeCents: balanceCents,
-    overpaidCents: Math.max(provider.amountCents - balanceCents, 0),
+    // A settled card payment added its card fee to the total, so the fee is not an overpayment.
+    overpaidCents: Math.max(provider.amountCents - balanceCents - (outcome.applied?.attempt.surchargeCents ?? 0), 0),
   };
 }

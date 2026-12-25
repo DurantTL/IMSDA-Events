@@ -316,9 +316,8 @@ async function main() {
   const line = await prisma.registrationAdjustment.findFirstOrThrow({ where: { registrationId: staffPriced.id } });
   await reverseRegistrationAdjustment(eventId, staffPriced.id, line.id, userId, "Synthetic reversal");
   await assertSum(staffPriced.id, 12_345, "a reversed discount");
-  await updateRegistration(eventId, staffPriced.id, { totalAmountCents: 9_000 } as never, userId);
-  const afterEdit = await assertSum(staffPriced.id, 9_000, "a direct total edit");
-  assert(afterEdit.some((entry) => entry.sourceType === "STAFF_TOTAL_EDIT" && entry.kind === "CREDIT" && entry.amountCents === -3_345), "a direct edit is a CREDIT");
+  await updateRegistration(eventId, staffPriced.id, { firstName: "Synthetic" }, userId);
+  await assertSum(staffPriced.id, 12_345, "a contact edit");
 
   // ---- Payment allocations, written by the database for every payment (#118) -------------------------------------------
   const allocationsOf = (paymentId: string) => prisma.paymentAllocation.findMany({ where: { paymentId }, orderBy: [{ createdAt: "asc" }, { amountCents: "desc" }] });

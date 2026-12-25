@@ -542,6 +542,8 @@ describe("station Square match (#1577)", () => {
         finding({ providerPaymentId: "sq_2", amountCents: 6300 }),
         finding({ providerPaymentId: "sq_3", registrationId: "registration_other" }),
         finding({ providerPaymentId: "sq_4", registrationId: null }),
+        finding({ providerPaymentId: "sq_5", code: "ATTEMPT_AMOUNT_DIFFERS" }),
+        finding({ providerPaymentId: "sq_6", code: "ATTEMPT_SECOND_PAYMENT" }),
       ],
       examined: 4, unreachableSquare: false, environment: "sandbox",
     });

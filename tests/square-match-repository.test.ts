@@ -63,12 +63,14 @@ function registration(overrides: Record<string, unknown> = {}) {
 
 function transactionClient() {
   return {
+    paymentAttempt: { findFirst: vi.fn().mockResolvedValue(null) },
     payment: {
       findFirst: vi.fn().mockResolvedValue(null),
       create: vi.fn().mockResolvedValue({ id: "payment-9" }),
     },
     auditLog: { create: vi.fn().mockResolvedValue({}) },
     // The event's stored state, read in the transaction before the payment is written.
+    $executeRaw: vi.fn().mockResolvedValue(0),
     $queryRaw: vi.fn().mockResolvedValue([{ lifecycleState: "FINANCIAL_RECONCILIATION" }]),
   };
 }
@@ -172,6 +174,16 @@ describe("attaching a Square payment by hand", () => {
 
     await expect(attach()).rejects.toMatchObject({ code });
     expect(tx.payment.create).not.toHaveBeenCalled();
+  });
+
+  it("locks the Square payment id before looking for it", async () => {
+    const tx = transactionClient();
+    dependencies.getPrisma.mockReturnValue(prismaFor(tx));
+
+    await attachSquarePaymentToRegistration("event-1", "registration-1", "user-1", { providerPaymentId: "square-payment-1" }, { configuration });
+
+    expect(tx.$executeRaw.mock.calls[0]![0].join("?")).toContain("pg_advisory_xact_lock");
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]!).toBeLessThan(tx.payment.findFirst.mock.invocationCallOrder[0]!);
   });
 
   it("refuses to record the same Square payment twice", async () => {
