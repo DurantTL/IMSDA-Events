@@ -17,6 +17,7 @@ import {
   type RosterReviewReason,
   RECONCILIATION_RULE_VERSION,
   blockerReasonLabel,
+  isAttended,
   filterResultByLocation,
   fingerprintInput,
   planCorrection,
@@ -201,6 +202,8 @@ type AcknowledgementRef = { id: string; choice: ReviewChoice };
 type SourceContext = {
   substitutedAttendeeIds: ReadonlySet<string>;
   seatsWithoutCharge: ReadonlySet<string>;
+  /** A transferred coach's arrival row chosen to carry their charge, when the sender's line cannot. */
+  priceFromForm: ReadonlySet<string>;
   /** Approved member transfers touching the billed registrations. */
   moves: readonly MoveRow[];
   /** Active roster-review acknowledgements by registration, as review key to the acknowledgement. */
@@ -309,6 +312,7 @@ function sourceFor(row: FactsRow, context: SourceContext, placesFor: (registrati
       transferredFrom = labelOf(arrival.fromRegistrationId);
       own = position !== null && senderPricing ? linesAt(senderPricing.lines, position) : [];
       if (position === null) unmatched.push({ id: attendee.id, name: attendeeName(attendee) });
+      if (own.length === 0 && context.priceFromForm.has(attendee.id)) own = movedCoachLines(row, index, snapshot, responses);
     } else {
       own = linesAt(lines, attendee.position);
       if (own.length === 0 && lines.length > 0 && attendee.countsForEvent !== false && !context.seatsWithoutCharge.has(attendee.id)) {
@@ -446,10 +450,15 @@ export async function loadReconciliationFacts(client: Client, eventId: string) {
   for (const entry of acknowledgementRows) {
     acknowledgements.set(entry.registrationId, (acknowledgements.get(entry.registrationId) ?? new Map()).set(entry.reviewKey, { id: entry.id, choice: entry.choice }));
   }
-  const uncharged = rows.some((row) => row.clubRegistration) ? await seatsWithoutCharge(client, eventId, registrationIds) : new Set<string>();
+  const uncharged = rows.some((row) => row.clubRegistration) ? await seatsWithoutCharge(client, eventId) : new Set<string>();
+  // Coaches with such a seat, on any registration of the event (a cancelled one included).
+  const transferredCoaches = uncharged.size > 0
+    ? new Set((await client.registrationAttendee.findMany({ where: { eventId, id: { in: [...uncharged] } }, select: { personId: true } })).map((attendee) => attendee.personId))
+    : new Set<string>();
   const rowsById = new Map(rows.map((row) => [row.id, row]));
   const heldElsewhere = new Set(uncharged);
-  const context: SourceContext = { substitutedAttendeeIds: substituted, seatsWithoutCharge: heldElsewhere, moves, acknowledgements, rows: rowsById, pricing: new Map(rows.map((row) => [row.id, pricingOf(row)])) };
+  const priceFromForm = new Set<string>();
+  const context: SourceContext = { substitutedAttendeeIds: substituted, seatsWithoutCharge: heldElsewhere, priceFromForm, moves, acknowledgements, rows: rowsById, pricing: new Map(rows.map((row) => [row.id, pricingOf(row)])) };
   const placesCache = new Map<string, Places>();
   const placesFor = (registrationId: string) => {
     const row = rowsById.get(registrationId);
@@ -461,18 +470,24 @@ export async function loadReconciliationFacts(client: Client, eventId: string) {
     return computed;
   };
   const built = new Map(rows.map((row) => [row.id, sourceFor(row, context, placesFor)]));
-  // A seat marked as charged elsewhere adds nothing only while another row bills the same person. Once nothing does
-  // (that team was cancelled, or the person taken off it), the seat is priced from the form like any other moved seat.
-  const personOfAttendee = new Map(rows.flatMap((row) => row.attendees.map((attendee) => [attendee.id, attendee.personId] as const)));
-  for (const row of rows) {
-    for (const attendee of row.attendees) {
-      if (!heldElsewhere.has(attendee.id) || attendee.countsForEvent === false) continue;
-      const billedElsewhere = [...built.values()].some((entry) => entry.source.people.some((person) => (
-        person.attendeeId !== attendee.id && person.chargeCents > 0 && personOfAttendee.get(person.attendeeId) === attendee.personId
-      )));
-      if (billedElsewhere) continue;
+  // A transferred coach is billed once: on a row they attended if they attended any, else on any one of their rows. A
+  // held seat stays at $0 while another of their rows already carries that charge.
+  for (const personId of transferredCoaches) {
+    const seats = rows.flatMap((row) => row.attendees.flatMap((attendee, index) => (
+      attendee.personId === personId && attendee.countsForEvent !== false
+        ? [{ row, attendee, person: built.get(row.id)!.source.people[index]! }]
+        : []
+    )));
+    const attended = seats.filter((seat) => isAttended(seat.person));
+    const candidates = attended.length > 0 ? attended : seats;
+    if (candidates.some((seat) => seat.person.chargeCents > 0)) continue;
+    const held = (seat: (typeof seats)[number]) => Number(uncharged.has(seat.attendee.id));
+    for (const { row, attendee } of [...candidates].sort((left, right) => held(right) - held(left))) {
       heldElsewhere.delete(attendee.id);
-      built.set(row.id, sourceFor(row, context, placesFor));
+      priceFromForm.add(attendee.id);
+      const rebuilt = sourceFor(row, context, placesFor);
+      built.set(row.id, rebuilt);
+      if (rebuilt.source.people.some((person) => person.attendeeId === attendee.id && person.chargeCents > 0)) break;
     }
   }
   const byId = new Map([...built].map(([id, entry]) => [id, entry.source]));

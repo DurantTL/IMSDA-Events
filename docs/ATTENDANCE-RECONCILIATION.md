@@ -35,9 +35,10 @@ pricing (a team cancels or comes back), so a counted coach with no price line is
 a coach counted with another team is $0 here.
 When such a coach transfers to another club, the charge moves with the person, and the seat left behind
 on the other team adds nothing, including when that seat later moves to a further team.
-That holds only while the person is billed on another submitted or confirmed registration of the event. If the
-receiving team is cancelled, or they are taken off it, the held seat is priced from the form again. A further move adds no
-charge to a team's stored total only while the team they first left is still submitted or confirmed.
+Which row carries a transferred coach's charge is decided from attendance (staff corrections included). If they
+attended any of their counted seats, one attended seat is billed, priced from the form when it has no price of
+its own; if they attended none, one seat carries the figure. A further move adds no charge to a team's stored
+total only while the team they first left is still submitted or confirmed; the seat stays marked either way.
 The mark for such a seat is kept in the `CLUB_TEAM_SHARED_COACH_SEAT` audit entries, so billing depends on them:
 do not prune or delete those entries.
 
