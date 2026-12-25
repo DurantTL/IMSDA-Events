@@ -405,9 +405,9 @@ export function SquarePaymentMatching({
               </div>
               <div className="detail-grid">
                 <span><small>Square note</small><strong>{active.note?.trim() || "—"}</strong></span>
-                <span><small>Reference</small><strong>{active.referenceId ?? "—"}</strong></span>
+                <span><small>Reference</small><strong translate="no">{active.referenceId ?? "—"}</strong></span>
                 {isViewOnlyFinding(active) && active.confirmationCode && (
-                  <span><small>Registration</small><strong>{active.confirmationCode}</strong></span>
+                  <span><small>Registration</small><strong translate="no">{active.confirmationCode}</strong></span>
                 )}
               </div>
 
