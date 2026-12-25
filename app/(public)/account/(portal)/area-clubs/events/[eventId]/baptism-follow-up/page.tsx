@@ -10,7 +10,7 @@ import { recordBaptismListViewed } from "@/modules/baptism-follow-up/follow-up";
 import { BaptismFollowUpError, loadBaptismFollowUpPage } from "@/modules/baptism-follow-up/settings";
 import { assertScopedToggleAllowed, requireAreaCoordinatorToggleActor } from "@/modules/event-modules/scoped-toggle";
 import { BAPTISM_FOLLOW_UP_MODULE_KEY } from "@/modules/baptism-follow-up/domain";
-import { currentAreaCoordinator, currentAreaCoordinatorViewerActive } from "@/modules/organizations/area-coordinators";
+import { areaCoordinatorMinistryLimit, currentAreaCoordinator, currentAreaCoordinatorViewerActive } from "@/modules/organizations/area-coordinators";
 
 export const metadata: Metadata = { title: "Baptism follow-up", robots: { index: false, follow: false, nocache: true } };
 export const dynamic = "force-dynamic";
@@ -30,8 +30,9 @@ export default async function AreaBaptismFollowUpPage({ params }: { params: Prom
       const actor = await requireAreaCoordinatorToggleActor();
       await assertScopedToggleAllowed(BAPTISM_FOLLOW_UP_MODULE_KEY, actor);
       const state = await loadBaptismFollowUpPage(eventId, actor);
+      const narrowed = (await areaCoordinatorMinistryLimit({ kind: "ATTENDEE", accountId: account.id })) !== null;
       if (state.enabled) await recordBaptismListViewed(actor, eventId, state.clubs.reduce((sum, club) => sum + club.names.length, 0));
-      return { state, eventName: state.eventName };
+      return { state, eventName: state.eventName, narrowed };
     })().catch((error: unknown) => {
       if (error instanceof BaptismFollowUpError && error.code === "EVENT_NOT_FOUND") return "missing" as const;
       logError("Coordinator baptism follow-up read failed", error, { eventId });
@@ -78,7 +79,7 @@ export default async function AreaBaptismFollowUpPage({ params }: { params: Prom
               )}
               <BaptismFollowUpSwitch enabled endpoint={endpoint} />
               <h3>Names passed on</h3>
-              <p className="field-help">Only clubs of your ministries are listed.</p>
+              {loaded.narrowed && <p className="field-help">Only clubs of your ministries are listed.</p>}
               <BaptismFollowUpList canAddPastor={false} clubs={loaded.state.clubs} statusEndpoint={endpoint} />
             </>
           ) : (

@@ -28,7 +28,8 @@ export default async function AreaClubEventReportPage({ params }: { params: Prom
     requireCoordinatorClubEvent(eventId),
     listRegisteredClubs(eventId, scope),
     resolveLocationFilter(eventId, null),
-  ]).then(async ([event, clubs, { locations }]) => [event, await listClubReportLayouts(eventId, viewer, new Set(clubs.map((club) => club.id)), (await areaCoordinatorMinistryLimit(scope)) !== null), clubs, locations] as const).catch((error: unknown) => {
+    areaCoordinatorMinistryLimit(scope),
+  ]).then(async ([event, clubs, { locations }, limit]) => [event, await listClubReportLayouts(eventId, viewer, new Set(clubs.map((club) => club.id)), limit !== null), clubs, locations, limit !== null] as const).catch((error: unknown) => {
     if (error instanceof ClubReportError && error.code === "EVENT_NOT_FOUND") return "missing" as const;
     logError("Coordinator attendee report read failed", error, { eventId });
     return null;
@@ -46,7 +47,7 @@ export default async function AreaClubEventReportPage({ params }: { params: Prom
             <h2>Attendee report<br /><span translate="no">{loaded[0].name}</span></h2>
           </div>
           <p className="field-help">
-            Who is registered in the clubs of your ministries, one row per person. You can include names, age, role, class and the event answers (ribbons,
+            Who is registered in the clubs{loaded[4] ? " of your ministries" : ""}, one row per person. You can include names, age, role, class and the event answers (ribbons,
             baptism interest, medical volunteer, Master Guide, first-time camper). Birth dates, dietary needs, medical
             information and parent or guardian contacts are never included. You can narrow the list by club, role and location. Every print and download is logged.
           </p>
