@@ -5,6 +5,9 @@
  *   npm run payments:ignored-refunds -- --apply  # records them
  *   npm run payments:ignored-refunds -- --apply --reviewed <refundId>[,<refundId>]
  *
+ * --apply records every refund listed as WOULD_RECORD, not only the ones named after --reviewed. An id named there that
+ * matches no stored notice prints a warning.
+ *
  * NEEDS_REVIEW means the payment already shows a refund under another reference. Compare them with Square first; name the
  * Square refund id after --reviewed only when it is a different refund.
  *
@@ -21,7 +24,7 @@ async function main() {
   const reviewed = at === -1 ? [] : (argv[at + 1] ?? "").split(",").filter(Boolean);
   const rest = argv.filter((_, index) => at === -1 || (index !== at && index !== at + 1));
   if (rest.some((argument) => argument !== "--apply") || (at !== -1 && (reviewed.length === 0 || reviewed[0]!.startsWith("--")))) {
-    throw new Error("Usage: npm run payments:ignored-refunds [-- --apply [--reviewed <refundId>,...]]");
+    throw new Error("Usage: npm run payments:ignored-refunds [-- --apply [--reviewed <refundId>,...]]\n--apply records every WOULD_RECORD refund, not only the ones named after --reviewed.");
   }
   const apply = argv.includes("--apply");
   const { getSquareConfiguration } = await import("@/modules/payments/square-config");
@@ -45,6 +48,9 @@ async function main() {
       }
     }
     if (outcomes.length === 0) console.log("No ignored refund notices.");
+    for (const id of reviewed.filter((named) => !outcomes.some((row) => row.providerRefundId === named))) {
+      console.warn(`  Warning: ${id} matches no ignored refund notice.`);
+    }
     if (outcomes.some((row) => row.outcome === "FAILED")) process.exitCode = 1;
   } finally {
     await getPrisma().$disconnect();

@@ -569,7 +569,7 @@ async function autoLink(
 
   for (const finding of report.findings.filter(isActionable)) {
     const label = `${formatCents(finding.amountCents)} ${finding.providerPaymentId}`;
-    if (finding.code === "ATTEMPT_UNSETTLED") {
+    if (finding.code.startsWith("ATTEMPT_")) {
       console.log(`[skip] ${label} \u2014 from a card payment started on this site. Attach it through Finance.`);
       continue;
     }
@@ -828,11 +828,13 @@ async function voidPayment(
     if (payment.externalReference) await lockSquarePayment(tx, payment.externalReference);
     const current = await tx.payment.findUnique({
       where: { id: paymentId },
-      select: { status: true, externalReference: true, refunds: { where: { status: { not: "FAILED" } }, select: { id: true } } },
+      select: { status: true, externalReference: true, paymentAttempt: { select: { id: true } }, refunds: { where: { status: { not: "FAILED" } }, select: { id: true } } },
     });
     if (!current || current.status !== payment.status || current.externalReference !== payment.externalReference) {
       return "the payment changed while it was being checked";
     }
+    // A card payment's own row belongs to its attempt and is not reversed here.
+    if (current.paymentAttempt) return "a card payment started on this site is recorded on it";
     // A voided payment's refunds would stop counting too.
     if (current.refunds.length > 0) return "it has refunds; finance must sort these out by hand";
     await tx.payment.update({

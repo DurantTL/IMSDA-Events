@@ -53,6 +53,8 @@ export type SquareReconciliationFindingCode =
    * confirms the card payment.
    */
   | "ATTEMPT_UNSETTLED"
+  | "ATTEMPT_AMOUNT_DIFFERS"
+  | "ATTEMPT_SECOND_PAYMENT"
   /** A merchandise order payment not recorded here; replaying its webhook records it. */
   | "MERCHANDISE_APPLICABLE"
   /** A merchandise order payment whose amount is not the quote, which replaying cannot record. */
@@ -114,6 +116,8 @@ export type SquareReconciliationReport = {
 const actionableCodes = new Set<SquareReconciliationFindingCode>([
   "APPLICABLE",
   "ATTEMPT_UNSETTLED",
+  "ATTEMPT_AMOUNT_DIFFERS",
+  "ATTEMPT_SECOND_PAYMENT",
   "NO_CONFIRMATION_CODE",
   "NO_REGISTRATION",
   "AMBIGUOUS_REGISTRATION",
@@ -166,13 +170,14 @@ async function classify(
     if (attempt.providerPaymentId === payment.id) {
       return { ...base, code: "RECORDED", confirmationCode, detail: `Tracked by a payment attempt in state ${attempt.status}.` };
     }
-    return {
-      ...base,
-      code: "ATTEMPT_UNSETTLED",
-      confirmationCode,
-      registrationId: attempt.registrationId,
-      detail: "From a card payment started on this site that has not recorded it yet. Attach it to that registration.",
-    };
+    const unsettled = { ...base, confirmationCode, registrationId: attempt.registrationId };
+    if (attempt.providerPaymentId || attempt.status === "SUCCEEDED" || attempt.duplicateReason) {
+      return { ...unsettled, code: "ATTEMPT_SECOND_PAYMENT", detail: "A second Square payment for one card payment started on this site. It cannot be attached. Replay its webhook from Square so it is recorded for a finance check." };
+    }
+    if (attempt.amountCents !== payment.amountCents || attempt.currency !== payment.currency) {
+      return { ...unsettled, code: "ATTEMPT_AMOUNT_DIFFERS", detail: "Its amount differs from the card payment started on this site, so it cannot be attached. Replay its webhook from Square; if it stays listed, check the amount in Square." };
+    }
+    return { ...unsettled, code: "ATTEMPT_UNSETTLED", detail: "From a card payment started on this site that has not recorded it yet. Attach it to that registration." };
   }
   // A voided row on its own: a reversed attachment stays quiet.
   const voided = await prisma.payment.findFirst({ where: { externalReference: payment.id }, select: recordedSelect });

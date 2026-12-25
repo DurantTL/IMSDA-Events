@@ -1015,7 +1015,7 @@ describe("Square payment repository", () => {
   function surchargedRefundSetup(
     tx: ReturnType<typeof transactionClient>,
     refundAmountCents: number,
-    priorRefunds: Array<{ id: string; amount: number; status: string }> = [],
+    priorRefunds: Array<{ id: string; amount: number; status: string; externalReference?: string; reason?: string }> = [],
   ) {
     tx.squareWebhookEvent.findUnique.mockResolvedValue(null);
     tx.squareWebhookEvent.create.mockResolvedValue({ status: "PROCESSED" });
@@ -1096,7 +1096,7 @@ describe("Square payment repository", () => {
     const tx = transactionClient();
     const prisma = prismaFor(tx);
     const event = surchargedRefundSetup(tx, 2_500, [
-      { id: "refund-earlier", amount: 57.7, status: "SUCCEEDED" },
+      { id: "refund-earlier", amount: 57.7, status: "SUCCEEDED", externalReference: "square-refund-earlier", reason: "Square card refund" },
     ]);
     dependencies.getPrisma.mockReturnValue(prisma);
 

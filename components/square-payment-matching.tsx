@@ -67,6 +67,14 @@ const findingCopy: Record<string, { label: string; guidance: string }> = {
     label: "Card payment not confirmed",
     guidance: "This came from a card payment started on this site that has not recorded it. Attach it to that registration.",
   },
+  ATTEMPT_AMOUNT_DIFFERS: {
+    label: "Card amount differs",
+    guidance: "The amount differs from the card payment started on this site, so it cannot be attached. Replay its webhook from Square. If it stays listed, check the amount in Square.",
+  },
+  ATTEMPT_SECOND_PAYMENT: {
+    label: "Second card payment",
+    guidance: "This is a second Square payment for one card payment started on this site, so it cannot be attached. Replay its webhook from Square so it is recorded for a finance check.",
+  },
   MERCHANDISE_APPLICABLE: {
     label: "Merchandise, not recorded",
     guidance: "This paid a merchandise order, not a registration. Replay the payment's webhook from Square to record it on the order.",
@@ -86,6 +94,11 @@ const findingCopy: Record<string, { label: string; guidance: string }> = {
 };
 
 /** Merchandise money is never attached to a registration. */
+/** Payments this screen only explains: there is no registration to choose. */
+function isViewOnlyFinding(finding: SquareReconciliationFinding) {
+  return isMerchandiseFinding(finding) || finding.code === "ATTEMPT_AMOUNT_DIFFERS" || finding.code === "ATTEMPT_SECOND_PAYMENT";
+}
+
 function isMerchandiseFinding(finding: SquareReconciliationFinding) {
   return finding.code.startsWith("MERCHANDISE_");
 }
@@ -325,7 +338,7 @@ export function SquarePaymentMatching({
               {finding.balanceCents === null ? "—" : formatCents(finding.balanceCents)}
             </span>
             <span>{findingCopy[finding.code]?.label ?? finding.code}</span>
-            <span>{isMerchandiseFinding(finding) ? "View" : "Match"}</span>
+            <span>{isViewOnlyFinding(finding) ? "View" : "Match"}</span>
           </button>
         ))}
         {outstanding.length === 0 && unavailable && (
@@ -373,7 +386,7 @@ export function SquarePaymentMatching({
             <div className="modal-head">
               <div>
                 <p className="eyebrow"><Money cents={active.amountCents} /> · {when(active.createdAt)}</p>
-                <h2 id="square-match-title">{isMerchandiseFinding(active) ? "Merchandise order payment" : "Attach this Square payment"}</h2>
+                <h2 id="square-match-title">{isMerchandiseFinding(active) ? "Merchandise order payment" : isViewOnlyFinding(active) ? "Card payment started on this site" : "Attach this Square payment"}</h2>
               </div>
               <button
                 className="icon-button modal-close-button"
@@ -393,9 +406,12 @@ export function SquarePaymentMatching({
               <div className="detail-grid">
                 <span><small>Square note</small><strong>{active.note?.trim() || "—"}</strong></span>
                 <span><small>Reference</small><strong>{active.referenceId ?? "—"}</strong></span>
+                {isViewOnlyFinding(active) && active.confirmationCode && (
+                  <span><small>Registration</small><strong>{active.confirmationCode}</strong></span>
+                )}
               </div>
 
-              {!isMerchandiseFinding(active) && (
+              {!isViewOnlyFinding(active) && (
                 <>
                   {selected && gap !== null && gap > 0 && (
                     <div className="inline-notice" role="status">
@@ -493,7 +509,7 @@ export function SquarePaymentMatching({
                 <button className="secondary-button" type="button" onClick={close}>
                   Cancel
                 </button>
-                {!isMerchandiseFinding(active) && (
+                {!isViewOnlyFinding(active) && (
                   <button
                     className="primary-button"
                     type="button"

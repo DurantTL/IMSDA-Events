@@ -128,6 +128,9 @@ describe("Square reconciliation report", () => {
         findFirst: vi.fn().mockResolvedValue({
           status: "PENDING",
           providerPaymentId: null,
+          amountCents: 8_000,
+          currency: "USD",
+          duplicateReason: null,
           registrationId: "registration-1",
           registration: { confirmationCode: "WR26-4417" },
         }),
@@ -140,6 +143,29 @@ describe("Square reconciliation report", () => {
       code: "ATTEMPT_UNSETTLED",
       confirmationCode: "WR26-4417",
     });
+    expect(result.findings.filter(isActionable)).toHaveLength(1);
+  });
+
+  it.each([
+    ["ATTEMPT_AMOUNT_DIFFERS", { providerPaymentId: null, amountCents: 7_000 }],
+    ["ATTEMPT_SECOND_PAYMENT", { providerPaymentId: "square-payment-other", amountCents: 8_000 }],
+  ])("gives %s its own finding", async (code, attempt) => {
+    const prisma = prismaStub({
+      paymentAttempt: {
+        findFirst: vi.fn().mockResolvedValue({
+          status: "PENDING",
+          currency: "USD",
+          duplicateReason: null,
+          registrationId: "registration-1",
+          registration: { confirmationCode: "WR26-4417" },
+          ...attempt,
+        }),
+      },
+    });
+
+    const result = await report(prisma, squareListing([squarePayment()]));
+
+    expect(result.findings[0]!.code).toBe(code);
     expect(result.findings.filter(isActionable)).toHaveLength(1);
   });
 

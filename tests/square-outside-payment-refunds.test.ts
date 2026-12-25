@@ -63,6 +63,7 @@ function client(payments: unknown[] = [outsidePayment], held: unknown = null) {
       create: vi.fn().mockResolvedValue({}),
     },
     auditLog: { create: vi.fn().mockResolvedValue({}) },
+    cancellationExecutionRefund: { findMany: vi.fn().mockResolvedValue([] as Array<{ providerRefundId: string }>) },
     $executeRaw: vi.fn().mockResolvedValue(0),
     $queryRaw: vi.fn().mockResolvedValue([{ lifecycleState: "FINANCIAL_RECONCILIATION" }]),
     $transaction: vi.fn(async (operation: (tx: unknown) => unknown): Promise<unknown> => operation(db)),
@@ -201,6 +202,21 @@ describe("refund notices stored as ignored", () => {
 
     await expect(recordIgnoredSquareRefunds({ configuration, fetcher: refusing })).resolves.toEqual([
       { providerRefundId: "square-refund-1", outcome: "UNREACHABLE", reason: "UNAUTHORIZED" },
+    ]);
+  });
+
+  it("reviews an imported refund on a card payment with an attempt, but not one the cancellation flow sent", async () => {
+    const attempt = { environment: "production", surchargeCents: 0, duplicateReason: null };
+    const earlier = { id: "refund-0", amount: 20, status: "SUCCEEDED", externalReference: "square-refund-0", reason: "Cancellation approved" };
+    const db = client();
+    db.payment.findFirst.mockResolvedValue({ ...outsidePayment, paymentAttempt: attempt, refunds: [earlier] });
+
+    await expect(recordIgnoredSquareRefunds({ configuration, fetcher: fetcher() })).resolves.toEqual([
+      expect.objectContaining({ outcome: "NEEDS_REVIEW" }),
+    ]);
+    db.cancellationExecutionRefund.findMany.mockResolvedValue([{ providerRefundId: "square-refund-0" }]);
+    await expect(recordIgnoredSquareRefunds({ configuration, fetcher: fetcher() })).resolves.toEqual([
+      expect.objectContaining({ outcome: "WOULD_RECORD" }),
     ]);
   });
 });

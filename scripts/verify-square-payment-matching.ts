@@ -7,6 +7,8 @@
  *   (deposit flag, card fee once, one receipt), and a later webhook or checkout retry adds nothing;
  * - a payment already on a row without an attempt becomes the attempt's payment; on another registration it is held
  *   for staff and nothing is added;
+ * - a counted row keeps counting when its attempt no longer fits the registration, a match that would record nothing
+ *   is refused, and the repair script will not void a card payment's own row;
  * - staff matching racing the webhook, and two staff matches racing, leave one payment row;
  * - a payment that already shows a refund under another reference takes no second refund from a webhook or a plain
  *   run of the ignored-refund tool.
@@ -16,6 +18,7 @@
  *   npm run test:square-payment-matching
  */
 import { loadEnvConfig } from "@next/env";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 import { assertLocalDatabase } from "./support/local-only-guard";
@@ -238,6 +241,50 @@ async function main() {
     assert(held.length === 1 && held[0]!.id === elsewhere.id && held[0]!.registrationId === other.registrationId, "the row on another registration is not adopted or repeated");
     assert(await prisma.auditLog.count({ where: { eventId, action: "SQUARE_PAYMENT_ALREADY_RECORDED_ELSEWHERE" } }) > 0, "staff are told");
 
+    // A counted row stays counted when its card payment no longer fits the registration.
+    for (const [what, change] of [
+      ["the total was lowered", async (registrationId: string) => {
+        await prisma.registration.update({ where: { id: registrationId }, data: { totalAmount: 250 } });
+      }],
+      ["the registration was cancelled and partly refunded", async (registrationId: string, paymentId: string) => {
+        await prisma.registration.update({ where: { id: registrationId }, data: { status: "CANCELLED" } });
+        await prisma.refund.create({ data: { eventId, paymentId, amount: 100, status: "SUCCEEDED", reason: "Square card refund", externalReference: `${P}-CANCEL-REFUND` } });
+      }],
+    ] as const) {
+      const moved = await unconfirmedCheckout("BALANCE");
+      const row = await rowWithoutAttempt(moved.registrationId, moved.payment);
+      await change(moved.registrationId, row.id);
+      await sendWebhook("payment", moved.payment);
+      await moved.checkout().catch(() => null);
+      const kept = await prisma.payment.findMany({ where: { externalReference: moved.payment.id } });
+      assert(kept.length === 1 && kept[0]!.id === row.id && kept[0]!.status === "SUCCEEDED", `${what}: the counted row still counts`);
+      assert(await prisma.squareDuplicateCharge.count({ where: { providerPaymentId: moved.payment.id } }) === 0, `${what}: nothing is held as evidence`);
+    }
+
+    // A match that would record nothing is refused: the attempt has seen a later notice than Square now shows.
+    const late = await unconfirmedCheckout("BALANCE");
+    await prisma.paymentAttempt.update({ where: { id: late.attempt.id }, data: { providerStatusAt: new Date(Date.now() + 86_400_000) } });
+    const nothing = await caught(attach(late.registrationId, late.payment.id));
+    assert(nothing instanceof SquareMatchOperationError && nothing.code === "PAYMENT_BELONGS_TO_CARD_PAYMENT", "a match that records nothing is refused");
+    assert(await prisma.payment.count({ where: { externalReference: late.payment.id } }) === 0, "it writes no payment");
+
+    // A match that is held is audited as held, naming who tried, and not as confirmed.
+    const overtaken = await unconfirmedCheckout("BALANCE");
+    await prisma.registration.update({ where: { id: overtaken.registrationId }, data: { totalAmount: 250 } });
+    const heldMatch = await caught(attach(overtaken.registrationId, overtaken.payment.id));
+    assert(heldMatch instanceof SquareMatchOperationError && heldMatch.code === "PAYMENT_HELD_FOR_REVIEW", "a match that cannot be counted is held");
+    const trail = await prisma.auditLog.findMany({ where: { eventId, entityId: overtaken.attempt.id, actorUserId: actorId } });
+    assert(trail.length === 1 && trail[0]!.action === "SQUARE_CARD_PAYMENT_MATCH_HELD", "the audit says held and names who tried");
+
+    // The repair script does not void a row a card payment is recorded on.
+    const own = await unconfirmedCheckout("BALANCE");
+    await rowWithoutAttempt(own.registrationId, own.payment);
+    await sendWebhook("payment", own.payment);
+    const ownRow = await prisma.payment.findFirstOrThrow({ where: { externalReference: own.payment.id } });
+    await prisma.auditLog.create({ data: { eventId, actorUserId: actorId, action: "SQUARE_PAYMENT_MANUALLY_MATCHED", entityType: "Payment", entityId: ownRow.id, correlationId: randomUUID(), summary: "Synthetic earlier match." } });
+    const voided = execFileSync("npx", ["tsx", "--require", "./scripts/support/allow-server-only.cjs", "scripts/square-match-audit.ts", "--void", ownRow.id, "--reason", "Synthetic check"], { encoding: "utf8" });
+    assert(voided.includes("Not voided") && (await prisma.payment.findUniqueOrThrow({ where: { id: ownRow.id } })).status === "SUCCEEDED", "void refuses a card payment's row");
+
     // Staff matching racing the webhook for one card payment.
     for (let round = 0; round < RACE_ROUNDS; round += 1) {
       const raced = await unconfirmedCheckout(round % 2 ? "DEPOSIT" : "BALANCE");
@@ -271,6 +318,17 @@ async function main() {
       assert(outcome?.outcome === "NEEDS_REVIEW" && outcome.existingRefunds?.[0]?.reference === `wr26:${P}`, "the tool asks for a review and lists the existing refund");
     }
     assert(await prisma.refund.count({ where: { paymentId: row.id } }) === 1, "a plain apply writes nothing");
+
+    // The same once the imported row carries the card payment's attempt, and a refund the cancellation flow sent is not
+    // mistaken for one.
+    const linked = await unconfirmedCheckout("BALANCE");
+    await attach(linked.registrationId, linked.payment.id);
+    const linkedRow = await prisma.payment.findFirstOrThrow({ where: { externalReference: linked.payment.id } });
+    await prisma.refund.create({ data: { eventId, paymentId: linkedRow.id, amount: 20, status: "SUCCEEDED", externalReference: `wr26:${P}-linked`, reason: "Imported refund" } });
+    const second = { ...refund, id: `${P}-REFUND-2`, payment_id: linked.payment.id, amount_money: { amount: 2_000, currency: "USD" } };
+    square.refunds.set(second.id, second);
+    await sendWebhook("refund", second);
+    assert(await prisma.refund.count({ where: { paymentId: linkedRow.id } }) === 1, "a card payment with an imported refund takes no second one");
 
     console.log("square payment matching: all checks passed");
   } finally {

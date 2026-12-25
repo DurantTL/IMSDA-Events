@@ -804,6 +804,8 @@ async function holdRecordedElsewhere(
   attempt: AttemptRecord,
   providerPaymentId: string,
   paymentIds: string[],
+  /** Why the card payment no longer fits its registration, when that is what stopped it. */
+  why?: string,
 ): Promise<AppliedProviderPayment> {
   const summary = `Square payment for registration ${attempt.registration.confirmationCode} is already recorded on another payment row`;
   await tx.auditLog.create({
@@ -825,7 +827,9 @@ async function holdRecordedElsewhere(
       key: `payments.recorded-elsewhere.${providerPaymentId}`,
       severity: "URGENT",
       summary,
-      detail: `Square payment ${providerPaymentId} belongs to a card payment on registration ${attempt.registration.confirmationCode} but is already recorded elsewhere. Do not refund it until the two are checked. If the other row is wrong, reverse it, then attach the payment to this registration.`,
+      detail: why
+        ? `Square payment ${providerPaymentId} is already recorded on a payment row and still counts there, but for the card payment on registration ${attempt.registration.confirmationCode} ${why}. Nothing was changed. Check the registration's total and status, and refund in Square only what is not owed.`
+        : `Square payment ${providerPaymentId} belongs to a card payment on registration ${attempt.registration.confirmationCode} but is already recorded elsewhere. Do not refund it until the two are checked. If the other row is wrong, reverse it, then attach the payment to this registration.`,
       context: { registrationId: attempt.registrationId, providerPaymentId },
     }],
   };
@@ -862,7 +866,7 @@ async function recordDuplicateCharge(
   now: Date,
   source: PaymentSource,
   conflict: { reason: string; winningPaymentId: string | null },
-  options: { holdOnAttempt: boolean; adoptedPaymentId?: string } = { holdOnAttempt: true },
+  options: { holdOnAttempt: boolean } = { holdOnAttempt: true },
 ): Promise<AppliedProviderPayment> {
   // A repeat of the same payment never records it twice.
   const alreadyRecorded = await tx.squareDuplicateCharge.findUnique({
@@ -878,15 +882,12 @@ async function recordDuplicateCharge(
     externalReference: provider.id,
     receivedAt: providerStatusAt,
   };
-  let adoptedPaymentId = options.adoptedPaymentId;
-  if (!adoptedPaymentId) {
-    const rows = await paymentsWithoutAttempt(tx, provider.id);
-    if (rows.length > 1 || (rows[0] && rows[0].registrationId !== attempt.registrationId)) {
-      return holdRecordedElsewhere(tx, attempt, provider.id, rows.map((row) => row.id));
-    }
-    adoptedPaymentId = rows[0]?.id;
+  // A counted row for this Square payment is never turned into held evidence.
+  const counted = await paymentsWithoutAttempt(tx, provider.id);
+  if (counted.length > 0) {
+    return holdRecordedElsewhere(tx, attempt, provider.id, counted.map((row) => row.id), duplicateReasonText[conflict.reason] ?? conflict.reason);
   }
-  const reusePayment = adoptedPaymentId ? { id: adoptedPaymentId } : options.holdOnAttempt ? attempt.payment : null;
+  const reusePayment = options.holdOnAttempt ? attempt.payment : null;
   const payment = reusePayment
     ? await tx.payment.update({ where: { id: reusePayment.id }, data: paymentData })
     : await tx.payment.create({
@@ -1029,6 +1030,12 @@ async function applyProviderPayment(
 
   if (state.attemptStatus === "SUCCEEDED" && attempt.status !== "SUCCEEDED") {
     const conflict = await successConflict(tx, attempt, adopted?.id);
+    // Money already counted never stops counting because its attempt no longer fits: nothing moves and staff check it.
+    if (conflict && adopted) {
+      // This money is recorded, so no card payment is in flight for the registration.
+      await tx.paymentAttempt.update({ where: { id: attempt.id }, data: { activeRegistrationKey: null } });
+      return holdRecordedElsewhere(tx, attempt, provider.id, [adopted.id], duplicateReasonText[conflict.reason] ?? conflict.reason);
+    }
     if (conflict) {
       return recordDuplicateCharge(
         tx,
@@ -1038,7 +1045,6 @@ async function applyProviderPayment(
         now,
         source,
         conflict,
-        { holdOnAttempt: true, adoptedPaymentId: adopted?.id },
       );
     }
   }
@@ -2018,6 +2024,25 @@ const squareRefundReason = "Square card refund";
 export const refundNeedsReviewReason = "This payment already shows a refund under another reference. Check it before recording this one.";
 
 /**
+ * Refunds on a payment that are not known to carry a Square refund id: not written from a Square refund notice and not
+ * sent by the cancellation flow, both of which store Square's id.
+ */
+async function refundsUnderAnotherReference<T extends { status: string; reason: string | null; externalReference: string | null }>(
+  client: Prisma.TransactionClient,
+  refunds: T[],
+) {
+  const unexplained = refunds.filter((refund) => refund.status !== "FAILED" && refund.reason !== squareRefundReason);
+  const references = unexplained.flatMap((refund) => refund.externalReference ? [refund.externalReference] : []);
+  if (references.length === 0) return unexplained;
+  const sent = await client.cancellationExecutionRefund.findMany({
+    where: { providerRefundId: { in: references } },
+    select: { providerRefundId: true },
+  });
+  const sentIds = new Set(sent.map((leg) => leg.providerRefundId));
+  return unexplained.filter((refund) => !refund.externalReference || !sentIds.has(refund.externalReference));
+}
+
+/**
  * Which recorded payment a Square refund comes out of, and why it cannot be recorded if not. Reads only, so the same
  * answer serves the webhook and the later recording of stored notices (`square-ignored-refunds.ts`).
  */
@@ -2094,8 +2119,8 @@ export async function matchSquareRefund(
   const status = internalRefundStatus(providerRefund.status);
   const amountCents = providerRefund.amount_money.amount;
   // An imported payment can already carry this refund under the import's own reference.
-  const otherRefunds = !existing && !options.reviewed && !payment.paymentAttempt && !heldRecord
-    ? payment.refunds.filter((refund) => refund.status !== "FAILED" && refund.reason !== squareRefundReason)
+  const otherRefunds = !existing && !options.reviewed
+    ? await refundsUnderAnotherReference(client, payment.refunds)
     : [];
   if (otherRefunds.length > 0) {
     return { ignoredReason: refundNeedsReviewReason, reviewRefunds: otherRefunds };

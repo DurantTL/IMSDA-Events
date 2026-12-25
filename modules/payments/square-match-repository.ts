@@ -326,20 +326,29 @@ export async function attachSquarePaymentToRegistration(
         amountCents: provider.amountCents,
         currency: provider.currency,
         createdAt: provider.createdAt,
-        updatedAt: null,
+        updatedAt: provider.updatedAt ?? null,
         orderId: provider.orderId,
       });
-      if (applied.heldForStaff) return { applied, paymentId: null };
+      const held = Boolean(applied.heldForStaff || applied.attempt.duplicateReason);
+      // Success is only reported for money that is now on the attempt; anything else writes nothing.
+      if (!held && (applied.attempt.status !== "SUCCEEDED" || !applied.attempt.paymentId)) {
+        throw new SquareMatchOperationError(
+          "PAYMENT_BELONGS_TO_CARD_PAYMENT",
+          `That card payment could not be recorded from here. Refresh the page to see its current state, or replay its webhook from Square.`,
+        );
+      }
       await tx.auditLog.create({
         data: {
           eventId,
           actorUserId,
           // Not the hand-attachment action: this row is the card payment's own and is not reversed by the repair script.
-          action: "SQUARE_CARD_PAYMENT_CONFIRMED_BY_STAFF",
+          action: held ? "SQUARE_CARD_PAYMENT_MATCH_HELD" : "SQUARE_CARD_PAYMENT_CONFIRMED_BY_STAFF",
           entityType: "PaymentAttempt",
           entityId: attempt.id,
           correlationId: randomUUID(),
-          summary: `Confirmed the card payment for registration ${registration.confirmationCode} from Square.`,
+          summary: held
+            ? `Tried to confirm the card payment for registration ${registration.confirmationCode} from Square; it was held for a finance check and not counted.`
+            : `Confirmed the card payment for registration ${registration.confirmationCode} from Square.`,
           metadata: {
             providerPaymentId: provider.id,
             amountCents: provider.amountCents,
@@ -350,7 +359,7 @@ export async function attachSquarePaymentToRegistration(
           },
         },
       });
-      return { applied, paymentId: applied.attempt.paymentId };
+      return { applied, paymentId: held ? null : applied.attempt.paymentId };
     }
     const created = await tx.payment.create({
       data: {
@@ -417,6 +426,7 @@ export async function attachSquarePaymentToRegistration(
     confirmationCode: registration.confirmationCode,
     amountCents: provider.amountCents,
     balanceBeforeCents: balanceCents,
-    overpaidCents: Math.max(provider.amountCents - balanceCents, 0),
+    // A settled card payment added its card fee to the total, so the fee is not an overpayment.
+    overpaidCents: Math.max(provider.amountCents - balanceCents - (outcome.applied?.attempt.surchargeCents ?? 0), 0),
   };
 }

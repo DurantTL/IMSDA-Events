@@ -63,6 +63,7 @@ export type SquareListedPayment = {
    */
   orderId: string | null;
   createdAt: string | null;
+  updatedAt?: string | null;
 };
 
 function squareListedPayment(
@@ -92,6 +93,9 @@ function squareListedPayment(
       : null,
     createdAt: typeof payment.created_at === "string"
       ? payment.created_at
+      : null,
+    updatedAt: typeof payment.updated_at === "string"
+      ? payment.updated_at
       : null,
   };
 }
