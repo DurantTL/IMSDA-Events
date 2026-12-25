@@ -580,7 +580,8 @@ export function preparePublicRegistration(
       optionalFieldKeys: options.optionalFieldKeys,
     },
   );
-  issues.push(...mapValidationIssues(registrationValidation.issues, null));
+  const checkedRegistration = holdBackNonTextChoices(definition, normalizedRegistration.responses, mapValidationIssues(registrationValidation.issues, null));
+  issues.push(...checkedRegistration.issues);
   addResponsesToUsage(definition, normalizedRegistration.responses, usage, "REGISTRATION");
 
   const attendeePricingResponses: Array<Record<string, unknown>> = [];

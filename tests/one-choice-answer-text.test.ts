@@ -94,6 +94,24 @@ describe("one-choice answers", () => {
     });
   });
 
+  it("marks a non-text registration answer that changes the price", () => {
+    const priced = registrationFormDefinitionSchema.parse({
+      ...definition,
+      sections: [{
+        ...definition.sections[0]!,
+        fields: [...definition.sections[0]!.fields, { ...base, id: "f_room", key: "room", label: "Room", type: "RADIO", scope: "REGISTRATION", required: false, options: ["1", "2"], choicePricesCents: { "1": 1000 } }],
+      }],
+    });
+    const result = preparePublicRegistration(priced, {
+      versionId: "version-1",
+      idempotencyKey: "00000000-0000-4000-8000-000000000000",
+      responses: { email: "sam@example.com", room: ["1"] },
+      attendees: [{ clientId: "a1", responses: { first_name: "Sam", last_name: "Rivera", attendee_type: "ADULT" } }],
+      website: "",
+    }, { timeZone: "America/Chicago" });
+    expect(result.issues.filter((issue) => issue.key === "room").map((issue) => issue.code)).toContain("PRICED_ANSWER_INVALID");
+  });
+
   it("charges the flat price while the type is not answered yet", () => {
     for (const value of [undefined, null, ""]) {
       expect(priceForAttendeeType({ priceCents: 5000, attendeeTypePricesCents: { CHILD: 2500 } }, value)).toBe(5000);
