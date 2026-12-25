@@ -174,10 +174,13 @@ function teamRow(team: Team) {
   };
 }
 
-function reconcileTx(teams: Team[]) {
+function reconcileTx(teams: Team[], seatEntries: Array<{ attendeeId: string; chargeLeftInPlace: boolean }> = []) {
+  const rows = teams.flatMap((team) => team.attendees.map((attendee) => ({ id: attendee.id, personId: attendee.personId, registrationId: team.id })));
   return {
     registration: { findMany: vi.fn().mockResolvedValue(teams.map(teamRow)), update: vi.fn() },
-    registrationAttendee: { update: vi.fn() },
+    // The rows include a cancelled team's: its seat entry still counts.
+    registrationAttendee: { update: vi.fn(), findMany: vi.fn().mockResolvedValue([...rows, { id: "c-cancelled", personId: "person-coach", registrationId: "reg-cancelled" }]) },
+    auditLog: { findMany: vi.fn().mockResolvedValue(seatEntries.length > 0 ? [{ metadata: { attendees: seatEntries } }] : []) },
   };
 }
 
@@ -271,6 +274,17 @@ describe("reconcileSharedCoachSeats (#2080)", () => {
     expect(result.repriced).toEqual([]);
     expect(tx.registration.update).not.toHaveBeenCalled();
     expect(mocks.appendLedgerEntry).not.toHaveBeenCalled();
+    expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ chargeLeftInPlace: true }) }), tx);
+  });
+
+  it("adds no charge when a seat that arrived without one moves again", async () => {
+    const tx = reconcileTx(
+      [{ id: "reg-3", submittedAt: "2026-11-03T10:00:00Z", totalCents: 2000, attendees: [kid("k5"), kid("k6"), coachOn("c3", false)] }],
+      [{ attendeeId: "c-cancelled", chargeLeftInPlace: true }],
+    );
+    const result = await reconcileSharedCoachSeats(tx as never, { eventId: "event-1", organizationId: "club-1" });
+    expect(tx.registrationAttendee.update).toHaveBeenCalledWith({ where: { id: "c3" }, data: { countsForEvent: true } });
+    expect(result.repriced).toEqual([]);
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ chargeLeftInPlace: true }) }), tx);
   });
 
