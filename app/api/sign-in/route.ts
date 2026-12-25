@@ -23,7 +23,6 @@ import {
   type RateLimitOutcome,
 } from "@/modules/rate-limit/domain";
 import {
-  checkAttendeeSignInRateLimit,
   checkLoginAccountRateLimit,
   checkLoginClientRateLimit,
 } from "@/modules/rate-limit/service";
@@ -79,11 +78,11 @@ async function postHandler(request: Request) {
     }
 
     const input = signInSchema.parse(await readJsonWithLimit(request, 16 * 1024));
-    // Per address and per source, counted the same for known and unknown addresses.
+    // Per address and per source, counted the same for known and unknown addresses. These are the staff sign-in
+    // budgets for everyone here, sized for shared desk devices (#825); the attendee-only route keeps its own.
     rateLimit = mergeRateLimitOutcomes(
       rateLimit,
       await checkLoginAccountRateLimit(request, input.email),
-      await checkAttendeeSignInRateLimit(request, input.email),
     );
     if (!rateLimit.allowed) {
       return applyRateLimitHeaders(Response.json(RATE_LIMITED_BODY, { status: 429 }), rateLimit);

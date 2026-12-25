@@ -582,9 +582,9 @@ export function ClubRegistrationWorkspace({
       if (timer.current) clearTimeout(timer.current);
       queue.submitted();
       setSubmitted(true);
-      // The registration is saved even when a class filled up meanwhile; the class picker on the next screen says so.
+      // The registration is saved even when some picks were not; the note on the next screen lists them.
       if (result?.honors?.error) {
-        try { sessionStorage.setItem(honorsNoteKey(organizationId, workspace.event.id), result.honors.error); } catch { /* the picker still shows the picks */ }
+        try { sessionStorage.setItem(honorsNoteKey(organizationId, workspace.event.id), result.honors.error); } catch { /* storage is optional; the class picker shows what was saved */ }
       }
       router.refresh();
     },

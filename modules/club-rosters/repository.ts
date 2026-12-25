@@ -16,6 +16,8 @@ import { contactProblem, guardianSetEmailProblem, guardianSetPhoneProblem } from
 import { deleteGuardiansForMember, deleteMemberContact, deleteParentsForMember, replaceGuardians, replaceMemberContact, replaceParents } from "@/modules/club-rosters/guardians-repository";
 import type { RosterMemberInput, RosterMemberUpdate } from "@/modules/club-rosters/schemas";
 import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
+import { consumesClassSeat } from "@/modules/honors/enrollment-domain";
+import { upcomingEventWithClassPlaces } from "@/modules/honors/seat-type-change";
 import { rosterRowHolds, rosterRowScope } from "@/modules/legal-holds/held-records";
 import { lockRetentionHoldsForRosterRemoval, RETENTION_HOLD_ROSTER_MESSAGE } from "@/modules/legal-holds/removal-guard";
 import { formatPersonName } from "@/lib/person-name";
@@ -31,6 +33,7 @@ export type RosterErrorCode =
   | "DUPLICATE_MEMBER"
   | "BIRTH_DATE_INVALID"
   | "CLASS_NOT_ALLOWED"
+  | "CLASS_PLACES_HELD"
   | "MEMBER_REMOVED"
   | "GENDER_REQUIRED"
   | "GUARDIANS_PRIOR_YEAR"
@@ -427,6 +430,12 @@ export async function updateRosterMember(
   const result = await getPrisma().$transaction(async (tx) => {
     // An import fills blanks only (#842): hold the row, so what is read here is what is written over.
     if (options.onlyFillBlanks) await tx.$queryRaw`SELECT "id" FROM "ClubRosterMember" WHERE "id" = ${memberId} FOR UPDATE`;
+    // A type change can start or stop class seat use: hold the row, so a registration being brought back reads the type
+    // before or after the change, never during it. The person row comes first, the order a removal takes them.
+    else if (input.attendeeType !== undefined) {
+      await tx.$queryRaw`SELECT p."id" FROM "Person" p JOIN "ClubRosterMember" m ON m."personId" = p."id" WHERE m."id" = ${memberId} FOR NO KEY UPDATE OF p`;
+      await tx.$queryRaw`SELECT "id" FROM "ClubRosterMember" WHERE "id" = ${memberId} FOR NO KEY UPDATE`;
+    }
     const member = await findMember(tx, organizationId, memberId);
     if (options.onlyFillBlanks && (
       (input.birthDate !== undefined && member.sealedBirthDate !== null)
@@ -463,6 +472,14 @@ export async function updateRosterMember(
     // A blank role defaults by the type the person ends up with (#424): youth
     // become "Pathfinder", staff and adults stay blank. A typed role is kept.
     const finalType = input.attendeeType ?? member.attendeeType;
+    // Classes already chosen count seats by the person's type, so a change that starts or stops seat use waits for them to be removed.
+    if (consumesClassSeat(finalType) !== consumesClassSeat(member.attendeeType)) {
+      const eventName = await upcomingEventWithClassPlaces(tx, organizationId, memberId, now);
+      if (eventName) {
+        const name = formatPersonName({ firstName: member.person?.firstName ?? "", lastName: member.person?.lastName ?? "" }) || "This person";
+        throw new RosterOperationError("CLASS_PLACES_HELD", `${name} has classes or waitlist places for ${eventName}. Remove those first, then change their type. If class choices have closed, ask a system administrator to remove them.`);
+      }
+    }
     // A photo is for adults only (#1640): a type that is no longer adult, or a birth date under 18, deletes it after the edit commits.
     const newAge = input.birthDate === undefined ? null : ageOn(input.birthDate, calendarDateOf(now));
     photoNoLongerAllowed = !canRosterMemberHavePhoto({ attendeeType: finalType, reportedAge: input.birthDate === undefined ? member.reportedAge : newAge });

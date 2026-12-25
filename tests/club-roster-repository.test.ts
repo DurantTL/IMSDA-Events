@@ -35,7 +35,7 @@ const youth = {
 
 function fakeDatabase() {
   let sequence = 0;
-  const db = { requestedCountKeys: [] as string[], guardians: [] as Row[], parents: [] as Row[], contacts: [] as Row[], people: [] as Row[], members: [] as Row[], otherReferences: new Set<string>(), guardianReferences: new Set<string>(), snapshotReferences: new Set<string>(), mergeReferences: new Set<string>(), anonymizedReferences: new Set<string>(), honorEntries: [] as Row[], needs: [] as Row[], blankedTransferWhere: [] as unknown[], classCompletions: [] as Row[], attendanceErased: [] as string[], calls: [] as string[], unitClears: [] as unknown[], transferBlanks: [] as unknown[], tltProfilesErased: [] as string[], masterGuideErased: [] as Row[], holds: [] as Row[] };
+  const db = { classAttendees: [] as Row[], classPick: null as { registrationAttendeeId: string } | null, requestedCountKeys: [] as string[], guardians: [] as Row[], parents: [] as Row[], contacts: [] as Row[], people: [] as Row[], members: [] as Row[], otherReferences: new Set<string>(), guardianReferences: new Set<string>(), snapshotReferences: new Set<string>(), mergeReferences: new Set<string>(), anonymizedReferences: new Set<string>(), honorEntries: [] as Row[], needs: [] as Row[], blankedTransferWhere: [] as unknown[], classCompletions: [] as Row[], attendanceErased: [] as string[], calls: [] as string[], unitClears: [] as unknown[], transferBlanks: [] as unknown[], tltProfilesErased: [] as string[], masterGuideErased: [] as Row[], holds: [] as Row[] };
   const matches = (row: Row, where: Record<string, unknown> = {}) => Object.entries(where).every(([key, value]) => {
     if (value === undefined) return true;
     if (value && typeof value === "object" && "not" in value) return row[key] !== (value as { not: unknown }).not;
@@ -181,6 +181,10 @@ function fakeDatabase() {
         return { count: before - db.honorEntries.length };
       },
     },
+    // Class picks a member holds; none unless a test sets them.
+    registrationAttendee: { findMany: async () => db.classAttendees },
+    honorEnrollment: { findFirst: async () => db.classPick },
+    honorClassWaitlistEntry: { findFirst: async () => null },
     clubUnit: { updateMany: async (args: unknown) => { db.unitClears.push(args); return { count: 0 }; } },
     clubRosterMember: {
       create: async ({ data }: { data: Row }) => { const row = { status: "ACTIVE", ...data, id: `member-${++sequence}` }; db.members.push(row); return row; },
@@ -250,6 +254,41 @@ describe("club roster storage", () => {
     mocks.removePhoto.mockClear();
     await updateRosterMember("club-1", memberId, { attendeeType: "YOUTH", birthDate: "2012-01-01" }, actor, now);
     expect(mocks.removePhoto).toHaveBeenCalledTimes(1);
+  });
+
+  describe("a type change while classes are held", () => {
+    const holdClasses = () => {
+      db.classAttendees = [{ id: "attendee-1", registrationId: "registration-1", registration: { event: { name: "Honors Weekend", timezone: "America/Chicago", endsAt: new Date(now.getTime() + 30 * 86_400_000) }, location: null } }];
+      db.classPick = { registrationAttendeeId: "attendee-1" };
+    };
+
+    it("refuses a change that stops class seat use, and writes nothing", async () => {
+      const { memberId } = await addRosterMember("club-1", "2026-27", youth, actor, { now });
+      holdClasses();
+      const member = { ...db.members[0] };
+      const names = db.people.map((person) => ({ ...person }));
+      mocks.writeAuditLog.mockClear();
+      await expect(updateRosterMember("club-1", memberId, { attendeeType: "STAFF", firstName: "Renamed" }, actor, now))
+        .rejects.toMatchObject({ code: "CLASS_PLACES_HELD", message: expect.stringContaining("Honors Weekend") });
+      expect(db.members[0]).toEqual(member);
+      expect(db.people).toEqual(names);
+      expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+    });
+
+    it("allows staff to adult, the same type sent again, and the change once the classes are gone", async () => {
+      const { memberId: staff } = await addRosterMember("club-1", "2026-27", { ...youth, attendeeType: "STAFF" }, actor, { now });
+      holdClasses();
+      await updateRosterMember("club-1", staff, { attendeeType: "ADULT" }, actor, now);
+      expect(db.members[0]).toMatchObject({ attendeeType: "ADULT" });
+
+      const { memberId } = await addRosterMember("club-1", "2026-27", { ...youth, firstName: "Sam" }, actor, { now });
+      await updateRosterMember("club-1", memberId, { attendeeType: "YOUTH", firstName: "Samuel" }, actor, now);
+      expect(db.people.map((person) => person.firstName)).toContain("Samuel");
+
+      db.classPick = null;
+      await updateRosterMember("club-1", memberId, { attendeeType: "STAFF" }, actor, now);
+      expect(db.members[1]).toMatchObject({ attendeeType: "STAFF" });
+    });
   });
 
   describe("guardian contacts (#510)", () => {

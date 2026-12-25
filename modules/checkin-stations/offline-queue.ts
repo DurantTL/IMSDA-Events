@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  STATION_BALANCE_NOTE_MAX_LENGTH,
   STATION_BALANCE_REASONS,
   type StationBalanceReasonCode,
   type StationCheckInResultStatus,
@@ -33,7 +34,7 @@ export const stationQueuedBatchSchema = z.strictObject({
   queuedAt: z.string().min(1).max(40),
   registrationId: z.string().min(1).max(100),
   confirmationCode: z.string().min(1).max(60),
-  balanceReason: z.strictObject({ code: z.enum(reasonCodes), note: z.string().max(200) }).optional(),
+  balanceReason: z.strictObject({ code: z.enum(reasonCodes), note: z.string().max(STATION_BALANCE_NOTE_MAX_LENGTH) }).optional(),
   items: z.array(z.strictObject({
     attendeeId: z.string().min(1).max(100),
     idempotencyKey: z.uuid(),
@@ -80,24 +81,90 @@ export function writeStationQueue(
   }
 }
 
-/** Removes queues other stations left on this device, so a saved batch is never kept for a station that is not this one. */
-export function purgeOtherStationQueues(
-  storage: Pick<Storage, "length" | "key" | "removeItem"> | null,
+/** Other stations' saved lists are dropped this long after their newest check-in was saved. */
+export const STATION_SAVED_LIST_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
+
+/** A saved list as it stood when its names were read. */
+export type StationSavedList = { key: string; saved: string };
+
+const asRecord = (value: unknown) => (value && typeof value === "object" ? value as Record<string, unknown> : {});
+const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+/** Reads one list entry by entry, so one damaged entry never hides the others' names. */
+function savedPeople(saved: string, key: string) {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(saved);
+  } catch {
+    parsed = null;
+  }
+  const people: Array<{ id: string; name: string }> = [];
+  let newest: number | null = null;
+  asArray(parsed).forEach((entry, entryIndex) => {
+    const queuedAt = Date.parse(String(asRecord(entry).queuedAt));
+    if (!Number.isNaN(queuedAt)) newest = Math.max(newest ?? queuedAt, queuedAt);
+    asArray(asRecord(entry).items).forEach((item, itemIndex) => {
+      const { attendeeId, name } = asRecord(item);
+      if (typeof name !== "string" || !name.trim()) return;
+      people.push({ id: typeof attendeeId === "string" ? attendeeId : `${key}:${entryIndex}:${itemIndex}`, name: name.trim() });
+    });
+  });
+  return { people, newest: newest as number | null };
+}
+
+/**
+ * The names still waiting in other stations' saved lists on this device, one per person, with the lists they came
+ * from. A list with no readable name, or older than the age above, is removed at once.
+ */
+export function readOtherStationQueues(
+  storage: Pick<Storage, "length" | "key" | "getItem" | "removeItem"> | null,
   stationId: string,
-): number {
-  if (!storage) return 0;
+  now = Date.now(),
+): { names: string[]; lists: StationSavedList[] } {
+  const none = { names: [], lists: [] };
+  if (!storage) return none;
   try {
     const own = stationQueueStorageKey(stationId);
-    const stale: string[] = [];
-    for (let index = 0; index < storage.length; index += 1) {
-      const key = storage.key(index);
-      if (key && key.startsWith(STATION_QUEUE_KEY_PREFIX) && key !== own) stale.push(key);
+    const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index))
+      .filter((key): key is string => Boolean(key) && key!.startsWith(STATION_QUEUE_KEY_PREFIX) && key !== own);
+    const names = new Map<string, string>();
+    const lists: StationSavedList[] = [];
+    for (const key of keys) {
+      const saved = storage.getItem(key) ?? "";
+      const { people, newest } = savedPeople(saved, key);
+      if (people.length === 0 || (newest !== null && now - newest > STATION_SAVED_LIST_MAX_AGE_MS)) {
+        storage.removeItem(key);
+        continue;
+      }
+      lists.push({ key, saved });
+      for (const person of people) names.set(person.id, person.name);
     }
-    for (const key of stale) storage.removeItem(key);
-    return stale.length;
+    return { names: [...names.values()], lists };
   } catch {
-    return 0;
+    return none;
   }
+}
+
+/** Removes the lists whose names were shown. A list that has changed since, and this station's own, are kept. */
+export function removeShownStationQueues(
+  storage: Pick<Storage, "getItem" | "removeItem"> | null,
+  stationId: string,
+  lists: readonly StationSavedList[],
+) {
+  if (!storage) return;
+  try {
+    const own = stationQueueStorageKey(stationId);
+    for (const { key, saved } of lists) {
+      if (key !== own && storage.getItem(key) === saved) storage.removeItem(key);
+    }
+  } catch {
+    // Storage that cannot be read keeps what it has.
+  }
+}
+
+/** For a device with no active station, which shows how many are waiting but not who. */
+export function stationLeftoverCountNotice(count: number) {
+  return `${count} ${count === 1 ? "person was" : "people were"} not checked in. To see their names, start a station on this device from Check-in.`;
 }
 
 export function stationUnsyncedNotice(count: number) {

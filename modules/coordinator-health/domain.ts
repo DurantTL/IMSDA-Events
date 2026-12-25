@@ -1,6 +1,7 @@
 import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import type { ClubKindValue } from "@/modules/organizations/club-kind";
 import { formatPersonName } from "@/lib/person-name";
+import { readFoodAnswers, shownDietaryText, type AnswerLabels } from "@/modules/registrations/dietary-answers";
 
 /**
  * Coordinator health view (#658, ADR 0005 Addendum C). Pure rules: who may see
@@ -8,7 +9,8 @@ import { formatPersonName } from "@/lib/person-name";
  * here reads or writes the database.
  *
  * Only these things are ever shown, per attendee of a club event:
- * - the free-text `dietary_needs` answer, labelled as entered (not an allergy record);
+ * - the `food_allergies` and `dietary_needs` and `dietary_restrictions` answers, labelled as entered (not a full
+ *   allergy record);
  * - the yes/no `medical_or_accessibility_need` flag;
  * - emergency contacts from two club forms (the permission slip's
  *   `emergency_contact_phone`, the passenger list's `passenger_N_emergency_contact`).
@@ -17,7 +19,7 @@ import { formatPersonName } from "@/lib/person-name";
 
 export const HEALTH_TEXT = {
   dietaryLabel: "Dietary restrictions / allergies (as entered)",
-  dietaryHelp: "Free text the club typed at registration. It is not a full allergy record.",
+  dietaryHelp: "What the club entered at registration. It is not a full allergy record.",
   medicalFlagLabel: "Medical or accessibility need flag",
   medicalFlagHelp: "Yes or no only. The club director knows the details.",
   medicationsLabel: "Medications",
@@ -38,7 +40,6 @@ export const passengerNameKey = (slot: number) => `passenger_${slot}_name`;
 export const passengerEmergencyKey = (slot: number) => `passenger_${slot}_emergency_contact`;
 
 export const ACTIVITY_DATE_KEY = "activity_date";
-export const ATTENDEE_DIETARY_KEY = "dietary_needs";
 export const ATTENDEE_MEDICAL_FLAG_KEY = "medical_or_accessibility_need";
 
 // ---------------------------------------------------------------------------
@@ -151,9 +152,8 @@ export function normalizeName(first: string, last: string) {
   return formatPersonName({ firstName: first, lastName: last }).replace(/\s+/g, " ").trim().toLocaleLowerCase("en-US");
 }
 
-export function dietaryFromResponses(responses: unknown) {
-  if (!responses || typeof responses !== "object") return null;
-  return shortText((responses as Record<string, unknown>)[ATTENDEE_DIETARY_KEY], 500);
+export function dietaryFromResponses(responses: unknown, labels?: AnswerLabels) {
+  return shownDietaryText(readFoodAnswers(responses, { labels, maxPerAnswer: 500 })) || null;
 }
 
 export function medicalFlagFromResponses(responses: unknown): "Yes" | "No" | null {

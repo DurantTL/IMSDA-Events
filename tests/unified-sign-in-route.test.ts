@@ -22,7 +22,6 @@ const mocks = vi.hoisted(() => ({
   rejectCrossOriginRequest: vi.fn(),
   checkLoginClientRateLimit: vi.fn(),
   checkLoginAccountRateLimit: vi.fn(),
-  checkAttendeeSignInRateLimit: vi.fn(),
   issueMfaChallenge: vi.fn(),
   resolvePostLoginDestination: vi.fn(),
   cookieSet: vi.fn(),
@@ -47,7 +46,6 @@ vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: 
 vi.mock("@/modules/rate-limit/service", () => ({
   checkLoginClientRateLimit: mocks.checkLoginClientRateLimit,
   checkLoginAccountRateLimit: mocks.checkLoginAccountRateLimit,
-  checkAttendeeSignInRateLimit: mocks.checkAttendeeSignInRateLimit,
 }));
 vi.mock("@/modules/access/mfa-service", () => ({ issueMfaChallenge: mocks.issueMfaChallenge }));
 vi.mock("@/modules/access/post-login-destination", () => ({ resolvePostLoginDestination: mocks.resolvePostLoginDestination }));
@@ -172,7 +170,6 @@ beforeEach(() => {
   mocks.rejectCrossOriginRequest.mockReturnValue(null);
   mocks.checkLoginClientRateLimit.mockResolvedValue(allowed());
   mocks.checkLoginAccountRateLimit.mockResolvedValue(allowed());
-  mocks.checkAttendeeSignInRateLimit.mockResolvedValue(allowed());
   mocks.spendPasswordCheck.mockResolvedValue(undefined);
   mocks.resolvePostLoginDestination.mockResolvedValue("/overview");
   mocks.issueMfaChallenge.mockResolvedValue({ challengeToken: "c".repeat(40), expiresAt: new Date(Date.now() + 600_000) });
@@ -198,7 +195,6 @@ describe("one response for every failure", () => {
       mocks.rejectCrossOriginRequest.mockReturnValue(null);
       mocks.checkLoginClientRateLimit.mockResolvedValue(allowed());
       mocks.checkLoginAccountRateLimit.mockResolvedValue(allowed());
-      mocks.checkAttendeeSignInRateLimit.mockResolvedValue(allowed());
       mocks.spendPasswordCheck.mockResolvedValue(undefined);
       passwordMatches({});
       database(rows);
@@ -219,7 +215,6 @@ describe("one response for every failure", () => {
       mocks.rejectCrossOriginRequest.mockReturnValue(null);
       mocks.checkLoginClientRateLimit.mockResolvedValue(allowed());
       mocks.checkLoginAccountRateLimit.mockResolvedValue(allowed());
-      mocks.checkAttendeeSignInRateLimit.mockResolvedValue(allowed());
       mocks.spendPasswordCheck.mockResolvedValue(undefined);
       passwordMatches({});
       database(rows);
@@ -235,7 +230,6 @@ describe("one response for every failure", () => {
       mocks.rejectCrossOriginRequest.mockReturnValue(null);
       mocks.checkLoginClientRateLimit.mockResolvedValue(allowed());
       mocks.checkLoginAccountRateLimit.mockResolvedValue(allowed());
-      mocks.checkAttendeeSignInRateLimit.mockResolvedValue(allowed());
       mocks.spendPasswordCheck.mockResolvedValue(undefined);
       passwordMatches({});
       const created = database(rows);
@@ -413,16 +407,13 @@ describe("rate limiting on /api/sign-in", () => {
     expect(derivations()).toBe(0);
   });
 
-  it("answers 429 from either per-address limit, identically for known and unknown addresses", async () => {
+  it("answers 429 from the per-address limit, identically for known and unknown addresses", async () => {
     const answers: unknown[] = [];
     for (const rows of [{ staff: {}, attendee: {} }, { staff: null, attendee: null }]) {
-      for (const which of ["staff", "attendee"] as const) {
-        database(rows);
-        mocks.checkLoginAccountRateLimit.mockResolvedValue(which === "staff" ? blocked : allowed());
-        mocks.checkAttendeeSignInRateLimit.mockResolvedValue(which === "attendee" ? blocked : allowed());
-        answers.push(await observable(await POST(request())));
-        expect(derivations()).toBe(0);
-      }
+      database(rows);
+      mocks.checkLoginAccountRateLimit.mockResolvedValue(blocked);
+      answers.push(await observable(await POST(request())));
+      expect(derivations()).toBe(0);
     }
     expect((answers[0] as { status: number }).status).toBe(429);
     for (const answer of answers) expect(answer).toEqual(answers[0]);

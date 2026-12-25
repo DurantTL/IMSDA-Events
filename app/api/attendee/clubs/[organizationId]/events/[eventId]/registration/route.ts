@@ -7,7 +7,7 @@ import { clubRegistrationApiError } from "@/modules/club-registrations/api-error
 import { clubRegistrationEditInputSchema } from "@/modules/club-registrations/domain";
 import { amendClubRegistration, submitClubRegistration } from "@/modules/club-registrations/repository";
 import { processQueuedMessageIdsAfterCommit } from "@/modules/communications/messaging-repository";
-import { ClassSelectionError, saveRegistrationHonorPicks } from "@/modules/honors/enrollment-repository";
+import { checkRegistrationHonorPicks, ClassSelectionError, saveRegistrationHonorPicks } from "@/modules/honors/enrollment-repository";
 import { honorConfirmationsSchema, honorSelectionsSchema } from "@/modules/honors/registration-picks";
 import { publicRegistrationInputSchema } from "@/modules/forms/public-domain";
 import { trustedClientIpAddress } from "@/modules/rate-limit/domain";
@@ -53,22 +53,24 @@ async function postHandler(request: Request, context: { params: Promise<{ organi
       { locationId: locationId ?? null, teamName: teamName ?? null, ...(draftKey ? { draftKey } : {}), requestContext: { userAgent: request.headers.get("user-agent"), ipAddress: trustedClientIpAddress(request) }, report: (reported) => { outcome = reported; }, registered: (id) => { registeredId = id; } },
     );
     // The registration is saved either way. The picks go through the same
-    // enrollment rules as the class picker; if a class filled up meanwhile the
-    // director is told, and picks again on the registered page.
-    let honors: { saved: number } | { error: string } | null = null;
-    // A replay of an earlier submission never re-applies picks, and a waitlisted
-    // club has no seats to take yet.
-    if (!outcome.replayed && honorSelections && Object.values(honorSelections).some((ids) => ids.length > 0)) {
+    // enrollment rules as the class picker; every pick that fits is saved and
+    // the director is told which were not, to pick again on the registered page.
+    let honors: { saved: number; error?: string } | { error: string } | null = null;
+    // A waitlisted club has no seats to take yet.
+    if (honorSelections && Object.values(honorSelections).some((ids) => ids.length > 0)) {
       if (outcome.waitlisted) {
         honors = { error: waitlistedHonorsMessage };
       } else {
         try {
-          honors = await saveRegistrationHonorPicks(organizationId, eventId, actorAttribution(access.actor), honorSelections, new Date(), honorConfirmations ?? {});
+          // A replay of an earlier submission never re-applies picks; it reports what is saved now.
+          honors = outcome.replayed
+            ? await checkRegistrationHonorPicks(organizationId, eventId, honorSelections)
+            : await saveRegistrationHonorPicks(organizationId, eventId, actorAttribution(access.actor), honorSelections, new Date(), honorConfirmations ?? {});
         } catch (error) {
           if (!(error instanceof ClassSelectionError)) logError("Saving honors picked during club registration failed", error);
           honors = {
             error: error instanceof ClassSelectionError && error.code !== "NOT_REGISTERED"
-              ? error.message
+              ? `Your registration is saved, but your classes were not. ${error.message}`
               : "Your registration is saved, but your honors were not. Choose them below once the registration is confirmed.",
           };
         }

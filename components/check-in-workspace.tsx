@@ -553,6 +553,7 @@ export function CheckInWorkspace({
       sameRegistrationCount={arrivals.filter((item) => item.confirmationCode === selectedArrival.confirmationCode).length}
       savedAttempts={selectedSavedItem?.attempts}
       savedState={selectedSavedItem?.state}
+      savedUndoneSince={selectedSavedItem?.lastErrorCode === "CHECK_IN_UNDONE_SINCE"}
       undoPending={undoPendingId === selectedArrival.id}
     />
   ) : null;
@@ -805,23 +806,35 @@ export function CheckInWorkspace({
                     <p>{offlineCheckInErrorMessage(item.lastErrorCode)}</p>
                   </div>
                   <div className="check-in-queue-actions">
-                    <button
-                      className="secondary-button"
-                      disabled={
-                        !online
-                        || processing
-                        || unreadableItemCount > 0
-                      }
-                      onClick={() => void retryQueueItem(item.idempotencyKey)}
-                      type="button"
-                    >
-                      <RefreshCw
-                        aria-hidden="true"
-                        className={processing ? "is-spinning" : ""}
-                        size={15}
-                      />
-                      {processing ? (item.attempts === 0 ? "Confirming…" : "Retrying…") : "Retry"}
-                    </button>
+                    {item.lastErrorCode === "CHECK_IN_UNDONE_SINCE" ? (
+                      <button
+                        className="secondary-button"
+                        disabled={!canCheckIn || processing || unreadableItemCount > 0 || bulkBusyCode !== null}
+                        onClick={() => void requestCheckIn(item.attendeeId).then((result) => setMessage(`${label}: ${result.message}`))}
+                        type="button"
+                      >
+                        <CheckCircle2 aria-hidden="true" size={15} />
+                        Check in again
+                      </button>
+                    ) : (
+                      <button
+                        className="secondary-button"
+                        disabled={
+                          !online
+                          || processing
+                          || unreadableItemCount > 0
+                        }
+                        onClick={() => void retryQueueItem(item.idempotencyKey)}
+                        type="button"
+                      >
+                        <RefreshCw
+                          aria-hidden="true"
+                          className={processing ? "is-spinning" : ""}
+                          size={15}
+                        />
+                        {processing ? (item.attempts === 0 ? "Confirming…" : "Retrying…") : "Retry"}
+                      </button>
+                    )}
                     <button
                       className="text-button danger-text"
                       disabled={processing}
@@ -972,6 +985,8 @@ export function CheckInWorkspace({
                     ? (savedItem && savedItem.attempts === 0 ? "Confirming…" : "Retrying…")
                     : arrival.checkedIn
                       ? online ? "Undo" : "Reconnect to undo"
+                      : savedItem?.lastErrorCode === "CHECK_IN_UNDONE_SINCE"
+                        ? "Check in again"
                       : savedItem?.state === "CONFLICT"
                         ? "Retry check-in"
                         : savedItem

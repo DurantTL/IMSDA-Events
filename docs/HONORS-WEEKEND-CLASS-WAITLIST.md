@@ -106,6 +106,9 @@ the picks that no longer fit**; after class changes have closed for its site **n
   seat held for a live offer is not available), then keeps each pick that still fits the class
   capacity and the per-club limit. Staff, adults and underage children take no seat and always come back.
   The registration's own waitlist places are left as they are.
+- A roster member whose type changed meanwhile takes or gives up the seat by the type they hold now,
+  before the seats are counted. While a registration is active, a type change that would do that is
+  refused until their classes and waitlist places are removed.
 - Before the deadline a pick that doesn't fit is removed and audited as `HONOR_CLASS_PICK_NOT_RESTORED`
   (ids only: class, youth, enrollment, reason `CLASS_FULL` or `CLUB_LIMIT_REACHED`, and what triggered it).
 - A pick that doesn't fit is **kept over capacity** and audited as `HONOR_CLASS_PICK_KEPT_OVER_CAPACITY`

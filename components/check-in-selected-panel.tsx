@@ -25,6 +25,8 @@ export type SelectedPanelProps = {
   held: boolean;
   /** The saved-on-this-device state for this person, if any. */
   savedState?: "QUEUED" | "CONFLICT";
+  /** The saved check-in was refused because the arrival was undone after it: the button checks them in again. */
+  savedUndoneSince?: boolean;
   /** First try (0 attempts) reads "Confirming…", later tries "Retrying…". */
   savedAttempts?: number;
   processing: boolean;
@@ -55,6 +57,7 @@ export function CheckInSelectedPanel({
   arrival,
   held,
   savedState,
+  savedUndoneSince,
   savedAttempts = 0,
   processing,
   undoPending,
@@ -81,7 +84,9 @@ export function CheckInSelectedPanel({
   const busyLabel = savedAttempts === 0 ? "Confirming…" : "Retrying…";
   const readyLine = arrival.checkedIn
     ? `Checked in${checkedInTime ? ` at ${checkedInTime}` : ""}.`
-    : savedState === "CONFLICT"
+    : savedUndoneSince
+      ? "Not checked in: their arrival was undone after this was saved."
+      : savedState === "CONFLICT"
       ? "Needs review: the saved check-in was not accepted."
       : savedState
         ? "Saved on this device, not confirmed yet."
@@ -120,6 +125,8 @@ export function CheckInSelectedPanel({
             : <CheckCircle2 aria-hidden="true" size={17} />}
         {processing
           ? busyLabel
+          : savedUndoneSince
+            ? `Check in again for ${name}`
           : savedState === "CONFLICT"
             ? `Retry check-in for ${name}`
             : savedState

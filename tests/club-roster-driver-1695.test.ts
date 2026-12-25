@@ -154,6 +154,7 @@ describe("setApprovedDriver (#1695)", () => {
   function fakeClient(member: Record<string, unknown> | null) {
     const updates: unknown[] = [];
     const tx = {
+      registrationAttendee: { findMany: async () => [] },
       clubRosterMember: {
         findFirst: async () => (member ? { person: { firstName: "Test", lastName: "Adult" }, status: "ACTIVE", clubYear: clubYearFor(now), personId: "person-1", approvedDriverAt: null, ...member } : null),
         update: async (args: unknown) => { updates.push(args); },

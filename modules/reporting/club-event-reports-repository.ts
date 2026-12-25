@@ -20,6 +20,7 @@ import {
   type ClubAssignmentSummary,
   type ClubEventRecord,
 } from "@/modules/reporting/club-event-reports";
+import { answerLabelsFrom } from "@/modules/registrations/dietary-answers";
 import { listRegistrations, type RegistrationRecord } from "@/modules/registrations/repository";
 
 function record(value: unknown): Record<string, unknown> {
@@ -142,6 +143,7 @@ export async function getClubEventRecords(
       amountOwedCents: churchOwedCents(registration.status as ClubRegistrationStatus, registration.totalAmountCents),
       pricingSnapshot: registration.publicSubmission?.pricingSnapshot ?? {},
       lateRateLabel: lateRateLabelFromRegistration(registration),
+      answerLabels: answerLabelsFrom(registration.publicSubmission?.definition),
       locationId: registration.location?.id ?? null,
       locationName: registration.location?.name ?? null,
     }));

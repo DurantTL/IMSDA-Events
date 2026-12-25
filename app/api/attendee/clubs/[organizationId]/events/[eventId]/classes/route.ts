@@ -10,6 +10,8 @@ const idList = z.array(z.string().min(1).max(64)).max(6);
 
 const selectionsSchema = z.object({
   selections: z.record(z.string().min(1).max(64), idList),
+  /** The classes each person in `selections` had when the page last read them. */
+  startedFrom: z.record(z.string().min(1).max(64), z.array(z.string().min(1).max(64))).optional(),
   /** The classes the director confirmed each person meets (#832), by attendee id. */
   confirmations: z.record(z.string().min(1).max(64), idList).optional(),
   /** Staff acting as the director only (#832): attendee id to class id to the reason they were placed anyway. */
@@ -25,8 +27,8 @@ async function putHandler(request: Request, context: { params: Promise<{ organiz
     const access = await requireRosterAccess(organizationId, new Date(), "registerForEvents");
     const guestBlock = await rejectGuestClubOtherEvent(organizationId, eventId);
     if (guestBlock) return guestBlock;
-    const { selections, confirmations, overrides } = selectionsSchema.parse(await request.json());
-    const workspace = await setClassSelections(organizationId, eventId, actorAttribution(access.actor), selections, new Date(), { confirmations, overrides });
+    const { selections, startedFrom, confirmations, overrides } = selectionsSchema.parse(await request.json());
+    const workspace = await setClassSelections(organizationId, eventId, actorAttribution(access.actor), selections, new Date(), { confirmations, overrides }, startedFrom ?? {});
     return Response.json({ workspace }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return clubRegistrationApiError(error, "Saving class choices");
