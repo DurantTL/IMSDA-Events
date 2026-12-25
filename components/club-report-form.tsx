@@ -207,7 +207,7 @@ export function ClubReportForm({
       setDirty(false);
       setCountsRefresh(null);
       // After a return, a save changes what the page shows (the returned notice and the locked state), so load it again.
-      if (returnedOnly !== undefined || returnedText) router.refresh();
+      if (variant === "staff" || returnedOnly !== undefined || returnedText) router.refresh();
       setNotice(status === "DRAFT" ? savedMessage("Submit it when you are ready.") : `Submitted. ${result.report.totalPoints} points for ${monthLabel}.`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The report could not be saved.");
