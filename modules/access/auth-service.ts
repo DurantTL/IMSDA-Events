@@ -418,7 +418,11 @@ export async function describeAccountToken(token: string) {
   };
 }
 
-export async function resetPassword(token: string, password: string) {
+/**
+ * Returns false for a link that no longer works, and "held" when the password changed but sign-in now waits for a
+ * system administrator (see `holdSignInWithoutSecondStep`). Only the holder of a working link gets that answer.
+ */
+export async function resetPassword(token: string, password: string): Promise<boolean | "held"> {
   const tokenHash = hashOpaqueToken(token);
   const reset = await getPrisma().passwordResetToken.findUnique({
     where: { tokenHash },
@@ -474,7 +478,7 @@ export async function resetPassword(token: string, password: string) {
         metadata: { passkeysRevoked: passkeys.count },
       }, tx);
       // Activation is the first password, not a reset.
-      if (activated.count === 0) await holdSignInWithoutSecondStep(tx, reset.userId, now);
+      if (activated.count === 0 && await holdSignInWithoutSecondStep(tx, reset.userId, now)) return "held" as const;
     }
     return true;
   });
@@ -497,8 +501,8 @@ async function holdSignInWithoutSecondStep(tx: Prisma.TransactionClient, userId:
       mfaEnrollment: { select: { status: true } },
     },
   });
-  if (!account || account.mfaEnrollment?.status === "ACTIVE") return;
-  if (!requiresMfa(mfaSubjectFromUser(account, await unionAdministratorFromGrant(account.unionAdministratorGrant, tx)))) return;
+  if (!account || account.mfaEnrollment?.status === "ACTIVE") return false;
+  if (!requiresMfa(mfaSubjectFromUser(account, await unionAdministratorFromGrant(account.unionAdministratorGrant, tx)))) return false;
   await tx.authCredential.update({ where: { userId }, data: { secondStepHeldAt: now } });
   // A half-finished sign-in from before the reset ends with it.
   await tx.mfaChallenge.updateMany({ where: { userId, consumedAt: null }, data: { consumedAt: now } });
@@ -510,4 +514,5 @@ async function holdSignInWithoutSecondStep(tx: Prisma.TransactionClient, userId:
     summary: "A password reset removed the only second step. Sign-in waits for a system administrator to reset two-step sign-in.",
     metadata: {},
   }, tx);
+  return true;
 }

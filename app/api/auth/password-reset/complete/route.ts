@@ -44,7 +44,7 @@ async function postHandler(request: Request) {
     if (!changed) {
       return Response.json({ error: "RESET_LINK_INVALID", message: "This reset link is invalid or has expired. Request a new one." }, { status: 400 });
     }
-    return Response.json({ ok: true });
+    return Response.json(changed === "held" ? { ok: true, secondStepHeld: true } : { ok: true });
   } catch (error) {
     if (error instanceof z.ZodError) {
       return Response.json({ error: "INVALID_PASSWORD", message: error.issues[0]?.message ?? "Choose a valid password." }, { status: 400 });

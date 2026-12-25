@@ -47,7 +47,7 @@ beforeEach(() => vi.clearAllMocks());
 describe("a password reset that removes the only second step", () => {
   it("holds sign-in for an account that requires one, and audits it", async () => {
     const tx = reset({ passkeys: 1 });
-    expect(await resetPassword("raw-token", password)).toBe(true);
+    expect(await resetPassword("raw-token", password)).toBe("held");
     expect(held(tx)).toBe(true);
     expect(tx.auditLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ action: "STAFF_SIGN_IN_HELD_FOR_TWO_STEP_RESET", entityId: "u1" }) });
   });
