@@ -1021,6 +1021,8 @@ async function main() {
   // The receiving club's team is registered on the priced form, so it has price lines of its own.
   for (const key of ["y1", "y2"]) await addMember("i", key, "youth", "YOUTH", "PbeIris", `Ii${key}`);
   await submit("i", "Priced Team", [person("i", "y1"), person("i", "y2")]);
+  for (const key of ["y5", "y6"]) await addMember("h", key, "youth", "YOUTH", "PbeHana", `Hh${key}`);
+  await submit("h", "Shared Three", [person("h", "y5"), person("h", "y6"), coach("h", "coach1")]);
   const billedCents = async () => {
     const { result } = await loadReconciliationFacts(prisma, eventId);
     const mine = new Set((await prisma.clubEventRegistration.findMany({ where: { eventId, organizationId: { in: [clubOf("h"), clubOf("i")] } } })).map((row) => row.registrationId));
@@ -1042,6 +1044,17 @@ async function main() {
   const billedAfter = await billedCents();
   assert(billedAfter === billedBefore, `a transferred shared coach is billed once: ${billedBefore} before, ${billedAfter} after`);
   console.log("ok  a transferred shared coach is billed once");
+
+  // The seat moves again, to a third team: it still arrives without the charge.
+  const threeBefore = await rowOf("h", "Shared Three");
+  await cancelRegistration(eventId, shared.two.registrationId, staffUserId, "Synthetic check", now);
+  const three = await rowOf("h", "Shared Three");
+  const threeCoach = three.registration.attendees.find((attendee) => attendee.personId === sharedCoach)!;
+  assert(threeCoach.countsForEvent && Number(three.registration.totalAmount) === Number(threeBefore.registration.totalAmount), `the third team holds the seat without a charge: got ${Number(three.registration.totalAmount)}`);
+  const { result } = await loadReconciliationFacts(prisma, eventId);
+  const billedThree = result.groups.flatMap((group) => group.registrations).flatMap((entry) => entry.people).find((entry) => entry.attendeeId === threeCoach.id);
+  assert(billedThree?.chargeCents === 0, `the coach is not billed again on the third team: got ${billedThree?.chargeCents}`);
+  console.log("ok  a seat moved again still carries no charge");
 }
 
 main()

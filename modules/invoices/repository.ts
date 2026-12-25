@@ -6,10 +6,11 @@ import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import {
   LONG_TRANSACTION,
+  freshnessOf,
   loadReconciliationFacts,
   lockEvent as lockReconciliationEvent,
 } from "@/modules/attendance-reconciliation/repository";
-import { versionFreshness, type GroupResult, type ReconciliationResult, type ResponsibilityBlocker } from "@/modules/attendance-reconciliation/domain";
+import { type GroupResult, type ReconciliationResult, type ResponsibilityBlocker } from "@/modules/attendance-reconciliation/domain";
 import { getBillingResponsibilityView } from "@/modules/billing-responsibility/repository";
 import type { BillingGroup } from "@/modules/billing-responsibility/domain";
 import {
@@ -230,7 +231,7 @@ async function loadApprovedBasis(client: Client, eventId: string) {
   if (!approved) {
     throw new InvoiceError("No attendance reconciliation has been approved yet. Approve one first; an invoice is built from it.", "NO_APPROVED_RECONCILIATION");
   }
-  if (versionFreshness(approved, facts.fingerprint) === "FACTS_CHANGED") {
+  if (freshnessOf(approved, facts.result) === "FACTS_CHANGED") {
     throw new InvoiceError("Attendance or billing facts changed since the reconciliation was approved. Prepare and approve it again before invoicing.", "FACTS_CHANGED");
   }
   if (facts.blockers.length > 0) {
@@ -1243,7 +1244,7 @@ export async function getInvoicesView(eventId: string): Promise<InvoicesView> {
     },
     clubType: event.invoiceClubType,
     approved: approvedRow
-      ? { id: approvedRow.id, versionNumber: approvedRow.versionNumber, billableCents: approvedRow.billableCents, approvedAt: approvedRow.approvedAt?.toISOString() ?? null, freshness: versionFreshness(approvedRow, facts.fingerprint) }
+      ? { id: approvedRow.id, versionNumber: approvedRow.versionNumber, billableCents: approvedRow.billableCents, approvedAt: approvedRow.approvedAt?.toISOString() ?? null, freshness: freshnessOf(approvedRow, facts.result) }
       : null,
     blockers: facts.blockers,
     invoices: rows.sort((left, right) => left.groupTitle.localeCompare(right.groupTitle) || left.groupKey.localeCompare(right.groupKey)),
@@ -1344,7 +1345,7 @@ export async function getInvoiceDetail(eventId: string, invoiceId: string, optio
     const approvedRow = await prisma.attendanceReconciliationVersion.findFirst({ where: { eventId, status: "APPROVED" }, select: approvedSelect });
     if (approvedRow) {
       const facts = await loadReconciliationFacts(prisma, eventId);
-      freshness = versionFreshness(approvedRow, facts.fingerprint);
+      freshness = freshnessOf(approvedRow, facts.result);
       approvedId = approvedRow.id;
       const result = approvedRow.snapshot as unknown as ReconciliationResult;
       const group = result.groups.find((candidate) => candidate.key === invoice.groupKey);

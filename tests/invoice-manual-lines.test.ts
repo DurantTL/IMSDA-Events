@@ -46,6 +46,7 @@ vi.mock("@/modules/attendance-reconciliation/repository", () => ({
   LONG_TRANSACTION: { timeout: 30_000, maxWait: 10_000 },
   lockEvent: vi.fn(async () => undefined),
   loadReconciliationFacts: vi.fn(async () => ({ fingerprint: "fp", blockers: [] })),
+  freshnessOf: (version: { fingerprint: string }) => (version.fingerprint === "fp" ? "CURRENT" : "FACTS_CHANGED"),
 }));
 vi.mock("@/modules/billing-responsibility/repository", () => ({ getBillingResponsibilityView: vi.fn(async () => ({ groups: [] })) }));
 

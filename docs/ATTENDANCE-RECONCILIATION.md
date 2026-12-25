@@ -34,7 +34,9 @@ A coach on several teams of a club is billed on the team that counts them. That 
 pricing (a team cancels or comes back), so a counted coach with no price line is priced from the form, and
 a coach counted with another team is $0 here.
 When such a coach transfers to another club, the charge moves with the person, and the seat left behind
-on the other team adds nothing.
+on the other team adds nothing, including when that seat later moves to a further team.
+The mark for such a seat is kept in the `CLUB_TEAM_SHARED_COACH_SEAT` audit entries, so billing depends on them:
+do not prune or delete those entries.
 
 Not in the codebase, so not invented here: excluded people and complimentary roles. A free person
 is simply a $0 price line. If the conference later needs a "staff and volunteers are not billed"
@@ -86,10 +88,12 @@ Per registration, per invoice group and for the event:
 ## Versions
 
 1. **Prepare reconciliation** saves a DRAFT: an immutable snapshot of every input and result (per
-   person, registration and group), the rule version (`attended-v1`), the grouping, and the totals.
+   person, registration and group), the rule version (`attended-v2`), the grouping, and the totals.
    Preparing again with nothing changed returns the same version and writes nothing (a fingerprint
    of the facts; only one non-superseded version may carry it). A changed fact or rule makes a new
-   draft and supersedes older drafts. Two staff preparing at once end with one version.
+   draft and supersedes older drafts. Two staff preparing at once end with one version. A saved
+   version is always compared under the rule version it was saved with, so a newer rule version
+   alone does not show it as changed; only figures that moved do.
 2. **Approve** (MANAGE_FINANCE) turns a draft into APPROVED, recording who and when. It is refused
    if the draft's facts no longer match (prepare again), if the draft was superseded, or while
    billing responsibility is not ready. Exactly one version per event is approved; approving a

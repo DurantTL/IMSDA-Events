@@ -25,6 +25,40 @@ function cents(value: { toString(): string } | number) {
 }
 
 /**
+ * The attendee rows whose latest shared-coach seat change carries no charge: the seat is held there while the charge stays
+ * on another registration (a member transfer). Attendance reconciliation does not price these rows.
+ */
+export async function seatsWithoutCharge(client: Pick<Tx, "auditLog">, eventId: string, registrationIds: string[]) {
+  const changes = await client.auditLog.findMany({
+    where: { eventId, action: "CLUB_TEAM_SHARED_COACH_SEAT", entityType: "Registration", entityId: { in: registrationIds } },
+    orderBy: { createdAt: "asc" },
+    select: { metadata: true },
+  });
+  const latest = new Map<string, boolean>();
+  for (const change of changes) {
+    const metadata = record(change.metadata);
+    for (const raw of Array.isArray(metadata.attendees) ? metadata.attendees : []) {
+      const entry = record(raw);
+      if (typeof entry.attendeeId !== "string") continue;
+      // Older entries carry the mark for the whole change only.
+      latest.set(entry.attendeeId, typeof entry.chargeLeftInPlace === "boolean" ? entry.chargeLeftInPlace : metadata.chargeLeftInPlace === true);
+    }
+  }
+  return new Set([...latest].flatMap(([attendeeId, left]) => (left ? [attendeeId] : [])));
+}
+
+/** The people whose seat on one of this club's teams is already held without its charge, cancelled teams included. */
+async function peopleChargedElsewhere(tx: Tx, eventId: string, organizationId: string, personIds: string[]) {
+  const rows = await tx.registrationAttendee.findMany({
+    where: { eventId, personId: { in: personIds }, registration: { clubRegistration: { is: { organizationId } } } },
+    select: { id: true, personId: true, registrationId: true },
+  });
+  if (rows.length === 0) return [];
+  const uncharged = await seatsWithoutCharge(tx, eventId, [...new Set(rows.map((row) => row.registrationId))]);
+  return rows.flatMap((row) => (uncharged.has(row.id) ? [row.personId] : []));
+}
+
+/**
  * The people (of `personIds`) who already have a counted coach row on another submitted or confirmed team of this club for
  * this event: a coach row for them on a new team is not counted (#2080). Run inside the caller's transaction.
  */
@@ -173,6 +207,11 @@ export async function reconcileSharedCoachSeats(
   })));
   const flips = sharedCoachSeatChanges(rows);
   if (flips.length === 0) return nothing;
+
+  // A seat that moves again keeps the mark: the charge it arrived without is still on the other registration.
+  for (const personId of await peopleChargedElsewhere(tx, input.eventId, input.organizationId, [...new Set(flips.map((flip) => flip.row.personId))])) {
+    unrepricedPeople.add(personId);
+  }
 
   const flipByRow = new Map(flips.map((flip) => [flip.row.rowId, flip.countsForEvent]));
   const changes: SharedCoachSeatChange[] = flips.map((flip) => ({

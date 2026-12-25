@@ -2,6 +2,7 @@ import "server-only";
 
 import { calculateRosterLineItems, isLateRateLine, registrationFormDefinitionSchema } from "@/modules/forms/definition";
 import { teamLabel } from "@/modules/club-teams/domain";
+import { seatsWithoutCharge } from "@/modules/club-teams/shared-coach-seats";
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
@@ -171,26 +172,6 @@ type Pricing = {
   /** The roster an amendment recorded when it priced the registration ({id, position}); null for the original submission. */
   amended: Array<{ id: string; position: number }> | null;
 };
-
-/** Attendee rows whose latest shared-coach seat change moved the seat here and left the charge where it was. */
-async function seatsWithoutCharge(client: Client, eventId: string, registrationIds: string[]) {
-  const changes = await client.auditLog.findMany({
-    where: { eventId, action: "CLUB_TEAM_SHARED_COACH_SEAT", entityType: "Registration", entityId: { in: registrationIds } },
-    orderBy: { createdAt: "asc" },
-    select: { metadata: true },
-  });
-  const latest = new Map<string, boolean>();
-  for (const change of changes) {
-    const metadata = record(change.metadata);
-    for (const raw of Array.isArray(metadata.attendees) ? metadata.attendees : []) {
-      const entry = record(raw);
-      if (typeof entry.attendeeId !== "string") continue;
-      // Older entries carry the mark for the whole change only.
-      latest.set(entry.attendeeId, typeof entry.chargeLeftInPlace === "boolean" ? entry.chargeLeftInPlace : metadata.chargeLeftInPlace === true);
-    }
-  }
-  return new Set([...latest].flatMap(([attendeeId, left]) => (left ? [attendeeId] : [])));
-}
 
 /** The prices a registration carries now: the latest amendment's snapshot, else the submission's. */
 function pricingOf(row: FactsRow): Pricing {
@@ -509,7 +490,7 @@ export async function loadReconciliationFacts(client: Client, eventId: string) {
     });
   }
   const result = reconcileEvent(groups, event.invoiceGrouping);
-  const fingerprint = createHash("sha256").update(fingerprintInput(result)).digest("hex");
+  const fingerprint = fingerprintUnder(result, result.ruleVersion);
   return { event, result, fingerprint, blockers, reviewPending: reviewPending(result), reviewKeys };
 }
 
@@ -757,6 +738,19 @@ function blockedError(blockers: ResponsibilityBlocker[]) {
  * written; otherwise a new draft is made and older drafts are superseded. Two staff preparing at
  * once end with one version (a partial unique index on the fingerprint settles it).
  */
+/**
+ * The fingerprint a result has under the rule version a stored version was saved with. A stored version is compared
+ * this way, so a newer rule version on its own never reads as a change of facts.
+ */
+export function fingerprintUnder(result: ReconciliationResult, ruleVersion: string) {
+  return createHash("sha256").update(fingerprintInput({ ...result, ruleVersion })).digest("hex");
+}
+
+/** Whether a stored version still matches the facts now, under its own rule version. */
+export function freshnessOf(version: { status: VersionStatus; fingerprint: string; ruleVersion: string }, live: ReconciliationResult) {
+  return versionFreshness(version, fingerprintUnder(live, version.ruleVersion));
+}
+
 export async function prepareReconciliation(input: { eventId: string; actorUserId: string }) {
   const prisma = getPrisma();
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -770,10 +764,12 @@ export async function prepareReconciliation(input: { eventId: string; actorUserI
         if (facts.result.groups.length === 0) {
           throw new AttendanceReconciliationError("There are no submitted or confirmed registrations to reconcile yet.", "NOTHING_TO_RECONCILE");
         }
-        const existing = await tx.attendanceReconciliationVersion.findFirst({
-          where: { eventId: input.eventId, fingerprint: facts.fingerprint, status: { not: "SUPERSEDED" } },
-          select: { id: true, versionNumber: true, status: true },
+        const live = await tx.attendanceReconciliationVersion.findMany({
+          where: { eventId: input.eventId, status: { not: "SUPERSEDED" } },
+          orderBy: { versionNumber: "desc" },
+          select: { id: true, versionNumber: true, status: true, fingerprint: true, ruleVersion: true },
         });
+        const existing = live.find((version) => version.fingerprint === fingerprintUnder(facts.result, version.ruleVersion));
         if (existing) return { created: false as const, versionId: existing.id, versionNumber: existing.versionNumber, status: existing.status };
         const latest = await tx.attendanceReconciliationVersion.findFirst({
           where: { eventId: input.eventId },
@@ -845,7 +841,7 @@ export async function approveReconciliation(input: { eventId: string; versionId:
       await lockEvent(tx, input.eventId);
       const version = await tx.attendanceReconciliationVersion.findFirst({
         where: { id: input.versionId, eventId: input.eventId },
-        select: { id: true, versionNumber: true, status: true, fingerprint: true },
+        select: { id: true, versionNumber: true, status: true, fingerprint: true, ruleVersion: true },
       });
       if (!version) throw new AttendanceReconciliationError("That reconciliation does not belong to this event.", "VERSION_NOT_FOUND");
       if (version.status === "APPROVED") return { changed: false as const, versionId: version.id, versionNumber: version.versionNumber };
@@ -860,7 +856,7 @@ export async function approveReconciliation(input: { eventId: string; versionId:
           "REVIEW_REQUIRED",
         );
       }
-      if (facts.fingerprint !== version.fingerprint) {
+      if (freshnessOf(version, facts.result) === "FACTS_CHANGED") {
         throw new AttendanceReconciliationError("Attendance or billing facts changed since this draft was prepared. Prepare it again and review the new numbers.", "FACTS_CHANGED");
       }
       const now = new Date();
@@ -954,7 +950,7 @@ export async function getAttendanceReconciliationView(eventId: string, options: 
   const versions = rows.map(toSummary);
   const approved = versions.find((version) => version.status === "APPROVED") ?? null;
   const draft = versions.find((version) => version.status === "DRAFT") ?? null;
-  const freshness = (version: VersionSummary | null) => (version ? versionFreshness(version, facts.fingerprint) : null);
+  const freshness = (version: VersionSummary | null) => (version ? freshnessOf(version, facts.result) : null);
 
   let shown: { kind: "LIVE" } | { kind: "VERSION"; version: VersionSummary };
   let result: ReconciliationResult = facts.result;
@@ -975,7 +971,8 @@ export async function getAttendanceReconciliationView(eventId: string, options: 
     acknowledgementDetails: await acknowledgementDetails(prisma, eventId, result),
     reviewPending: facts.reviewPending,
     liveTotals: facts.result.totals,
-    liveFingerprint: facts.fingerprint,
+    // Under the shown version's rule version, so the export compares like with like.
+    liveFingerprint: fingerprintUnder(facts.result, shown.kind === "VERSION" ? shown.version.ruleVersion : facts.result.ruleVersion),
     blockers: facts.blockers,
     approved,
     approvedFreshness: freshness(approved),
