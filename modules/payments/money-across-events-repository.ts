@@ -7,6 +7,7 @@ import type { AuthenticatedUser } from "@/modules/access/authorization";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { calendarDateIn } from "@/modules/calendar/domain";
 import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
+import { listUnallocatedSplitRemainders } from "@/modules/payments/split-payment-repository";
 import { loadEventMoneyReport } from "@/modules/payments/event-money-report-repository";
 import { moneyMethodLabels } from "@/modules/payments/event-money-report-domain";
 import {
@@ -56,7 +57,7 @@ async function loadMoneyEntries(eventIds: string[]): Promise<RecordedMoneyEntry[
   if (eventIds.length === 0) return [];
   const prisma = getPrisma();
   const where = { eventId: { in: eventIds } };
-  const [payments, invoicePayments, dayPasses, merchandise, contributions, deposits] = await Promise.all([
+  const [payments, invoicePayments, dayPasses, merchandise, contributions, deposits, remainders] = await Promise.all([
     prisma.payment.findMany({
       where: { ...where, status: "SUCCEEDED" },
       select: {
@@ -82,6 +83,7 @@ async function loadMoneyEntries(eventIds: string[]): Promise<RecordedMoneyEntry[
       where: { ...where, kind: { in: ["DEPOSIT_RECEIVED", "DEPOSIT_RETURNED", "DEPOSIT_HANDED_BACK_LATE"] } },
       select: { eventId: true, kind: true, amountCents: true, createdAt: true, registration: { select: { confirmationCode: true } } },
     }),
+    listUnallocatedSplitRemainders(eventIds),
   ]);
   return [
     ...payments.flatMap((payment): RecordedMoneyEntry[] => {
@@ -91,6 +93,11 @@ async function loadMoneyEntries(eventIds: string[]): Promise<RecordedMoneyEntry[
         ...payment.refunds.map((refund): RecordedMoneyEntry => ({ ...base, date: centralDate(refund.createdAt), type: "Refund", cents: -cents(refund.amount), externalReference: safeReference(refund.externalReference, payment.method), squareKey: squareKey("refund", refund.externalReference) })),
       ];
     }),
+    // Money received that is on no registration (#118): in the bank like the rest, so it is listed.
+    ...remainders.map((left): RecordedMoneyEntry => ({
+      eventId: left.eventId, date: centralDate(left.receivedAt), source: "REGISTRATION", type: "Payment", method: moneyMethodLabels[left.method],
+      cents: left.cents, reference: "Not applied to a registration", externalReference: safeReference(left.reference, left.method),
+    })),
     ...invoicePayments.map((payment): RecordedMoneyEntry => ({
       eventId: payment.eventId, date: dateOnly(payment.receivedOn), source: "CHURCH_INVOICE",
       type: payment.kind === "REVERSAL" ? "Voided payment" : "Payment", method: payment.checkNumber ? "Check" : "Church payment",
@@ -193,7 +200,7 @@ async function readOnce(chosen: MoneyEventChoice[], ids: string[], range: DateRa
         lostDisputeCents: disputeTotal(event.id, true),
       },
       reportAddsUp: report.check.ok,
-      registrationNetPaidCents: report.paid.totalCents - report.refundsCents,
+      registrationNetPaidCents: report.paid.totalCents - report.refundsCents + report.unallocatedShared.cents,
       churchReceivedCents: report.churchBilled.invoices.receivedCents,
     });
   }

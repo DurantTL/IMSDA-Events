@@ -33,6 +33,7 @@ vi.mock("@/modules/youth-accounts/switch", () => ({ getYouthAccountsSwitch: asyn
 vi.mock("@/modules/club-chat/switch", () => ({ getClubChatSwitch: async () => ({ enabled: false, setAt: null }) }));
 vi.mock("@/modules/club-chat/push-settings", () => ({ getClubChatPushSwitch: async () => ({ pushEnabled: false }) }));
 vi.mock("@/modules/i18n/switch", () => ({ getSpanishPagesSwitch: async () => ({ enabled: false, setAt: null }) }));
+vi.mock("@/modules/payments/split-payment-switch", () => ({ getSplitPaymentsSwitch: async () => ({ enabled: false, setAt: null }) }));
 vi.mock("@/modules/profile-photos/switch", () => ({ getClubMemberPhotosSwitch: async () => ({ enabled: false, setAt: null }) }));
 vi.mock("@/modules/system-admin/homepage-ministries", () => ({ getHomepageMinistriesForAdmin: async () => ({ ministries: [], updatedAt: null, updatedByName: null }) }));
 vi.mock("@/modules/system-admin/environment-status", () => ({ getEnvironmentStatusForViewer: () => null }));

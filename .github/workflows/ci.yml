@@ -443,6 +443,7 @@ jobs:
       # waitlisted, zero total) and amendment paths write entries that reconcile; the append-only trigger refuses a
       # direct UPDATE or DELETE yet lets a deleted registration or event take its entries along.
       - run: npm run test:ledger-shadow
+      - run: npm run test:split-payments
 
   db-scripts-2:
     name: Database scripts (2 of 2)

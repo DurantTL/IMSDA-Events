@@ -9,6 +9,11 @@ import { listStaffApprovalsForFinance } from "@/modules/staff-invitations/financ
 import { staffPageTitles } from "@/components/staff-navigation";
 import { AdminPageHeader } from "@/components/admin-page-header";
 import { LivePageRefresh } from "@/components/live-page-refresh";
+import { SplitPayments } from "@/components/split-payments";
+import { formatPersonName } from "@/lib/person-name";
+import { activeFinancialStatuses, attendeeBalanceCents } from "@/modules/registrations/finance-view";
+import { listSplitPayments } from "@/modules/payments/split-payment-repository";
+import { getSplitPaymentsSwitch } from "@/modules/payments/split-payment-switch";
 
 export const metadata: Metadata = { title: staffPageTitles.payments };
 
@@ -18,7 +23,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   if (!permissions.includes("MANAGE_FINANCE")) {
     return <AccessRestricted title="Finance is restricted" detail="Only event administrators and finance managers can view payment, refund, and balance details." whoToAsk="your event administrator" />;
   }
-  const [registrations, openChurchFlags, staffApprovals] = await Promise.all([listRegistrations(event.id), countOpenChurchSponsorFlags(event.id), listStaffApprovalsForFinance(event.id)]);
+  const [registrations, openChurchFlags, staffApprovals, splitSwitch, splitPayments] = await Promise.all([listRegistrations(event.id), countOpenChurchSponsorFlags(event.id), listStaffApprovalsForFinance(event.id), getSplitPaymentsSwitch(), listSplitPayments(event.id)]);
   return (
     <>
       <AdminPageHeader path="/finance" eventId={event.id} />
@@ -36,6 +41,17 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       initialFilter={filter}
       initialRegistrationId={registration}
     />
+    {splitSwitch.enabled || splitPayments.length > 0 ? (
+      <SplitPayments
+        key={`split-${event.id}`}
+        eventId={event.id}
+        enabled={splitSwitch.enabled}
+        initialSplits={splitPayments}
+        candidates={registrations
+          .filter((row) => activeFinancialStatuses.has(row.status) && attendeeBalanceCents(row) > 0)
+          .map((row) => ({ registrationId: row.id, confirmationCode: row.confirmationCode, name: formatPersonName(row.accountHolder), balanceCents: row.balanceCents }))}
+      />
+    ) : null}
     <StaffApprovalsFinance eventId={event.id} rows={staffApprovals.rows} totals={staffApprovals.totals} />
     </>
   );

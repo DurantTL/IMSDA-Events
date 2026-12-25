@@ -110,9 +110,18 @@ amount; a changed amount or registration appends the difference. The migration a
 deferred constraint refuses allocations above the payment's amount. Status is not copied: a reader counts the
 allocations of succeeded payments. The health view and `test:ledger-shadow` compare the two per registration.
 
-Not built: one payment across several registrations and overpayment credit. The trigger
-allocates the whole payment to `Payment.registrationId`, so a future split appends a minus and a plus row in one
-transaction.
+### One check or cash across several registrations
+
+`SplitPayment` is what was received (amount, check or cash, reference, reason, who). Each registration's share is an
+ordinary `Payment` with `splitPaymentId`, so balances, receipts, exports, refunds, cancellations and both allocation
+tables read it with no special case. The database refuses shares above the amount received, a change to a payment's
+split, and any update or delete of the record (`20270421000000_split_payments`). What the shares do not cover is the
+unallocated remainder: it is listed on the Payments page, the event money report and money across events, and is on no
+registration. Code: `modules/payments/split-payment-repository.ts`; check: `npm run test:split-payments`. Off until a
+system administrator turns it on in Platform settings.
+
+Not built: applying a remainder to a registration later, recording that a remainder was given back, and overpayment
+credit (slice 4).
 
 ## Refund allocations and disputes (#119)
 

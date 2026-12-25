@@ -74,6 +74,7 @@ export function EventMoneyReportView({ eventId, data, canManageFinance, unmatche
         <h3 className={styles.panelHeading} id="money-paid">Paid and refunded</h3>
         <ul className={styles.lines}>
           <Line label="Paid" cents={paid.totalCents} includes="Every successful payment on any registration of this event, before refunds." href={payments("ALL")} />
+          {report.unallocatedShared.count > 0 ? <Line label="Received, not applied to a registration" cents={report.unallocatedShared.cents} includes={`Left over from ${report.unallocatedShared.count} payments for several registrations. Not in the line above and on nobody's balance.`} href={page("/finance")} linkLabel="Open Payments" /> : null}
           {moneyMethods.map((method) => (
             <Line key={method} sub label={moneyMethodLabels[method]} cents={paid.byMethod[method]} includes={method === "CARD_REFERENCE" ? "Successful card payments taken through Square." : method === "MANUAL" ? "Payments staff recorded another way." : `Successful ${moneyMethodLabels[method].toLowerCase()} payments recorded by staff.`} />
           ))}
