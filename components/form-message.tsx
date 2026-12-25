@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import styles from "./form-message.module.css";
 
 /**
@@ -31,7 +32,7 @@ export type FormMessageUndo = {
 
 export type FormMessageProps = {
   tone: "success" | "error";
-  message: string;
+  message: ReactNode;
   /** Only where the reverse action already exists in the same component. */
   undo?: FormMessageUndo;
   className?: string;

@@ -4,7 +4,7 @@ import { BRAND_SYMBOL_PATH } from "@/lib/brand";
 
 export default function PublicManageLoading() {
   return (
-    <main className="public-registration-page public-manage-page">
+    <main className="public-registration-page public-manage-page" lang="en">
       <header className="public-registration-header">
         <div className="public-registration-header-inner">
           <BrandLink className="public-registration-brand" wordmark />

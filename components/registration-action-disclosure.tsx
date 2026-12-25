@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
+import { useTranslation } from "@/components/i18n/page-language";
 
 /**
  * One contextual action on a registration card (#1176): a labelled native disclosure, so the summary is a keyboard
@@ -19,10 +20,11 @@ export function RegistrationActionDisclosure({
   eventName: string;
   label: string;
   /** A short visible status after the label, such as "2 requests". */
-  hint?: string;
+  hint?: ReactNode;
   children: ReactNode;
 }) {
   const [opened, setOpened] = useState(false);
+  const { t } = useTranslation();
   return (
     <details
       className="attendee-reg-action"
@@ -31,7 +33,7 @@ export function RegistrationActionDisclosure({
       }}
     >
       <summary>
-        <span>{label}<span className="sr-only">{` for ${eventName}`}</span></span>
+        <span>{label}<span className="sr-only">{t("regs.forEvent", { event: eventName })}</span></span>
         {hint && <span className="attendee-reg-action-hint">{hint}</span>}
         <ChevronDown aria-hidden="true" size={16} />
       </summary>

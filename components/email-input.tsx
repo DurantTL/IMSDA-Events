@@ -21,6 +21,7 @@ type EmailInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "val
   showNow?: boolean;
   /** The blocking message in the page's language; the shared English one when left out. */
   invalidMessage?: string;
+  noticeMessage?: string;
 };
 
 /**
@@ -29,7 +30,7 @@ type EmailInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "val
  * An old saved address left as it is only warns. The server decides again. The message never repeats the address.
  * Forms that use it set `noValidate`, so the browser's own bubble never competes with this message.
  */
-export function EmailInput({ label, stored, value, defaultValue = "", onValueChange, showNow = false, error = "", errorId, invalidMessage, ...rest }: EmailInputProps) {
+export function EmailInput({ label, stored, value, defaultValue = "", onValueChange, showNow = false, error = "", errorId, invalidMessage, noticeMessage, ...rest }: EmailInputProps) {
   const [own, setOwn] = useState(defaultValue);
   const [left, setLeft] = useState(false);
   const generatedId = useId();
@@ -64,7 +65,7 @@ export function EmailInput({ label, stored, value, defaultValue = "", onValueCha
       />
       {blocking || outside
         ? <FieldError className="field-error-message phone-input-message is-error" id={messageId}>{shown}</FieldError>
-        : problem.message ? <small className="phone-input-message is-notice" id={messageId} role="status">{problem.message}</small> : null}
+        : problem.message ? <small className="phone-input-message is-notice" id={messageId} role="status">{noticeMessage ?? problem.message}</small> : null}
     </>
   );
 }

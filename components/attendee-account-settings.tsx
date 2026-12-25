@@ -14,6 +14,7 @@ import { getLeaderChoices, isLeaderDirectoryEnabled } from "@/modules/leader-dir
 import { YouthContactChoices } from "@/components/youth-contact-choices";
 import { listFamilyChildren } from "@/modules/youth-directory/family-contact";
 import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
+import type { Language } from "@/modules/i18n/translate";
 
 /**
  * The registration (attendee) account's profile and sign-in security, as the
@@ -24,10 +25,14 @@ import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 export async function AttendeeAccountSettings({
   account,
   sessionId,
+  language = "en",
 }: {
   account: { id: string; verifiedEmail?: string | null; minorYouth?: true };
   sessionId: string | null;
+  /** The page's language (#2057): the profile form follows it; sign-in security and consent choices stay English. */
+  language?: Language;
 }) {
+  const english = language === "es" ? "en" : undefined;
   const [profile, mfaStatus, clubs, passkeySettings, sessions, familyChildren] = await Promise.all([
     getAttendeeProfile(account.id),
     getAttendeeMfaStatus(account.id),
@@ -51,17 +56,17 @@ export async function AttendeeAccountSettings({
         <AttendeeProfileForm email={account.verifiedEmail ?? null} initialProfile={profile} />
       </div>
       {leaderChoices && (
-        <div className="account-page-body">
+        <div className="account-page-body" lang={english}>
           <LeaderDirectoryChoices directoryOn={directoryOn} email={account.verifiedEmail ?? null} hasPhone={Boolean(profile.phone)} initialChoices={leaderChoices} />
         </div>
       )}
       {familyChildren.length > 0 && (
-        <div className="account-page-body">
+        <div className="account-page-body" lang={english}>
           <YouthContactChoices initialChildren={familyChildren} />
         </div>
       )}
       <div className={`account-page-body${clubs.length > 0 ? " account-security-grid" : ""}`} id="profile-security">
-        <div className="account-security-main">
+        <div className="account-security-main" lang={english}>
           <MfaManager
             initialStatus={mfaStatus}
             endpoint="/api/attendee/mfa"
@@ -94,7 +99,7 @@ export async function AttendeeAccountSettings({
             />}
         </div>
         {clubs.length > 0 && (
-          <section className="public-manage-security-note">
+          <section className="public-manage-security-note" lang={english}>
             <ShieldCheck size={20} aria-hidden="true" />
             <div>
               <strong>Why club directors need this</strong>

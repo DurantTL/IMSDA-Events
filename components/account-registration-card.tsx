@@ -3,11 +3,23 @@ import { NavigationLink as Link } from "@/components/navigation-link";
 import { ArrowRight, CalendarDays, MapPin } from "lucide-react";
 import { eventCardDates, registrationAnchorId, registrationMoneySummary, registrationStateLabel, registrationViewLink } from "@/modules/attendee-accounts/registration-card";
 import type { AttendeeRegistrationSummary } from "@/modules/attendee-accounts/registrations-repository";
+import { formatDate, translator, type Language, type Translate } from "@/modules/i18n/translate";
 
 /** A waitlisted record has asked for places, not taken them, so it never says "registered" (#1111). */
-function peopleLabel(people: number, waitlisted: boolean) {
-  if (waitlisted) return people === 1 ? "1 place requested" : `${people} places requested`;
-  return people === 1 ? "1 person registered" : `${people} people registered`;
+function peopleLabel(t: Translate, people: number, waitlisted: boolean) {
+  return t(waitlisted ? "card.requested" : "card.registered", { count: people });
+}
+
+/** The card's date tile and range. English is `eventCardDates`; Spanish is drawn with `Intl` (#2057). */
+function cardDates(language: Language, event: { startsAt: string; endsAt: string; timezone: string }) {
+  if (language === "en") return eventCardDates(event);
+  const zone = { timeZone: event.timezone };
+  const start = new Date(event.startsAt);
+  return {
+    month: formatDate(language, start, { month: "short", ...zone }),
+    day: formatDate(language, start, { day: "numeric", ...zone }),
+    range: new Intl.DateTimeFormat("es-US", { month: "short", day: "numeric", year: "numeric", ...zone }).formatRange(start, new Date(event.endsAt)),
+  };
 }
 
 /** The shared `.status-chip` color for each status tone of a registration card. */
@@ -30,6 +42,7 @@ export function AccountRegistrationCard({
   headingLevel = 3,
   showPeople = false,
   viewFallback = false,
+  language = "en",
   children,
 }: {
   registration: AccountRegistrationCardData;
@@ -43,15 +56,21 @@ export function AccountRegistrationCard({
    * My registrations. My registrations leaves this off, where that record's details are already inline.
    */
   viewFallback?: boolean;
+  /** The page's language (#2057). The registration's own status and money words stay English. */
+  language?: Language;
   /** Contextual secondary actions, below the money block (My registrations, #1176). */
   children?: ReactNode;
 }) {
   const Heading = headingLevel === 3 ? "h3" : "h4";
-  const dates = eventCardDates(registration.event);
+  const t = translator(language);
+  const english = language === "es" ? "en" : undefined;
+  const dates = cardDates(language, registration.event);
   const money = registrationMoneySummary(registration);
   const people = registration.attendeeNames.length;
   const hubView = registrationViewLink(registration);
-  const view = hubView ?? (viewFallback ? { href: `/account/registrations#${registrationAnchorId(registration.id)}`, label: "View in My registrations" } : null);
+  const view = hubView
+    ? { href: hubView.href, label: t("card.view") }
+    : viewFallback ? { href: `/account/registrations#${registrationAnchorId(registration.id)}`, label: t("card.viewInList") } : null;
   const headingId = `registration-card-${registration.id}`;
   return (
     <li id={registrationAnchorId(registration.id)}>
@@ -63,30 +82,30 @@ export function AccountRegistrationCard({
           </div>
           <div className="attendee-ov-card-title">
             <Heading id={headingId} translate="no">{registration.event.name}</Heading>
-            <span className={`status-chip ${REGISTRATION_STATUS_CHIP_TONE[registration.status.tone]}`}>
+            <span className={`status-chip ${REGISTRATION_STATUS_CHIP_TONE[registration.status.tone]}`} lang={english}>
               {registrationStateLabel(registration)}
             </span>
           </div>
         </div>
         <ul className="attendee-ov-facts">
           <li><CalendarDays size={16} aria-hidden="true" /> <span>{dates.range}</span></li>
-          <li><MapPin size={16} aria-hidden="true" /> <span>{registration.event.location ?? "Location details coming soon"}</span></li>
+          <li><MapPin size={16} aria-hidden="true" /> <span lang={registration.event.location ? english : undefined}>{registration.event.location ?? t("card.locationSoon")}</span></li>
         </ul>
         <p className="attendee-ov-meta">
-          <span>Registration <span translate="no">#{registration.confirmationCode}</span></span>
-          {people > 0 && <span>{peopleLabel(people, registration.lifecycle === "WAITLISTED")}</span>}
+          <span>{t("card.registration")} <span translate="no">#{registration.confirmationCode}</span></span>
+          {people > 0 && <span>{peopleLabel(t, people, registration.lifecycle === "WAITLISTED")}</span>}
         </p>
         {showPeople && people > 0 && (
-          <p className="attendee-ov-people"><span className="attendee-ov-people-label">Included: </span><span translate="no">{registration.attendeeNames.join(", ")}</span></p>
+          <p className="attendee-ov-people"><span className="attendee-ov-people-label">{t("card.included")} </span><span translate="no">{registration.attendeeNames.join(", ")}</span></p>
         )}
         <div className={`attendee-ov-money attendee-ov-money-${money.tone}`}>
-          <div>
+          <div lang={english}>
             <p className="attendee-ov-money-headline">{money.headline}</p>
             {money.detail && <p className="attendee-ov-money-detail">{money.detail}</p>}
           </div>
           {view && (
             <Link className={`${primary ? "primary-button" : "secondary-button"} attendee-ov-action`} href={view.href}>
-              {view.label}<span className="sr-only">{` for ${registration.event.name}`}</span> <ArrowRight size={16} aria-hidden="true" />
+              {view.label}<span className="sr-only">{t("regs.forEvent", { event: registration.event.name })}</span> <ArrowRight size={16} aria-hidden="true" />
             </Link>
           )}
         </div>

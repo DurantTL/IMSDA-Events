@@ -54,14 +54,19 @@ import { formatInTimeZone } from "@/modules/calendar/conference-format";
 import { formatPersonName } from "@/lib/person-name";
 import { EVENT_ARCHIVED_SELF_SERVICE_MESSAGE } from "@/modules/events/archived-read-only";
 import styles from "./archived-notice.module.css";
+import { LanguageSwitch } from "@/components/i18n/language-switch";
+import { EnglishContent, PageLanguage } from "@/components/i18n/page-language";
+import { getPageLanguage } from "@/modules/i18n/server";
+import { formatDate, translator, type Language } from "@/modules/i18n/translate";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   const branding = await loadBranding();
+  const t = translator((await getPageLanguage()).language);
   return {
-    title: "Manage event registration",
-    description: `View and update the contact details for a private ${branding.shortName} event registration.`,
+    title: t("manage.title"),
+    description: t("manage.description", { shortName: branding.shortName }),
     robots: {
       index: false,
       follow: false,
@@ -78,18 +83,14 @@ type PublicManagePageProps = {
 function submittedLabel(
   submittedAt: string | null,
   timeZone: string,
+  language: Language,
 ) {
-  if (!submittedAt) return "Not yet";
-  return formatInTimeZone(submittedAt, timeZone, { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  if (!submittedAt) return translator(language)("manage.notYet");
+  return formatInTimeZone(submittedAt, timeZone, { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }, language === "es" ? "es-US" : "en-US");
 }
 
-function expiryLabel(expiresAt: string) {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(expiresAt));
+function expiryLabel(expiresAt: string, language: Language) {
+  return formatDate(language, new Date(expiresAt), { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
 export default async function PublicManagePage({
@@ -97,6 +98,10 @@ export default async function PublicManagePage({
   searchParams,
 }: PublicManagePageProps) {
   await connection();
+  const { language, offered } = await getPageLanguage();
+  const t = translator(language);
+  // Server words, payment and consent wording, staff content and the panels not translated yet stay English (#2057).
+  const english = language === "es" ? "en" : undefined;
   const { token } = await params;
   const nonce = await getRequestNonce();
   const contact = brandingContactLink(await loadBranding());
@@ -159,70 +164,72 @@ export default async function PublicManagePage({
   const onlineView = onlineAccess ? await loadAttendeeOnlineViewSafely({ eventId: onlineAccess.eventId }) : null;
 
   return (
+    <PageLanguage language={language}>
     <main className="public-registration-page public-manage-page">
       <header className="public-registration-header">
         <div className="public-registration-header-inner">
           <BrandLink className="public-registration-brand public-event-brand-link" wordmark />
           <span className="public-registration-secure">
             <LockKeyhole size={15} aria-hidden="true" />
-            Private registration link
+            {t("manage.privateLink")}
           </span>
         </div>
       </header>
 
       <section className="public-registration-hero public-manage-hero">
         <div>
-          <p className="public-registration-eyebrow">Registration confirmation</p>
+          <p className="public-registration-eyebrow">{t("manage.confirmationEyebrow")}</p>
           <h1>{view.event.name}</h1>
           <p>
-            Confirmation <strong translate="no">{view.registration.confirmationCode}</strong>
+            {t("manage.confirmation")} <strong translate="no">{view.registration.confirmationCode}</strong>
           </p>
         </div>
         <div className={`public-manage-status public-manage-status-${view.registration.statusTone}`}>
           <ShieldCheck size={22} aria-hidden="true" />
           <span>
-            <small>Current status</small>
-            <strong>{view.registration.statusLabel}</strong>
+            <small>{t("manage.currentStatus")}</small>
+            <strong lang={english}>{view.registration.statusLabel}</strong>
           </span>
         </div>
       </section>
 
       <div className="public-manage-layout">
         <div className="public-manage-main">
+          <LanguageSwitch offered={offered} />
           {view.readOnly && (
-            <p className={styles.archivedNotice}>{EVENT_ARCHIVED_SELF_SERVICE_MESSAGE}</p>
+            <p className={styles.archivedNotice} lang={english}>{EVENT_ARCHIVED_SELF_SERVICE_MESSAGE}</p>
           )}
 
           <section className={`public-manage-status-card public-manage-tone-${view.registration.statusTone}`}>
             <span><ShieldCheck size={22} aria-hidden="true" /></span>
             <div>
-              <p className="public-registration-eyebrow">Registration status</p>
-              <h2>{view.registration.statusLabel}</h2>
-              <p>{view.registration.statusDetail}</p>
+              <p className="public-registration-eyebrow">{t("manage.registrationStatus")}</p>
+              <h2 lang={english}>{view.registration.statusLabel}</h2>
+              <p lang={english}>{view.registration.statusDetail}</p>
             </div>
           </section>
 
           <section className="public-manage-card">
             <div className="public-manage-card-heading">
-              <p className="public-registration-eyebrow">Event details</p>
-              <h2>Your event at a glance</h2>
+              <p className="public-registration-eyebrow">{t("manage.eventDetails")}</p>
+              <h2>{t("manage.glance")}</h2>
             </div>
             <dl className="public-manage-event-grid">
               <div>
-                <dt><CalendarDays size={17} aria-hidden="true" /> Dates</dt>
-                <dd>{view.event.dateLabel}</dd>
+                <dt><CalendarDays size={17} aria-hidden="true" /> {t("manage.dates")}</dt>
+                <dd lang={english}>{view.event.dateLabel}</dd>
               </div>
               <div>
-                <dt><Clock3 size={17} aria-hidden="true" /> Schedule</dt>
-                <dd>{view.event.timeLabel}</dd>
+                <dt><Clock3 size={17} aria-hidden="true" /> {t("manage.schedule")}</dt>
+                <dd lang={english}>{view.event.timeLabel}</dd>
               </div>
               <div>
-                <dt><MapPin size={17} aria-hidden="true" /> Location</dt>
-                <dd>{view.event.location ?? "Location details coming soon"}</dd>
+                <dt><MapPin size={17} aria-hidden="true" /> {t("manage.location")}</dt>
+                <dd lang={view.event.location ? english : undefined}>{view.event.location ?? t("card.locationSoon")}</dd>
               </div>
               <div>
-                <dt><ReceiptText size={17} aria-hidden="true" /> Submitted</dt>
-                <dd>{submittedLabel(view.registration.submittedAt, view.event.timezone)}</dd>
+                <dt><ReceiptText size={17} aria-hidden="true" /> {t("manage.submitted")}</dt>
+                <dd>{submittedLabel(view.registration.submittedAt, view.event.timezone, language)}</dd>
               </div>
             </dl>
             {view.event.detailsUrl && (
@@ -231,7 +238,7 @@ export default async function PublicManagePage({
                 href={view.event.detailsUrl}
                 rel="noreferrer"
               >
-                View full event details <ExternalLink size={15} aria-hidden="true" />
+                {t("manage.fullDetails")} <ExternalLink size={15} aria-hidden="true" />
               </a>
             )}
           </section>
@@ -239,8 +246,8 @@ export default async function PublicManagePage({
           <section className="public-manage-card">
             <div className="public-manage-card-heading public-manage-heading-with-count">
               <div>
-                <p className="public-registration-eyebrow">Attendee roster</p>
-                <h2>People on this registration</h2>
+                <p className="public-registration-eyebrow">{t("manage.roster")}</p>
+                <h2>{t("manage.people")}</h2>
               </div>
               <strong>{view.attendees.length}</strong>
             </div>
@@ -250,11 +257,11 @@ export default async function PublicManagePage({
                   <li key={`${attendee.name}-${index}`}>
                     <span><UsersRound size={17} aria-hidden="true" /></span>
                     <div>
-                      <small>Attendee {index + 1}</small>
+                      <small>{t("manage.attendee", { number: index + 1 })}</small>
                       <strong translate="no">{attendee.name}</strong>
                       {view.event.shirtSizesAvailable && (
                         <em>
-                          Shirt: {attendee.shirtSize ?? "not selected"}
+                          {t("manage.shirt", { size: attendee.shirtSize ?? t("manage.notSelected") })}
                         </em>
                       )}
                     </div>
@@ -263,59 +270,60 @@ export default async function PublicManagePage({
               </ul>
             ) : (
               <p className="public-manage-empty">
-                No attendee roster is recorded on this registration.
+                {t("manage.noRoster")}
               </p>
             )}
             <div className="public-manage-readonly-note">
               {!view.readOnly && view.event.shirtSizesAvailable && (
-                <>Shirt sizes can be reconfirmed below. </>
+                <>{t("manage.shirtsBelow")} </>
               )}
               {view.answerEditing.enabled
-                ? "Eligible session and event choices can be updated below. "
+                ? `${t("manage.choicesBelow")} `
                 : ""}
-              Attendance, priced or capacity-controlled choices, identity,
-              protected details, and registration fees remain staff-managed.
+              {t("manage.staffManaged")}
             </div>
           </section>
 
           {group && (
             <section className="public-manage-card" aria-labelledby="group-registration-title">
               <div className="public-manage-card-heading">
-                <p className="public-registration-eyebrow">Group registration</p>
-                <h2 id="group-registration-title">Your group</h2>
+                <p className="public-registration-eyebrow">{t("manage.groupEyebrow")}</p>
+                <h2 id="group-registration-title">{t("manage.yourGroup")}</h2>
               </div>
               <dl className="public-manage-event-grid">
                 {group.registration.location && (
                   <div>
-                    <dt><MapPin size={17} aria-hidden="true" /> Registered at</dt>
+                    <dt><MapPin size={17} aria-hidden="true" /> {t("manage.registeredAt")}</dt>
                     <dd translate="no">{group.registration.location.name}</dd>
                   </div>
                 )}
-                <div>
+                <div lang={english}>
                   <dt><CircleDollarSign size={17} aria-hidden="true" /> Estimated total</dt>
                   <dd translate="no">{formatCents(group.billing.estimate.totalCents)}</dd>
                 </div>
               </dl>
-              <p>
+              <p lang={english}>
                 <strong>{group.billing.notice}</strong> No payment is due online. The total is an estimate from
                 the price of each person{group.billing.estimate.perPersonCents !== null ? ` (${formatCents(group.billing.estimate.perPersonCents)} each)` : ""}.
               </p>
               {group.event.registrationClosesOn && group.event.edit.open && (
-                <p className="field-help">You can change people, locations, and classes until registration closes on {formatCalendarDate(group.event.registrationClosesOn)}.</p>
+                <p className="field-help">{t("manage.groupUntil", { date: language === "es" ? formatDate(language, new Date(`${group.event.registrationClosesOn}T12:00:00Z`), { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : formatCalendarDate(group.event.registrationClosesOn) })}</p>
               )}
               {group.experience && (
-                <GroupRegistrationEditor token={token} workspace={{ ...group, experience: group.experience }} />
+                <EnglishContent language={language}><GroupRegistrationEditor token={token} workspace={{ ...group, experience: group.experience }} /></EnglishContent>
               )}
-              {!group.experience && !view.readOnly && <p className="field-help">This registration can&apos;t be edited here right now. Contact the event team.</p>}
+              {!group.experience && !view.readOnly && <p className="field-help">{t("manage.groupNoEdit")}</p>}
             </section>
           )}
 
           {group?.classes && group.classes.offerings.length > 0 && (
+            <EnglishContent language={language}>
             <ClubClassPicker
               endpoint={`/api/public/manage/${encodeURIComponent(token)}/group/classes`}
               initialWorkspace={group.classes}
               noun="group"
             />
+            </EnglishContent>
           )}
 
           {!view.readOnly && view.event.shirtSizesAvailable && view.attendees.length > 0 && (
@@ -323,22 +331,24 @@ export default async function PublicManagePage({
             || view.registration.status === "CONFIRMED"
             || view.registration.status === "WAITLISTED"
           ) && (
+            <EnglishContent language={language}>
             <PublicShirtSizeConfirmation
               attendees={view.attendees}
               token={token}
             />
+            </EnglishContent>
           )}
 
-          {lodging?.enabled && <PublicLodgingPreferences token={token} initialView={lodging} />}
+          {lodging?.enabled && <EnglishContent language={language}><PublicLodgingPreferences token={token} initialView={lodging} /></EnglishContent>}
 
-          {lodgingAssignments && lodgingWaitlist && <PublicLodgingAssignment token={token} initialAssignments={lodgingAssignments} initialWaitlist={lodgingWaitlist} lodging={lodging} readOnly={view.readOnly} />}
+          {lodgingAssignments && lodgingWaitlist && <EnglishContent language={language}><PublicLodgingAssignment token={token} initialAssignments={lodgingAssignments} initialWaitlist={lodgingWaitlist} lodging={lodging} readOnly={view.readOnly} /></EnglishContent>}
 
-          {responsibleAdults && <PublicResponsibleAdult token={token} view={responsibleAdults} readOnly={responsibleAdultAccess?.attendeeEditPolicy === "VERIFY_EVERY_EDIT"} archived={view.readOnly} />}
+          {responsibleAdults && <EnglishContent language={language}><PublicResponsibleAdult token={token} view={responsibleAdults} readOnly={responsibleAdultAccess?.attendeeEditPolicy === "VERIFY_EVERY_EDIT"} archived={view.readOnly} /></EnglishContent>}
 
-          <PhotoPermissionPanel endpoint={`/api/public/manage/${encodeURIComponent(token)}/photo-permission`} />
+          <EnglishContent language={language}><PhotoPermissionPanel endpoint={`/api/public/manage/${encodeURIComponent(token)}/photo-permission`} /></EnglishContent>
 
           {view.answerEditing.fields.length > 0 && (
-            <section className="public-manage-card">
+            <section className="public-manage-card" lang={english}>
               <AttendeeRegistrationAnswersForm
                 answerEndpoint={`/api/public/manage/${encodeURIComponent(token)}/answers`}
                 description={view.answerEditing.reason}
@@ -350,20 +360,22 @@ export default async function PublicManagePage({
             </section>
           )}
 
-          {uploadFields.length > 0 && <PublicRegistrationFiles token={token} initialFields={uploadFields} readOnly={view.readOnly} />}
+          {uploadFields.length > 0 && <EnglishContent language={language}><PublicRegistrationFiles token={token} initialFields={uploadFields} readOnly={view.readOnly} /></EnglishContent>}
 
           {attendeePassesAvailable && (
+            <EnglishContent language={language}>
             <PublicAttendeePasses
               attendees={view.attendees}
               confirmationCode={view.registration.confirmationCode}
               token={token}
               walletProviders={walletProviders}
             />
+            </EnglishContent>
           )}
 
-          {onlineView && <OnlineSessionsCard endpointBase={`/api/public/manage/${encodeURIComponent(token)}/online-sessions`} view={onlineView} />}
+          {onlineView && <EnglishContent language={language}><OnlineSessionsCard endpointBase={`/api/public/manage/${encodeURIComponent(token)}/online-sessions`} view={onlineView} /></EnglishContent>}
 
-          <section className="public-manage-card public-manage-payment-card">
+          <section className="public-manage-card public-manage-payment-card" lang={english}>
             <div className="public-manage-card-heading">
               <p className="public-registration-eyebrow">Payment summary</p>
               <h2>{view.payment.label}</h2>
@@ -433,26 +445,28 @@ export default async function PublicManagePage({
           {merchandiseOpen && (
             <section className="public-manage-card" aria-labelledby="manage-merchandise-title">
               <div className="public-manage-card-heading">
-                <p className="public-registration-eyebrow">Merchandise</p>
-                <h2 id="manage-merchandise-title">Shop for this event</h2>
+                <p className="public-registration-eyebrow">{t("manage.merchandise")}</p>
+                <h2 id="manage-merchandise-title">{t("manage.shop")}</h2>
               </div>
-              <MerchandiseCardPurchase endpoint={`/api/public/manage/${encodeURIComponent(token)}/merchandise`} nonce={nonce} />
+              <EnglishContent language={language}><MerchandiseCardPurchase endpoint={`/api/public/manage/${encodeURIComponent(token)}/merchandise`} nonce={nonce} /></EnglishContent>
             </section>
           )}
 
           {cancellationView && (cancellationView.available || cancellationView.requests.length > 0) && (
+            <EnglishContent language={language}>
             <CancellationRequestPanel
               endpoint={`/api/public/manage/${encodeURIComponent(token)}/cancellation`}
               initialView={cancellationView}
             />
+            </EnglishContent>
           )}
         </div>
 
         <aside className="public-manage-side">
           {view.readOnly ? (
             <section className="public-manage-card" aria-labelledby="manage-contact-title">
-              <p className="public-registration-eyebrow">Contact details</p>
-              <h2 id="manage-contact-title">Who we have on file</h2>
+              <p className="public-registration-eyebrow">{t("manage.contactEyebrow")}</p>
+              <h2 id="manage-contact-title">{t("manage.onFile")}</h2>
               <p translate="no">
                 {formatPersonName(view.contact)}
                 <br />
@@ -470,12 +484,11 @@ export default async function PublicManagePage({
 
           <section className="public-manage-help-card">
             <span><CircleHelp size={23} aria-hidden="true" /></span>
-            <p className="public-registration-eyebrow">{view.readOnly ? "Questions?" : "Need a different change?"}</p>
-            <h2>Contact the event team</h2>
+            <p className="public-registration-eyebrow">{view.readOnly ? t("manage.questions") : t("manage.differentChange")}</p>
+            <h2>{t("manage.contactTeam")}</h2>
             {!view.readOnly && (
               <p>
-                The event team can help with cancellations, attendee changes,
-                selections, payment questions, and refunds.
+                {t("manage.teamHelp")}
               </p>
             )}
             {view.event.supportContact && (
@@ -483,31 +496,33 @@ export default async function PublicManagePage({
             )}
             {contact && (
               <a href={contact.href} rel="noreferrer">
-                {contact.label} <ExternalLink size={15} aria-hidden="true" />
+                {english ? <span lang={english}>{contact.label}</span> : contact.label} <ExternalLink size={15} aria-hidden="true" />
               </a>
             )}
           </section>
 
           {accountPromptVisible({ signedIn: Boolean(signedInAccount), clubRegistration: view.isClub }) && (
+            <EnglishContent language={language}>
             <RegistrationAccountPrompt
               email={view.contact.email}
               embedded={false}
               returnTo={`/manage/${token}`}
             />
+            </EnglishContent>
           )}
 
           <section className="public-manage-security-note">
             <CircleDollarSign size={20} aria-hidden="true" />
             <div>
-              <strong>Keep this link private</strong>
+              <strong>{t("manage.keepPrivate")}</strong>
               <p>
-                Anyone with this link can view this registration{view.readOnly ? "" : <> and update its
-                contact details{group ? ", people, locations, and classes" : ""}</>}. It expires {expiryLabel(view.access.expiresAt)}.
+                {t(view.readOnly ? "manage.anyoneView" : group ? "manage.anyoneUpdateGroup" : "manage.anyoneUpdate", { date: expiryLabel(view.access.expiresAt, language) })}
               </p>
             </div>
           </section>
         </aside>
       </div>
     </main>
+    </PageLanguage>
   );
 }

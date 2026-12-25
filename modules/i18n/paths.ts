@@ -6,11 +6,19 @@ export const translatedPaths = [
   "/account/forgot-password",
   "/account/verify-email",
   "/account/sign-in/code",
+  "/account/registrations",
+  "/account/profile",
+  "/manage/[token]",
 ];
 
 /** The request header `proxy.ts` sets on a translated page's request (a client-supplied value is removed). */
 export const TRANSLATED_PAGE_HEADER = "x-translated-page";
 
+/** A `[part]` in a listed path stands for one segment of the address. */
 export function isTranslatedPath(pathname: string) {
-  return translatedPaths.includes(pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname);
+  const segments = (pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname).split("/");
+  return translatedPaths.some((path) => {
+    const pattern = path.split("/");
+    return pattern.length === segments.length && pattern.every((part, index) => (part.startsWith("[") ? segments[index] !== "" : part === segments[index]));
+  });
 }

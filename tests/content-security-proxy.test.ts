@@ -49,7 +49,9 @@ describe("proxy nonce Content-Security-Policy (#1401)", () => {
     expect(send("/account")).toBe("1");
     expect(send("/register/x")).toBeNull();
     expect(send("/register/x", "1")).toBeNull();
-    expect(send("/account/registrations", "1")).toBeNull();
+    expect(send("/account/registrations")).toBe("1");
+    expect(send("/manage/synthetic-token")).toBe("1");
+    expect(send("/account/groups", "1")).toBeNull();
     expect(send("/sign-in", "spoofed")).toBe("1");
   });
 
