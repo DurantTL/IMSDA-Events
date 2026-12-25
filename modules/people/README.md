@@ -182,6 +182,8 @@ registered for it. When unsure, the record is kept.
   record.
 - **A club transfer** moves a held person when nothing held would be deleted,
   and is refused the same way otherwise.
+- **Deleting a club** is refused while it has records a hold keeps: deactivate
+  the club instead.
 - **Anonymizing** waits while a parent sign-up for the person is being decided.
   Afterwards a name cannot be written onto the anonymized record again.
 

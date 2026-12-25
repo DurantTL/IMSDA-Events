@@ -3,6 +3,7 @@ import "server-only";
 import type { ClubRosterBaptized, ClubRosterChurchMember, ClubRosterSchoolGrade, ClubRosterSchoolType, Prisma } from "@prisma/client";
 import { syncYouthAccountBirthDate } from "@/modules/youth-accounts/birth-date-sync";
 import { getPrisma } from "@/lib/prisma";
+import { isLockTimeoutError } from "@/lib/prisma-errors";
 import { removeRosterMemberPhotoQuietly } from "@/modules/profile-photos/member-photos";
 import { canRosterMemberHavePhoto } from "@/modules/profile-photos/member-photo-domain";
 import { writeAuditLog } from "@/modules/audit/audit-service";
@@ -16,7 +17,7 @@ import { deleteGuardiansForMember, deleteMemberContact, deleteParentsForMember, 
 import type { RosterMemberInput, RosterMemberUpdate } from "@/modules/club-rosters/schemas";
 import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { rosterRowHolds, rosterRowScope } from "@/modules/legal-holds/held-records";
-import { lockRetentionHoldsForRemoval, RETENTION_HOLD_ROSTER_MESSAGE } from "@/modules/legal-holds/removal-guard";
+import { lockRetentionHoldsForRosterRemoval, RETENTION_HOLD_ROSTER_MESSAGE } from "@/modules/legal-holds/removal-guard";
 import { formatPersonName } from "@/lib/person-name";
 
 /**
@@ -50,7 +51,8 @@ export type RosterErrorCode =
   | "DATA_KEY_UNAVAILABLE"
   | "MEMBER_CHANGED"
   | "MEMBER_CANNOT_BE_REMOVED"
-  | "PERSON_ANONYMIZED";
+  | "PERSON_ANONYMIZED"
+  | "ROSTER_BUSY";
 
 const ROSTER_KEPT_DIRECTOR_MESSAGE =
   "The conference office needs to keep this record, so this person can't be removed from the roster right now. Please contact the conference office.";
@@ -731,7 +733,13 @@ async function blankTransferText(tx: Prisma.TransactionClient, personId: string,
  * See ADR 0005 Addendum B for exactly what stays.
  */
 export async function removeRosterMember(organizationId: string, memberId: string, actor: Actor, now = new Date()): Promise<{ personId: string | null; nameKept: boolean }> {
-  const result = await removeRosterMemberRow(organizationId, memberId, actor, now);
+  const result = await removeRosterMemberRow(organizationId, memberId, actor, now).catch((error: unknown) => {
+    // A lock wait that gave up, or a transaction that ran out of time waiting: nothing was removed.
+    if (isLockTimeoutError(error) || (error && typeof error === "object" && "code" in error && error.code === "P2028")) {
+      throw new RosterOperationError("ROSTER_BUSY", "The roster is busy right now, so nothing was removed. Try again in a moment.");
+    }
+    throw error;
+  });
   // A photo a director added for this member is deleted with them (#1640), after the removal commits. Never throws.
   await removeRosterMemberPhotoQuietly(memberId, "removed from the roster");
   return result;
@@ -745,7 +753,7 @@ async function removeRosterMemberRow(organizationId: string, memberId: string, a
     // check. Only the lock wait is bounded.
     await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '5s'");
     // Before any row lock, the order every path that takes the hold table uses.
-    await lockRetentionHoldsForRemoval(tx);
+    await lockRetentionHoldsForRosterRemoval(tx);
     await lockClubOrders(tx, organizationId);
     const member = await findMember(tx, organizationId, memberId);
     if (member.personId) {

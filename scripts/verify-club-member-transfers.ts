@@ -407,6 +407,17 @@ async function main() {
     && (await prisma.memberTransfer.findUniqueOrThrow({ where: { id: v.transferId } })).status === "PENDING", "and nothing changes");
   console.log("ok  legal holds: a move that would erase a held record is refused");
 
+  // Several clubs each removing a person at the same moment: every removal succeeds and each Person is deleted.
+  for (const round of [1, 2, 3]) {
+    const leaving = [];
+    for (const [key, organizationId] of Object.entries(clubs)) {
+      leaving.push({ organizationId, accountId: accounts[key as keyof typeof accounts], member: await addMember(organizationId, `same${round}${key}`, `Same${round}${key}`, "Testperson") });
+    }
+    await Promise.all(leaving.map((entry) => removeRosterMember(entry.organizationId, entry.member.id, { accountId: entry.accountId }, later)));
+    assert(await prisma.person.count({ where: { id: { in: leaving.map((entry) => entry.member.personId!) } } }) === 0, "removals at the same moment all succeed");
+  }
+  console.log("ok  several clubs remove a person at the same moment");
+
   // 11. The two notices have their own switches (#1016): off, the transfer still works and nothing is queued; the
   // switch rows this adds are removed again.
   const { resetNotificationSettingsCache } = await import("../modules/notifications/settings");

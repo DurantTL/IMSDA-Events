@@ -26,6 +26,14 @@ export async function lockRetentionHoldsForRemoval(tx: Prisma.TransactionClient)
   await tx.$executeRaw`LOCK TABLE "HealthSnapshotHold" IN SHARE MODE`;
 }
 
+/**
+ * The same, for a roster removal. Deleting a Person also reaches the hold table, so removals take the lock one at a time:
+ * several at once would otherwise wait on each other's share lock.
+ */
+export async function lockRetentionHoldsForRosterRemoval(tx: Prisma.TransactionClient) {
+  await tx.$executeRaw`LOCK TABLE "HealthSnapshotHold" IN SHARE ROW EXCLUSIVE MODE`;
+}
+
 /** The candidates a hold covers (empty when none do). Reads only; the caller holds the lock above on a real change. */
 export async function attendeesUnderRetentionHold(
   tx: Prisma.TransactionClient,

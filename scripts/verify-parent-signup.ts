@@ -51,6 +51,9 @@ async function expectCode(promise: Promise<unknown>, code: string, message: stri
   );
 }
 
+const rosterClub = `${P}_club_held_roster`;
+const signupClub = `${P}_club_held_signup`;
+
 async function cleanup() {
   const eventIds = [eventId, otherEventId, oldEventId, oldHeldEventId];
   const registrationIds = (await prisma.registration.findMany({ where: { eventId: { in: eventIds } }, select: { id: true } })).map((row) => row.id);
@@ -70,9 +73,9 @@ async function cleanup() {
   await prisma.registration.deleteMany({ where: { eventId: { in: eventIds } } });
   await prisma.event.deleteMany({ where: { id: { in: eventIds } } });
   await prisma.honor.deleteMany({ where: { id: { in: [`${P}_honor`, `${P}_honor_two`] } } });
-  const people = (await prisma.clubRosterMember.findMany({ where: { organizationId: { in: [draftClub, registeredClub] } }, select: { personId: true } })).map((row) => row.personId);
-  await prisma.clubRosterMember.deleteMany({ where: { organizationId: { in: [draftClub, registeredClub] } } });
-  await prisma.organization.deleteMany({ where: { id: { in: [draftClub, registeredClub] } } });
+  const people = (await prisma.clubRosterMember.findMany({ where: { organizationId: { in: [draftClub, registeredClub, rosterClub, signupClub] } }, select: { personId: true } })).map((row) => row.personId);
+  await prisma.clubRosterMember.deleteMany({ where: { organizationId: { in: [draftClub, registeredClub, rosterClub, signupClub] } } });
+  await prisma.organization.deleteMany({ where: { id: { in: [draftClub, registeredClub, rosterClub, signupClub] } } });
   await prisma.personAnonymization.deleteMany({ where: { approvedByUserId: staffUserId } });
   await prisma.personMerge.deleteMany({ where: { actorUserId: staffUserId } });
   await prisma.person.deleteMany({ where: { OR: [{ id: { in: people.filter((id): id is string => Boolean(id)) } }, { lastName: { startsWith: "Psu" } }] } });
@@ -627,6 +630,26 @@ async function verifyHeldAcrossRecords({ roster, signup, present, gone, holdOn }
   await expectCode(anonymize(busy.personId!, "Synthetic request 10"), "SIGNUP_BEING_DECIDED", "anonymizing waits for a decision in progress");
   assert(await present("max") && (await prisma.person.findUniqueOrThrow({ where: { id: busy.personId! } })).anonymizedAt === null, "and changes nothing");
   console.log("ok  anonymizing: waits for a decision in progress");
+
+  // Deleting a club that has a held person on its roster, or a sign-up that could be about one, is refused.
+  const { deleteOrganization, getOrganizationDeletionCheck } = await import("../modules/organizations/repository");
+  const blocker = "Records in this club are under a retention hold. Deactivate the club instead.";
+  for (const id of [rosterClub, signupClub]) {
+    await prisma.organization.create({ data: { id, name: id, normalizedName: id, type: "CLUB", clubKind: "PATHFINDER" } });
+    await prisma.clubParentIntake.create({ data: { id: `${oldEventId}_${id}`, eventId: oldEventId, organizationId: id } });
+  }
+  const ollie = await roster("ollie", "Ollie", rosterClub, "2007-07-07");
+  const ollieHold = await holdOn(ollie.personId!);
+  await signup("ollie_elsewhere", { child: "Ollie", club: signupClub, birthDate: "2006-06-06" });
+  for (const id of [rosterClub, signupClub]) {
+    assert((await getOrganizationDeletionCheck(id)).blockers.includes(blocker), "the check names the hold");
+    await expectCode(deleteOrganization(id, id, staffUserId), "ORGANIZATION_DELETE_BLOCKED", "the club is not deleted");
+  }
+  assert(await active(ollie.id) && await present("ollie_elsewhere"), "and nothing is removed");
+  await lift(ollieHold.id);
+  for (const id of [rosterClub, signupClub]) await deleteOrganization(id, id, staffUserId);
+  assert(await prisma.organization.count({ where: { id: { in: [rosterClub, signupClub] } } }) === 0, "with no hold the clubs can be deleted");
+  console.log("ok  club deletion: blocked while records are held");
 }
 
 main()

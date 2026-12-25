@@ -160,3 +160,20 @@ export async function rosterRowHolds(tx: Prisma.TransactionClient, memberId: str
   }
   return { personHeld, erasesHeldData };
 }
+
+/**
+ * Whether deleting a club would delete a record a hold keeps: a person on its roster is held or registered for a held
+ * event, a sign-up is for a held event or could be about a held person, or an invitation is for a held event.
+ */
+export async function clubRecordsUnderHold(client: Client, organizationId: string) {
+  const held = await loadHeldRecords(client);
+  if (held.people.length === 0 && held.eventIds.size === 0) return false;
+  const rows = await client.clubRosterMember.findMany({ where: { organizationId }, select: { personId: true } });
+  const personIds = [...new Set(rows.flatMap((row) => (row.personId ? [row.personId] : [])))];
+  for (const personId of personIds) {
+    if (held.personIds.has(personId) || await registeredForHeldEvent(client, held, personId)) return true;
+  }
+  const signups = await client.clubParentSubmission.findMany({ where: { organizationId }, select: heldSignupSelect });
+  if (signups.some((signup) => held.eventIds.has(signup.eventId) || heldPeopleFor(held, signup).length > 0)) return true;
+  return (await client.clubParentInvitation.count({ where: { organizationId, eventId: { in: [...held.eventIds] } } })) > 0;
+}
