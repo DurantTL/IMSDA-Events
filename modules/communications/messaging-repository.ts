@@ -1048,7 +1048,7 @@ export async function updateMessagingSettings(
         "PERMISSION_DENIED",
       );
     }
-    const recipients = recipientsChanged ? requested : undefined;
+    const recipients = options.canChangeRecipients ? requested : undefined;
     // The delivery switch and the From address are not editable here (#1043). A new row is not paused: real email is on.
     await tx.eventMessageSettings.upsert({
       where: { eventId },

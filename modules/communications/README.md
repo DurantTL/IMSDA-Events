@@ -7,7 +7,7 @@ Owns two separate event-scoped communication paths:
 
 ## Registration message behavior
 
-Public registration queues its registrant confirmation and one internal notice per configured internal recipient inside the same serializable transaction as the registration. The outbox uses a deterministic idempotency key, so an identical registration replay cannot create duplicate messages. Rendering uses an allow-listed plaintext token set; unknown tokens and multiline subjects are rejected when staff publish a new template version.
+Public registration queues its registrant confirmation and one internal notice per configured internal recipient inside the same serializable transaction as the registration. Changing who is on that recipient list needs `VIEW_SENSITIVE_DATA` and `MANAGE_REGISTRATION` as well as `MANAGE_COMMUNICATIONS`. The outbox uses a deterministic idempotency key, so an identical registration replay cannot create duplicate messages. Rendering uses an allow-listed plaintext token set; unknown tokens and multiline subjects are rejected when staff publish a new template version.
 
 After the transaction commits, `LOCAL_CAPTURE` records a `CAPTURED` attempt without calling a provider. `EXTERNAL_EMAIL` claims rows for Resend with stable idempotency, stale-lock recovery, exponential backoff, and delivery-event reconciliation. `DISABLED` preserves a suppressed outbox row for auditing. Delivery failure never rolls a successful registration, lifecycle change, contact edit, or payment back.
 

@@ -87,4 +87,11 @@ describe("saving an event's message settings", () => {
     expect(mocks.upsert.mock.calls[0]![0].update.internalNotificationEmails).toEqual(["new@example.test"]);
     expect(mocks.audit.mock.calls[0]![0].data.metadata).toMatchObject({ internalRecipientCount: 1, internalRecipientsChanged: true });
   });
+
+  it("starts with an empty list when the first save leaves it out", async () => {
+    mocks.findUnique.mockResolvedValue(null);
+    member("COMMUNICATIONS_MANAGER");
+    await save();
+    expect(mocks.upsert.mock.calls[0]![0].create.internalNotificationEmails).toEqual([]);
+  });
 });

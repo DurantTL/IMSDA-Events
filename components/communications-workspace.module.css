@@ -29,6 +29,7 @@
 
 .recipientList h3 {
   margin: 0;
+  font-weight: 800;
   color: var(--ink);
   font-size: var(--text-helper-min);
 }
@@ -36,6 +37,6 @@
 .recipientList p,
 .recipientList ul { margin: 0; }
 
-.recipientList ul { padding-left: 18px; }
+.recipientList ul { padding: 0; list-style: none; }
 
 .recipientList li { overflow-wrap: anywhere; }
