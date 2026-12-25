@@ -54,6 +54,7 @@ export default async function ReminderDesignPage({ params }: { params: Promise<{
           ownAddress={user.email}
           publishedLabel={design.publishedAt ? formatInConferenceTime(design.publishedAt, { dateStyle: "medium", timeStyle: "short" }) : null}
           slug={kind}
+          stored={design.stored}
           title={REMINDER_DESIGN_TITLES[kind]}
         />
       </div>

@@ -53,19 +53,21 @@ export type ReminderValues = Record<ReminderPlaceholder, string>;
 
 export type ReminderDesignContent = { subject: string; preheader: string; document: DraftBlockDocument };
 
-/** Used when an account has no name, so a greeting still reads. */
-const NO_NAME = "club leader";
 const SUBJECT_MAX = 220;
 
-/** Letters only, so a marker is never read as formatting; the record link's marker is shaped like an address. */
+/**
+ * Letters only, so a marker is never read as formatting; the record link's marker is shaped like an address. No marker is
+ * longer than its placeholder, so text that fits a block's limit as written still fits once marked.
+ */
 const MARKERS: ReminderValues = {
-  director_name: "zzmarkdirectorzz",
-  club_name: "zzmarkclubzz",
-  month: "zzmarkmonthzz",
-  due_date: "zzmarkduezz",
-  record_link: "https://zzmarkrecordzz.invalid/",
+  director_name: "zzqdzz",
+  club_name: "zzqczz",
+  month: "zzqmzz",
+  due_date: "zzquzz",
+  record_link: "https://r.zz/",
 };
-const MARKER_PATTERN = /zzmarkdirectorzz|zzmarkclubzz|zzmarkmonthzz|zzmarkduezz|https:\/\/zzmarkrecordzz\.invalid\//g;
+const MARKER_PATTERN = /zzqdzz|zzqczz|zzqmzz|zzquzz|https:\/\/r\.zz\//g;
+const RECORD_LINK_ONLY = /^\{\{\s*record_link\s*\}\}$/;
 const PLACEHOLDER_PATTERN = /\{\{\s*([A-Za-z0-9_]*)\s*\}\}/g;
 
 function isPlaceholder(name: string): name is ReminderPlaceholder {
@@ -99,14 +101,41 @@ function markDocument<T>(value: T): T {
 
 function fill(value: string, values: ReminderValues, encode: (text: string) => string = (text) => text) {
   const byMarker = new Map((Object.keys(MARKERS) as ReminderPlaceholder[]).map((name) => [MARKERS[name], values[name]]));
-  return value.replace(MARKER_PATTERN, (marker) => encode(byMarker.get(marker) ?? marker));
+  // An empty value (an account with no name) takes the space before it with it, so "Hello {{director_name}}," reads "Hello,".
+  const spaced = new RegExp(`( ?)(${MARKER_PATTERN.source})`, "g");
+  return value.replace(spaced, (_whole, space: string, marker: string) => {
+    const filled = byMarker.get(marker) ?? marker;
+    return filled ? `${space}${encode(filled)}` : "";
+  });
+}
+
+/** Whether the email has a link to the record that a person can see: a blank label does not count. */
+function hasVisibleRecordLink(html: string, values: ReminderValues) {
+  const anchors = html.matchAll(/<a\s[^>]*href="https:\/\/r\.zz\/"[^>]*>([\s\S]*?)<\/a>/g);
+  return [...anchors].some((anchor) => fill(anchor[1]!.replace(/<[^>]*>/g, ""), values).replace(/[\s\p{Cf}\u2800\u3164\uffa0]/gu, "") !== "");
+}
+
+/** Every link address a person wrote: buttons, linked banners, event list items and links inside message and story text. */
+function writtenLinks(document: DraftBlockDocument): string[] {
+  return document.blocks.flatMap((block) => {
+    if (block.type === "button") return [block.url];
+    if (block.type === "banner") return [block.linkUrl ?? ""];
+    if (block.type === "eventList") return block.items.map((item) => item.url ?? "");
+    if (block.type === "message" || block.type === "story") return [...block.markdown.matchAll(/\]\(([^)\n]*)\)/g)].map((match) => match[1]!);
+    return [];
+  });
+}
+
+/** Link addresses that use a placeholder any other way than `{{record_link}}` on its own. */
+function misusedLinks(document: DraftBlockDocument) {
+  return writtenLinks(document).map((link) => link.trim()).filter((link) => link.includes("{{") && !RECORD_LINK_ONLY.test(link));
 }
 
 const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
 
 export function reminderDesignValues(input: { directorName: string; clubName: string; reportMonth: string; recordsUrl: string }): ReminderValues {
   return {
-    director_name: oneLine(input.directorName) || NO_NAME,
+    director_name: oneLine(input.directorName),
     club_name: oneLine(input.clubName),
     month: reportMonthLabel(input.reportMonth),
     due_date: formatDueDate(reportDueDate(input.reportMonth)),
@@ -135,14 +164,14 @@ const NO_IMAGES: BlockEmailContext["resolveImageUrl"] = () => null;
  */
 export function renderReminderDesign(design: ReminderDesignContent, values: ReminderValues): RenderedReminderDesign | null {
   const parsed = blockDocumentSchema.safeParse(markDocument(design.document));
-  if (!parsed.success) return null;
+  if (!parsed.success || misusedLinks(design.document).length > 0) return null;
   const markedSubject = mark(design.subject);
   // Checked before filling, so braces inside a club's own name are not mistaken for a placeholder.
   if (/\{\{/.test(markedSubject)) return null;
   const subject = fill(markedSubject, values).replace(/[\r\n]+/g, " ").trim().slice(0, SUBJECT_MAX);
   if (!subject) return null;
   const body = renderBlockEmailBody(parsed.data, { resolveImageUrl: NO_IMAGES, subject });
-  if (!body.bodyHtml.includes(`href="${MARKERS.record_link}"`)) return null;
+  if (!hasVisibleRecordLink(body.bodyHtml, values)) return null;
   const footerHtml = body.footerLines.map((line) => `<p class="em-muted" style="${FOOTER_STYLE}">${escapeHtml(line)}</p>`).join("");
   const text = [body.bodyText, ...(body.footerLines.length ? ["--", ...body.footerLines] : [])].filter(Boolean).join("\n\n");
   const preheader = oneLine(fill(mark(design.preheader), values));
@@ -170,10 +199,21 @@ export function checkReminderDesign(design: ReminderDesignContent, context: Bloc
   }));
   const marked = markDocument(design.document) as BlockDocument;
   const subject = fill(mark(design.subject), SAMPLE_REMINDER_VALUES);
-  issues.push(...checkBlockDocument(marked, { ...context, subject, preheader: fill(mark(design.preheader), SAMPLE_REMINDER_VALUES) }));
+  // The builder's checks quote the text they object to, so each message is filled too and no marker is ever shown.
+  issues.push(...checkBlockDocument(marked, { ...context, subject, preheader: fill(mark(design.preheader), SAMPLE_REMINDER_VALUES) })
+    .map((issue) => ({ ...issue, message: fill(issue.message, SAMPLE_REMINDER_VALUES) })));
+  if (misusedLinks(design.document).length > 0) {
+    issues.push({ level: "error", message: "A link address can use only {{record_link}}, on its own. Remove the other words in curly brackets from the address." });
+  }
   const html = renderBlockEmailBody(marked, { ...context, subject }).bodyHtml;
-  if (!html.includes(`href="${MARKERS.record_link}"`)) {
-    issues.push({ level: "error", message: "The email must link to the Monthly Record. Add a button whose link is {{record_link}}." });
+  const nameless = { ...SAMPLE_REMINDER_VALUES, director_name: "" };
+  if (!hasVisibleRecordLink(html, nameless)) {
+    issues.push({ level: "error", message: "The email must link to the Monthly Record with words people can see. Add a button whose link is {{record_link}}." });
+  }
+  // Whatever else stops the email being made is reported too, so All clear always means it can be published.
+  if (!issues.some((issue) => issue.level === "error")
+    && (!renderReminderDesign(design, SAMPLE_REMINDER_VALUES) || !renderReminderDesign(design, nameless))) {
+    issues.push({ level: "error", message: "This email cannot be made as it is. Check the subject and each link." });
   }
   return issues;
 }
@@ -195,11 +235,14 @@ export function previewReminderDesignContent(design: ReminderDesignContent, cont
   };
 }
 
-/** Where a new design starts: today's built-in wording, rebuilt from blocks. Nothing uses it until someone publishes. */
+/**
+ * Where a new design starts: today's built-in wording, rebuilt from blocks, with a shorter subject so it passes the Send
+ * Check's length warning. Nothing uses it until someone publishes.
+ */
 export function starterReminderDesign(slug: ReminderDesignSlug): ReminderDesignContent {
   const early = slug === "early";
   return {
-    subject: early ? "{{club_name}}: {{month}} Monthly Record is due {{due_date}}" : "{{club_name}}: {{month}} Monthly Record is not submitted",
+    subject: early ? "{{club_name}}: record due {{due_date}}" : "{{club_name}}: {{month}} record is late",
     preheader: "",
     document: draftDocumentSchema.parse({
       schemaVersion: 1,

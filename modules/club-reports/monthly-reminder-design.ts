@@ -39,6 +39,8 @@ export const UNSAVED_DESIGN_VERSION = new Date(0).toISOString();
 
 export type ReminderDesignRecord = ReminderDesignContent & {
   updatedAt: string;
+  /** False for a starting design nobody has saved or published. */
+  stored: boolean;
   /** When the design in use was published, or null when the built-in wording is in use. */
   publishedAt: string | null;
 };
@@ -47,10 +49,10 @@ const STALE = "Someone else saved this design after you opened it. Reload the pa
 
 export async function getReminderDesign(slug: ReminderDesignSlug): Promise<ReminderDesignRecord> {
   const row = await getPrisma().automaticEmailDesign.findUnique({ where: { key: reminderDesignKey(slug) } });
-  if (!row) return { ...starterReminderDesign(slug), updatedAt: UNSAVED_DESIGN_VERSION, publishedAt: null };
+  if (!row) return { ...starterReminderDesign(slug), updatedAt: UNSAVED_DESIGN_VERSION, stored: false, publishedAt: null };
   const parsed = draftDocumentSchema.safeParse(row.document);
   const content = parsed.success ? { subject: row.subject, preheader: row.preheader, document: parsed.data } : starterReminderDesign(slug);
-  return { ...content, updatedAt: row.updatedAt.toISOString(), publishedAt: row.publishedAt?.toISOString() ?? null };
+  return { ...content, updatedAt: row.updatedAt.toISOString(), stored: true, publishedAt: row.publishedAt?.toISOString() ?? null };
 }
 
 /** When each reminder's design was published; null means the built-in wording. */
@@ -126,9 +128,8 @@ export async function publishReminderDesign(actor: Actor, slug: ReminderDesignSl
   const design = await getReminderDesign(slug);
   if (design.updatedAt !== baseUpdatedAt) throw new MessageDraftError("STALE", STALE);
   const errors = checkReminderDesign(design, await reminderContext()).filter((issue) => issue.level === "error");
-  if (errors.length > 0 || !renderReminderDesign(design, SAMPLE_REMINDER_VALUES)) {
-    throw new MessageDraftError("NOT_READY", `Fix the Send Check errors first. ${errors[0]?.message ?? "A link in the email is not finished."}`);
-  }
+  // The Send Check reports an error whenever the email cannot be made.
+  if (errors.length > 0) throw new MessageDraftError("NOT_READY", `Fix the Send Check errors first. ${errors[0]!.message}`);
   const prisma = getPrisma();
   const key = reminderDesignKey(slug);
   const document = design.document as unknown as Prisma.InputJsonValue;
@@ -160,23 +161,29 @@ export async function publishReminderDesign(actor: Actor, slug: ReminderDesignSl
 export async function restoreBuiltInReminderWording(actor: Actor, slug: ReminderDesignSlug) {
   const prisma = getPrisma();
   const key = reminderDesignKey(slug);
-  const row = await prisma.automaticEmailDesign.findUnique({ where: { key }, select: { updatedAt: true, publishedAt: true } });
-  if (!row?.publishedAt) return getReminderDesign(slug);
-  await prisma.$transaction(async (tx) => {
-    // `updatedAt` is written back as it was, so someone editing the design can still save it.
-    await tx.automaticEmailDesign.update({
-      where: { key },
-      data: {
-        publishedSubject: null, publishedPreheader: null, publishedDocument: Prisma.DbNull,
-        publishedAt: null, publishedByUserId: null, updatedAt: row.updatedAt,
-      },
+  // `updatedAt` is written back as it was, so someone editing the design can still save it. The write applies only to the
+  // version just read: if a save lands in between, it reads again rather than putting the older version number back.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const row = await prisma.automaticEmailDesign.findUnique({ where: { key }, select: { updatedAt: true, publishedAt: true } });
+    if (!row?.publishedAt) return getReminderDesign(slug);
+    const done = await prisma.$transaction(async (tx) => {
+      const result = await tx.automaticEmailDesign.updateMany({
+        where: { key, updatedAt: row.updatedAt },
+        data: {
+          publishedSubject: null, publishedPreheader: null, publishedDocument: Prisma.DbNull,
+          publishedAt: null, publishedByUserId: null, updatedAt: row.updatedAt,
+        },
+      });
+      if (result.count === 0) return false;
+      await writeAuditLog({
+        actorUserId: actor.id, action: "AUTOMATIC_EMAIL_DESIGN_REMOVED", entityType: "AutomaticEmailDesign", entityId: key,
+        summary: "Went back to the built-in wording for a Monthly Record reminder.", metadata: {},
+      }, tx);
+      return true;
     });
-    await writeAuditLog({
-      actorUserId: actor.id, action: "AUTOMATIC_EMAIL_DESIGN_REMOVED", entityType: "AutomaticEmailDesign", entityId: key,
-      summary: "Went back to the built-in wording for a Monthly Record reminder.", metadata: {},
-    }, tx);
-  });
-  return getReminderDesign(slug);
+    if (done) return getReminderDesign(slug);
+  }
+  throw new MessageDraftError("STALE", "Someone is saving this design right now. Try again in a moment.");
 }
 
 const TEST_NOTE = "This is a test of a Monthly Record reminder design, sent to you only. The club, name and link in it are made up.";
@@ -190,7 +197,7 @@ export async function sendReminderDesignTest(actor: Actor, slug: ReminderDesignS
   const errors = checkReminderDesign(design, await reminderContext()).filter((issue) => issue.level === "error");
   const rendered = renderReminderDesign(design, SAMPLE_REMINDER_VALUES);
   if (errors.length > 0 || !rendered) {
-    throw new MessageDraftError("NOT_READY", `Fix the Send Check errors first. ${errors[0]?.message ?? "A link in the email is not finished."}`);
+    throw new MessageDraftError("NOT_READY", `Fix the Send Check errors first. ${errors[0]?.message ?? ""}`.trim());
   }
   const prisma = getPrisma();
   // The builder's own hourly test limit, counted together with draft tests.

@@ -36,7 +36,7 @@ export type BlockBuilderProps = {
    * The design of an automatic email (#2190): no draft name and nothing to delete, and the screen's own publish controls
    * under "When this is used". `actions` is told whether there are unsaved changes and which saved version is on screen.
    */
-  automatic?: { previewNote: string; actions: (state: { dirty: boolean; busy: boolean; updatedAt: string }) => ReactNode };
+  automatic?: { previewNote: string; stored: boolean; actions: (state: { dirty: boolean; busy: boolean; updatedAt: string; revision: number }) => ReactNode };
   initial: { title: string; subject: string; preheader: string; document: BlockDocument; updatedAt: string };
   canTestSend: boolean;
   ownAddress: string;
@@ -129,7 +129,7 @@ export function BlockBuilder({
     const name = blockLabel(block.type);
     const ok = await confirm({
       title: `Remove this ${name} block`,
-      body: "It is taken out of this email. Your other blocks stay as they are. Nothing is deleted until you save the draft.",
+      body: `It is taken out of this email. Your other blocks stay as they are. Nothing is deleted until you save the ${automatic ? "design" : "draft"}.`,
       confirmLabel: `Remove ${name}`,
       destructive: true,
     });
@@ -233,7 +233,7 @@ export function BlockBuilder({
       </div>
       {notice
         ? <FormMessage message={notice.text} tone={notice.tone === "error" ? "error" : "success"} />
-        : <p aria-live="polite" className={styles.status} role="status">{dirty ? "You have changes that are not saved." : savedMessage()}</p>}
+        : <p aria-live="polite" className={styles.status} role="status">{dirty ? "You have changes that are not saved." : automatic && !automatic.stored && savedRevision === 0 ? "Nothing is saved yet. This is the starting design." : savedMessage()}</p>}
       {confirmDialog}
 
       <div className={styles.shell}>
@@ -323,7 +323,7 @@ export function BlockBuilder({
           {automatic ? (
             <>
               <h2 className={styles.panelTitle}>When this is used</h2>
-              {automatic.actions({ dirty, busy: busy !== null, updatedAt: baseUpdatedAt })}
+              {automatic.actions({ dirty, busy: busy !== null, updatedAt: baseUpdatedAt, revision })}
             </>
           ) : clubSend ? (
             <>

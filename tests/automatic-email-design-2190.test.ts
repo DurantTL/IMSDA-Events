@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
   user: { id: "staff-1", globalRole: "STAFF", email: "clubs.admin@example.test", displayName: "Casey Admin" } as { id: string; globalRole: string; email: string; displayName: string } | null,
   clubsAdmin: true,
   failRead: false,
+  saveAfterRead: false,
 }));
 
 vi.mock("server-only", () => ({}));
@@ -24,7 +25,10 @@ vi.mock("@/lib/prisma", () => {
     automaticEmailDesign: {
       findUnique: async ({ where }: { where: { key: string } }) => {
         if (state.failRead) throw new Error("synthetic read failure");
-        return state.designs.get(where.key) ?? null;
+        const row = state.designs.get(where.key);
+        const answer = row ? { ...row } : null;
+        if (row && state.saveAfterRead) { state.saveAfterRead = false; row.updatedAt = new Date(state.clock++); }
+        return answer;
       },
       findMany: async () => [...state.designs.values()],
       createMany: async ({ data }: { data: Row[] }) => {
@@ -38,7 +42,6 @@ vi.mock("@/lib/prisma", () => {
         Object.assign(row, { updatedAt: new Date(state.clock++) }, data);
         return { count: 1 };
       },
-      update: async ({ where, data }: { where: { key: string }; data: Row }) => { Object.assign(state.designs.get(where.key)!, data); },
     },
     messageOutbox: {
       count: async () => state.outbox.length,
@@ -97,7 +100,7 @@ const errorsOf = (design: ReminderDesignContent) => checkReminderDesign(design, 
 
 beforeEach(() => {
   state.designs.clear();
-  Object.assign(state, { outbox: [], audit: [], delivered: [], clubsAdmin: true, failRead: false, user: { id: "staff-1", globalRole: "STAFF", email: "clubs.admin@example.test", displayName: "Casey Admin" } });
+  Object.assign(state, { outbox: [], audit: [], delivered: [], clubsAdmin: true, failRead: false, saveAfterRead: false, user: { id: "staff-1", globalRole: "STAFF", email: "clubs.admin@example.test", displayName: "Casey Admin" } });
 });
 
 describe("filling a design", () => {
@@ -118,8 +121,68 @@ describe("filling a design", () => {
     expect(rendered.subject).toBe("Aspen_Pathfinders & {{record_link}} zzmarkduezz: October 2026");
   });
 
-  it("greets an account with no name", () => {
-    expect(reminderDesignValues({ directorName: " ", clubName: "A", reportMonth: "2026-10", recordsUrl: "https://x.example" }).director_name).toBe("club leader");
+  it("greets an account with no name as the built-in wording does", () => {
+    const nameless = reminderDesignValues({ directorName: " ", clubName: "A", reportMonth: "2026-10", recordsUrl: "https://x.example" });
+    const rendered = renderReminderDesign(starterReminderDesign("early"), nameless)!;
+    expect(rendered.bodyText).toContain("Hello,");
+    expect(rendered.bodyHtml).toContain("Hello,</p>");
+  });
+
+  it("starts with no warnings at all", () => {
+    for (const slug of ["early", "overdue"] as const) expect(checkReminderDesign(starterReminderDesign(slug), context)).toEqual([]);
+  });
+
+  it("accepts text filled to a block's limit with placeholders, and can make it", () => {
+    const toLimit = (token: string, max: number) => `${"x".repeat(max - token.length)}${token}`;
+    for (const token of ["{{director_name}}", "{{club_name}}", "{{month}}", "{{due_date}}", "{{record_link}}"]) {
+      const design = withBlocks([
+        { id: "a", type: "message", markdown: toLimit(token, 5000) },
+        { id: "b", type: "button", label: toLimit(token, 60), url: "{{record_link}}" },
+      ]);
+      expect(errorsOf(design)).toEqual([]);
+      expect(renderReminderDesign(design, values)).not.toBeNull();
+    }
+  });
+
+  it("does not count a link to the record that nobody can see", () => {
+    const blank = [
+      { id: "a", type: "message", markdown: "Open it [ ]({{record_link}}) now." },
+      { id: "a", type: "message", markdown: "[** **]({{record_link}})" },
+      { id: "a", type: "eventList", items: [{ title: " ", dateText: "Today", url: "{{record_link}}" }] },
+      { id: "a", type: "button", label: "{{director_name}}", url: "{{record_link}}" },
+    ];
+    for (const block of blank) {
+      expect(errorsOf(withBlocks([block])).join(" ")).toContain("words people can see");
+    }
+    expect(renderReminderDesign(withBlocks([blank[0]]), values)).toBeNull();
+    expect(renderReminderDesign(withBlocks([blank[2]]), values)).toBeNull();
+  });
+
+  it("allows only {{record_link}}, on its own, in a link address", () => {
+    for (const url of ["https://example.org/?c={{club_name}}", "{{record_link}}?who={{director_name}}", "mailto:{{director_name}}", "{{record_link}}/x"]) {
+      for (const block of [{ id: "c", type: "button", label: "Go", url }, { id: "c", type: "message", markdown: `[Go](${url})` }]) {
+        const design = withBlocks([linkButton, block]);
+        expect(errorsOf(design).join(" ")).toContain("A link address can use only {{record_link}}");
+        expect(renderReminderDesign(design, values)).toBeNull();
+      }
+    }
+    expect(errorsOf(withBlocks([linkButton, { id: "c", type: "button", label: "Go", url: "https://example.org/help" }]))).toEqual([]);
+  });
+
+  it("never shows an internal marker in a Send Check message", () => {
+    const messages = checkReminderDesign(withBlocks([
+      linkButton,
+      { id: "c", type: "message", markdown: "[https://example.org/{{club_name}}](nowhere) [{{record_link}}]({{record_link}})" },
+      { id: "e", type: "eventList", items: [{ title: "{{record_link}}", dateText: "Today" }] },
+    ]), context).map((issue) => issue.message).join(" ");
+    expect(messages).toContain("https://example.org/account/clubs/sample/records");
+    expect(messages).not.toMatch(/zzq|r\.zz/);
+  });
+
+  it("reports an error whenever the email cannot be made", () => {
+    const design = withBlocks([linkButton], "{{director_name}}");
+    expect(renderReminderDesign(design, { ...values, director_name: "" })).toBeNull();
+    expect(errorsOf(design)).not.toEqual([]);
   });
 
   it("starts from a design that passes its own check for both reminders", () => {
@@ -174,6 +237,15 @@ describe("saving, publishing and going back", () => {
     expect((await save(request("/api/x", "PUT", body(starterReminderDesign("early"), UNSAVED_DESIGN_VERSION)), params("early"))).status).toBe(409);
   });
 
+  it("going back does not undo the version number of a save made at the same moment", async () => {
+    await publishRoute(request("/api/x", "POST", { baseUpdatedAt: UNSAVED_DESIGN_VERSION }), params("early"));
+    state.saveAfterRead = true;
+    expect((await builtInRoute(request("/api/x", "DELETE"), params("early"))).status).toBe(200);
+    const after = await getReminderDesign("early");
+    expect(after.publishedAt).toBeNull();
+    expect(after.updatedAt).not.toBe(UNSAVED_DESIGN_VERSION);
+  });
+
   it("refuses an out-of-date save or publish", async () => {
     await save(request("/api/x", "PUT", body(starterReminderDesign("early"), UNSAVED_DESIGN_VERSION)), params("early"));
     expect((await save(request("/api/x", "PUT", body(starterReminderDesign("early"), UNSAVED_DESIGN_VERSION)), params("early"))).status).toBe(409);
@@ -193,7 +265,7 @@ describe("saving, publishing and going back", () => {
     expect(response.status).toBe(202);
     expect(state.outbox).toHaveLength(1);
     expect(state.outbox[0]).toMatchObject({ recipientEmail: "clubs.admin@example.test", recipientKind: "TEST", templateKey: "BLOCK_EMAIL_TEST" });
-    expect(String(state.outbox[0]!.subjectSnapshot)).toBe("[Test] Sample Pathfinder Club: October 2026 Monthly Record is not submitted");
+    expect(String(state.outbox[0]!.subjectSnapshot)).toBe("[Test] Sample Pathfinder Club: October 2026 record is late");
   });
 
   it("previews with the reminder's own why-you-got-this line and no unsubscribe link", async () => {
