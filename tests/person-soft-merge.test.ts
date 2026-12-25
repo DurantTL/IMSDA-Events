@@ -72,6 +72,7 @@ function buildFake(fixture: { people?: string[]; merges?: MergeRow[]; candidates
     // No club records and no legal holds.
     clubRosterMember: { findMany: async () => [] },
     healthSnapshotHold: { findMany: async () => [] },
+    clubParentSubmission: { findMany: async () => [] },
     youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     $executeRaw: vi.fn(async () => 1),
     person: {

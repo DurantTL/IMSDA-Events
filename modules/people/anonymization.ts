@@ -12,7 +12,7 @@ import { removeClubFormFilesForPerson } from "@/modules/club-forms/files";
 import { removeClubChatPushForPerson } from "@/modules/club-chat/push-removal";
 import { removeFormUploadsForPerson } from "@/modules/form-uploads/repository";
 import { lockRetentionHoldsForRemoval } from "@/modules/legal-holds/removal-guard";
-import { erasePersonRecords, hasPersonRecords, type PersonRecordSummary } from "@/modules/people/anonymization-records";
+import { erasePersonRecords, removedPersonRecords, type PersonRecordSummary } from "@/modules/people/anonymization-records";
 import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/disclosure-matrix";
 
 /**
@@ -99,7 +99,8 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
     await tx.youthAccount.updateMany({ where: { personId: person.id, switchedOffAt: null }, data: { switchedOffAt: new Date() } });
     // Before the name is replaced below, which is what finds a sign-up not linked to the roster.
     const records: PersonRecordSummary = await erasePersonRecords(tx, person.id, new Date());
-    if (hasPersonRecords(records)) {
+    // Only when something changed: what a hold keeps is shown on the screen, not logged again on every repeat.
+    if (removedPersonRecords(records)) {
       await writeAuditLog({
         actorUserId: input.approvedByUserId,
         action: "PERSON_ANONYMIZATION_RECORDS_REMOVED",

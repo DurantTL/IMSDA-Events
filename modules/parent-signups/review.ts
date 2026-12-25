@@ -14,6 +14,7 @@ import { applySubmission, classSessionKeys, findPlacement, loadPlacements, remov
 import {
   classifySubmission,
   comparableAnswer,
+  DECISION_CLAIM_MILLISECONDS,
   mergeClassChoices,
   parentFields,
   type SubmissionDifference,
@@ -212,8 +213,6 @@ export type Decider =
   | { kind: "DIRECTOR"; actor: ClubRegistrationActor }
   | { kind: "CONFERENCE"; userId: string };
 
-const CLAIM_MILLISECONDS = 5 * 60_000;
-
 /**
  * Applies a decision. A director decides a waiting sign-up. Conference staff override a director's decision, always with
  * a reason: approving what was declined, or declining what was approved (which takes the person off the event again).
@@ -241,7 +240,7 @@ export async function decideSubmission(
   }
 
   const claimed = await prisma.clubParentSubmission.updateMany({
-    where: { id: submission.id, revision: decision.revision, OR: [{ decidingAt: null }, { decidingAt: { lt: new Date(now.getTime() - CLAIM_MILLISECONDS) } }] },
+    where: { id: submission.id, revision: decision.revision, OR: [{ decidingAt: null }, { decidingAt: { lt: new Date(now.getTime() - DECISION_CLAIM_MILLISECONDS) } }] },
     data: { decidingAt: now },
   });
   if (claimed.count === 0) throw new ParentSignupError("BUSY", "Someone else is deciding this sign-up right now. Try again in a moment.");

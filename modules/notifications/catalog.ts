@@ -258,7 +258,7 @@ export const notificationCatalog: readonly NotificationDefinition[] = [
     when: "Once, after an event ends with parent sign-ups declined or still waiting for approval, including changes to approved sign-ups. The email names the event and counts them, never a child or a parent.",
     recipients: "Every active system administrator.",
     source: { kind: "roles" },
-    sourceNote: "Chosen by role: active system administrators. Declined and never-approved sign-ups are deleted 90 days after the event.",
+    sourceNote: "Chosen by role: active system administrators. Never-approved sign-ups are deleted 90 days after the event.",
     sentFrom: "modules/parent-signups/held-notice.ts",
     switchReadIn: ["modules/parent-signups/held-notice.ts"],
     built: true,

@@ -15,6 +15,9 @@ import { honeypotFieldSchema } from "@/modules/security/honeypot";
 export const KEY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 export const KEY_LENGTH = 8;
 
+/** How long a director's or the conference's decision holds a sign-up while it is applied. */
+export const DECISION_CLAIM_MILLISECONDS = 5 * 60_000;
+
 export function normalizeRegistrationKey(value: string) {
   return value.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }

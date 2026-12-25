@@ -127,8 +127,8 @@ parent and member contacts, live health record and open health links
 the person keeps all of these; a hold on an event keeps that event's sign-ups,
 and, when the person is registered for it, their contacts and health record.
 Open links are turned off either way. The screen shows the counts first. A
-repeat call removes leftovers. Sign-ups never linked to a roster row are found
-only by the same club, name and birth date as a roster entry. Roster entries,
+repeat call removes leftovers. A sign-up never linked to a roster row is
+removed only when club, name and birth date all match a roster entry. Roster entries,
 club form answers, sealed health copies and contact details the person gave as
 someone else's parent stay. It
 is idempotent, needs a system administrator approver, and never reads or
@@ -158,10 +158,15 @@ anonymizing does not reach them; only the retention year removes them.
 
 ### Parent sign-up retention (`modules/parent-signups/retention.ts`)
 
-Parent sign-ups that are declined, or were never approved, are deleted 90 days
-after the event ends by the scheduled sweep. A change waiting on an approved
-sign-up is kept. A legal hold on the event, or on the person the sign-up is
-about, keeps it. The audit log holds counts only.
+Parent sign-ups that were never approved (waiting or declined), and approvals
+the conference overrode, are deleted 90 days after the event ends by the
+scheduled sweep. An approved child keeps their sign-up, also when a later change
+is waiting or declined. A sign-up with a decision in progress waits for the next
+run. A legal hold on the event, or on the person the sign-up is about, keeps it.
+For a held person, a sign-up not linked to the roster is also kept when the
+child's name matches, whatever the club or birth date; once they are anonymized,
+what was kept is recorded on the sign-up (`keptForPersonId`), and a matching
+roster birth date keeps one too. The audit log holds counts only.
 
 ## Disclosure matrix, invariants and read audit (`disclosure-matrix.ts`, `identity-read-audit.ts`)
 

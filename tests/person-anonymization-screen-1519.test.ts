@@ -56,7 +56,8 @@ const clubChatPushSubscription = { deleteMany: vi.fn() };
 // No club records in these fixtures.
 const clubRosterMember = { findMany: vi.fn(async () => []) };
 const healthSnapshotHold = { findMany: vi.fn(async () => []) };
-const tx = { youthAccount, $executeRaw: vi.fn(), person, user, personMatchCandidate, personAnonymization, exhibitorContact, exhibitorLead, attendeeAccount, networkingProfile, networkingMeeting, networkingReport, personMerge, clubChatPushSubscription, clubRosterMember, healthSnapshotHold };
+const clubParentSubmission = { findMany: vi.fn(async () => []) };
+const tx = { youthAccount, $executeRaw: vi.fn(), person, user, personMatchCandidate, personAnonymization, exhibitorContact, exhibitorLead, attendeeAccount, networkingProfile, networkingMeeting, networkingReport, personMerge, clubChatPushSubscription, clubRosterMember, healthSnapshotHold, clubParentSubmission };
 
 const none = { parentSignups: 0, parentInvitations: 0, contacts: 0, healthRecords: 0 };
 const post = (body: unknown, personId = "person-1") =>
@@ -74,7 +75,7 @@ const valid = { reason: "Request 2026-14", confirmation: "ANONYMIZE" };
 beforeEach(() => {
   vi.clearAllMocks();
   person.findMany.mockResolvedValue([]);
-  mocks.getPrisma.mockReturnValue({ person, clubRosterMember, healthSnapshotHold, $transaction: (callback: (client: typeof tx) => unknown) => callback(tx) });
+  mocks.getPrisma.mockReturnValue({ person, clubRosterMember, healthSnapshotHold, clubParentSubmission, $transaction: (callback: (client: typeof tx) => unknown) => callback(tx) });
   mocks.writeAuditLog.mockResolvedValue(undefined);
   mocks.removeProfilePhotosForPerson.mockResolvedValue(undefined);
   mocks.countFormUploadsForPerson.mockResolvedValue({ toDelete: 2, keptOnHold: 1, onSharedRegistrations: 4, registrationsToCheck: [] });
@@ -146,7 +147,7 @@ describe("POST anonymize a person (#1519)", () => {
       data: expect.objectContaining(PERSON_ANONYMIZED_REPLACEMENTS),
     });
     // Only the Person row and the youth account are written: nothing about registrations, payments, consent or audit rows is touched.
-    expect(Object.keys(tx).filter((key) => key !== "$executeRaw")).toEqual(["youthAccount", "person", "user", "personMatchCandidate", "personAnonymization", "exhibitorContact", "exhibitorLead", "attendeeAccount", "networkingProfile", "networkingMeeting", "networkingReport", "personMerge", "clubChatPushSubscription", "clubRosterMember", "healthSnapshotHold"]);
+    expect(Object.keys(tx).filter((key) => key !== "$executeRaw")).toEqual(["youthAccount", "person", "user", "personMatchCandidate", "personAnonymization", "exhibitorContact", "exhibitorLead", "attendeeAccount", "networkingProfile", "networkingMeeting", "networkingReport", "personMerge", "clubChatPushSubscription", "clubRosterMember", "healthSnapshotHold", "clubParentSubmission"]);
     expect(personAnonymization.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ personId: "person-1", approvedByUserId: "usr-admin", approvalReference: "Request 2026-14" }),
     });
