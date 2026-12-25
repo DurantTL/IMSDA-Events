@@ -23,11 +23,11 @@ export function MonthlyRecordReminderDesign({ slug, title, initial, publishedLab
 }) {
   const router = useRouter();
   const { confirm, confirmDialog } = useConfirm();
-  const [working, setWorking] = useState(false);
+  const [working, setWorking] = useState<null | "POST" | "DELETE">(null);
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
   async function call(method: "POST" | "DELETE", body: unknown, done: string) {
-    setWorking(true);
+    setWorking(method);
     setNotice(null);
     try {
       const response = await fetch(`${API}/${slug}/publish`, {
@@ -42,7 +42,7 @@ export function MonthlyRecordReminderDesign({ slug, title, initial, publishedLab
     } catch {
       setNotice({ tone: "error", text: "That did not work. Check your connection and try again." });
     } finally {
-      setWorking(false);
+      setWorking(null);
     }
   }
 
@@ -79,8 +79,8 @@ export function MonthlyRecordReminderDesign({ slug, title, initial, publishedLab
                   : "The reminder uses the built-in wording. Nothing here is used until you publish."}
               </p>
               <div className={styles.switchRow}>
-                <button className="primary-button" disabled={dirty || busy || working} onClick={() => void publish(updatedAt)} type="button">Publish design</button>
-                {publishedLabel && <button className="secondary-button" disabled={busy || working} onClick={() => void builtIn()} type="button">Use built-in wording</button>}
+                <button className="primary-button" disabled={dirty || busy || working !== null} onClick={() => void publish(updatedAt)} type="button">{working === "POST" ? "Publishing…" : "Publish design"}</button>
+                {publishedLabel && <button className="secondary-button" disabled={busy || working !== null} onClick={() => void builtIn()} type="button">{working === "DELETE" ? "Changing…" : "Use built-in wording"}</button>}
               </div>
               {dirty && <p className={styles.note}>Save your changes before you publish.</p>}
               {notice && <FormMessage message={notice.text} tone={notice.tone} />}

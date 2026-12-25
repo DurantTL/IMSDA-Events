@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { AdminPageHeader } from "@/components/admin-page-header";
 import { MonthlyRecordReminderDesign } from "@/components/monthly-record-reminder-design";
+import { SetupHelpPanel } from "@/components/setup-help";
+import { systemSetupFor } from "@/modules/setup-help/system-setup-steps";
 import { hasClubsAdministration } from "@/modules/access/admin-roles";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
@@ -38,7 +40,14 @@ export default async function ReminderDesignPage({ params }: { params: Promise<{
             ))}
           </ul>
         </details>
-        {!emailReady && <p className={styles.problem}>Email isn&apos;t set up, so a test can&apos;t be sent. {user.globalRole === "SYSTEM_ADMIN" ? "Set it up from the System report." : "Ask a system administrator to set it up."}</p>}
+        {!emailReady && (user.globalRole === "SYSTEM_ADMIN" ? (
+          <div>
+            <p className={styles.problem}>Email isn&apos;t set up, so a test can&apos;t be sent.</p>
+            <SetupHelpPanel context="account email" setup={systemSetupFor("account-email")} />
+          </div>
+        ) : (
+          <p className={styles.problem}>Email isn&apos;t set up, so a test can&apos;t be sent. Ask a system administrator to set it up.</p>
+        ))}
         <MonthlyRecordReminderDesign
           canTestSend={emailReady}
           initial={{ subject: design.subject, preheader: design.preheader, document: design.document, updatedAt: design.updatedAt }}
