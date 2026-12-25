@@ -16108,6 +16108,8 @@ model AttendeeGroupMembership {
   overriddenKinds String[]  @default([])
   /// Which were overridden: rule ids, or `registration:<id>` for keeping a registration together.
   overriddenRuleKeys String[] @default([])
+  /// The people the reason may be about, as they were then, so anonymizing any of them clears it.
+  overrideAboutPersonIds String[] @default([])
 
   event    Event                 @relation(fields: [eventId], references: [id], onDelete: Cascade)
   group    AttendeeGroup         @relation(fields: [groupId, groupTypeId], references: [id, groupTypeId], onDelete: Cascade)
@@ -16136,6 +16138,8 @@ model AttendeeGroupRule {
   createdByUserId String
   removedAt       DateTime?
   removedByUserId String?
+  /// The rule this one was copied from, when a corrected name left the old record on another registration too.
+  copiedFromRuleId String?
 
   event     Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
   groupType AttendeeGroupType? @relation(fields: [groupTypeId], references: [id], onDelete: Cascade)
