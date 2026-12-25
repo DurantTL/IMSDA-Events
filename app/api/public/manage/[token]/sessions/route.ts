@@ -32,7 +32,7 @@ async function change(request: Request, context: Context, apply: Change) {
   };
   try {
     const { token } = await context.params;
-    rateLimit = await checkPublicManageRateLimit(request, token, "update");
+    rateLimit = await checkPublicManageRateLimit(request, token, "sessions");
     if (!rateLimit.allowed) return reply({ error: "RATE_LIMITED", message: "Too many updates for this private registration link. Try again later." }, 429);
     const access = await authorizeRegistrationAccessToken(token);
     if (!access) return reply({ error: "REGISTRATION_ACCESS_UNAVAILABLE", message: "This private registration link is invalid or no longer active." }, 404);

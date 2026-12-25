@@ -54,6 +54,8 @@ export const signupProblemLabels: Record<SignupProblem, string> = {
 
 export type RegistrantTime = {
   id: string;
+  /** Staff hid this session after the sign-up: only its time is given. */
+  hidden: boolean;
   title: string;
   instructions: string;
   when: string;

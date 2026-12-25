@@ -16168,8 +16168,9 @@ model EventSessionSignupSetting {
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
 }
 
-/// One attendee's place in one session time. Removed rows are deleted (the audit log keeps the history). Database
-/// triggers remove them when the registration stops being active or the row gets another person.
+/// One attendee's place in one session time. Removed rows are deleted. The audit log records each removal made by a
+/// person or by the database triggers (registration no longer active, another person in the row). Rows that go with a
+/// deleted attendee, registration or session time are not logged one by one.
 model EventSessionSignup {
   id             String   @id @default(cuid())
   eventId        String

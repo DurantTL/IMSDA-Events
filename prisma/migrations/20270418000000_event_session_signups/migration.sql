@@ -1,4 +1,4 @@
--- Session sign-up from the private registration page (#207). Additive: two new tables, one index and two triggers.
+-- Session sign-up from the private registration page (#207). Additive: two new tables, one index, a function and two triggers.
 CREATE TABLE "EventSessionSignupSetting" (
     "eventId" TEXT NOT NULL,
     "isOpen" BOOLEAN NOT NULL DEFAULT false,
@@ -30,10 +30,21 @@ ALTER TABLE "EventSessionSignup" ADD CONSTRAINT "EventSessionSignup_registration
 ALTER TABLE "EventSessionSignup" ADD CONSTRAINT "EventSessionSignup_attendeeId_fkey" FOREIGN KEY ("attendeeId") REFERENCES "RegistrationAttendee"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- A sign-up belongs to a person on an active registration. These keep that true for every flow that changes either.
+-- Removes sign-ups and writes one history entry for each.
+CREATE FUNCTION "event_session_signup_drop"(of_registration TEXT, of_attendee TEXT, reason TEXT) RETURNS void AS $$
+  WITH removed AS (
+      DELETE FROM "EventSessionSignup" WHERE "registrationId" = of_registration OR "attendeeId" = of_attendee RETURNING *
+    )
+    INSERT INTO "AuditLog" ("id", "eventId", "action", "entityType", "entityId", "correlationId", "summary", "metadata")
+    SELECT gen_random_uuid()::text, "eventId", 'EVENT_SESSION_SIGNUP_REMOVED', 'EventSessionSignup', "id", gen_random_uuid()::text,
+      reason, jsonb_build_object('occurrenceId', "occurrenceId", 'registrationId', "registrationId", 'attendeeId', "attendeeId")
+    FROM removed;
+$$ LANGUAGE sql;
+
 CREATE FUNCTION "event_session_signup_registration_status"() RETURNS trigger AS $$
 BEGIN
   IF NEW."status" NOT IN ('SUBMITTED', 'CONFIRMED') THEN
-    DELETE FROM "EventSessionSignup" WHERE "registrationId" = NEW."id";
+    PERFORM "event_session_signup_drop"(NEW."id", NULL, 'Removed a session sign-up: the registration is no longer active.');
   END IF;
   RETURN NULL;
 END;
@@ -48,13 +59,14 @@ EXECUTE FUNCTION "event_session_signup_registration_status"();
 -- (club transfer) keeps them, if that registration is active.
 CREATE FUNCTION "event_session_signup_attendee_change"() RETURNS trigger AS $$
 BEGIN
-  IF NEW."personId" IS DISTINCT FROM OLD."personId" THEN
-    DELETE FROM "EventSessionSignup" WHERE "attendeeId" = NEW."id";
+  -- The app names the row when a corrected name only gave the same human a new Person record.
+  IF NEW."personId" IS DISTINCT FROM OLD."personId" AND current_setting('event_sessions.same_person_attendee', true) IS DISTINCT FROM NEW."id" THEN
+    PERFORM "event_session_signup_drop"(NULL, NEW."id", 'Removed a session sign-up: another person took the place.');
   ELSIF NEW."registrationId" IS DISTINCT FROM OLD."registrationId" THEN
     IF EXISTS (SELECT 1 FROM "Registration" WHERE "id" = NEW."registrationId" AND "status" IN ('SUBMITTED', 'CONFIRMED')) THEN
       UPDATE "EventSessionSignup" SET "registrationId" = NEW."registrationId" WHERE "attendeeId" = NEW."id";
     ELSE
-      DELETE FROM "EventSessionSignup" WHERE "attendeeId" = NEW."id";
+      PERFORM "event_session_signup_drop"(NULL, NEW."id", 'Removed a session sign-up: the new registration is not active.');
     END IF;
   END IF;
   RETURN NULL;

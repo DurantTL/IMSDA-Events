@@ -67,6 +67,7 @@ describe("the private-link sign-up route (#207)", () => {
 
   it("takes the registration from the link, never from the browser", async () => {
     expect((await send(POST)).status).toBe(200);
+    expect(mocks.rateLimit).toHaveBeenCalledWith(expect.any(Request), "synthetic-token", "sessions");
     expect(mocks.signUp).toHaveBeenCalledWith({ registrationId: "r1", eventId: "e1" }, { attendeeId: "a1", occurrenceId: "t1" });
     expect((await send(POST, { attendeeId: "a1", occurrenceId: "t1", registrationId: "r2" })).status).toBe(400);
     expect(mocks.signUp).toHaveBeenCalledTimes(1);

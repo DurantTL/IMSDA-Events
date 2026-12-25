@@ -75,6 +75,7 @@ import type { RegistrationAmendmentInput } from "@/modules/registrations/schemas
 import { formatPersonName } from "@/lib/person-name";
 import { attendeesUnderRetentionHold, lockRetentionHoldsForRemoval, RETENTION_HOLD_REMOVAL_MESSAGE } from "@/modules/legal-holds/removal-guard";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { keepSessionSignups } from "@/modules/event-sessions/same-person";
 
 /** The role answer that maps to a team member (#1050). */
 const MEMBER_ROLE_ANSWER = "Pathfinder";
@@ -1890,11 +1891,7 @@ async function amendRegistrationInner(
               : null;
             if (personSync?.outcome === "UPDATED") personNameSync.updated += 1;
             if (personSync?.outcome === "REPLACED") personNameSync.replaced += 1;
-            // A corrected name can give the same human a new Person row: their session sign-ups (#207) stay theirs.
-            const heldSignups = personSync?.outcome === "REPLACED"
-              ? await tx.eventSessionSignup.findMany({ where: { attendeeId: current.id } })
-              : [];
-            await tx.registrationAttendee.update({
+            const saveAttendee = () => tx.registrationAttendee.update({
               where: { id: current.id },
               data: {
                 position,
@@ -1918,7 +1915,8 @@ async function amendRegistrationInner(
                 formResponses: attendee.responses as Prisma.InputJsonValue,
               },
             });
-            if (heldSignups.length > 0) await tx.eventSessionSignup.createMany({ data: heldSignups });
+            if (personSync?.outcome === "REPLACED") await keepSessionSignups(tx, current.id, saveAttendee);
+            else await saveAttendee();
             committedAttendees.push({
               attendeeId: current.id,
               responses: attendee.responses,

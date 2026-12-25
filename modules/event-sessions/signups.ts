@@ -88,8 +88,8 @@ function started(startsAtLocal: string, timeZone: string, now: Date) {
 }
 
 /**
- * Whether this registrant has session sign-up at all: the module on, sign-up opened, a published event, and an active
- * registration that isn't a club's. Anything else gets the same answer. An archived event is view-only.
+ * Whether this registrant has anything to do with session sign-up: the module on, a published event, and an active
+ * registration that isn't a club's. `open` says whether sign-up is open; an archived event is view-only.
  */
 async function registrantContext(access: RegistrantSessionAccess) {
   const prisma = getPrisma();
@@ -104,53 +104,69 @@ async function registrantContext(access: RegistrantSessionAccess) {
   });
   if (!registration || registration.clubRegistration || !active.has(registration.status)) return null;
   const { event } = registration;
-  if (!event.isPublished || !event.eventSessionSignupSetting?.isOpen) return null;
-  return { timeZone: event.timezone, readOnly: isArchivedReadOnly(event) };
+  if (!event.isPublished) return null;
+  return { timeZone: event.timezone, open: event.eventSessionSignupSetting?.isOpen ?? false, readOnly: isArchivedReadOnly(event) };
 }
 
 async function requireRegistrantWrite(access: RegistrantSessionAccess) {
   const context = await registrantContext(access);
-  if (!context) throw new EventSessionError("SIGNUP_CLOSED", "Session sign-up isn't open for this registration.");
+  if (!context?.open) throw new EventSessionError("SIGNUP_CLOSED", "Session sign-up isn't open for this registration.");
   if (context.readOnly) throw new EventSessionError("ARCHIVED", "This event is archived, so sign-ups can't be changed.");
   return context;
 }
 
-/** What the private page shows, or null when this registrant has no sign-up. Hidden sessions are never included. */
+/**
+ * What the private page shows, or null when there is nothing to show. Sessions staff hid are never offered. A sign-up
+ * this registration already holds is always listed (a hidden one by its time only), also after sign-up closes.
+ */
 export async function getRegistrantSessionView(access: RegistrantSessionAccess, now = new Date()): Promise<RegistrantSessionView | null> {
   const context = await registrantContext(access);
   if (!context) return null;
   const prisma = getPrisma();
-  const [attendees, occurrences] = await Promise.all([
-    prisma.registrationAttendee.findMany({ where: { registrationId: access.registrationId, eventId: access.eventId }, orderBy: [{ position: "asc" }, { id: "asc" }], select: attendeeSelect }),
+  const attendees = await prisma.registrationAttendee.findMany({ where: { registrationId: access.registrationId, eventId: access.eventId }, orderBy: [{ position: "asc" }, { id: "asc" }], select: attendeeSelect });
+  // Only these people's own sign-ups are read, under every record merged into them; everyone else is just a number.
+  const records = await Promise.all(attendees.map((row) => listMergedRecordIds(row.personId)));
+  const [signups, counts, occurrences] = await Promise.all([
+    prisma.eventSessionSignup.findMany({ where: { eventId: access.eventId, attendee: { personId: { in: records.flat() } } }, select: { ...heldSelect, attendeeId: true, attendee: { select: { personId: true } } } }),
+    prisma.eventSessionSignup.groupBy({ by: ["occurrenceId"], where: { eventId: access.eventId }, _count: { _all: true } }),
     prisma.eventSessionOccurrence.findMany({ where: { eventId: access.eventId }, orderBy: [{ startsAtLocal: "asc" }, { id: "asc" }], include: occurrenceInclude }),
   ]);
-  const { signups, of } = await heldByPerson(access.eventId, attendees.map((row) => row.personId));
-  const taken = new Map<string, number>();
-  for (const signup of signups) taken.set(signup.occurrenceId, (taken.get(signup.occurrenceId) ?? 0) + 1);
+  const taken = new Map(counts.map((row) => [row.occurrenceId, row._count._all]));
+  const readOnly = context.readOnly || !context.open;
+  const ownAttendees = new Set(attendees.map((row) => row.id));
   const ownKeys = new Set(signups.map((row) => `${row.attendeeId}:${row.occurrenceId}`));
-  const mine = new Set(signups.filter((row) => attendees.some((attendee) => attendee.id === row.attendeeId)).map((row) => row.occurrenceId));
-  const listed = occurrences.filter((row) => row.session.isVisible && (mine.has(row.id) || !target(row).cancelled));
+  const mine = new Set(signups.filter((row) => ownAttendees.has(row.attendeeId)).map((row) => row.occurrenceId));
+  const listed = occurrences.filter((row) => (
+    row.session.isVisible
+      ? mine.has(row.id) || (context.open && !target(row).cancelled)
+      : mine.has(row.id) && !target(row).cancelled
+  ));
   if (listed.length === 0) return null;
-  const times = listed.map((row) => ({
-    id: row.id,
-    title: row.session.title,
-    instructions: row.session.instructions,
-    when: whenText({ startsAt: row.startsAtLocal, endsAt: row.endsAtLocal }, context.timeZone),
-    location: row.locationText,
-    leader: row.leaderName,
-    spotsLeft: row.capacity === null ? null : Math.max(row.capacity - (taken.get(row.id) ?? 0), 0),
-    cancelled: target(row).cancelled,
-    started: started(row.startsAtLocal, context.timeZone, now),
-  }));
+  const times = listed.map((row) => {
+    const hidden = !row.session.isVisible;
+    return {
+      id: row.id,
+      hidden,
+      title: hidden ? "Reserved time" : row.session.title,
+      instructions: hidden ? "" : row.session.instructions,
+      when: whenText({ startsAt: row.startsAtLocal, endsAt: row.endsAtLocal }, context.timeZone),
+      location: hidden ? "" : row.locationText,
+      leader: hidden ? "" : row.leaderName,
+      spotsLeft: hidden || row.capacity === null ? null : Math.max(row.capacity - (taken.get(row.id) ?? 0), 0),
+      cancelled: target(row).cancelled,
+      started: started(row.startsAtLocal, context.timeZone, now),
+    };
+  });
   return {
-    readOnly: context.readOnly,
+    readOnly,
     times,
-    people: attendees.map((attendee) => {
+    people: attendees.map((attendee, index) => {
       const signedUp = listed.filter((row) => ownKeys.has(`${attendee.id}:${row.id}`)).map((row) => row.id);
-      const person = { attendeeTypeId: attendee.attendeeTypeDefinitionId, held: of(attendee.personId) };
+      const theirs = signups.filter((row) => records[index]!.includes(row.attendee.personId)).map(held);
+      const person = { attendeeTypeId: attendee.attendeeTypeDefinitionId, held: theirs };
       const unavailable: Record<string, string> = {};
       for (const row of listed) {
-        if (signedUp.includes(row.id)) continue;
+        if (readOnly || !row.session.isVisible || signedUp.includes(row.id)) continue;
         const problem = signupProblem(target(row), person, taken.get(row.id) ?? 0);
         if (problem) unavailable[row.id] = signupProblemLabels[problem];
         else if (started(row.startsAtLocal, context.timeZone, now)) unavailable[row.id] = "already started";
@@ -161,7 +177,9 @@ export async function getRegistrantSessionView(access: RegistrantSessionAccess, 
 }
 
 async function lockRegistration(tx: Tx, eventId: string, registrationId: string) {
-  await tx.$queryRaw`SELECT "id" FROM "Registration" WHERE "id" = ${registrationId} AND "eventId" = ${eventId} FOR UPDATE`;
+  // A write that changes nothing, not SELECT FOR UPDATE: a cancellation already running on an older snapshot then
+  // conflicts and starts over, so it sees the new sign-up.
+  await tx.$executeRaw`UPDATE "Registration" SET "updatedAt" = "updatedAt" WHERE "id" = ${registrationId} AND "eventId" = ${eventId}`;
   const registration = await tx.registration.findFirst({ where: { id: registrationId, eventId }, select: { status: true, event: { select: { timezone: true, archivedAt: true, isBillingContainer: true } } } });
   if (!registration) throw new EventSessionError("NOT_FOUND", "That registration no longer exists.");
   if (!active.has(registration.status)) throw new EventSessionError("REGISTRATION_INACTIVE", "Only a submitted or confirmed registration can change sign-ups.");
@@ -182,7 +200,8 @@ type AddInput = {
 async function addSignup({ eventId, registrationId, attendeeId, occurrenceId, actorUserId, now }: AddInput) {
   await getPrisma().$transaction(async (tx) => {
     const registration = await lockRegistration(tx, eventId, registrationId);
-    await tx.$queryRaw`SELECT "id" FROM "RegistrationAttendee" WHERE "id" = ${attendeeId} FOR UPDATE`;
+    // The same for a substitution or transfer of this row.
+    await tx.$executeRaw`UPDATE "RegistrationAttendee" SET "updatedAt" = "updatedAt" WHERE "id" = ${attendeeId} AND "registrationId" = ${registrationId}`;
     const attendee = await tx.registrationAttendee.findFirst({ where: { id: attendeeId, eventId, registrationId }, select: attendeeSelect });
     if (!attendee) throw new EventSessionError("NOT_FOUND", "That person isn't on this registration.");
     const personIds = await listMergedRecordIds(attendee.personId, tx);

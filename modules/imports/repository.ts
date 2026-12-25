@@ -11,6 +11,7 @@ import { getPrisma } from "@/lib/prisma";
 import { assertEventOpenForMoney, EventClosedError } from "@/modules/events/money-lock";
 import { logError } from "@/lib/logger";
 import { refreshBackgroundCheckMatchesForRegistrations } from "@/modules/background-checks/refresh-after-write";
+import { keepSessionSignups } from "@/modules/event-sessions/same-person";
 import { createImportSnapshotIdentity, CsvImportError, parseImportCsv, type NormalizedImportData, type ParsedImportRow } from "@/modules/imports/csv-parser";
 import { parseWr26Bundle, type Wr26BundleFile } from "@/modules/imports/wr26-bundle";
 import { formatPersonName } from "@/lib/person-name";
@@ -507,6 +508,7 @@ async function syncImportedDetails(
     const existing = existingBySourceId.get(attendee.sourceId)
       ?? (data.attendees ? registration.attendees[position] : registration.attendees[0]);
     let personId = existing?.personId ?? null;
+    let samePersonRenamed = false;
     const storedProfile = existing ? jsonObject(existing.profileSnapshot) : {};
     if (existing && personId) {
       // A Person also used elsewhere is not renamed: a new name gets its own Person, as an amendment does.
@@ -523,6 +525,8 @@ async function syncImportedDetails(
           },
         });
       } else if (existing.person && renamed) {
+        // The same sheet row with a corrected name is the same human; a match by position alone may not be.
+        samePersonRenamed = existingBySourceId.has(attendee.sourceId);
         people.changed(personId);
         personId = (await tx.person.create({
           data: { firstName: attendee.firstName, lastName: attendee.lastName, phone: attendee.phone || null },
@@ -559,17 +563,20 @@ async function syncImportedDetails(
       email: attendee.email || storedProfile.email || null,
       phone: attendee.phone || storedProfile.phone || null,
     };
+    const saveExisting = (id: string) => tx.registrationAttendee.update({
+      where: { id },
+      data: {
+        personId,
+        attendeeType: attendee.attendeeType,
+        position,
+        profileSnapshot,
+        formResponses: attendee.formResponses,
+      },
+    });
     const saved = existing
-      ? await tx.registrationAttendee.update({
-          where: { id: existing.id },
-          data: {
-            personId,
-            attendeeType: attendee.attendeeType,
-            position,
-            profileSnapshot,
-            formResponses: attendee.formResponses,
-          },
-        })
+      ? samePersonRenamed
+        ? await keepSessionSignups(tx, existing.id, () => saveExisting(existing.id))
+        : await saveExisting(existing.id)
       : await tx.registrationAttendee.create({
           data: {
             eventId,

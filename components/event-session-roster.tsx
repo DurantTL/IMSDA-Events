@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { ExportLink } from "@/components/export-link";
 import { FormMessage, savedMessage } from "@/components/form-message";
@@ -37,6 +37,11 @@ export function EventSessionRoster({ eventId, eventName, initial }: { eventId: s
   const [page, setPage] = useState(1);
   const sort = useAddressSort(COLUMNS, DEFAULT_SORT, () => setPage(1), "person");
   const { confirm, confirmDialog } = useConfirm();
+  // The button used is disabled afterwards, or gone with its row, so focus goes to the result.
+  const [done, setDone] = useState(0);
+  useEffect(() => {
+    if (done > 0) document.getElementById("session-roster-result")?.focus();
+  }, [done]);
   const rows = sortRows(roster.entries, sort.key, sort.dir, accessors);
   const slice = paginate(rows, page, PAGE_SIZE);
   const count = signedUpText(roster.entries.length, roster.capacity);
@@ -57,6 +62,7 @@ export function EventSessionRoster({ eventId, eventName, initial }: { eventId: s
       setMessage({ tone: "success", text: savedMessage(done) });
     }
     setBusy("");
+    setDone((count) => count + 1);
   }
 
   async function remove(entry: RosterEntry) {
@@ -109,7 +115,9 @@ export function EventSessionRoster({ eventId, eventName, initial }: { eventId: s
         ) : (
           <p className={styles.muted}>Nobody can be added: the time is full, or no registered person is eligible and free then.</p>
         ))}
-        <FormMessage alwaysMounted message={message?.text ?? ""} tone={message?.tone ?? "success"} />
+        <div id="session-roster-result" tabIndex={-1}>
+          <FormMessage alwaysMounted message={message?.text ?? ""} tone={message?.tone ?? "success"} />
+        </div>
         {roster.entries.length === 0 ? (
           <EmptyState announce={false} className="empty-state" title="Nobody is signed up yet">Add someone above, or open sign-up on the schedule page.</EmptyState>
         ) : (

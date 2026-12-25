@@ -1,13 +1,20 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { loadEnvConfig } from "@next/env";
 import { PrismaClient } from "@prisma/client";
+import { approveRegistrationMove } from "@/modules/club-transfers/repository";
 import {
   EventSessionError, createOccurrence, createSession, loadSchedule, setOccurrenceCancelled, setSessionCancelled, updateOccurrence, updateSession,
 } from "@/modules/event-sessions/repository";
+import { keepSessionSignups } from "@/modules/event-sessions/same-person";
 import {
   getRegistrantSessionView, loadRoster, registrantRemoveSignup, registrantSignUp, setSignupOpen, staffRemoveSignup, staffSignUp,
 } from "@/modules/event-sessions/signups";
+import { cancelRegistration } from "@/modules/registrations/lifecycle-repository";
+import { substituteRegistrationAttendee } from "@/modules/registrations/operations-repository";
 
 /** Real-database check of the session schedule (#207): synthetic rows only, removed at the end. */
+loadEnvConfig(process.cwd());
 const prisma = new PrismaClient();
 const run = `verify-sessions-${Date.now()}`;
 
@@ -21,6 +28,128 @@ async function makeEvent(suffix: string) {
   });
   const type = await prisma.eventAttendeeType.create({ data: { eventId: event.id, code: "ADULT", label: "Adult" } });
   return { event, type };
+}
+
+const pause = () => new Promise((resolve) => setTimeout(resolve, 700));
+
+/**
+ * A staff sign-up held open after it has read the registration and the person (by locking the session row it needs
+ * next), with a real change started meanwhile. Both must go through, and the change must see the new sign-up.
+ */
+async function interleaved(sessionId: string, add: () => Promise<unknown>, change: () => Promise<unknown>) {
+  let release!: () => void;
+  let locked!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const holding = new Promise<void>((resolve) => { locked = resolve; });
+  const blocker = prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "EventSession" WHERE "id" = ${sessionId} FOR UPDATE`;
+    locked();
+    await released;
+  }, { timeout: 30_000 });
+  await holding;
+  const adding = add();
+  await pause();
+  const changing = change();
+  await pause();
+  release();
+  await Promise.all([blocker, adding, changing]);
+}
+
+/** Cancellation, substitution and club transfer running at the same moment as a sign-up. */
+async function verifyInterleaved(actorId: string) {
+  const { event, type } = await makeEvent("interleaved");
+  const eventId = event.id;
+  const people: string[] = [];
+  const organizations: string[] = [];
+  const person = async (firstName: string) => {
+    const row = await prisma.person.create({ data: { firstName, lastName: "Synthetic" } });
+    people.push(row.id);
+    return row;
+  };
+  const registration = async (label: string) => {
+    const holder = await person(`Holder${label}`);
+    const row = await prisma.registration.create({ data: { eventId, accountHolderPersonId: holder.id, confirmationCode: `${run}-i-${label}`, status: "SUBMITTED", totalAmount: 0, submittedAt: new Date() } });
+    const member = await person(`Member${label}`);
+    const attendee = await prisma.registrationAttendee.create({ data: { eventId, registrationId: row.id, personId: member.id, attendeeType: "Adult", attendeeTypeDefinitionId: type.id, position: 0, profileSnapshot: { firstName: member.firstName, lastName: member.lastName } } });
+    return { id: row.id, attendeeId: attendee.id, personId: member.id };
+  };
+  try {
+    await prisma.event.update({ where: { id: eventId }, data: { isPublished: true } });
+    await prisma.eventModule.create({ data: { eventId, moduleKey: "event-sessions" } });
+    const { id: sessionId } = await createSession(eventId, { title: "Synthetic open", instructions: "", isVisible: true, attendeeTypeIds: [] }, actorId);
+    const time = (await createOccurrence(eventId, sessionId, { startsAt: "2027-06-05T09:00", endsAt: "2027-06-05T10:00", locationText: "", leaderName: "", capacity: null }, actorId)).id;
+    const held = (attendeeId: string) => prisma.eventSessionSignup.findMany({ where: { eventId, attendeeId }, select: { registrationId: true } });
+    const removals = () => prisma.auditLog.count({ where: { eventId, action: "EVENT_SESSION_SIGNUP_REMOVED" } });
+
+    const cancelled = await registration("cancel");
+    await interleaved(sessionId, () => staffSignUp(eventId, time, cancelled.attendeeId, actorId), () => cancelRegistration(eventId, cancelled.id, actorId, "Synthetic"));
+    assert.deepEqual(await held(cancelled.attendeeId), []);
+    assert.equal(await removals(), 1);
+
+    const substituted = await registration("substitute");
+    await interleaved(sessionId, () => staffSignUp(eventId, time, substituted.attendeeId, actorId), () => substituteRegistrationAttendee(
+      eventId, substituted.id, substituted.attendeeId,
+      { clientRequestId: randomUUID(), firstName: "Replacement", lastName: "Synthetic", email: "", phone: "", reason: "" },
+      { id: actorId, displayName: "Synthetic Staff" },
+    ));
+    people.push((await prisma.registrationAttendee.findUniqueOrThrow({ where: { id: substituted.attendeeId } })).personId);
+    assert.deepEqual(await held(substituted.attendeeId), []);
+    assert.equal(await removals(), 2);
+
+    const source = await registration("from");
+    const destination = await registration("to");
+    for (const [label, registrationId] of [["from", source.id], ["to", destination.id]] as const) {
+      const organization = await prisma.organization.create({ data: { type: "CLUB", name: `${run} ${label}`, normalizedName: `${run} ${label}` } });
+      organizations.push(organization.id);
+      await prisma.clubEventRegistration.create({ data: { eventId, organizationId: organization.id, registrationId } });
+    }
+    const rosterMember = await prisma.clubRosterMember.create({ data: { organizationId: organizations[1]!, clubYear: "2026-27", personId: source.personId, attendeeType: "ADULT", source: "DIRECTOR" } });
+    const transfer = await prisma.memberTransfer.create({
+      data: {
+        personId: source.personId, clubYear: "2026-27", fromOrganizationId: organizations[0]!, toOrganizationId: organizations[1]!, toRosterMemberId: rosterMember.id,
+        requestedFirstName: "Memberfrom", requestedLastName: "Synthetic", reason: "Synthetic", status: "COMPLETED", acknowledgeDueAt: new Date(),
+      },
+    });
+    const move = await prisma.memberTransferRegistrationMove.create({ data: { transferId: transfer.id, eventId, registrationAttendeeId: source.attendeeId, fromRegistrationId: source.id } });
+    await interleaved(sessionId, () => staffSignUp(eventId, time, source.attendeeId, actorId), () => approveRegistrationMove(move.id, "", { userId: actorId }));
+    assert.deepEqual(await held(source.attendeeId), [{ registrationId: destination.id }]);
+
+    // A corrected name can give the same person a new record: the sign-up stays, and no removal is written.
+    const corrected = await person("Corrected");
+    await prisma.$transaction((tx) => keepSessionSignups(tx, source.attendeeId, () => tx.registrationAttendee.update({ where: { id: source.attendeeId }, data: { personId: corrected.id } })));
+    assert.equal((await held(source.attendeeId)).length, 1);
+    assert.equal(await removals(), 2);
+
+    // After sign-up closes and staff hide the session, its holder still sees that the time is taken, and nothing else.
+    await setSignupOpen(eventId, true, actorId);
+    const holder = await registration("holder");
+    await staffSignUp(eventId, time, holder.attendeeId, actorId);
+    await setSignupOpen(eventId, false, actorId);
+    const access = { registrationId: holder.id, eventId };
+    const closed = (await getRegistrantSessionView(access))!;
+    assert.ok(closed.readOnly);
+    assert.deepEqual(closed.people[0]!.signedUp, [time]);
+    const version = (await loadSchedule(eventId)).sessions[0]!.updatedAt;
+    await updateSession(eventId, sessionId, { title: "Synthetic open", instructions: "Staff only", isVisible: false, attendeeTypeIds: [], updatedAt: version }, actorId);
+    const hidden = (await getRegistrantSessionView(access))!;
+    assert.deepEqual(hidden.times.map((row) => [row.hidden, row.title, row.instructions, row.spotsLeft]), [[true, "Reserved time", "", null]]);
+  } finally {
+    await prisma.memberTransfer.deleteMany({ where: { fromOrganizationId: { in: organizations } } });
+    await prisma.messageOutbox.deleteMany({ where: { eventId } });
+    await prisma.auditLog.deleteMany({ where: { OR: [{ eventId }, { actorUserId: actorId }] } });
+    // Substitution records are append-only: they go only as the event deletion service removes them.
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('imsda.event_deletion', 'on', true)`;
+      await tx.registrationOperation.deleteMany({ where: { eventId } });
+    });
+    await prisma.clubEventRegistration.deleteMany({ where: { eventId } });
+    await prisma.registrationAttendee.deleteMany({ where: { eventId } });
+    await prisma.registration.deleteMany({ where: { eventId } });
+    await prisma.event.deleteMany({ where: { id: eventId } });
+    await prisma.clubRosterMember.deleteMany({ where: { organizationId: { in: organizations } } });
+    await prisma.organization.deleteMany({ where: { id: { in: organizations } } });
+    await prisma.person.deleteMany({ where: { id: { in: people } } });
+  }
 }
 
 /** Sign-up (#207): every rule, the races, and what cancellation, substitution and transfer leave behind. */
@@ -201,6 +330,7 @@ async function main() {
     assert.equal(await prisma.eventSessionOccurrence.count({ where: { eventId } }), 0);
     assert.equal(await prisma.eventSessionAttendeeType.count({ where: { sessionId } }), 0);
     await verifySignups(actor.id);
+    await verifyInterleaved(actor.id);
     console.log("Session schedule verified.");
   } finally {
     await prisma.auditLog.deleteMany({ where: { eventId: { in: [eventId, other.event.id] } } });

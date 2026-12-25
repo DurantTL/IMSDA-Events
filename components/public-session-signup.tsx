@@ -52,7 +52,7 @@ export function PublicSessionSignup({ token, initialView }: { token: string; ini
   }
 
   function person(entry: RegistrantPerson, index: number) {
-    const choices = view.times.filter((time) => !entry.signedUp.includes(time.id) && !time.cancelled);
+    const choices = view.times.filter((time) => !entry.signedUp.includes(time.id) && !time.cancelled && !time.hidden);
     const value = picked[entry.attendeeId] && !entry.unavailable[picked[entry.attendeeId]!] && !entry.signedUp.includes(picked[entry.attendeeId]!) ? picked[entry.attendeeId]! : "";
     const selectId = `session-signup-${entry.attendeeId}`;
     const result = message?.attendeeId === entry.attendeeId ? message : null;
@@ -68,12 +68,12 @@ export function PublicSessionSignup({ token, initialView }: { token: string; ini
               return time ? (
                 <li key={id}>
                   <span>
-                    <strong translate="no">{time.title}</strong>
+                    <strong translate={time.hidden ? undefined : "no"}>{time.title}</strong>
                     <br />
                     {time.when}
                     {time.cancelled && <> (cancelled)</>}
                   </span>
-                  {!view.readOnly && !time.started && (
+                  {!view.readOnly && !time.started && !time.hidden && (
                     <button aria-label={`Remove ${entry.name} from ${time.title}, ${time.when}`} className="secondary-button" disabled={busy !== null} onClick={() => void remove(entry, time)} type="button">Remove</button>
                   )}
                 </li>
@@ -116,7 +116,7 @@ export function PublicSessionSignup({ token, initialView }: { token: string; ini
         <p>{view.readOnly ? "These are the sessions signed up for." : "Choose sessions for each person. You can change this until a session starts."}</p>
       </div>
       <ul className={styles.times}>
-        {view.times.map((time) => (
+        {view.times.filter((time) => !time.hidden).map((time) => (
           <li key={time.id}>
             <strong translate="no">{time.title}</strong>
             <span>{time.when}</span>
