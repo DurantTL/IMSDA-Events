@@ -20,6 +20,13 @@ export async function requireEventSessionsAccess(eventId: string) {
   return access;
 }
 
+/** Opening or closing sign-up to registrants is event configuration, so it needs that permission as well. */
+export async function requireSignupSettingAccess(eventId: string) {
+  const access = await requirePermission(await getCurrentSession(), eventId, "CONFIGURE_EVENT", findActiveMembership);
+  await requireEventSessionsOn(eventId);
+  return access;
+}
+
 export function eventSessionsApiError(error: unknown) {
   if (error instanceof z.ZodError) return jsonNoStore({ error: "INVALID_REQUEST", message: error.issues[0]?.message ?? "Review what you entered." }, 400);
   if (error instanceof SyntaxError) return jsonNoStore({ error: "INVALID_JSON", message: "The request is not valid JSON." }, 400);

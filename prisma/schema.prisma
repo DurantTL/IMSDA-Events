@@ -2711,8 +2711,10 @@ model Event {
   attendeeGroupTypes                  AttendeeGroupType[]
   attendeeGroups                      AttendeeGroup[]
   attendeeGroupMemberships            AttendeeGroupMembership[]
+  attendeeGroupRules                  AttendeeGroupRule[]
   eventSessions            EventSession[]
   eventSessionOccurrences  EventSessionOccurrence[]
+  eventSessionSignupSetting EventSessionSignupSetting?
 
   @@index([badgeBackgroundAssetId])
   @@index([archivedAt])
@@ -4779,6 +4781,7 @@ model Registration {
   pdfDocuments            RegistrationPdfDocument[]
   paymentAllocations      PaymentAllocation[]
   refundAllocations       RefundAllocation[]
+  eventSessionSignups EventSessionSignup[]
 
   @@unique([eventId, confirmationCode])
   @@index([eventId, status])
@@ -5001,6 +5004,7 @@ model RegistrationAttendee {
   lodgingPlaceholderLinks EventLodgingPlaceholder[]
   mealSelections         EventMealSelection[]
   groupMemberships       AttendeeGroupMembership[]
+  eventSessionSignups EventSessionSignup[]
 
   @@unique([registrationId, personId])
   @@index([registrationId, position])
@@ -16040,12 +16044,24 @@ model AttendeeGroupType {
   /// Lower-cased name; unique among an event's live types (partial index in the migration).
   nameKey         String
   defaultCapacity Int?
+  /// When false, a group's capacity is advisory and staff can add past it.
+  capacityHardLimit Boolean @default(true)
+  /// EventAttendeeType ids allowed in this type's groups; empty allows every attendee.
+  eligibleAttendeeTypeIds String[] @default([])
+  /// Age on the event's first day; either end may be open.
+  minimumAge      Int?
+  maximumAge      Int?
+  /// People on one registration should be in the same group of this type (shown, and needs a reason to split).
+  keepRegistrationsTogether Boolean @default(false)
+  /// Sensitive by default: a private type is never shown outside staff pages.
+  isPrivate       Boolean   @default(true)
   removedAt       DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
   event  Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
   groups AttendeeGroup[]
+  rules  AttendeeGroupRule[]
 
   @@unique([id, eventId])
   @@index([eventId])
@@ -16087,6 +16103,13 @@ model AttendeeGroupMembership {
   startedByUserId String
   endedAt         DateTime?
   endedByUserId   String?
+  /// Why staff added this person against a keep-together or keep-apart rule, and which kinds they overrode.
+  overrideReason  String?
+  overriddenKinds String[]  @default([])
+  /// Which were overridden: rule ids, or `registration:<id>` for keeping a registration together.
+  overriddenRuleKeys String[] @default([])
+  /// The people the reason may be about, as they were then, so anonymizing any of them clears it.
+  overrideAboutPersonIds String[] @default([])
 
   event    Event                 @relation(fields: [eventId], references: [id], onDelete: Cascade)
   group    AttendeeGroup         @relation(fields: [groupId, groupTypeId], references: [id, groupTypeId], onDelete: Cascade)
@@ -16097,14 +16120,42 @@ model AttendeeGroupMembership {
   @@index([attendeeId])
 }
 
-/// A scheduled session (#207, first slice): seminar, workshop or activity. Staff only; nothing enrolls in it yet and no
-/// attendee page reads it. Cancelled, never deleted. Honors and online sessions have their own models.
+enum AttendeeGroupRuleKind {
+  KEEP_TOGETHER
+  KEEP_APART
+}
+
+/// Two people to keep together or apart, in one group type or (no type) in every one. The migration adds a partial
+/// unique index so a pair has one current rule per place.
+model AttendeeGroupRule {
+  id              String                @id @default(cuid())
+  eventId         String
+  groupTypeId     String?
+  kind            AttendeeGroupRuleKind
+  personAId       String
+  personBId       String
+  createdAt       DateTime              @default(now())
+  createdByUserId String
+  removedAt       DateTime?
+  removedByUserId String?
+  /// The rule this one was copied from, when a corrected name left the old record on another registration too.
+  copiedFromRuleId String?
+
+  event     Event              @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  groupType AttendeeGroupType? @relation(fields: [groupTypeId], references: [id], onDelete: Cascade)
+
+  @@index([eventId])
+  @@index([groupTypeId])
+}
+
+/// A scheduled session (#207): seminar, workshop or activity. Registrants sign up from their private link only while
+/// `EventSessionSignupSetting.isOpen`. Cancelled, never deleted. Honors and online sessions have their own models.
 model EventSession {
   id           String    @id @default(cuid())
   eventId      String
   title        String
   instructions String    @default("")
-  /// Stored for later; nothing shows sessions to attendees yet.
+  /// Whether registrants see it on the sign-up list.
   isVisible    Boolean   @default(false)
   cancelledAt  DateTime?
   createdAt    DateTime  @default(now())
@@ -16136,12 +16187,14 @@ model EventSessionOccurrence {
 
   event   Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
   session EventSession @relation(fields: [sessionId, eventId], references: [id, eventId], onDelete: Cascade)
+  signups EventSessionSignup[]
 
+  @@unique([id, eventId])
   @@index([eventId, startsAtLocal])
   @@index([sessionId])
 }
 
-/// The attendee types a session is limited to, by id. No rows means everyone. Nothing enforces it until enrollment exists.
+/// The attendee types a session is limited to, by id. No rows means everyone. Sign-up enforces it on the server.
 model EventSessionAttendeeType {
   sessionId      String
   attendeeTypeId String
@@ -16151,6 +16204,39 @@ model EventSessionAttendeeType {
 
   @@id([sessionId, attendeeTypeId])
   @@index([attendeeTypeId])
+}
+
+/// Session sign-up from the private registration page (#207): its own switch per event. No row means off.
+model EventSessionSignupSetting {
+  eventId         String   @id
+  isOpen          Boolean  @default(false)
+  updatedByUserId String?
+  updatedAt       DateTime @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
+/// One attendee's place in one session time. Removed rows are deleted. The audit log records each removal made by a
+/// person or by the database triggers (registration no longer active, another person in the row). Rows that go with a
+/// deleted attendee, registration or session time are not logged one by one.
+model EventSessionSignup {
+  id             String   @id @default(cuid())
+  eventId        String
+  occurrenceId   String
+  registrationId String
+  attendeeId     String
+  /// Null when the registrant signed up from their private link.
+  createdByUserId String?
+  createdAt      DateTime @default(now())
+
+  occurrence   EventSessionOccurrence @relation(fields: [occurrenceId, eventId], references: [id, eventId], onDelete: Cascade)
+  registration Registration           @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  attendee     RegistrationAttendee   @relation(fields: [attendeeId], references: [id], onDelete: Cascade)
+
+  @@unique([occurrenceId, attendeeId])
+  @@index([eventId])
+  @@index([registrationId])
+  @@index([attendeeId])
 }
 
 enum EadventistList {

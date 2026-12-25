@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ removePhotos: vi.fn(), transaction: vi.fn() }));
 
+// Attendee group override reasons (#89) are proven by `npm run test:attendee-groups`.
+vi.mock("@/modules/attendee-groups/person-records", () => ({ clearOverrideReasonsForPerson: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/club-chat/push-removal", () => ({ removeClubChatPushForPerson: vi.fn() }));
 vi.mock("@/modules/event-photos/erasure", () => ({ markEventPhotosForRemoval: vi.fn(), removeMarkedEventPhotos: vi.fn() }));

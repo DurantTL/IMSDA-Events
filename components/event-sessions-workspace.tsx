@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { EditorDialog } from "@/components/editor-dialog";
 import { EmptyState } from "@/components/empty-state";
+import { NavigationLink as Link } from "@/components/navigation-link";
 import { ExportLink } from "@/components/export-link";
 import { FormErrorSummary } from "@/components/form-error-summary";
 import { FormMessage, savedMessage } from "@/components/form-message";
@@ -24,6 +25,7 @@ import {
   occurrenceTimeProblem,
   scheduleRows,
   sessionInputSchema,
+  signedUpText,
   visibilityText,
   whenText,
   type AttendeeTypeOption,
@@ -34,7 +36,7 @@ import {
 import styles from "@/components/event-sessions.module.css";
 
 /** A result is said by the section whose button caused it, so nothing above it moves (rules B9 and B17). */
-type Section = "sessions" | "times";
+type Section = "signup" | "sessions" | "times";
 type Dialog = { kind: "session"; session: SessionView | null } | { kind: "time"; session: SessionView; occurrence: OccurrenceView | null } | null;
 type Row = ReturnType<typeof scheduleRows>[number];
 
@@ -43,21 +45,20 @@ type SessionColumn = (typeof SESSION_COLUMNS)[number];
 const SESSION_SORT: SortState<SessionColumn> = { key: "title", dir: "asc" };
 const sessionWords: Record<SessionColumn, string> = { title: "title", times: "number of times", visibility: "visibility" };
 
-const TIME_COLUMNS = ["when", "session", "location", "leader", "capacity"] as const;
+const TIME_COLUMNS = ["when", "session", "location", "leader", "signups"] as const;
 type TimeColumn = (typeof TIME_COLUMNS)[number];
 const TIME_SORT: SortState<TimeColumn> = { key: "when", dir: "asc" };
-const timeAccessors: Record<TimeColumn, (row: Row) => string | number> = {
+const timeAccessors: Record<Exclude<TimeColumn, "signups">, (row: Row) => string | number> = {
   when: (row) => row.startsAt,
   session: (row) => row.session.title,
   location: (row) => row.locationText,
   leader: (row) => row.leaderName,
-  capacity: (row) => row.capacity ?? Number.MAX_SAFE_INTEGER,
 };
-const timeWords: Record<TimeColumn, string> = { when: "start time", session: "session", location: "location", leader: "leader", capacity: "capacity" };
+const timeWords: Record<TimeColumn, string> = { when: "start time", session: "session", location: "location", leader: "leader", signups: "number signed up" };
 const PAGE_SIZE = 25;
 
 /** The sessions and the schedule of their times (#207). The server checks permission, the module switch and the times on every call. */
-export function EventSessionsWorkspace({ eventId, eventName, initial }: { eventId: string; eventName: string; initial: ScheduleState }) {
+export function EventSessionsWorkspace({ eventId, eventName, initial, canConfigure }: { eventId: string; eventName: string; initial: ScheduleState; canConfigure: boolean }) {
   const base = `/api/events/${encodeURIComponent(eventId)}/sessions`;
   const [state, setState] = useState(initial);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -78,7 +79,8 @@ export function EventSessionsWorkspace({ eventId, eventName, initial }: { eventI
     visibility: (session) => visibilityText(session.isVisible),
   });
   const all = scheduleRows(state);
-  const times = sortRows(all, timeSort.key, timeSort.dir, timeAccessors);
+  const signedUp = (occurrenceId: string) => state.signupCounts[occurrenceId] ?? 0;
+  const times = sortRows(all, timeSort.key, timeSort.dir, { ...timeAccessors, signups: (row: Row) => signedUp(row.id) });
   const sessionSlice = paginate(sessions, sessionPage, PAGE_SIZE);
   const timeSlice = paginate(times, timePage, PAGE_SIZE);
 
@@ -123,6 +125,16 @@ export function EventSessionsWorkspace({ eventId, eventName, initial }: { eventI
     setBusy("");
   }
 
+  async function setOpen(open: boolean) {
+    if (open && !(await confirm({ title: "Open sign-up?", body: "Registrants with a submitted or confirmed registration can then pick visible sessions from their private registration page. The event must also be published.", confirmLabel: "Open sign-up" }))) return;
+    setBusy("signup");
+    setMessage(null);
+    const result = await sendJson(`${base}/signup-setting`, "PUT", { open });
+    setMessage("error" in result ? { at: "signup", tone: "error", text: result.error } : { at: "signup", tone: "success", text: savedMessage(open ? "Sign-up is open." : "Sign-up is closed.") });
+    await reload("signup");
+    setBusy("");
+  }
+
   const sessionUrl = (id: string) => `${base}/${encodeURIComponent(id)}`;
   const status = (cancelled: boolean) => (cancelled ? <span className="status-chip coral">Cancelled</span> : "Active");
 
@@ -144,6 +156,23 @@ export function EventSessionsWorkspace({ eventId, eventName, initial }: { eventI
           ))}
         </ul>
       </div>
+
+      <section aria-labelledby="event-session-signup-heading" className={`panel page-stack ${styles.noPrint}`}>
+        <h2 id="event-session-signup-heading">Registrant sign-up</h2>
+        <p className={styles.muted}>
+          {state.signupOpen
+            ? "Open. Registrants pick visible sessions from their private registration page."
+            : "Closed. Registrants don't see sessions. Sign-ups already made are kept, and staff can still add or remove people."}
+        </p>
+        {canConfigure ? (
+          <div className={styles.toolbar}>
+            <button className="secondary-button" disabled={busy === "signup"} onClick={() => void setOpen(!state.signupOpen)} type="button">{busy === "signup" ? "Saving…" : state.signupOpen ? "Close sign-up" : "Open sign-up"}</button>
+          </div>
+        ) : (
+          <p className={styles.muted}>Ask an event administrator to open or close it.</p>
+        )}
+        {messageFor("signup")}
+      </section>
 
       <section aria-labelledby="event-sessions-heading" className={`panel page-stack ${styles.noPrint}`}>
         <h2 id="event-sessions-heading">Sessions</h2>
@@ -213,7 +242,7 @@ export function EventSessionsWorkspace({ eventId, eventName, initial }: { eventI
             <p className={styles.muted}>No times yet. Choose Add time beside a session above.</p>
           ) : (
             <div className="report-table-wrap">
-              <SortOrderNote>{sortOrderText(timeWords[timeSort.key ?? "when"], timeSort.dir, timeSort.key === "capacity" ? "number" : (timeSort.key ?? "when") === "when" ? "date" : "text")}</SortOrderNote>
+              <SortOrderNote>{sortOrderText(timeWords[timeSort.key ?? "when"], timeSort.dir, timeSort.key === "signups" ? "number" : (timeSort.key ?? "when") === "when" ? "date" : "text")}</SortOrderNote>
               <table className="report-table table-cards" role="table">
                 <caption className="sr-only">Session times</caption>
                 <thead role="rowgroup">
@@ -222,7 +251,7 @@ export function EventSessionsWorkspace({ eventId, eventName, initial }: { eventI
                     <SortableHeader active={timeSort.key === "session"} direction={timeSort.dir} label="Session" onSort={() => timeSort.toggle("session")} />
                     <SortableHeader active={timeSort.key === "location"} direction={timeSort.dir} label="Location" onSort={() => timeSort.toggle("location")} />
                     <SortableHeader active={timeSort.key === "leader"} direction={timeSort.dir} label="Leader" onSort={() => timeSort.toggle("leader")} />
-                    <SortableHeader active={timeSort.key === "capacity"} direction={timeSort.dir} label="Capacity" onSort={() => timeSort.toggle("capacity")} />
+                    <SortableHeader active={timeSort.key === "signups"} direction={timeSort.dir} label="Signed up" onSort={() => timeSort.toggle("signups")} />
                     <th role="columnheader" scope="col">Status</th>
                     <th role="columnheader" scope="col"><span className="sr-only">Actions</span></th>
                   </tr>
@@ -237,7 +266,11 @@ export function EventSessionsWorkspace({ eventId, eventName, initial }: { eventI
                         <td {...cardCell("Session")} className={styles.wrap} translate="no">{row.session.title}</td>
                         <td {...cardCell("Location")} className={styles.wrap} translate="no">{row.locationText}</td>
                         <td {...cardCell("Leader")} className={styles.wrap} translate="no">{row.leaderName}</td>
-                        <td {...cardCell("Capacity")}>{capacityText(row.capacity)}</td>
+                        <td {...cardCell("Signed up")}>
+                          <Link aria-label={`${signedUpText(signedUp(row.id), row.capacity)} signed up: see the list for ${name}`} className={styles.rosterLink} href={`/more/sessions/${encodeURIComponent(row.id)}?event=${encodeURIComponent(eventId)}`}>
+                            {signedUpText(signedUp(row.id), row.capacity)}
+                          </Link>
+                        </td>
                         <td {...cardCell("Status")}>{status(row.off)}</td>
                         <td {...cardCell(null)}>
                           <div className={`${styles.actions} ${styles.rowActions}`}>
@@ -319,11 +352,11 @@ function SessionForm({ base, session, types, onCancel, onDirty, onSaved }: FormP
               <span translate="no">{type.label}</span>
             </label>
           ))}
-          <p className={styles.muted}>Check none to leave it open to everyone. Nobody signs up for sessions yet.</p>
+          <p className={styles.muted}>Check none to leave it open to everyone. Changing this keeps sign-ups already made.</p>
         </fieldset>
       )}
       <label className={styles.check}><input checked={isVisible} onChange={(event) => { setIsVisible(event.target.checked); onDirty(); }} type="checkbox" />Mark as visible to attendees</label>
-      <p className={styles.muted}>No attendee page shows sessions yet.</p>
+      <p className={styles.muted}>Registrants see it only while sign-up is open.</p>
       <div className={styles.actions}>
         <button className="primary-button" disabled={busy} type="submit">{busy ? "Saving…" : "Save session"}</button>
         <button className="secondary-button" disabled={busy} onClick={onCancel} type="button">Cancel</button>

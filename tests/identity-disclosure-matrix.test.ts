@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   getCurrentSession: vi.fn(),
 }));
 
+// Attendee group override reasons (#89) are proven by `npm run test:attendee-groups`.
+vi.mock("@/modules/attendee-groups/person-records", () => ({ clearOverrideReasonsForPerson: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/event-photos/erasure", () => ({ markEventPhotosForRemoval: vi.fn(), removeMarkedEventPhotos: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: mocks.getPrisma }));

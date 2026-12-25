@@ -1,5 +1,6 @@
 import "server-only";
 import { IMPORTED_SUBMISSION_KEY_PREFIX } from "@/modules/imports/submission-keys";
+import { carryRulesToReplacedPerson } from "@/modules/attendee-groups/person-records";
 import { personUseBatch } from "@/modules/registrations/shared-person";
 import { appendSubmissionCharge, appendTotalChange, staffLedgerActor } from "@/modules/ledger/entries";
 import { moneyToCents } from "@/modules/payments/square-domain";
@@ -11,6 +12,7 @@ import { getPrisma } from "@/lib/prisma";
 import { assertEventOpenForMoney, EventClosedError } from "@/modules/events/money-lock";
 import { logError } from "@/lib/logger";
 import { refreshBackgroundCheckMatchesForRegistrations } from "@/modules/background-checks/refresh-after-write";
+import { dropSessionSignups, keepSessionSignups } from "@/modules/event-sessions/same-person";
 import { createImportSnapshotIdentity, CsvImportError, parseImportCsv, type NormalizedImportData, type ParsedImportRow } from "@/modules/imports/csv-parser";
 import { parseWr26Bundle, type Wr26BundleFile } from "@/modules/imports/wr26-bundle";
 import { formatPersonName } from "@/lib/person-name";
@@ -507,12 +509,16 @@ async function syncImportedDetails(
     const existing = existingBySourceId.get(attendee.sourceId)
       ?? (data.attendees ? registration.attendees[position] : registration.attendees[0]);
     let personId = existing?.personId ?? null;
+    let samePersonRenamed = false;
     const storedProfile = existing ? jsonObject(existing.profileSnapshot) : {};
     if (existing && personId) {
       // A Person also used elsewhere is not renamed: a new name gets its own Person, as an amendment does.
       const renamed = !existing.person
         || existing.person.firstName !== attendee.firstName || existing.person.lastName !== attendee.lastName;
       const changed = renamed || Boolean(attendee.phone && existing.person?.phone !== attendee.phone);
+      // After a staff substitution the row holds the replacement, so a name from the sheet is not their correction.
+      const substituted = storedProfile.identityUpdatedBy === "STAFF_ATTENDEE_SUBSTITUTION";
+      if (renamed && substituted) await dropSessionSignups(tx, existing.id);
       if (changed && await people.isOnlyOwn(personId, { attendeeId: existing.id, ownRegistrationId: registrationId })) {
         await tx.person.update({
           where: { id: personId },
@@ -523,10 +529,18 @@ async function syncImportedDetails(
           },
         });
       } else if (existing.person && renamed) {
+        // The same sheet row with a corrected name is the same human; a match by position alone may not be.
+        samePersonRenamed = !substituted && existingBySourceId.has(attendee.sourceId);
         people.changed(personId);
+        const fromPersonId = personId;
         personId = (await tx.person.create({
           data: { firstName: attendee.firstName, lastName: attendee.lastName, phone: attendee.phone || null },
         })).id;
+        // A renamed source attendee is the same human, so their group rules (#89) follow. A row only matched by its
+        // position may be someone else, and so is a staff substitute the source now renames back: both are left alone.
+        if ((!data.attendees || existingBySourceId.has(attendee.sourceId)) && storedProfile.identityUpdatedBy !== "STAFF_ATTENDEE_SUBSTITUTION") {
+          await carryRulesToReplacedPerson(tx, { eventId, attendeeId: existing.id, fromPersonId, toPersonId: personId });
+        }
       }
     } else {
       const emailMatch = attendee.email
@@ -559,17 +573,20 @@ async function syncImportedDetails(
       email: attendee.email || storedProfile.email || null,
       phone: attendee.phone || storedProfile.phone || null,
     };
+    const saveExisting = (id: string) => tx.registrationAttendee.update({
+      where: { id },
+      data: {
+        personId,
+        attendeeType: attendee.attendeeType,
+        position,
+        profileSnapshot,
+        formResponses: attendee.formResponses,
+      },
+    });
     const saved = existing
-      ? await tx.registrationAttendee.update({
-          where: { id: existing.id },
-          data: {
-            personId,
-            attendeeType: attendee.attendeeType,
-            position,
-            profileSnapshot,
-            formResponses: attendee.formResponses,
-          },
-        })
+      ? samePersonRenamed
+        ? await keepSessionSignups(tx, existing.id, () => saveExisting(existing.id))
+        : await saveExisting(existing.id)
       : await tx.registrationAttendee.create({
           data: {
             eventId,

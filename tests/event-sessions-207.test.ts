@@ -7,6 +7,7 @@ vi.unmock("@/modules/events/archived-read-only");
 const mocks = vi.hoisted(() => ({ getCurrentSession: vi.fn(), findActiveMembership: vi.fn(), moduleOn: { value: true }, repository: {
   loadSchedule: vi.fn(), createSession: vi.fn(), updateSession: vi.fn(), setSessionCancelled: vi.fn(),
   createOccurrence: vi.fn(), updateOccurrence: vi.fn(), setOccurrenceCancelled: vi.fn(), recordScheduleExport: vi.fn(),
+  loadRoster: vi.fn(), staffSignUp: vi.fn(), staffRemoveSignup: vi.fn(), setSignupOpen: vi.fn(), recordRosterExport: vi.fn(),
 } }));
 
 vi.mock("server-only", () => ({}));
@@ -16,6 +17,7 @@ vi.mock("@/modules/events/repository", () => ({ findActiveMembership: mocks.find
 vi.mock("@/modules/event-modules/service", () => ({ isModuleEnabled: async () => mocks.moduleOn.value }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: vi.fn() }));
 vi.mock("@/modules/event-sessions/repository", async (importOriginal) => ({ ...await importOriginal<typeof import("@/modules/event-sessions/repository")>(), ...mocks.repository }));
+vi.mock("@/modules/event-sessions/signups", () => mocks.repository);
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({}) }));
 
 import { GET as getState, POST as addSession } from "@/app/api/events/[eventId]/sessions/route";
@@ -25,6 +27,9 @@ import { POST as addTime } from "@/app/api/events/[eventId]/sessions/[sessionId]
 import { PATCH as editTime } from "@/app/api/events/[eventId]/sessions/[sessionId]/occurrences/[occurrenceId]/route";
 import { PUT as timeStatus } from "@/app/api/events/[eventId]/sessions/[sessionId]/occurrences/[occurrenceId]/status/route";
 import { GET as exportCsv } from "@/app/api/events/[eventId]/sessions/export/route";
+import { PUT as signupSetting } from "@/app/api/events/[eventId]/sessions/signup-setting/route";
+import { DELETE as removePerson, GET as getRoster, POST as addPerson } from "@/app/api/events/[eventId]/sessions/signups/[occurrenceId]/route";
+import { GET as exportRoster } from "@/app/api/events/[eventId]/sessions/signups/[occurrenceId]/export/route";
 import { defaultModuleKeys, eventModuleDefinition } from "@/modules/event-modules/catalog";
 import { occurrenceTimeProblem, scheduleCsv, whenText, type ScheduleState } from "@/modules/event-sessions/domain";
 import { EventSessionError } from "@/modules/event-sessions/repository";
@@ -42,6 +47,8 @@ const time = { startsAt: "2027-06-05T09:00", endsAt: "2027-06-05T10:00" };
 
 const state: ScheduleState = {
   timeZone: zone,
+  signupOpen: false,
+  signupCounts: {},
   attendeeTypes: [{ id: "t1", label: "Adult", isActive: true }],
   sessions: [{ id: "s1", title: "=Workshop", instructions: "+bring", isVisible: false, cancelled: true, attendeeTypeIds: ["t1"], updatedAt: "2027-01-01T00:00:00.000Z" }],
   occurrences: [{ id: "o1", sessionId: "s1", ...time, locationText: "-Hall", leaderName: "@lead", capacity: null, cancelled: false, updatedAt: "2027-01-01T00:00:00.000Z" }],
@@ -51,6 +58,8 @@ const everyRoute = () => [
   getState(get(), context), exportCsv(get(), context), addSession(send(session), context), editSession(send({ ...session, updatedAt: version }, "PATCH"), context),
   sessionStatus(send({ cancelled: true }, "PUT"), context), addTime(send(time), context), editTime(send({ ...time, updatedAt: version }, "PATCH"), context),
   timeStatus(send({ cancelled: true }, "PUT"), context),
+  getRoster(get(), context), exportRoster(get(), context),
+  addPerson(send({ attendeeId: "a1" }), context), removePerson(send({ signupId: "x1" }, "DELETE"), context),
 ];
 const changes = () => Object.entries(mocks.repository).filter(([name]) => !name.startsWith("load")).map(([, mock]) => mock);
 
@@ -58,6 +67,7 @@ beforeEach(() => {
   mocks.moduleOn.value = true;
   for (const mock of Object.values(mocks.repository)) mock.mockReset().mockResolvedValue({ id: "new" });
   mocks.repository.loadSchedule.mockResolvedValue(state);
+  mocks.repository.loadRoster.mockResolvedValue({ title: "Workshop", when: "Saturday", entries: [] });
   mocks.getCurrentSession.mockResolvedValue({ user: { id: "u1", email: "u@example.org", displayName: "Staff Sample", globalRole: null } });
   as("REGISTRATION_MANAGER");
 });
@@ -70,16 +80,28 @@ describe("session schedule permissions and module switch (#207)", () => {
   it("refuses read-only, check-in, finance and signed-out callers on every route and changes nothing", async () => {
     for (const role of ["READ_ONLY_STAFF", "CHECK_IN_STAFF", "FINANCE_MANAGER", null]) {
       as(role);
-      expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(8).fill(403));
+      expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(12).fill(403));
     }
     mocks.getCurrentSession.mockResolvedValue({ user: null });
-    expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(8).fill(401));
+    expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(12).fill(401));
     for (const mock of changes()) expect(mock).not.toHaveBeenCalled();
+  });
+
+  it("keeps opening sign-up to event configuration: a registration manager is refused", async () => {
+    as("REGISTRATION_MANAGER");
+    expect((await signupSetting(send({ open: true }, "PUT"), context)).status).toBe(403);
+    expect(mocks.repository.setSignupOpen).not.toHaveBeenCalled();
+    as("EVENT_ADMIN");
+    expect((await signupSetting(send({ open: true }, "PUT"), context)).status).toBe(200);
+    expect((await signupSetting(send({ open: true }, "PUT", "https://elsewhere.example"), context)).status).toBe(403);
+    mocks.moduleOn.value = false;
+    expect((await signupSetting(send({ open: true }, "PUT"), context)).status).toBe(409);
+    expect(mocks.repository.setSignupOpen).toHaveBeenCalledTimes(1);
   });
 
   it("refuses every route while the module is off", async () => {
     mocks.moduleOn.value = false;
-    expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(8).fill(409));
+    expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(12).fill(409));
     for (const mock of changes()) expect(mock).not.toHaveBeenCalled();
   });
 
@@ -118,7 +140,7 @@ describe("session schedule permissions and module switch (#207)", () => {
     expect(eventModuleDefinition("event-sessions").offByDefault).toBe(true);
     expect(defaultModuleKeys("CLUB")).not.toContain("event-sessions");
     expect(defaultModuleKeys("GENERAL")).not.toContain("event-sessions");
-    for (const [method, path] of [["POST", ""], ["PATCH", "/s"], ["PUT", "/s/status"], ["POST", "/s/occurrences"], ["PATCH", "/s/occurrences/o"], ["PUT", "/s/occurrences/o/status"]]) {
+    for (const [method, path] of [["POST", ""], ["PATCH", "/s"], ["PUT", "/s/status"], ["POST", "/s/occurrences"], ["PATCH", "/s/occurrences/o"], ["PUT", "/s/occurrences/o/status"], ["PUT", "/signup-setting"], ["POST", "/signups/o"], ["DELETE", "/signups/o"]]) {
       expect(archivedWriteTarget(method!, `/api/events/e1/sessions${path}`)).toEqual({ kind: "event", eventId: "e1" });
     }
   });

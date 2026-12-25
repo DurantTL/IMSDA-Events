@@ -649,6 +649,9 @@ export const publicManageBudgets = {
   // Adding or removing a file on a private registration (#151): each add can carry up to 10 MB. Sized for a party adding
   // a file or two for each of 20 people in one sitting (#2361); what is kept is capped at 100 MB a registration.
   upload: { client: 120, token: 80, clientToken: 60 },
+  // Session sign-ups (#207): one request per person per session time, so a large party choosing several each makes
+  // well over a hundred in one sitting.
+  sessions: { client: 600, token: 300, clientToken: 250 },
 } as const;
 
 export async function checkPublicManageRateLimit(

@@ -41,6 +41,8 @@ import { walletProvidersForRegistration } from "@/modules/wallet/issue";
 import { authorizeRegistrationAccessToken, resolveRegistrationAccessToken } from "@/modules/public-access/repository";
 import { getRegistrationResponsibleAdultView } from "@/modules/guardian-authority/repository";
 import { PublicRegistrationFiles } from "@/components/public-registration-files";
+import { PublicSessionSignup } from "@/components/public-session-signup";
+import { getRegistrantSessionView } from "@/modules/event-sessions/signups";
 import { getRegistrantUploadFields } from "@/modules/form-uploads/registrant";
 import { PublicResponsibleAdult } from "@/components/public-responsible-adult";
 import { PublicLodgingPreferences } from "@/components/public-lodging-preferences";
@@ -145,6 +147,14 @@ export default async function PublicManagePage({
   const uploadFields = uploadAccess
     ? await getRegistrantUploadFields({ registrationId: uploadAccess.registrationId, eventId: uploadAccess.eventId }).catch(() => [])
     : [];
+  // Session sign-up (#207), for an active registration: choices while sign-up is open, and held times read-only after.
+  // A failure must not take the page down.
+  const sessionAccess = !view.isClub && (view.registration.status === "SUBMITTED" || view.registration.status === "CONFIRMED")
+    ? await authorizeRegistrationAccessToken(token)
+    : null;
+  const sessionView = sessionAccess
+    ? await getRegistrantSessionView({ registrationId: sessionAccess.registrationId, eventId: sessionAccess.eventId }).catch(() => null)
+    : null;
   const attendeePassesAvailable = (
     view.registration.status === "SUBMITTED"
     || view.registration.status === "CONFIRMED"
@@ -359,6 +369,8 @@ export default async function PublicManagePage({
               />
             </section>
           )}
+
+          {sessionView && <EnglishContent language={language}><PublicSessionSignup token={token} initialView={sessionView} /></EnglishContent>}
 
           {uploadFields.length > 0 && <EnglishContent language={language}><PublicRegistrationFiles token={token} initialFields={uploadFields} readOnly={view.readOnly} /></EnglishContent>}
 

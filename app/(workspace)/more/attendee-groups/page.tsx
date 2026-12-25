@@ -22,7 +22,7 @@ export default async function AttendeeGroupsPage({ searchParams }: { searchParam
   return (
     <>
       <PageHeader description="Put registered attendees into teams, buses, crews and other groups. Only staff see them." title={staffPageTitles.attendeeGroups} />
-      <AttendeeGroupsWorkspace eventId={event.id} initial={state} initialQuery={typeof q === "string" ? q : ""} initialType={typeof type === "string" ? type : ""} key={event.id} />
+      <AttendeeGroupsWorkspace canConfigure={permissions.includes("CONFIGURE_EVENT")} eventId={event.id} initial={state} initialQuery={typeof q === "string" ? q : ""} initialType={typeof type === "string" ? type : ""} key={event.id} />
     </>
   );
 }
