@@ -1050,6 +1050,9 @@ async function main() {
     const lower = await smaller.checkout();
     assert(lower.amountCents === 5_330 && lower.surchargeCents === 0, `the rest is charged once, got ${JSON.stringify(lower)}`);
     console.log("ok  with only cash taken, a lower total carries the fee for that total");
+    await smaller.resize(2);
+    assert(await totalCents(smaller.fixture.registrationId) === 20_629, `adding the person back restores the chosen fee, got ${await totalCents(smaller.fixture.registrationId)}`);
+    console.log("ok  adding the person back restores the chosen fee");
 
     // A person added before anything was paid, then cash, then another person: the balance is payable by card.
     const cashAfter = await party(1);

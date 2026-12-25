@@ -1511,7 +1511,7 @@ async function prepareAmendment(
     registrationStatus: registration.status,
   });
   // A promoted registration's chosen card fee stays in the total once a payment has been taken on it. Until a card
-  // payment has been taken, it is no more than the fee quoted on the new subtotal.
+  // payment has been taken, it is the chosen fee, limited to the fee quoted on the new subtotal.
   const latestChoice = registration.paymentChoiceOperations?.[0];
   const latestAmendment = registration.operations[0];
   const keptCardFeeCents = netPaidCents > 0 && !pricedCalculation.processingFeeCents
@@ -1523,7 +1523,11 @@ async function prepareAmendment(
   const paidByCard = paidCents({ payments: registration.payments.filter((payment) => payment.method === "CARD_REFERENCE") }) > 0;
   const choiceCardFeeCents = paidByCard || keptCardFeeCents === 0
     ? keptCardFeeCents
-    : Math.min(keptCardFeeCents, processingFeeForSubtotal(definition.payment, pricedCalculation.totalCents, true));
+    : Math.min(
+      // From the original choice, so a total that comes back up gets its fee back.
+      latestChoice?.choice === "CARD" ? latestChoice.processingFeeCents : keptCardFeeCents,
+      processingFeeForSubtotal(definition.payment, pricedCalculation.totalCents, true),
+    );
   const newTotalCents = Math.max(pricedCalculation.totalCents + choiceCardFeeCents + adjustmentsCents + appliedFeesCents + mealCreditCents, 0);
   if (newTotalCents < netPaidCents) {
     throw new RegistrationAmendmentError(
