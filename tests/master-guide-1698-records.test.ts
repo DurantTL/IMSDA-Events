@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
   prisma: {
     masterGuideCandidate: { findFirst: vi.fn() },
     clubRosterMember: { findFirst: vi.fn() },
-    honorInstructor: { findMany: vi.fn() },
   },
   available: vi.fn(),
   statuses: vi.fn(),
@@ -28,32 +27,27 @@ import { clubCapabilities } from "@/modules/organizations/director-grants-domain
 const now = new Date("2026-12-22T15:00:00.000Z");
 const director = clubCapabilities("DIRECTOR");
 const load = (capabilities = director) => loadCandidateRelatedRecords("club-1", "cand-1", capabilities, now);
-const taught = (name: string) => ({ offering: { honors: [{ honor: { name } }] } });
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.available.mockResolvedValue(true);
   mocks.prisma.masterGuideCandidate.findFirst.mockResolvedValue({ personId: "person-1" });
-  mocks.prisma.clubRosterMember.findFirst.mockResolvedValue({ id: "member-1", attendeeType: "ADULT" });
+  mocks.prisma.clubRosterMember.findFirst.mockResolvedValue({ id: "member-1" });
   mocks.statuses.mockResolvedValue({ "member-1": { state: "CLEAR" }, "member-2": { state: "NOT_COMPLIANT" } });
   mocks.training.mockResolvedValue({ clubYear: "2026-27", people: [
     { personId: "person-1", records: [{ id: "r1", label: "Basic Staff", completedOn: "2026-03-01", signedOffBy: "Sam Sample" }] },
     { personId: "person-2", records: [{ id: "r2", label: "Director", completedOn: "2026-03-01" }] },
   ] });
-  mocks.prisma.honorInstructor.findMany.mockResolvedValue([
-    { event: { name: "Sample Weekend", endsAt: new Date("2026-05-03T03:00:00.000Z"), timezone: "America/Chicago" }, classes: [taught("Knot Tying"), taught("Knot Tying")] },
-  ]);
 });
 
 describe("records already on file", () => {
-  it("shows only this candidate's screening status, training and past honor classes", async () => {
+  it("shows only this candidate's screening status and training", async () => {
     const records = await load();
     expect(records).toEqual({
       screening: "CLEAR",
       training: [{ id: "r1", label: "Basic Staff", completedOn: "2026-03-01", expiresOn: null }],
-      honorClasses: [{ eventName: "Sample Weekend", honorName: "Knot Tying", eventEndedOn: "2026-05-02" }],
     });
-    expect(mocks.prisma.honorInstructor.findMany.mock.calls[0]![0].where).toEqual({ personId: "person-1", revokedAt: null, event: { endsAt: { lt: now } } });
+    expect(mocks.prisma.clubRosterMember.findFirst.mock.calls[0]![0].where.attendeeType).toEqual({ in: ["ADULT", "STAFF"] });
     expect(mocks.prisma.masterGuideCandidate.findFirst.mock.calls[0]![0].where).toEqual({ id: "cand-1", organizationId: "club-1" });
   });
 
@@ -75,11 +69,13 @@ describe("records already on file", () => {
     expect(mocks.statuses).not.toHaveBeenCalled();
   });
 
-  it("shows no screening status for someone who is not an adult on this year's roster", async () => {
-    mocks.prisma.clubRosterMember.findFirst.mockResolvedValueOnce({ id: "member-1", attendeeType: "CHILD" });
-    expect((await load())!.screening).toBe("NOT_ADULT");
+  it("says records are only for adults and staff for someone not on this year's adult list, never that none exist", async () => {
     mocks.prisma.clubRosterMember.findFirst.mockResolvedValueOnce(null);
-    expect((await load())!.screening).toBe("NOT_ADULT");
+    const records = (await load())!;
+    expect(records).toEqual({ screening: "NOT_ADULT", training: "NOT_ADULT" });
+    const html = renderToStaticMarkup(createElement(MasterGuideRecords, { organizationId: "club-1", records }));
+    expect(html).toContain("Shown only for adults and staff on this year&#x27;s roster.");
+    expect(html).not.toContain("None recorded.");
   });
 
   it("leaves training out when the club has not switched it on", async () => {
@@ -88,14 +84,12 @@ describe("records already on file", () => {
     expect(records.training).toBeNull();
     const html = renderToStaticMarkup(createElement(MasterGuideRecords, { organizationId: "club-1", records }));
     expect(html).toContain("Sterling Volunteers: Clear");
-    expect(html).toContain("Knot Tying");
     expect(html).not.toContain("staff-training");
   });
 
   it("links to the training records and says when nothing is found", () => {
-    const html = renderToStaticMarkup(createElement(MasterGuideRecords, { organizationId: "club-1", records: { screening: "NO_RECORD", training: [], honorClasses: [] } }));
+    const html = renderToStaticMarkup(createElement(MasterGuideRecords, { organizationId: "club-1", records: { screening: "NO_RECORD", training: [] } }));
     expect(html).toContain('href="/account/clubs/club-1/staff-training"');
     expect(html).toContain("None recorded.");
-    expect(html).toContain("None found.");
   });
 });

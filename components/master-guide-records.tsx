@@ -29,7 +29,9 @@ export function MasterGuideRecords({ organizationId, records }: { organizationId
       {records.training && (
         <div>
           <p className={styles.done}>Staff training records</p>
-          {records.training.length === 0
+          {records.training === "NOT_ADULT"
+            ? <p className={styles.open}>{screeningLabels.NOT_ADULT}.</p>
+            : records.training.length === 0
             ? <p className={styles.open}>None recorded.</p>
             : (
               <ul className={styles.sectionCounts}>
@@ -44,21 +46,6 @@ export function MasterGuideRecords({ organizationId, records }: { organizationId
           <Link className={styles.sourceLink} href={`${base}/staff-training`}>Open staff training records</Link>
         </div>
       )}
-
-      <div>
-        <p className={styles.done}>Honor classes as a listed instructor, at events that have ended</p>
-        {records.honorClasses.length === 0
-          ? <p className={styles.open}>None found. Teaching outside these events is not tracked here.</p>
-          : (
-            <ul className={styles.sectionCounts}>
-              {records.honorClasses.map((taught) => (
-                <li key={`${taught.eventEndedOn} ${taught.eventName} ${taught.honorName}`}>
-                  {taught.honorName}, <span translate="no">{taught.eventName}</span> (ended {formatMasterGuideDate(taught.eventEndedOn)})
-                </li>
-              ))}
-            </ul>
-          )}
-      </div>
     </section>
   );
 }
