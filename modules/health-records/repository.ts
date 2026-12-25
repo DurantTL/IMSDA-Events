@@ -543,24 +543,48 @@ export async function healthSummariesForMembers(
     if (viewerNeedsEvent(viewer)) throw new HealthRefusal("FORBIDDEN", "Health summaries are for the club's own leaders and system administrators.", "ROLE_NOT_ALLOWED");
   });
   if (memberIds.length === 0) return {};
-  const records = await getPrisma().healthRecord.findMany({
-    where: { organizationId, rosterMemberId: { in: memberIds } },
-    select: { rosterMemberId: true, confirmedClubYear: true, hasHealthNote: true },
-  });
-  const byMember = new Map(records.map((record) => [record.rosterMemberId, record]));
+  const { members, recordFor } = await recordsByPerson(organizationId, memberIds);
   // A system administrator sees the clinical "has a health note" flag only for people with an unexpired break-glass
   // grant (#929); the status (current or needs update) says nothing about the record's content and stays.
   let noteVisible: (memberId: string) => boolean = () => true;
   if (viewer.kind === "SYSTEM_ADMIN") {
-    const people = await getPrisma().clubRosterMember.findMany({ where: { id: { in: memberIds }, organizationId }, select: { id: true, personId: true } });
-    const grants = await activeGrantsFor(viewer, people.flatMap((person) => (person.personId ? [person.personId] : [])), now);
-    const granted = new Set(people.filter((person) => person.personId !== null && grants.has(person.personId)).map((person) => person.id));
+    const grants = await activeGrantsFor(viewer, members.flatMap((member) => (member.personId ? [member.personId] : [])), now);
+    const granted = new Set(members.filter((person) => person.personId !== null && grants.has(person.personId)).map((person) => person.id));
     noteVisible = (memberId) => granted.has(memberId);
   }
   return Object.fromEntries(memberIds.map((id) => {
-    const record = byMember.get(id) ?? null;
+    const record = recordFor(id);
     return [id, { status: healthRecordStatus(record, now), hasHealthNote: noteVisible(id) ? record?.hasHealthNote ?? false : false }];
   }));
+}
+
+/**
+ * Each roster row's record metadata, by the same rule as `findRecord`: the row's own record, else the person's latest
+ * record in this club (from an earlier club year). No field rows.
+ */
+async function recordsByPerson(organizationId: string, memberIds: string[]) {
+  const prisma = getPrisma();
+  const members = await prisma.clubRosterMember.findMany({ where: { id: { in: memberIds }, organizationId }, select: { id: true, personId: true } });
+  const personIds = members.flatMap((member) => (member.personId ? [member.personId] : []));
+  const records = await prisma.healthRecord.findMany({
+    where: {
+      organizationId,
+      OR: [{ rosterMemberId: { in: memberIds } }, ...(personIds.length > 0 ? [{ rosterMember: { personId: { in: personIds } } }] : [])],
+    },
+    select: { rosterMemberId: true, confirmedClubYear: true, hasHealthNote: true, updatedAt: true, rosterMember: { select: { personId: true } } },
+  });
+  const byMember = new Map(records.map((record) => [record.rosterMemberId, record]));
+  const personOf = new Map(members.map((member) => [member.id, member.personId]));
+  const recordFor = (id: string) => {
+    const own = byMember.get(id);
+    if (own) return own;
+    const personId = personOf.get(id);
+    if (!personId) return null;
+    return records
+      .filter((record) => record.rosterMember.personId === personId)
+      .sort((a, b) => (b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0))[0] ?? null;
+  };
+  return { members, recordFor };
 }
 
 // ---------------------------------------------------------------------------
@@ -624,30 +648,8 @@ export async function healthEntryStatusesForMembers(
     await requireHealthPrivacyAcknowledgment(viewer);
   });
   if (memberIds.length === 0) return {};
-  const prisma = getPrisma();
-  // Same rule as `findRecordMeta`: the person's record from an earlier club year counts as on file, because a
-  // Registrar's save over it would be refused.
-  const members = await prisma.clubRosterMember.findMany({ where: { id: { in: memberIds }, organizationId }, select: { id: true, personId: true } });
-  const personIds = members.flatMap((member) => (member.personId ? [member.personId] : []));
-  const records = await prisma.healthRecord.findMany({
-    where: {
-      organizationId,
-      OR: [{ rosterMemberId: { in: memberIds } }, ...(personIds.length > 0 ? [{ rosterMember: { personId: { in: personIds } } }] : [])],
-    },
-    select: { rosterMemberId: true, confirmedClubYear: true, updatedAt: true, rosterMember: { select: { personId: true } } },
-  });
-  const byMember = new Map(records.map((record) => [record.rosterMemberId, record]));
-  const personOf = new Map(members.map((member) => [member.id, member.personId]));
-  const forMember = (id: string) => {
-    const own = byMember.get(id);
-    if (own) return own;
-    const personId = personOf.get(id);
-    if (!personId) return null;
-    return records
-      .filter((record) => record.rosterMember.personId === personId)
-      .sort((a, b) => (b.updatedAt?.getTime() ?? 0) - (a.updatedAt?.getTime() ?? 0))[0] ?? null;
-  };
-  return Object.fromEntries(memberIds.map((id) => [id, { status: healthRecordStatus(forMember(id), now) }]));
+  const { recordFor } = await recordsByPerson(organizationId, memberIds);
+  return Object.fromEntries(memberIds.map((id) => [id, { status: healthRecordStatus(recordFor(id), now) }]));
 }
 
 /**

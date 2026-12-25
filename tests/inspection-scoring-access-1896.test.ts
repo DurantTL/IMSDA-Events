@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   modules: new Set<string>(),
   published: false,
+  /** Registered clubs outside a one-ministry coordinator's ministry. */
+  outside: new Set<string>(),
   activities: new Map<string, { id: string; name: string; inspectionKind: string | null; kind?: string; unit?: string; higherWins?: boolean }>(),
   scores: [] as Array<{ scoredEventId: string; subjectId: string; valueHundredths: number }>,
   clubs: [{ organizationId: "club-1", organization: { name: "Sample Eagles", orgCode: "SE1" } }, { organizationId: "club-2", organization: { name: "Sample Falcons", orgCode: null } }],
@@ -27,7 +29,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: mocks.rejectCrossOriginRequest }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/events/repository", () => ({ findActiveMembership: mocks.findActiveMembership }));
-vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinator: mocks.currentAreaCoordinator, isAreaCoordinator: mocks.isAreaCoordinator }));
+vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinator: mocks.currentAreaCoordinator, isAreaCoordinator: mocks.isAreaCoordinator, areaCoordinatorToolClubIds: async (_viewer: unknown, ids: string[]) => ids.filter((id) => !state.outside.has(id)), areaCoordinatorMinistryLimit: async () => (state.outside.size > 0 ? ["PATHFINDER"] : null) }));
 vi.mock("@/modules/audit/audit-service", () => ({
   writeAuditLog: vi.fn(async (entry: { action: string; metadata: Record<string, unknown> }) => { state.audits.push(entry); }),
 }));
@@ -126,6 +128,8 @@ beforeEach(() => {
   db = makeDb();
   state.modules = new Set(["event-scoring", "inspection-scoring"]);
   state.published = false;
+  state.outside = new Set();
+  state.clubs = [{ organizationId: "club-1", organization: { name: "Sample Eagles", orgCode: "SE1" } }, { organizationId: "club-2", organization: { name: "Sample Falcons", orgCode: null } }];
   state.activities = new Map([
     ["act-campsite", { id: "act-campsite", name: "Campsite inspection", inspectionKind: "campsite" }],
     ["act-uniform", { id: "act-uniform", name: "Uniform inspection", inspectionKind: "uniform" }],
@@ -491,5 +495,35 @@ describe("how the tool is built (#1896)", () => {
   it("uses the scoring gates on every route", () => {
     for (const path of ["app/api/events/[eventId]/inspections/route.ts", "app/api/events/[eventId]/inspections/import/route.ts"]) expect(read(path)).toContain("requireStaffScoringAccess(");
     for (const path of ["app/api/attendee/area-clubs/events/[eventId]/inspections/route.ts", "app/api/attendee/area-clubs/events/[eventId]/inspections/import/route.ts"]) expect(read(path)).toContain("requireAreaCoordinatorScoringActor(");
+  });
+});
+
+describe("a coordinator whose grant covers one ministry", () => {
+  beforeEach(() => {
+    state.outside = new Set(["club-2"]);
+  });
+
+  it("lists, scores and imports that ministry's clubs only", async () => {
+    state.scores = [{ scoredEventId: "act-campsite", subjectId: "club-2", valueHundredths: 500 }];
+    const view = await loadInspectionView("event-1", coordinator);
+    expect(view.clubs.map((club) => club.organizationId)).toEqual(["club-1"]);
+    expect(view).toMatchObject({ ministryOnly: true, entries: [] });
+    await expect(applyInspectionAction(coordinator, "event-1", score("7", "club-2", "uniform"))).rejects.toMatchObject({ code: "INVALID" });
+    const preview = await previewInspectionImport(coordinator, "event-1", "club,inspection,score\nSample Falcons,uniform,7");
+    expect(preview.rows[0]).toMatchObject({ status: "unknown_club", message: "No club of your ministries registered for this event has this name." });
+    expect(state.scores).toHaveLength(1);
+  });
+
+  it("asks for the club id when a club of each ministry has the same name", async () => {
+    state.clubs[1]!.organization.name = "Sample Eagles";
+    const preview = await previewInspectionImport(coordinator, "event-1", "club,inspection,score\nSample Eagles,uniform,7");
+    expect(preview.rows[0]).toMatchObject({ status: "ambiguous_club", organizationId: null });
+  });
+
+  it("reads no club while the tool is off", async () => {
+    state.modules.delete("inspection-scoring");
+    const view = await loadInspectionView("event-1", coordinator);
+    expect(view).toMatchObject({ enabled: false, clubs: [], entries: [] });
+    expect(db.clubEventRegistration.findMany).not.toHaveBeenCalled();
   });
 });

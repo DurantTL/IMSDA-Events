@@ -13,6 +13,7 @@ import {
   normalizeScoredEventName,
   parseScoreText,
   resultsForClub,
+  resultsForClubs,
   scoreInputText,
   type EventScoringAction,
   type EventScoringResults,
@@ -34,6 +35,7 @@ import {
   type ScopedToggleActor,
 } from "@/modules/event-modules/scoped-toggle";
 import { activeRegistrationStatuses } from "@/modules/events/lifecycle";
+import { areaCoordinatorToolClubIds } from "@/modules/organizations/area-coordinators";
 import { clubWantsRibbons } from "@/modules/reporting/club-report-columns";
 
 /**
@@ -165,15 +167,42 @@ async function loadSubjects(eventId: string): Promise<Subjects> {
   return { clubs, people };
 }
 
-/** The clubs registered for the event (active registrations), the only clubs a club score can be entered for. Lean: no people. */
-export async function loadRegisteredClubs(eventId: string): Promise<Array<{ organizationId: string; name: string; orgCode: string | null }>> {
+/**
+ * The clubs among these that a coordinator may see and score (the grant read now), or null for staff. A grant for one
+ * ministry narrows the list to that ministry's clubs; a grant for every ministry narrows nothing.
+ */
+async function ministryClubIds(actor: EventScoringActor, organizationIds: readonly string[], tx?: Prisma.TransactionClient): Promise<ReadonlySet<string> | null> {
+  if (actor.kind === "staff") return null;
+  return new Set(await areaCoordinatorToolClubIds({ kind: "ATTENDEE", accountId: actor.accountId }, organizationIds, tx));
+}
+
+type ScoringClub = { organizationId: string; name: string; orgCode: string | null };
+
+/** Every club registered for the event (active registrations). Lean: no people. */
+async function registeredClubs(eventId: string): Promise<ScoringClub[]> {
   const rows = await getPrisma().clubEventRegistration.findMany({
     where: { eventId, registration: { status: { in: [...activeRegistrationStatuses] } } },
     select: { organizationId: true, organization: { select: { name: true, orgCode: true } } },
   });
   const clubs = new Map<string, { name: string; orgCode: string | null }>();
   for (const row of rows) clubs.set(row.organizationId, { name: row.organization.name, orgCode: row.organization.orgCode });
-  return [...clubs].map(([organizationId, club]) => ({ organizationId, ...club })).sort((a, b) => a.name.localeCompare(b.name));
+  return [...clubs]
+    .map(([organizationId, club]) => ({ organizationId, ...club }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The registered clubs that this person may score. */
+export async function loadRegisteredClubs(eventId: string, actor: EventScoringActor): Promise<ScoringClub[]> {
+  const clubs = await registeredClubs(eventId);
+  const visible = await ministryClubIds(actor, clubs.map((club) => club.organizationId));
+  return clubs.filter((club) => !visible || visible.has(club.organizationId));
+}
+
+/** The registered clubs that this person may not score, for matching a file's club names without offering them. */
+export async function loadUnscorableClubs(eventId: string, actor: EventScoringActor): Promise<ScoringClub[]> {
+  const clubs = await registeredClubs(eventId);
+  const visible = await ministryClubIds(actor, clubs.map((club) => club.organizationId));
+  return clubs.filter((club) => visible !== null && !visible.has(club.organizationId));
 }
 
 function definitionFromRow(row: { id: string; name: string; kind: string; unit: string; higherWins: boolean; ribbonMode: string; ribbonPlaces: number; ribbonBands: Prisma.JsonValue }): ScoredEventDefinition {
@@ -212,43 +241,60 @@ export type EventScoringView = {
   enabled: boolean;
   publishedAt: string | null;
   capabilities: ScoringCapabilities;
-  scoredEvents: Array<ScoredEventDefinition & { scoreCount: number }>;
+  /** `scoreCount` counts only the scores this person sees; `canChange` is false when the event holds other clubs' scores. */
+  scoredEvents: Array<ScoredEventDefinition & { scoreCount: number; canChange: boolean }>;
   /** What is typed in each box, so an entry can be corrected. */
   entries: Array<{ scoredEventId: string; subjectId: string; text: string }>;
   clubs: Array<{ organizationId: string; name: string; wantsRibbons: boolean }>;
   people: Array<{ attendeeId: string; name: string; organizationId: string; clubName: string }>;
   results: EventScoringResults;
+  /** Some registered clubs are outside this coordinator's ministries, so they are not listed or counted here. */
+  otherClubsHidden: boolean;
 };
 
-/** The state shown to whoever may use the tool. Reads whatever was entered, even while the tool is off. */
+/**
+ * The state shown to whoever may use the tool. While the tool is off no club's or person's name is read. A coordinator
+ * gets the clubs of their ministries, with places still counted among every entry.
+ */
 export async function loadEventScoringView(eventId: string, actor: EventScoringActor): Promise<EventScoringView> {
   const event = await scopedEvent(eventId, actor.kind);
   const prisma = getPrisma();
-  const [enabled, state, definitions, subjects, scoreRows] = await Promise.all([
-    scopedModuleIsOn(eventId, moduleKey),
+  const enabled = await scopedModuleIsOn(eventId, moduleKey);
+  const [state, definitions, subjects, scoreRows] = await Promise.all([
     prisma.eventScoringState.findUnique({ where: { eventId }, select: { publishedAt: true } }),
     loadDefinitions(eventId),
-    loadSubjects(eventId),
+    enabled ? loadSubjects(eventId) : { clubs: new Map(), people: new Map() } satisfies Subjects,
     prisma.activityScore.findMany({ where: { eventId }, select: { scoredEventId: true, subjectId: true, organizationId: true, valueHundredths: true } }),
   ]);
   const byId = new Map(definitions.map((definition) => [definition.id, definition]));
+  const visible = await ministryClubIds(actor, [...new Set([...subjects.clubs.keys(), ...scoreRows.map((score) => score.organizationId)])]);
+  const shows = (organizationId: string) => !visible || visible.has(organizationId);
   const counts = new Map<string, number>();
-  for (const score of scoreRows) counts.set(score.scoredEventId, (counts.get(score.scoredEventId) ?? 0) + 1);
+  const holdsOtherClubs = new Set<string>();
+  for (const score of scoreRows) {
+    if (shows(score.organizationId)) counts.set(score.scoredEventId, (counts.get(score.scoredEventId) ?? 0) + 1);
+    else holdsOtherClubs.add(score.scoredEventId);
+  }
+  // Places are worked out among every entry before the list is narrowed, so a place never reads better than it is.
+  const results = buildResults(definitions, scoreRows, subjects);
   return {
     eventName: event.name,
     enabled,
     publishedAt: state?.publishedAt?.toISOString() ?? null,
     capabilities: scoringCapabilities(actor),
-    scoredEvents: definitions.map((definition) => ({ ...definition, scoreCount: counts.get(definition.id) ?? 0 })),
+    scoredEvents: definitions.map((definition) => ({ ...definition, scoreCount: counts.get(definition.id) ?? 0, canChange: !holdsOtherClubs.has(definition.id) })),
     entries: scoreRows.flatMap((score) => {
       const definition = byId.get(score.scoredEventId);
-      return definition ? [{ scoredEventId: score.scoredEventId, subjectId: score.subjectId, text: scoreInputText(definition.unit, score.valueHundredths) }] : [];
+      const organizationId = subjects.people.get(score.subjectId)?.organizationId ?? score.subjectId;
+      return definition && enabled && shows(organizationId) ? [{ scoredEventId: score.scoredEventId, subjectId: score.subjectId, text: scoreInputText(definition.unit, score.valueHundredths) }] : [];
     }),
-    clubs: [...subjects.clubs].map(([organizationId, club]) => ({ organizationId, name: club.name, wantsRibbons: club.wantsRibbons })).sort((a, b) => a.name.localeCompare(b.name)),
+    clubs: [...subjects.clubs].filter(([organizationId]) => shows(organizationId)).map(([organizationId, club]) => ({ organizationId, name: club.name, wantsRibbons: club.wantsRibbons })).sort((a, b) => a.name.localeCompare(b.name)),
     people: [...subjects.people]
+      .filter(([, person]) => shows(person.organizationId))
       .map(([attendeeId, person]) => ({ attendeeId, name: person.name, organizationId: person.organizationId, clubName: subjects.clubs.get(person.organizationId)?.name ?? "" }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.clubName.localeCompare(b.clubName)),
-    results: buildResults(definitions, scoreRows, subjects),
+    results: visible ? resultsForClubs(results, visible) : results,
+    otherClubsHidden: [...subjects.clubs.keys()].some((organizationId) => !shows(organizationId)),
   };
 }
 
@@ -413,11 +459,27 @@ async function saveScoredEvent(actor: EventScoringActor, eventId: string, input:
   }
 }
 
+/**
+ * A one-ministry coordinator changes or removes a scored event only when every score in it is their clubs'. Checked in the
+ * writing transaction with the event row locked, so a score being entered at the same moment is counted.
+ */
+async function requireOwnScoresOnly(tx: Prisma.TransactionClient, actor: EventScoringActor, scoredEventId: string) {
+  if (actor.kind === "staff") return;
+  await tx.$executeRaw`SELECT "id" FROM "ScoredActivity" WHERE "id" = ${scoredEventId} FOR UPDATE`;
+  const scores = await tx.activityScore.findMany({ where: { scoredEventId }, select: { organizationId: true } });
+  const organizationIds = [...new Set(scores.map((score) => score.organizationId))];
+  const visible = await ministryClubIds(actor, organizationIds, tx);
+  if (organizationIds.some((organizationId) => !visible!.has(organizationId))) {
+    throw new EventScoringError("NOT_PERMITTED", "Staff change a scored event that holds other clubs' scores.");
+  }
+}
+
 async function writeScoredEvent(actor: EventScoringActor, eventId: string, input: { id?: string }, data: Omit<Prisma.ScoredActivityUncheckedCreateInput, "eventId">, published: boolean) {
   await getPrisma().$transaction(async (tx) => {
     if (input.id) {
       const existing = await tx.scoredActivity.findFirst({ where: { id: input.id, eventId }, select: { id: true, kind: true, unit: true, higherWins: true, inspectionKind: true, _count: { select: { scores: true } } } });
       if (!existing) throw new EventScoringError("NOT_FOUND", "That scored event could not be found.");
+      await requireOwnScoresOnly(tx, actor, existing.id);
       // An inspection event (#1896) is always a score for each club, entered as a number, highest wins.
       if (existing.inspectionKind && !keepsInspectionShape(data)) {
         throw new EventScoringError("INVALID", "This is an inspection. It stays a score for each club, entered as a number, where the highest score wins.", "kind");
@@ -442,6 +504,7 @@ async function deleteScoredEvent(actor: EventScoringActor, eventId: string, id: 
   const existing = await prisma.scoredActivity.findFirst({ where: { id, eventId }, select: { id: true, _count: { select: { scores: true } } } });
   if (!existing) throw new EventScoringError("NOT_FOUND", "That scored event could not be found.");
   await prisma.$transaction(async (tx) => {
+    await requireOwnScoresOnly(tx, actor, id);
     await tx.scoredActivity.delete({ where: { id } });
     await writeAuditLog(auditEntry(actor, eventId, "EVENT_SCORING_ACTIVITY_REMOVED", "ScoredActivity", id, "Removed a camporee scored event and its scores.", { scoreCount: existing._count.scores }), tx);
   });
@@ -457,10 +520,11 @@ async function saveScore(actor: EventScoringActor, eventId: string, entry: { sco
     throw new EventScoringError("NOT_PERMITTED", "Results are published. Only the Clubs Administrator or event administrators can correct a score now.");
   }
   // Only a club or Pathfinder registered for this event can be scored.
-  const clubIds = definition.kind === "CLUB" ? (context?.clubIds ?? new Set((await loadRegisteredClubs(eventId)).map((club) => club.organizationId))) : null;
+  const clubIds = definition.kind === "CLUB" ? (context?.clubIds ?? new Set((await loadRegisteredClubs(eventId, actor)).map((club) => club.organizationId))) : null;
   const people = definition.kind === "PATHFINDER" ? (await loadSubjects(eventId)).people : null;
   const organizationId = clubIds ? (clubIds.has(entry.subjectId) ? entry.subjectId : null) : people?.get(entry.subjectId)?.organizationId ?? null;
-  if (!organizationId) throw new EventScoringError("INVALID", definition.kind === "CLUB" ? "Choose a club registered for this event." : "Choose a Pathfinder registered for this event.", "subject");
+  const visible = organizationId ? await ministryClubIds(actor, [organizationId]) : null;
+  if (!organizationId || (visible && !visible.has(organizationId))) throw new EventScoringError("INVALID", definition.kind === "CLUB" ? "Choose a club registered for this event." : "Choose a Pathfinder registered for this event.", "subject");
   const existing = await prisma.activityScore.findUnique({ where: { scoredEventId_subjectId: { scoredEventId: definition.id, subjectId: entry.subjectId } }, select: { id: true, valueHundredths: true } });
   const audit = (action: string, summary: string, before: number | null, after: number | null) => auditEntry(actor, eventId, action, "ActivityScore", existing?.id ?? definition.id, summary, {
     scoredEventId: definition.id,

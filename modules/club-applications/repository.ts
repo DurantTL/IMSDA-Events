@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { ClubKindValue } from "@/modules/organizations/club-kind";
+
 import { isNotificationEnabled } from "@/modules/notifications/settings";
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
@@ -58,7 +60,8 @@ import { getPlatformSettings } from "@/modules/system-admin/platform-settings";
  *   note and the decline reason are never put there.
  */
 
-export type ApplicationViewer = "SYSTEM_ADMIN" | "CLUBS_ADMIN" | "AREA_COORDINATOR";
+/** An Area Coordinator sees the applications of their ministries (`clubKinds`, read for this request). */
+export type ApplicationViewer = "SYSTEM_ADMIN" | "CLUBS_ADMIN" | { kind: "AREA_COORDINATOR"; clubKinds: readonly ClubKindValue[] };
 
 export type NewClubApplicationErrorCode =
   | "TOO_QUICK"
@@ -85,9 +88,14 @@ export class NewClubApplicationError extends Error {
 const ATTACHMENT_PARTITION = "new-club-applications";
 
 function requireViewer(viewer: ApplicationViewer | null | undefined): asserts viewer is ApplicationViewer {
-  if (viewer !== "SYSTEM_ADMIN" && viewer !== "CLUBS_ADMIN" && viewer !== "AREA_COORDINATOR") {
+  if (viewer !== "SYSTEM_ADMIN" && viewer !== "CLUBS_ADMIN" && !(typeof viewer === "object" && viewer?.kind === "AREA_COORDINATOR")) {
     throw new AccessDeniedError("Only a system administrator, a Clubs Administrator or an Area Coordinator can see new club applications.", 403, "PERMISSION_DENIED");
   }
+}
+
+/** The applications this viewer may read: every one for administrators, the coordinator's ministries otherwise. */
+function viewerWhere(viewer: ApplicationViewer) {
+  return typeof viewer === "object" ? { clubType: { in: [...viewer.clubKinds] } } : {};
 }
 
 /** Deciding is for system administrators and Clubs Administrators (#1225); the grant is read now, so a revoke applies at once. */
@@ -445,8 +453,11 @@ const recordSelect = {
 
 type Row = Prisma.NewClubApplicationGetPayload<{ select: typeof recordSelect }>;
 
-/** Possible duplicates for the waiting applications: same name and church, a church that already has a club, or a twin application. */
-async function duplicateFlags(rows: Row[]): Promise<Map<string, DuplicateFlag[]>> {
+/**
+ * Possible duplicates for the waiting applications: same name and church, a church that already has a club, or a twin
+ * application. A coordinator's notes name only clubs and applications of their ministries.
+ */
+async function duplicateFlags(rows: Row[], viewer: ApplicationViewer): Promise<Map<string, DuplicateFlag[]>> {
   const flags = new Map<string, DuplicateFlag[]>();
   const pending = rows.filter((row) => row.status === "PENDING" && row.sponsoringChurchId);
   if (pending.length === 0) return flags;
@@ -454,11 +465,11 @@ async function duplicateFlags(rows: Row[]): Promise<Map<string, DuplicateFlag[]>
   const churchIds = [...new Set(pending.map((row) => row.sponsoringChurchId!))];
   const [clubs, twins] = await Promise.all([
     prisma.organization.findMany({
-      where: { type: "CLUB", parentOrganizationId: { in: churchIds } },
+      where: { type: "CLUB", parentOrganizationId: { in: churchIds }, ...(typeof viewer === "object" ? { clubKind: { in: [...viewer.clubKinds] } } : {}) },
       select: { name: true, normalizedName: true, parentOrganizationId: true },
     }),
     prisma.newClubApplication.findMany({
-      where: { status: "PENDING", sponsoringChurchId: { in: churchIds } },
+      where: { status: "PENDING", sponsoringChurchId: { in: churchIds }, ...viewerWhere(viewer) },
       select: { id: true, clubName: true, sponsoringChurchId: true },
     }),
   ]);
@@ -485,10 +496,10 @@ function churchUnavailable(row: Row) {
   return !row.sponsoringChurchOther;
 }
 
-async function toRecords(rows: Row[], now: Date): Promise<NewClubApplicationRecord[]> {
+async function toRecords(rows: Row[], now: Date, viewer: ApplicationViewer): Promise<NewClubApplicationRecord[]> {
   const [states, duplicates] = await Promise.all([
     directorBackgroundStatesByEmail(rows.map((row) => ({ email: row.directorEmail, name: row.directorName })), now),
-    duplicateFlags(rows),
+    duplicateFlags(rows, viewer),
   ]);
   return rows.map((row) => ({
     id: row.id,
@@ -547,25 +558,25 @@ export async function listNewClubApplications(viewer: ApplicationViewer | null |
   requireViewer(viewer);
   const prisma = getPrisma();
   const [waiting, decided] = await Promise.all([
-    status === "decided" ? [] : prisma.newClubApplication.findMany({ where: { status: "PENDING" }, orderBy: { createdAt: "asc" }, take: 200, select: recordSelect }),
-    status === "waiting" ? [] : prisma.newClubApplication.findMany({ where: { status: { not: "PENDING" } }, orderBy: { decidedAt: "desc" }, take: 50, select: recordSelect }),
+    status === "decided" ? [] : prisma.newClubApplication.findMany({ where: { status: "PENDING", ...viewerWhere(viewer) }, orderBy: { createdAt: "asc" }, take: 200, select: recordSelect }),
+    status === "waiting" ? [] : prisma.newClubApplication.findMany({ where: { status: { not: "PENDING" }, ...viewerWhere(viewer) }, orderBy: { decidedAt: "desc" }, take: 50, select: recordSelect }),
   ]);
-  return toRecords([...waiting, ...decided], now);
+  return toRecords([...waiting, ...decided], now, viewer);
 }
 
 /** One application by id, for its own page (#1589). Same viewers and same mapping as the queue; null when there is none. */
 export async function getNewClubApplication(viewer: ApplicationViewer | null | undefined, applicationId: string, now = new Date()) {
   requireViewer(viewer);
   if (!applicationId || applicationId.length > 100) return null;
-  const row = await getPrisma().newClubApplication.findUnique({ where: { id: applicationId }, select: recordSelect });
+  const row = await getPrisma().newClubApplication.findUnique({ where: { id: applicationId, ...viewerWhere(viewer) }, select: recordSelect });
   if (!row) return null;
-  const [record] = await toRecords([row], now);
+  const [record] = await toRecords([row], now, viewer);
   return record ?? null;
 }
 
 export async function countWaitingNewClubApplications(viewer: ApplicationViewer | null | undefined) {
   requireViewer(viewer);
-  return getPrisma().newClubApplication.count({ where: { status: "PENDING" } });
+  return getPrisma().newClubApplication.count({ where: { status: "PENDING", ...viewerWhere(viewer) } });
 }
 
 /**
@@ -575,7 +586,7 @@ export async function countWaitingNewClubApplications(viewer: ApplicationViewer 
 export async function listOldestWaitingClubApplications(viewer: ApplicationViewer | null | undefined, take: number) {
   requireViewer(viewer);
   const rows = await getPrisma().newClubApplication.findMany({
-    where: { status: "PENDING" },
+    where: { status: "PENDING", ...viewerWhere(viewer) },
     orderBy: { createdAt: "asc" },
     take: Math.max(0, Math.min(take, 50)),
     select: { id: true, clubName: true, clubType: true, createdAt: true },
@@ -587,7 +598,7 @@ export async function listOldestWaitingClubApplications(viewer: ApplicationViewe
 export async function getApplicationAttachment(viewer: ApplicationViewer | null | undefined, applicationId: string) {
   requireViewer(viewer);
   const row = await getPrisma().newClubApplication.findUnique({
-    where: { id: applicationId },
+    where: { id: applicationId, ...viewerWhere(viewer) },
     select: { attachmentName: true, attachmentContentType: true, attachmentStorageKey: true },
   });
   if (!row?.attachmentStorageKey || !row.attachmentName || !row.attachmentContentType) return null;

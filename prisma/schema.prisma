@@ -7893,12 +7893,15 @@ model ConferenceClubOrder {
   cancelledByUserId     String?
   createdAt             DateTime                  @default(now())
   updatedAt             DateTime                  @updatedAt
+  /// The id the order form made for this send, so a repeat returns the same order. Null on older orders.
+  clientRequestId       String?
 
   club   Organization @relation("ConferenceClubOrderClub", fields: [organizationId], references: [id], onDelete: Restrict)
   church Organization @relation("ConferenceClubOrderChurch", fields: [churchId], references: [id], onDelete: Restrict)
   event  Event         @relation(fields: [eventId], references: [id], onDelete: Restrict)
   lines  ConferenceClubOrderLine[]
 
+  @@unique([organizationId, clientRequestId])
   @@index([organizationId, status])
   @@index([churchId, eventId, status])
   @@index([status, submittedAt])

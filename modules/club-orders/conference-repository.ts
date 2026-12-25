@@ -169,16 +169,25 @@ async function ensureBillingContainer(tx: Prisma.TransactionClient, clubYear: st
 export type SubmitConferenceOrderInput = {
   quantities: Readonly<Record<string, unknown>>;
   patchesToExchange?: unknown;
+  clientRequestId?: string;
 };
+
+/** The club's order already recorded for this form send, if any. */
+function findSentOrder(db: Pick<Prisma.TransactionClient, "conferenceClubOrder">, organizationId: string, clientRequestId: string) {
+  return db.conferenceClubOrder.findFirst({ where: { organizationId, clientRequestId }, select: orderSelect });
+}
 
 /**
  * Submits a conference order for a club. The caller has established that the actor is the club's director or deputy (or a staff
  * "act as" director). Refused with no sponsoring church (the club is told to contact the youth department), with nothing
  * ordered, or with an item that is not an active conference item. The sponsoring church, the item names and the unit prices
  * are copied onto the order now. One order email and one director confirmation are queued in the same transaction.
+ * A repeat of the same `clientRequestId` returns the first order and queues nothing.
  */
 export async function submitConferenceOrder(organizationId: string, input: SubmitConferenceOrderInput, actor: ClubOrderActor, now = new Date()) {
   const prisma = getPrisma();
+  const sent = input.clientRequestId ? await findSentOrder(prisma, organizationId, input.clientRequestId) : null;
+  if (sent) return toRecord(sent);
   const { clubName, church } = await sponsoringChurch(prisma, organizationId);
   if (!church) throw new ClubOrderError("NO_SPONSORING_CHURCH", NO_CHURCH_MESSAGE);
   const items = await listConferenceItems(prisma);
@@ -203,6 +212,9 @@ export async function submitConferenceOrder(organizationId: string, input: Submi
 
   const { order, messageIds } = await prisma.$transaction(async (tx) => {
     await lockClubOrders(tx, organizationId);
+    // Looked up again under the club's lock, so two sends arriving together make one order.
+    const repeat = input.clientRequestId ? await findSentOrder(tx, organizationId, input.clientRequestId) : null;
+    if (repeat) return { order: repeat, messageIds: [] };
     const eventId = await ensureBillingContainer(tx, clubYear, "userId" in actor ? actor.userId : null);
     const created = await tx.conferenceClubOrder.create({
       data: {
@@ -213,6 +225,7 @@ export async function submitConferenceOrder(organizationId: string, input: Submi
         patchesToExchange,
         itemsTotalCents: total,
         submittedAt: now,
+        clientRequestId: input.clientRequestId,
         ...submittedBy,
         lines: { create: lines.map((line) => ({ itemId: line.itemId, itemName: line.name, quantity: line.quantity, unitPriceCents: line.unitPriceCents })) },
       },

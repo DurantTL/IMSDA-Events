@@ -23,11 +23,13 @@ import {
   type ScopedToggleActor,
 } from "@/modules/event-modules/scoped-toggle";
 import { parseScoreText, scoreInputText } from "@/modules/event-scoring/domain";
+import { areaCoordinatorMinistryLimit } from "@/modules/organizations/area-coordinators";
 import {
   EventScoringError,
   enterScore,
   isScoringPublished,
   loadRegisteredClubs,
+  loadUnscorableClubs,
   scoringCapabilities,
   type EventScoringActor,
 } from "@/modules/event-scoring/service";
@@ -76,9 +78,16 @@ export type InspectionView = {
   capabilities: InspectionCapabilities;
   inspections: Array<{ key: InspectionKey; name: string; activityId: string }>;
   clubs: Array<{ organizationId: string; name: string }>;
+  /** The viewer is an Area Coordinator, so `clubs` holds their ministries' clubs only. */
+  ministryOnly?: boolean;
   /** What is entered now, so a screen opens with the saved scores in the boxes. */
   entries: Array<{ inspection: InspectionKey; subjectId: string; text: string }>;
 };
+
+/** Whether this is a coordinator whose grant narrows the clubs to one ministry. */
+async function isMinistryLimited(actor: InspectionActor) {
+  return actor.kind === "area-coordinator" && (await areaCoordinatorMinistryLimit({ kind: "ATTENDEE", accountId: actor.accountId })) !== null;
+}
 
 /** The state for the entry screen: the two inspections, the registered clubs and the scores so far. Reads even while off. */
 export async function loadInspectionView(eventId: string, actor: InspectionActor): Promise<InspectionView> {
@@ -91,16 +100,18 @@ export async function loadInspectionView(eventId: string, actor: InspectionActor
     const present = await prisma.scoredActivity.count({ where: { eventId, inspectionKind: { not: null } } });
     if (present < inspectionKeys.length) await repairInspectionEvents(actor, eventId).catch((error: unknown) => { if (!(error instanceof EventScoringError)) throw error; });
   }
-  const [enabled, scoringEnabled, published, activities, clubs] = await Promise.all([
-    scopedModuleIsOn(eventId, moduleKey),
+  const enabled = await scopedModuleIsOn(eventId, moduleKey);
+  const [scoringEnabled, published, activities, clubs] = await Promise.all([
     scopedModuleIsOn(eventId, scoringKey),
     isScoringPublished(eventId),
     prisma.scoredActivity.findMany({ where: { eventId, inspectionKind: { not: null } }, select: { id: true, inspectionKind: true } }),
-    loadRegisteredClubs(eventId),
+    // No club's name is read while the tool is off.
+    enabled ? loadRegisteredClubs(eventId, actor) : [],
   ]);
+  const limited = await isMinistryLimited(actor);
   const byActivity = new Map<string, InspectionKey>();
   for (const activity of activities) if (inspectionKeys.includes(activity.inspectionKind as InspectionKey)) byActivity.set(activity.id, activity.inspectionKind as InspectionKey);
-  const scores = byActivity.size === 0 ? [] : await prisma.activityScore.findMany({
+  const scores = !enabled || byActivity.size === 0 ? [] : await prisma.activityScore.findMany({
     where: { eventId, scoredEventId: { in: [...byActivity.keys()] } },
     select: { scoredEventId: true, subjectId: true, valueHundredths: true },
   });
@@ -115,7 +126,9 @@ export async function loadInspectionView(eventId: string, actor: InspectionActor
       return activityId ? [{ key, name: inspectionNames[key], activityId }] : [];
     }),
     clubs: clubs.map(({ organizationId, name }) => ({ organizationId, name })),
-    entries: scores.map((score) => ({ inspection: byActivity.get(score.scoredEventId)!, subjectId: score.subjectId, text: scoreInputText("POINTS", score.valueHundredths) })),
+    ministryOnly: limited,
+    // A coordinator's screen carries the scores of their ministries' clubs only.
+    entries: scores.filter((score) => !limited || clubs.some((club) => club.organizationId === score.subjectId)).map((score) => ({ inspection: byActivity.get(score.scoredEventId)!, subjectId: score.subjectId, text: scoreInputText("POINTS", score.valueHundredths) })),
   };
 }
 
@@ -204,8 +217,11 @@ async function planFor(actor: InspectionActor, eventId: string, csv: string): Pr
   await requireOn(eventId);
   const prisma = getPrisma();
   // The registered clubs are Camporee scoring's own list; the code and id column only picks among them.
-  const [registered, activities] = await Promise.all([
-    loadRegisteredClubs(eventId),
+  const limited = await isMinistryLimited(actor);
+  const [registered, others, activities] = await Promise.all([
+    loadRegisteredClubs(eventId, actor),
+    // Read only to match the file truthfully; never scored or listed.
+    limited ? loadUnscorableClubs(eventId, actor) : [],
     prisma.scoredActivity.findMany({ where: { eventId, inspectionKind: { not: null } }, select: { id: true, inspectionKind: true } }),
   ]);
   const activityIds = new Map(activities.map((activity) => [activity.inspectionKind as string, activity.id]));
@@ -216,7 +232,7 @@ async function planFor(actor: InspectionActor, eventId: string, csv: string): Pr
   });
   const existing = new Map(scores.map((score) => [`${score.subjectId}|${keyById.get(score.scoredEventId)}`, score.valueHundredths]));
   try {
-    const preview = planInspectionImport(csv, registered, existing);
+    const preview = planInspectionImport(csv, registered, existing, limited ? { others } : undefined);
     return { preview, clubIds: new Set(registered.map((club) => club.organizationId)), activityIds };
   } catch (error) {
     if (error instanceof InspectionImportError) throw new EventScoringError("INVALID", error.message, "csv");

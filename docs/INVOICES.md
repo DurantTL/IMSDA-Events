@@ -352,6 +352,8 @@ finalized or sent automatically.
   filled order is already on the church's bill and is not cancelled in the app.
 - **Email:** one order email to the "conference orders address" (Email, Staff alerts; blank sends to youth@imsda.org) and one
   confirmation to the director, queued in the outbox with the order.
+- **Repeated sends:** the order form gives each order a request id. Sending the same order again (for example after a lost
+  answer) returns the first order, and no second email is queued.
 - Checked by `npm run test:conference-club-orders` (real database) and `tests/conference-club-orders-*.test.ts`.
 
 ## Immutability, checked in the database

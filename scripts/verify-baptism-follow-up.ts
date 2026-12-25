@@ -19,6 +19,7 @@
 import { randomUUID } from "node:crypto";
 import { loadEnvConfig } from "@next/env";
 import { Prisma, PrismaClient } from "@prisma/client";
+import { saveOnOneConnection } from "./support/coordinator-tool-pool";
 import { assertLocalDatabase } from "./support/local-only-guard";
 import { fillBlankSyntheticEnv } from "./support/synthetic-env";
 import { recordBaptismListViewed, updateBaptismFollowUp } from "@/modules/baptism-follow-up/follow-up";
@@ -33,7 +34,7 @@ fillBlankSyntheticEnv("ACCOUNT_EMAIL_SENDER_ADDRESS", "events@example.test");
 const prisma = new PrismaClient();
 const P = `bf1680_${randomUUID().slice(0, 8)}`;
 const ids = {
-  event: `${P}_event`, church: `${P}_church`, churchNoPastor: `${P}_church2`, club: `${P}_club`, clubNoPastor: `${P}_club2`,
+  event: `${P}_event`, church: `${P}_church`, churchNoPastor: `${P}_church2`, club: `${P}_club`, clubNoPastor: `${P}_club2`, clubOther: `${P}_club3`,
   holder: `${P}_holder`, user: `${P}_user`, ac: `${P}_ac`, revoked: `${P}_revoked`, event2: `${P}_event2`, form: `${P}_form`, version: `${P}_form_v1`,
 };
 const lead = `${P}-lead@example.test`;
@@ -56,7 +57,7 @@ async function cleanup() {
     await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
     await tx.$executeRaw`DELETE FROM "OrganizationContact" WHERE "organizationId" IN (${Prisma.join([ids.church, ids.churchNoPastor])})`;
   });
-  await prisma.organization.deleteMany({ where: { id: { in: [ids.club, ids.clubNoPastor] } } });
+  await prisma.organization.deleteMany({ where: { id: { in: [ids.club, ids.clubNoPastor, ids.clubOther] } } });
   await prisma.organization.deleteMany({ where: { id: { in: [ids.church, ids.churchNoPastor] } } });
   await prisma.person.deleteMany({ where: { id: ids.holder } });
   await prisma.user.deleteMany({ where: { id: ids.user } });
@@ -92,8 +93,8 @@ async function main() {
     { id: ids.churchNoPastor, type: "CHURCH", name: `Sample Church Two ${P}`, normalizedName: `sample church two ${P}` },
   ] });
   await prisma.organization.createMany({ data: [
-    { id: ids.club, type: "CLUB", name: `Sample Club ${P}`, normalizedName: `sample club ${P}`, parentOrganizationId: ids.church },
-    { id: ids.clubNoPastor, type: "CLUB", name: `Sample Club Two ${P}`, normalizedName: `sample club two ${P}`, parentOrganizationId: ids.churchNoPastor },
+    { id: ids.club, type: "CLUB", clubKind: "PATHFINDER", name: `Sample Club ${P}`, normalizedName: `sample club ${P}`, parentOrganizationId: ids.church },
+    { id: ids.clubNoPastor, type: "CLUB", clubKind: "PATHFINDER", name: `Sample Club Two ${P}`, normalizedName: `sample club two ${P}`, parentOrganizationId: ids.churchNoPastor },
   ] });
   await prisma.organizationContact.create({ data: { organizationId: ids.church, kind: "PASTOR", name: "Pastor Sample", email: pastor } });
   await prisma.event.create({ data: { id: ids.event, slug: `${P}-event`, name: "Sample Fall Camporee 2027", audience: "CLUB", timezone: "America/Chicago", isPublished: true, billingMode: "DEFERRED_ORGANIZATION_INVOICE", startsAt: new Date("2027-10-08T14:00:00Z"), endsAt: new Date("2027-10-10T17:00:00Z") } });
@@ -239,17 +240,29 @@ async function main() {
   assert(viaCoordinator.length === 1 && (viaCoordinator[0]!.metadata as { actorAttendeeAccountId?: string }).actorAttendeeAccountId === ids.ac, "the coordinator's change is audited under the account");
   assert(!/Ava|Coordinator note|Called the family|Visited/.test(JSON.stringify(await statusAudits())), "no audit entry holds a name or a note");
   await refused(() => saveUpToDate({ kind: "area-coordinator", accountId: ids.revoked }, ids.event, { followedUp: false }), "NOT_AVAILABLE", "a revoked grant is refused");
+  await refused(() => saveBaptismLeadEmails(coordinator, ids.event, `${P}-lead3@example.test`), "NOT_PERMITTED", "a coordinator of one ministry does not set the lead addresses");
+  // The coordinator's club check runs inside the save's transaction and needs no second connection.
+  const took = saveOnOneConnection({ tool: "baptism", accountId: ids.ac, eventId: ids.event, rowId: target.id });
+  assert(took < 3000, `a coordinator's save on a one-connection pool does not wait for a second connection (took ${took} ms)`);
+  // A club of the other ministry: not listed, and its name answers like a missing one.
+  await prisma.organization.create({ data: { id: ids.clubOther, type: "CLUB", clubKind: "ADVENTURER", name: `Sample Little Club ${P}`, normalizedName: `sample little club ${P}` } });
+  await register(ids.clubOther, "Gil Sample");
+  const theirs = await prisma.baptismFollowUp.create({ data: { eventId: ids.event, organizationId: ids.clubOther, normalizedName: "gil sample", displayName: "Gil Sample", notifiedAt: new Date(), leadNotified: true, pastorNotified: false }, select: { id: true } });
+  assert(!(await loadBaptismFollowUpPage(ids.event, coordinator)).clubs.some((club) => club.organizationId === ids.clubOther), "the other ministry's club is not listed");
+  await refused(() => updateBaptismFollowUp(coordinator, ids.event, theirs.id, { followedUp: true, expectedFollowedUpAt: null, expectedNote: null }), "FOLLOW_UP_NOT_FOUND", "and its name cannot be changed");
+  await prisma.areaCoordinatorGrant.update({ where: { attendeeAccountId: ids.ac }, data: { ministries: ["PATHFINDER", "ADVENTURER"] } });
   await saveBaptismLeadEmails(coordinator, ids.event, `${P}-lead3@example.test`);
   assert((await prisma.baptismFollowUpSetting.findUniqueOrThrow({ where: { eventId: ids.event } })).leadEmails.join() === `${P}-lead3@example.test`, "a coordinator saves the lead addresses");
   await prisma.baptismFollowUpSetting.update({ where: { eventId: ids.event }, data: { leadEmails: [lead, second] } });
-  const page = await loadBaptismFollowUpPage(ids.event, "area-coordinator");
+  const page = await loadBaptismFollowUpPage(ids.event, coordinator);
+  assert(page.clubs.some((club) => club.organizationId === ids.clubOther), "a grant for both ministries lists every club");
   const listed = page.clubs.flatMap((club) => club.names).find((name) => name.id === target.id);
   assert(listed?.followedUpAt !== null && listed?.note === "Coordinator note", "the page carries the status and note");
   await recordBaptismListViewed(coordinator, ids.event, page.clubs.reduce((sum, club) => sum + club.names.length, 0));
   const viewed = await prisma.auditLog.findMany({ where: { eventId: ids.event, action: "BAPTISM_FOLLOW_UP_LIST_VIEWED" } });
   assert(viewed.length === 1 && !/Ava|Sample Club|Coordinator note/.test(JSON.stringify(viewed)), "opening the list is audited by count, with no name or note");
   await prisma.event.update({ where: { id: ids.event2 }, data: { isPublished: false } });
-  await refused(() => loadBaptismFollowUpPage(ids.event2, "area-coordinator"), "EVENT_NOT_FOUND", "an unpublished event is not found for a coordinator");
+  await refused(() => loadBaptismFollowUpPage(ids.event2, coordinator), "EVENT_NOT_FOUND", "an unpublished event is not found for a coordinator");
   await refused(() => applyBaptismFollowUpSwitch(coordinator, ids.event2, false), "EVENT_NOT_FOUND", "a coordinator cannot switch an unpublished event");
   assert((await applyBaptismFollowUpSwitch(staff, ids.event2, false)).enabled === false, "staff may switch an unpublished event off");
 

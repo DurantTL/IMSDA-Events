@@ -4,6 +4,7 @@ import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { BAPTISM_FOLLOW_UP_MODULE_KEY, FOLLOW_UP_CHANGED_MESSAGE, parseFollowUpNote, type FollowUpInput } from "@/modules/baptism-follow-up/domain";
 import { BaptismFollowUpError, baptismFollowUpIsOn, loadClubEvent } from "@/modules/baptism-follow-up/settings";
+import { areaCoordinatorToolClubIds } from "@/modules/organizations/area-coordinators";
 import { assertScopedToggleAllowed, scopedActorAudit, type ScopedToggleActor } from "@/modules/event-modules/scoped-toggle";
 
 /**
@@ -27,7 +28,11 @@ export async function updateBaptismFollowUp(actor: ScopedToggleActor, eventId: s
   }
   const who = scopedActorAudit(actor);
   return getPrisma().$transaction(async (tx) => {
-    const row = await tx.baptismFollowUp.findFirst({ where: { id: followUpId, eventId }, select: { id: true, followedUpAt: true, followUpNote: true } });
+    const row = await tx.baptismFollowUp.findFirst({ where: { id: followUpId, eventId }, select: { id: true, organizationId: true, followedUpAt: true, followUpNote: true } });
+    // A name of a club outside a coordinator's ministries answers like a missing one.
+    if (row && actor.kind === "area-coordinator" && (await areaCoordinatorToolClubIds({ kind: "ATTENDEE", accountId: actor.accountId }, [row.organizationId], tx)).length === 0) {
+      throw new BaptismFollowUpError("FOLLOW_UP_NOT_FOUND", "That name could not be found.");
+    }
     if (!row) throw new BaptismFollowUpError("FOLLOW_UP_NOT_FOUND", "That name could not be found.");
     const wasFollowedUp = row.followedUpAt !== null;
     const statusChanged = input.followedUp !== undefined && input.followedUp !== wasFollowedUp;

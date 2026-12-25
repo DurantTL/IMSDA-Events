@@ -16,6 +16,8 @@ export type ClubOrderAwardInput = z.infer<typeof clubOrderAwardInputSchema>;
 export const conferenceOrderSubmitSchema = z.object({
   quantities: z.record(z.string().min(1).max(64), z.union([z.number(), z.string().max(8)])).refine((value) => Object.keys(value).length <= 50, "Too many items."),
   patchesToExchange: z.union([z.number(), z.string().max(8)]).optional(),
+  /** Made by the order form for one send; a repeat with the same id returns the order already recorded. */
+  clientRequestId: z.string().min(8).max(64).optional(),
 }).strict();
 
 /** Staff fill an order (#1688): the postage as typed (dollars and cents, blank for none) and whether the items join the club's stock. */

@@ -19,6 +19,7 @@
 import { randomUUID } from "node:crypto";
 import { loadEnvConfig } from "@next/env";
 import { PrismaClient } from "@prisma/client";
+import { saveOnOneConnection } from "./support/coordinator-tool-pool";
 import { assertLocalDatabase } from "./support/local-only-guard";
 import { fillBlankSyntheticEnv } from "./support/synthetic-env";
 import type { AuthenticatedUser } from "@/modules/access/authorization";
@@ -42,7 +43,7 @@ const prisma = new PrismaClient();
 const P = `cs1676_${randomUUID().slice(0, 8)}`;
 const ids = {
   event: `${P}_ev`, unpublished: `${P}_unpub`, general: `${P}_gen`, other: `${P}_other`,
-  clubA: `${P}_clubA`, clubB: `${P}_clubB`, clubC: `${P}_clubC`, clubD: `${P}_clubD`,
+  clubA: `${P}_clubA`, clubB: `${P}_clubB`, clubC: `${P}_clubC`, clubD: `${P}_clubD`, clubE: `${P}_clubE`,
   admin: `${P}_admin`, eventAdmin: `${P}_eadmin`, manager: `${P}_mgr`, nobody: `${P}_nobody`,
   ac: `${P}_ac`, plain: `${P}_plain`, revoked: `${P}_revoked`,
   holder: `${P}_holder`, form: `${P}_form`, formVersion: `${P}_form_v1`,
@@ -75,7 +76,7 @@ async function cleanup() {
   await prisma.auditLog.deleteMany({ where: { eventId: { in: eventIds } } });
   await prisma.publicRegistrationSubmission.deleteMany({ where: { eventId: { in: eventIds } } });
   await prisma.event.deleteMany({ where: { id: { in: eventIds } } });
-  await prisma.organization.deleteMany({ where: { id: { in: [ids.clubA, ids.clubB, ids.clubC, ids.clubD] } } });
+  await prisma.organization.deleteMany({ where: { id: { in: [ids.clubA, ids.clubB, ids.clubC, ids.clubD, ids.clubE] } } });
   await prisma.person.deleteMany({ where: { id: { in: [ids.holder, ...names.map(personId)] } } });
   await prisma.areaCoordinatorGrant.deleteMany({ where: { attendeeAccountId: { in: [ids.ac, ids.revoked] } } });
   await prisma.attendeeAccount.deleteMany({ where: { id: { in: [ids.ac, ids.plain, ids.revoked] } } });
@@ -117,7 +118,7 @@ async function main() {
     { attendeeAccountId: ids.revoked, grantedByUserId: ids.admin, revokedAt: new Date(), revokedByUserId: ids.admin },
   ] });
   await prisma.person.createMany({ data: [{ id: ids.holder, firstName: "Pat", lastName: "Holder" }, ...names.map((name) => ({ id: personId(name), firstName: name, lastName: "Scoresample" }))] });
-  await prisma.organization.createMany({ data: ["A", "B", "C", "D"].map((letter) => ({ id: ids[`club${letter}` as "clubA"], type: "CLUB" as const, name: `Scoring Club ${letter} ${P}`, normalizedName: `scoring club ${letter.toLowerCase()} ${P}` })) });
+  await prisma.organization.createMany({ data: ["A", "B", "C", "D"].map((letter) => ({ id: ids[`club${letter}` as "clubA"], type: "CLUB" as const, clubKind: "PATHFINDER" as const, name: `Scoring Club ${letter} ${P}`, normalizedName: `scoring club ${letter.toLowerCase()} ${P}` })) });
   const when = { startsAt: new Date("2027-04-01T00:00:00Z"), endsAt: new Date("2027-04-03T00:00:00Z"), timezone: "America/Chicago", isPublished: true, billingMode: "DEFERRED_ORGANIZATION_INVOICE" as const };
   await prisma.event.create({ data: { id: ids.event, slug: `${P}-camporee`, name: "Scoring Spring Camporee", audience: "CLUB", ...when } });
   await prisma.event.create({ data: { id: ids.unpublished, slug: `${P}-unpub`, name: "Scoring Unpublished", audience: "CLUB", ...when, isPublished: false } });
@@ -268,9 +269,32 @@ async function main() {
   assert((await loadDirectorEventScoringResults(ids.clubC, ids.event))?.events.length === 3, "back on: results are still published");
   assert((await act(adminActor, { action: "unpublish" })).publishedAt === null && await loadDirectorEventScoringResults(ids.clubC, ids.event) === null, "unpublishing hides results from directors again");
 
+  // A one-ministry coordinator (Pathfinder here) and a club of the other ministry.
+  await prisma.organization.create({ data: { id: ids.clubE, type: "CLUB", clubKind: "ADVENTURER", name: `Scoring Club E ${P}`, normalizedName: `scoring club e ${P}` } });
+  await register(ids.event, ids.clubE, "No", []);
+  const race: ScoredEventInput = { name: "Sack race", kind: "CLUB", unit: "POINTS", higherWins: true, ribbonMode: "PLACES", ribbonPlaces: 3, ribbonBands: [] };
+  await act(acActor, { action: "saveScoredEvent", scoredEvent: race });
+  const raceId = (await state()).scoredEvents.find((event) => event.name === "Sack race")!.id;
+  await refused(() => act(acActor, { action: "saveScore", entry: { scoredEventId: raceId, subjectId: ids.clubE, value: "5" } }), "a club outside the coordinator's ministry cannot be scored", "INVALID");
+  // The coordinator's own-scores check runs inside the save's transaction and needs no second connection.
+  await act(acActor, { action: "saveScore", entry: { scoredEventId: raceId, subjectId: ids.clubC, value: "4" } });
+  const took = saveOnOneConnection({ tool: "scoring", accountId: ids.ac, eventId: ids.event, rowId: raceId });
+  assert(took < 3000, `a coordinator's save on a one-connection pool does not wait for a second connection (took ${took} ms)`);
+  await act(acActor, { action: "saveScore", entry: { scoredEventId: raceId, subjectId: ids.clubC, value: null } });
+  await act(adminActor, { action: "saveScore", entry: { scoredEventId: raceId, subjectId: ids.clubE, value: "5" } });
+  const narrowed = await state(acActor);
+  assert(narrowed.otherClubsHidden && !narrowed.clubs.some((club) => club.organizationId === ids.clubE), "the other ministry's club is not listed");
+  assert(narrowed.scoredEvents.find((event) => event.id === raceId)!.canChange === false, "an event holding its score is not offered for change");
+  await refused(() => act(acActor, { action: "saveScoredEvent", scoredEvent: { ...race, id: raceId, name: "Renamed race" } }), "and cannot be changed", "NOT_PERMITTED");
+  await refused(() => act(acActor, { action: "deleteScoredEvent", id: raceId }), "or removed", "NOT_PERMITTED");
+  assert(await prisma.activityScore.count({ where: { scoredEventId: raceId } }) === 1, "the score is kept");
+  await prisma.areaCoordinatorGrant.update({ where: { attendeeAccountId: ids.ac }, data: { ministries: ["PATHFINDER", "ADVENTURER"] } });
+  assert((await state(acActor)).clubs.some((club) => club.organizationId === ids.clubE), "a grant for both ministries lists every club");
+  await act(acActor, { action: "deleteScoredEvent", id: raceId });
+
   // No name reached the audit log, and no points were touched.
   const logs = await prisma.auditLog.findMany({ where: { eventId: ids.event } });
-  assert(!logs.some((row) => /Scoresample|Ada|Bea|Club [ABCD]/.test(`${row.summary} ${JSON.stringify(row.metadata)}`)), "no name is written to the audit log");
+  assert(!logs.some((row) => /Scoresample|Ada|Bea|Club [ABCDE]/.test(`${row.summary} ${JSON.stringify(row.metadata)}`)), "no name is written to the audit log");
   void EventScoringError;
   console.log("event scoring: all checks passed");
 }

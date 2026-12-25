@@ -29,6 +29,8 @@ export const clubReportInputSchema = z.object({
   signedOn: z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter the date you signed."), z.literal("")]).default(""),
   /** DRAFT keeps a partial report; SUBMITTED marks it filed for the conference (#426). */
   status: z.enum(["DRAFT", "SUBMITTED"]),
+  /** The `updatedAt` of the record the form loaded, or null when there was none. A save over a newer record is refused. */
+  updatedAt: z.string().max(40).nullable().optional(),
 }).strict().superRefine((report, context) => {
   // A draft may be unsigned; only a submission needs the signature (#426).
   if (report.status !== "SUBMITTED") return;

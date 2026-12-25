@@ -28,6 +28,7 @@ const client = {
   organization: { findUnique: mocks.orgFindUnique, findMany: mocks.orgFindMany },
   clubYearEndReport: {
     findUnique: mocks.reportFindUnique,
+    findUniqueOrThrow: (args: unknown) => mocks.reportFindUnique(args),
     findMany: mocks.reportFindMany,
     create: mocks.reportCreate,
     update: mocks.reportUpdate,
@@ -592,7 +593,7 @@ describe("who may file, reopen, or export", () => {
 
   it("answers 409 for a locked report and 400 for a bad year or body", async () => {
     directed("club-1", "DIRECTOR");
-    mocks.reportFindUnique.mockResolvedValue({ id: "report-1", status: "SUBMITTED", firstSubmittedAt: new Date(), submittedAt: new Date() });
+    mocks.reportFindUnique.mockResolvedValue({ id: "report-1", status: "SUBMITTED", firstSubmittedAt: new Date(), submittedAt: new Date(), updatedAt: new Date() });
     expect((await PUT(request(), ctx)).status).toBe(409);
     expect((await PUT(request(), { params: Promise.resolve({ organizationId: "club-1", year: "nope" }) })).status).toBe(400);
     expect((await PUT(request({ values: allValues(), status: "SUBMITTED", totalMembership: 4 }), ctx)).status).toBe(400);
@@ -783,5 +784,37 @@ describe("staff year-end detail (#1843)", () => {
     mocks.orgFindUnique.mockResolvedValue({ type: "CHURCH", name: "Test Church", parentOrganization: null });
     mocks.reportFindUnique.mockResolvedValue(null);
     expect(await getYearEndClubDetail("church-1", "2026-27")).toBeNull();
+  });
+});
+
+describe("saving a year-end report that has changed since the form loaded", () => {
+  const actor = { accountId: "account-1" };
+  const loaded = "2026-09-29T17:00:00.000Z";
+
+  it("keeps the numbers that were not sent", async () => {
+    mocks.reportFindUnique.mockResolvedValue(stored({ status: "DRAFT", manual: { baptismAdult: 3 }, overrides: { memberMale57: 8 } }));
+    await saveYearEndReport("club-1", "2026-27", input({ values: { leadershipAward: 2 }, status: "DRAFT", updatedAt: loaded }), actor, NOW);
+    expect(mocks.reportUpdate.mock.calls[0][0]).toMatchObject({
+      where: { id: "report-1", updatedAt: new Date(loaded) },
+      data: { overrides: { memberMale57: 8 } },
+    });
+    expect(mocks.reportUpdate.mock.calls[0][0].data.manual.baptismAdult).toBe(3);
+  });
+
+  it("refuses an older version and writes nothing", async () => {
+    mocks.reportFindUnique.mockResolvedValue(stored({ status: "DRAFT", updatedAt: new Date("2026-09-29T18:00:00Z") }));
+    await expect(saveYearEndReport("club-1", "2026-27", input({ status: "DRAFT", updatedAt: loaded }), actor, NOW))
+      .rejects.toMatchObject({ code: "CLUB_REPORT_CONFLICT" });
+    expect(mocks.reportUpdate).not.toHaveBeenCalled();
+  });
+
+  it("answers the same submit sent again with the stored report", async () => {
+    mocks.reportFindUnique.mockResolvedValue(stored({
+      status: "SUBMITTED", contactName: "Pat Example", contactEmail: "pat@example.test", manual: { baptismAdult: 3 },
+      firstSubmittedAt: NOW, submittedAt: NOW,
+    }));
+    const report = await saveYearEndReport("club-1", "2026-27", input({ values: { baptismAdult: 3 }, updatedAt: null }), actor, NOW);
+    expect(report.status).toBe("SUBMITTED");
+    expect(mocks.reportUpdate).not.toHaveBeenCalled();
   });
 });

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getClubEventRecords: vi.fn(),
   writeAuditLog: vi.fn(),
   currentAreaCoordinator: vi.fn(),
+  visibleClubIds: vi.fn(),
   currentStaffActingContext: vi.fn(),
   eventFindFirst: vi.fn(),
   applicationFindUnique: vi.fn(),
@@ -26,7 +27,7 @@ vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.ge
 vi.mock("@/modules/events/repository", () => ({ findActiveMembership: mocks.findActiveMembership, findEventSlug: async () => "synthetic-camporee" }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/reporting/club-event-reports-repository", () => ({ getClubEventRecords: mocks.getClubEventRecords }));
-vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinator: mocks.currentAreaCoordinator }));
+vi.mock("@/modules/organizations/area-coordinators", () => ({ currentAreaCoordinator: mocks.currentAreaCoordinator, areaCoordinatorToolClubIds: mocks.visibleClubIds, areaCoordinatorMinistryLimit: async () => null }));
 vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingContext: mocks.currentStaffActingContext }));
 vi.mock("@/lib/prisma", () => ({
   getPrisma: () => ({
@@ -76,6 +77,8 @@ beforeEach(() => {
     assignments: new Map(), earlyBirdDeadline: null, registrations: [],
   }));
   mocks.currentAreaCoordinator.mockResolvedValue(null);
+  // Every club is inside the coordinator's ministries unless a test says otherwise.
+  mocks.visibleClubIds.mockImplementation(async (_viewer: unknown, ids: string[]) => [...ids]);
   mocks.currentStaffActingContext.mockResolvedValue(null);
   mocks.eventFindFirst.mockResolvedValue({ id: "event-1", name: "Synthetic Camporee" });
   mocks.applicationFindUnique.mockResolvedValue(null);
@@ -238,6 +241,14 @@ describe("saved layouts with filters", () => {
     expect(mocks.layoutCreate).not.toHaveBeenCalled();
   });
 
+  it("asks for another name when the name is taken", async () => {
+    mocks.layoutFindFirst.mockResolvedValue({ id: "old" });
+    const response = await staffPost(post({ action: "save-layout", name: "Plain", columns: ["name"] }), context);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ message: "That name is taken. Choose another." });
+    expect(mocks.layoutCreate).not.toHaveBeenCalled();
+  });
+
   it("stores no filters when none are chosen", async () => {
     await staffPost(post({ action: "save-layout", name: "Plain", columns: ["name"] }), context);
     expect(mocks.layoutCreate.mock.calls[0]![0].data).not.toHaveProperty("filters");
@@ -255,6 +266,25 @@ describe("saved layouts with filters", () => {
       ["older", undefined],
       ["new", { roles: ["Staff"], clubIds: ["club-a"] }],
     ]);
+  });
+
+  it("leaves out a layout filtered only to clubs outside a one-ministry list", async () => {
+    mocks.layoutFindMany.mockResolvedValue([
+      { id: "theirs", name: "Theirs", columns: ["name"], filters: { clubIds: ["club-a"] }, updatedAt: new Date("2026-11-01T00:00:00Z") },
+      { id: "both", name: "Both", columns: ["name"], filters: { clubIds: ["club-a", "club-b"] }, updatedAt: new Date("2026-11-01T00:00:00Z") },
+      { id: "all", name: "All", columns: ["name"], filters: null, updatedAt: new Date("2026-11-01T00:00:00Z") },
+    ]);
+    const layouts = await listClubReportLayouts("event-1", { kind: "coordinator" }, new Set(["club-b"]), true);
+    expect(layouts.map((layout) => [layout.id, layout.filters])).toEqual([["both", { clubIds: ["club-b"] }], ["all", undefined]]);
+  });
+
+  it("prints only the visible club's rows when the event holds clubs of both ministries", async () => {
+    mocks.currentAreaCoordinator.mockResolvedValue({ id: "acct-1" });
+    mocks.visibleClubIds.mockResolvedValue(["club-b"]);
+    const response = await coordinatorPost(post({ action: "print", columns: ["name"] }), context);
+    const body = await response.json();
+    expect(body.totalRows).toBe(2);
+    expect(JSON.stringify(body.rows)).not.toContain("Sample, Zed");
   });
 
   it("keeps view-only access from saving, as before", async () => {

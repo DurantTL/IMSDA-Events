@@ -19,7 +19,8 @@ import {
   resolveYearEnd,
   resolvedCounts,
   wasActiveDuringYear,
-  splitYearEndValues,
+  mergeYearEndValues,
+  yearEndValuesSaved,
   yearEndTotals,
   type RosterCountMember,
   type YearEndPrefill,
@@ -214,6 +215,10 @@ export async function getYearEndView(organizationId: string, reportYear: string,
  * A first submission after April 1 is still accepted and is shown as late,
  * the way a late monthly report is; a draft never locks at the due date. The pre-filled snapshot is
  * refreshed on every save, so it is frozen at the moment of submission.
+ *
+ * `input.values` holds only the numbers the person changed; the others keep what is saved. `input.updatedAt` is the
+ * version the form loaded (the route always passes it): a report changed since then is not overwritten (409), except
+ * that sending again exactly what is already saved succeeds and writes nothing.
  */
 export async function saveYearEndReport(
   organizationId: string,
@@ -226,7 +231,7 @@ export async function saveYearEndReport(
     throw new ClubReportError("CLUB_REPORT_YEAR_INVALID", "You can file the current Pathfinder year or the one before it.");
   }
   const prefill = await yearEndPrefill(organizationId, reportYear, now);
-  const { overrides, manual } = splitYearEndValues(input.values, prefill.values);
+  const changedSince = () => new ClubReportError("CLUB_REPORT_CONFLICT", "This report changed since you opened it. Reload the page to see it, then make your changes again.");
 
   try {
     return await getPrisma().$transaction(async (tx) => {
@@ -234,11 +239,26 @@ export async function saveYearEndReport(
       if (!club || club.type !== "CLUB") throw new ClubReportError("CLUB_NOT_FOUND", "That club could not be found.");
       const existing = await tx.clubYearEndReport.findUnique({
         where: { organizationId_reportYear: { organizationId, reportYear } },
-        select: { id: true, status: true, firstSubmittedAt: true, submittedAt: true, contactWorkPhone: true, contactHomePhone: true, contactCellPhone: true, contactEmail: true },
+        select: { id: true, status: true, firstSubmittedAt: true, submittedAt: true, contactName: true, contactWorkPhone: true, contactHomePhone: true, contactCellPhone: true, contactEmail: true, prefill: true, overrides: true, manual: true, updatedAt: true },
       });
+      const stale = input.updatedAt !== undefined && (existing?.updatedAt.toISOString() ?? null) !== input.updatedAt;
+      const stored = { prefill: asRecord(existing?.prefill), overrides: asRecord(existing?.overrides), manual: asRecord(existing?.manual) };
+      // A save whose answer was lost, sent again: the report already holds exactly this.
+      if (
+        stale && existing && existing.status === input.status && existing.contactName === input.contactName
+        && existing.contactEmail === emailToStore(["contactEmail"], input.contactEmail, existing.contactEmail)
+        && existing.contactWorkPhone === phoneToStore(["contactWorkPhone"], input.contactWorkPhone, existing.contactWorkPhone)
+        && existing.contactHomePhone === phoneToStore(["contactHomePhone"], input.contactHomePhone, existing.contactHomePhone)
+        && existing.contactCellPhone === phoneToStore(["contactCellPhone"], input.contactCellPhone, existing.contactCellPhone)
+        && yearEndValuesSaved(stored, input.values)
+      ) {
+        return serializeReport(await tx.clubYearEndReport.findUniqueOrThrow({ where: { id: existing.id }, select: reportSelect }));
+      }
       if (existing && isYearEndLockedForClub(existing.status)) {
         throw new ClubReportError("CLUB_REPORT_LOCKED", "This report was submitted. Ask the conference office to reopen it if something needs to change.");
       }
+      if (stale) throw changedSince();
+      const { overrides, manual } = mergeYearEndValues(stored, input.values, prefill.values);
       // Each phone is checked against the one saved on this report (#871): a changed phone must pass the shared
       // check and is stored normalised; a saved one, even an old unusable number, may stay.
       const contactEmail = emailToStore(["contactEmail"], input.contactEmail, existing?.contactEmail);
@@ -265,7 +285,7 @@ export async function saveYearEndReport(
           : { updatedByUserId: actor.userId, updatedByAccountId: null }),
       };
       const saved = existing
-        ? await tx.clubYearEndReport.update({ where: { id: existing.id }, data, select: reportSelect })
+        ? await tx.clubYearEndReport.update({ where: { id: existing.id, updatedAt: existing.updatedAt }, data, select: reportSelect })
         : await tx.clubYearEndReport.create({ data: { ...data, organizationId, reportYear }, select: reportSelect });
       const record = serializeReport(saved);
       await writeAuditLog({
@@ -288,10 +308,10 @@ export async function saveYearEndReport(
       return record;
     });
   } catch (error) {
-    // Two first saves racing past the "no report yet" check: the unique
-    // (club, year) index refuses the second, which is a conflict, not a crash.
-    if (error instanceof Error && "code" in error && (error as { code?: string }).code === "P2002") {
-      throw new ClubReportError("CLUB_REPORT_CONFLICT", "This report was just saved by someone else. Reload it and try again.");
+    // Another save landed between the read and the write: the row moved on (P2025), or two first saves met and the
+    // unique (club, year) index refused the second (P2002). Either is a conflict, not a crash.
+    if (error instanceof Error && "code" in error && ((error as { code?: string }).code === "P2025" || (error as { code?: string }).code === "P2002")) {
+      throw changedSince();
     }
     throw error;
   }

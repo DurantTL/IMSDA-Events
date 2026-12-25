@@ -30,7 +30,11 @@ const headerKey = (header: string) => header.normalize("NFKC").toLowerCase().rep
 /** The scores already entered, by `${organizationId}|${inspection}`, in hundredths. */
 export type ExistingInspectionScores = ReadonlyMap<string, number>;
 
-export function planInspectionImport(csv: string, clubs: readonly RegisteredClub[], existing: ExistingInspectionScores = new Map()): ImportPreview {
+/**
+ * `narrowed` is set when `clubs` holds one ministry's clubs only: `others` are the other registered clubs, which no row
+ * can score but which still count when a name is shared.
+ */
+export function planInspectionImport(csv: string, clubs: readonly RegisteredClub[], existing: ExistingInspectionScores = new Map(), narrowed?: { others: readonly RegisteredClub[] }): ImportPreview {
   if (csv.length > maxImportBytes) throw new InspectionImportError("That file is too large. Import up to 1,000 rows at a time.");
   let matrix: string[][];
   try {
@@ -60,6 +64,9 @@ export function planInspectionImport(csv: string, clubs: readonly RegisteredClub
     if (registered.orgCode) byId.set(registered.orgCode.trim().toLowerCase(), registered);
   }
 
+  const otherNames = new Set((narrowed?.others ?? []).map((other) => normalizeClubName(other.name)));
+  const registeredHere = narrowed ? "No club of your ministries registered for this event" : "No club registered for this event";
+
   const rows: ImportPreviewRow[] = body.map((cells, index) => {
     const row: ImportPreviewRow = {
       line: index + 2,
@@ -84,13 +91,13 @@ export function planInspectionImport(csv: string, clubs: readonly RegisteredClub
     let found: RegisteredClub | null = null;
     if (idText) {
       found = byId.get(idText) ?? null;
-      if (!found) return fail("unknown_club", "No club registered for this event has that id or code.");
+      if (!found) return fail("unknown_club", `${registeredHere} has that id or code.`);
     } else {
       const nameText = club >= 0 ? clean(cells[club]) : "";
       if (!nameText) return fail("unknown_club", "This row has no club.");
       const candidates = byName.get(normalizeClubName(nameText)) ?? [];
-      if (candidates.length === 0) return fail("unknown_club", "No club registered for this event has this name.");
-      if (candidates.length > 1) return fail("ambiguous_club", "Two registered clubs have this name. Add the club id or code column.");
+      if (candidates.length === 0) return fail("unknown_club", `${registeredHere} has this name.`);
+      if (candidates.length > 1 || otherNames.has(normalizeClubName(nameText))) return fail("ambiguous_club", "Two registered clubs have this name. Add the club id or code column.");
       found = candidates[0];
     }
     const key = readInspectionKey(row.inspectionText);

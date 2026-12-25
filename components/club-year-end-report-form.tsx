@@ -62,6 +62,10 @@ function serverProblem(result: SaveResponse) {
   return result.message ?? "The report could not be saved.";
 }
 
+const boxValues = (resolved: Record<string, ResolvedField>): Record<string, string> => Object.fromEntries(
+  yearEndFields.map((field) => [field.key, String(resolved[field.key]?.value ?? 0)]),
+);
+
 const toCount = (value: string) => {
   if (value.trim() === "") return null;
   const number = Number(value);
@@ -81,6 +85,7 @@ export function ClubYearEndReportForm({
   dueLabel,
   initialResolved,
   initialContact,
+  initialUpdatedAt = null,
   status,
   late,
   prefillMeta,
@@ -96,6 +101,8 @@ export function ClubYearEndReportForm({
   dueLabel: string;
   initialResolved: Record<string, ResolvedField>;
   initialContact: Contact;
+  /** The saved report's `updatedAt`, or null when nothing is saved yet. */
+  initialUpdatedAt?: string | null;
   status: "DRAFT" | "SUBMITTED" | null;
   late: boolean;
   prefillMeta: PrefillMeta;
@@ -103,9 +110,10 @@ export function ClubYearEndReportForm({
   readOnlyNote?: string;
 }) {
   const [resolved, setResolved] = useState(initialResolved);
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(
-    yearEndFields.map((field) => [field.key, String(initialResolved[field.key]?.value ?? 0)]),
-  ));
+  const [values, setValues] = useState<Record<string, string>>(() => boxValues(initialResolved));
+  // The boxes and report version as loaded or last saved: only a number changed since then is sent.
+  const [savedValues, setSavedValues] = useState(values);
+  const [version, setVersion] = useState(initialUpdatedAt);
   const [contact, setContact] = useState<Contact>(initialContact);
   // The phones as last saved (#871): a number equal to its saved one is an old one left alone and never blocks.
   const [savedContact, setSavedContact] = useState<Contact>(initialContact);
@@ -157,8 +165,11 @@ export function ClubYearEndReportForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...contact,
-          values: Object.fromEntries(yearEndFields.map((field) => [field.key, toCount(values[field.key] ?? "")])),
+          values: Object.fromEntries(yearEndFields
+            .filter((field) => values[field.key] !== savedValues[field.key])
+            .map((field) => [field.key, toCount(values[field.key] ?? "")])),
           status: next,
+          updatedAt: version,
         }),
       });
       const result = await response.json().catch(() => ({})) as SaveResponse;
@@ -172,7 +183,12 @@ export function ClubYearEndReportForm({
         contactCellPhone: result.report.contactCellPhone,
       };
       setContact((now) => ({ ...now, ...savedPhones }));
-      setSavedSnapshot(JSON.stringify({ values, contact: { ...contact, ...savedPhones } }));
+      // The boxes show what was saved, including any roster number that moved since the page was opened.
+      const stored = boxValues(result.report.resolved);
+      setValues(stored);
+      setSavedValues(stored);
+      setVersion(result.report.updatedAt);
+      setSavedSnapshot(JSON.stringify({ values: stored, contact: { ...contact, ...savedPhones } }));
       setSavedContact((now) => ({ ...now, ...savedPhones }));
       setResolved(result.report.resolved);
       setCurrent(result.report.status);

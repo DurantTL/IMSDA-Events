@@ -15,7 +15,7 @@ async function putHandler(request: Request, context: { params: Promise<{ organiz
     const access = await requireClubCapability(organizationId, "submitReports");
     if (!isReportYear(year)) return Response.json({ error: "CLUB_REPORT_YEAR_INVALID", message: "That Pathfinder year isn't valid." }, { status: 400 });
     const input = yearEndReportInputSchema.parse(await request.json());
-    return Response.json({ report: await saveYearEndReport(organizationId, year, input, actorAttribution(access.actor)) });
+    return Response.json({ report: await saveYearEndReport(organizationId, year, { ...input, updatedAt: input.updatedAt ?? null }, actorAttribution(access.actor)) });
   } catch (error) {
     return clubReportApiError(error, "Saving the year-end report");
   }

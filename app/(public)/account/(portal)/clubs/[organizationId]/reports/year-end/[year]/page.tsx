@@ -67,6 +67,7 @@ export default async function ClubYearEndReportPage({ params }: { params: Promis
           contactEmail: report?.contactEmail ?? "",
         }}
         initialResolved={view.resolved ?? report!.resolved}
+        initialUpdatedAt={report?.updatedAt ?? null}
         late={report?.late ?? false}
         prefillMeta={view.prefillMeta}
         readOnly={status ? isYearEndLockedForClub(status) : false}
