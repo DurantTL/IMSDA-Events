@@ -31,6 +31,7 @@ import {
   getAvailabilityMode,
   isChoiceFieldType,
   isFieldVisible,
+  processingFeeForSubtotal,
   registrationFormDefinitionSchema,
   summarizeChoiceUsage,
   type FormCalculation,
@@ -336,6 +337,7 @@ const amendmentRegistrationInclude = {
     where: { status: "SUCCEEDED" as const },
     select: {
       amount: true,
+      method: true,
       refunds: {
         where: { status: "SUCCEEDED" as const },
         select: { amount: true },
@@ -899,7 +901,7 @@ async function syncAttendeePersonName(
   return { personId: created.id, outcome: "REPLACED" };
 }
 
-function paidCents(registration: AmendmentRegistration) {
+function paidCents(registration: Pick<AmendmentRegistration, "payments">) {
   return registration.payments.reduce((total, payment) => (
     total
     + cents(payment.amount)
@@ -1508,15 +1510,20 @@ async function prepareAmendment(
     attendeeIds: removedAttendees.map((attendee) => attendee.id),
     registrationStatus: registration.status,
   });
-  // A promoted registration's chosen card fee stays in the total once a payment has been taken on it.
+  // A promoted registration's chosen card fee stays in the total once a payment has been taken on it. Until a card
+  // payment has been taken, it is no more than the fee quoted on the new subtotal.
   const latestChoice = registration.paymentChoiceOperations?.[0];
   const latestAmendment = registration.operations[0];
-  const choiceCardFeeCents = netPaidCents > 0 && !pricedCalculation.processingFeeCents
+  const keptCardFeeCents = netPaidCents > 0 && !pricedCalculation.processingFeeCents
     ? carriedChoiceCardFeeCents(pricingSnapshot)
       || (latestChoice?.choice === "CARD" && (!latestAmendment || latestChoice.createdAt > latestAmendment.createdAt)
         ? latestChoice.processingFeeCents
         : 0)
     : 0;
+  const paidByCard = paidCents({ payments: registration.payments.filter((payment) => payment.method === "CARD_REFERENCE") }) > 0;
+  const choiceCardFeeCents = paidByCard || keptCardFeeCents === 0
+    ? keptCardFeeCents
+    : Math.min(keptCardFeeCents, processingFeeForSubtotal(definition.payment, pricedCalculation.totalCents, true));
   const newTotalCents = Math.max(pricedCalculation.totalCents + choiceCardFeeCents + adjustmentsCents + appliedFeesCents + mealCreditCents, 0);
   if (newTotalCents < netPaidCents) {
     throw new RegistrationAmendmentError(
