@@ -42,6 +42,7 @@ import {
 } from "@/modules/coordinator-health/domain";
 import { activeRegistrationStatuses } from "@/modules/events/lifecycle";
 import { formatPersonName } from "@/lib/person-name";
+import { answerLabelsFrom } from "@/modules/registrations/dietary-answers";
 
 export class HealthViewError extends Error {
   constructor(
@@ -182,6 +183,8 @@ export async function loadEventHealth(
       organization: { select: { id: true, name: true } },
       registration: {
         select: {
+          // Only for the choice labels of the food answers.
+          publicFormSubmission: { select: { formVersion: { select: { definition: true } } } },
           attendees: {
             orderBy: { position: "asc" },
             select: { id: true, personId: true, formResponses: true, person: { select: { firstName: true, lastName: true } } },
@@ -284,6 +287,7 @@ export async function loadEventHealth(
       const key = normalizeName(attendee.person.firstName, attendee.person.lastName);
       nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
     }
+    const labels = answerLabelsFrom(row.registration.publicFormSubmission?.formVersion.definition);
     const rows: HealthAttendeeRow[] = row.registration.attendees.map((attendee) => {
       const name = formatPersonName(attendee.person).replace(/\s+/g, " ").trim();
       const rosterMemberIds = membersByPerson.get(`${organizationId}:${attendee.personId}`) ?? new Set<string>();
@@ -328,7 +332,7 @@ export async function loadEventHealth(
       return {
         attendeeId: attendee.id,
         name,
-        dietary: dietaryFromResponses(attendee.formResponses),
+        dietary: dietaryFromResponses(attendee.formResponses, labels),
         medicalFlag: medicalFlagFromResponses(attendee.formResponses),
         emergencyContacts: sortContacts(contacts),
         emergencyStatus,

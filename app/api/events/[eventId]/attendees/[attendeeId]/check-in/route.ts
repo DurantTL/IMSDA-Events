@@ -15,6 +15,7 @@ import { withRequestContext } from "@/lib/request-context";
 
 // Room for a 300-character override reason of multibyte or escaped characters (#874) beside the retry key.
 const maximumBodyBytes = 4_096;
+const oneYearMs = 365 * 24 * 60 * 60 * 1_000;
 const privateHeaders = {
   "Cache-Control": "private, no-store, max-age=0",
   Pragma: "no-cache",
@@ -103,7 +104,10 @@ async function postHandler(request: Request, context: { params: Promise<{ eventI
       attendeeId,
       access.user.id,
       input.idempotencyKey,
-      { sterlingOverrideReason: input.sterlingOverrideReason },
+      {
+        sterlingOverrideReason: input.sterlingOverrideReason,
+        ...(input.savedAgoMs === undefined ? {} : { madeAt: new Date(Date.now() - Math.min(input.savedAgoMs, oneYearMs)) }),
+      },
     );
     // The arrival is recorded first. Sealing the person's health copy for this event (#924) comes after it, is
     // a no-op with the health records switch off or without a record, and never fails the check-in.

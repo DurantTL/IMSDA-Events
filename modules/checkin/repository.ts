@@ -19,6 +19,7 @@ export class CheckInOperationError extends Error {
       | "STERLING_CHECK_NEEDED"
       | "IDEMPOTENCY_KEY_REUSED"
       | "CHECK_IN_OPERATION_CONFLICT"
+      | "CHECK_IN_UNDONE_SINCE"
       | "COUNTED_WITH_OTHER_TEAM",
   ) {
     super(
@@ -30,6 +31,8 @@ export class CheckInOperationError extends Error {
           ? "Sterling Volunteers check needed before check-in."
           : code === "IDEMPOTENCY_KEY_REUSED"
           ? "This retry key was already used for another attendee."
+          : code === "CHECK_IN_UNDONE_SINCE"
+            ? "Not checked in: their arrival was undone after this was saved. If they are here, check them in again."
           : code === "CHECK_IN_OPERATION_CONFLICT"
             ? "Another staff action changed this attendee at the same time. Retry to load the final result."
         : "The attendee was not found.",
@@ -102,6 +105,8 @@ export async function checkInAttendee(
   idempotencyKey: string,
   options: {
     sterlingOverrideReason?: string;
+    /** When a check-in saved on a device was made. An arrival undone after it is for staff to settle. */
+    madeAt?: Date;
     auditContext?: StationAuditContext;
     apiKey?: { id: string; prefix: string };
     /**
@@ -175,6 +180,14 @@ export async function checkInAttendee(
             checkedIn: true,
             checkedInBy: await checkedInByName(tx, eventId, attendeeId, attendee.checkIns[0].checkedInAt),
           };
+        }
+
+        if (options.madeAt) {
+          const undoneSince = await tx.checkIn.findFirst({
+            where: { eventId, registrationAttendeeId: attendeeId, undoneAt: { gt: options.madeAt } },
+            select: { id: true },
+          });
+          if (undoneSince) throw new CheckInOperationError("CHECK_IN_UNDONE_SINCE");
         }
 
         // #874: at a youth or children's event an adult or staff attendee who isn't current with Sterling

@@ -232,3 +232,27 @@ describe("check-in route", () => {
   });
 });
 
+
+describe("the age of a saved check-in", () => {
+  const now = new Date("2026-06-02T15:00:00.000Z");
+  const year = 365 * 24 * 60 * 60 * 1_000;
+
+  it.each([
+    ["ten minutes", 600_000, new Date(now.getTime() - 600_000)],
+    ["more than a year, counted as one year", year * 5, new Date(now.getTime() - year)],
+  ])("turns %s into the time it was made", async (_label, savedAgoMs, madeAt) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    try {
+      expect((await POST(request({ idempotencyKey, savedAgoMs }), context)).status).toBe(200);
+      expect(mocks.checkInAttendee.mock.calls[0]![4]).toEqual({ sterlingOverrideReason: undefined, madeAt });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("passes no time when none is sent", async () => {
+    await POST(request({ idempotencyKey }), context);
+    expect(mocks.checkInAttendee.mock.calls[0]![4]).not.toHaveProperty("madeAt");
+  });
+});

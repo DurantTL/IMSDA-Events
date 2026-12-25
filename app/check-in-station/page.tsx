@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CheckInStationScreen } from "@/components/check-in-station";
+import { CheckInStationLeftovers } from "@/components/check-in-station-leftovers";
 import { STATION_INACTIVE_MESSAGE } from "@/modules/checkin-stations/domain";
 import { isGateModeEnabled } from "@/modules/checkin-stations/gate-service";
 import { resolveStation } from "@/modules/checkin-stations/repository";
@@ -26,6 +27,8 @@ export default async function CheckInStationPage() {
         <section className={`${styles.cisCard} ${styles.cisSimple}`}>
           <h1>Check-in station</h1>
           <p>{STATION_INACTIVE_MESSAGE}</p>
+          {/* With no station active, only how many are waiting is shown, never who. */}
+          <CheckInStationLeftovers stationId={null} />
           <p className={styles.cisActions}>
             <Link href="/check-in" className={`secondary-button ${styles.large}`}>Go to Check-in</Link>
           </p>

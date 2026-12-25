@@ -17,6 +17,7 @@ import {
   mergeSterlingHeldIds,
   sterlingSyncDroppedNotice,
   queueItemForCheckIn,
+  savedCheckInBody,
   updateQueuedCheckIn,
   type OfflineCheckInErrorCode,
   type OfflineCheckInQueueItem,
@@ -158,6 +159,7 @@ export function useOfflineCheckInQueue({
 
   const submitQueueItem = useCallback(async (
     item: OfflineCheckInQueueItem,
+    { immediate = false }: { immediate?: boolean } = {},
   ): Promise<CheckInActionResult> => {
     if (
       storageReadBlockedRef.current
@@ -198,9 +200,7 @@ export function useOfflineCheckInQueue({
           method: "POST",
           cache: "no-store",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            idempotencyKey: item.idempotencyKey,
-          }),
+          body: JSON.stringify(savedCheckInBody(item, immediate)),
           signal: typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
             ? AbortSignal.timeout(CHECK_IN_REQUEST_TIMEOUT_MS)
             : undefined,
@@ -290,7 +290,11 @@ export function useOfflineCheckInQueue({
     const existing = queueRef.current.find(
       (item) => item.attendeeId === attendeeId,
     );
-    if (existing) return submitQueueItem(existing);
+    // Refused because the arrival was undone after it was saved: staff checking them in now is a new check-in, so
+    // that item is dropped and a new one is made. Retry and Retry all still send the saved one.
+    const undoneSince = existing?.lastErrorCode === "CHECK_IN_UNDONE_SINCE" && !processingRef.current.has(existing.idempotencyKey);
+    if (undoneSince) discardQueueItem(existing.idempotencyKey);
+    else if (existing) return submitQueueItem(existing);
 
     const item = queueItemForCheckIn(
       attendeeId,
@@ -309,8 +313,8 @@ export function useOfflineCheckInQueue({
         message: "Saved on this device. It is queued, not confirmed.",
       };
     }
-    return submitQueueItem(item);
-  }, [submitQueueItem, upsertQueueItem]);
+    return submitQueueItem(item, { immediate: true });
+  }, [discardQueueItem, submitQueueItem, upsertQueueItem]);
 
   /**
    * #874: checks in an adult or staff member who isn't current with Sterling Volunteers, with the reason

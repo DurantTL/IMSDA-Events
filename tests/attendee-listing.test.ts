@@ -72,6 +72,19 @@ describe("attendee listing rows", () => {
     expect(rows.every((row) => row.group === "")).toBe(true);
   });
 
+  it("reads both diet questions when a form carries both", () => {
+    const both = structuredClone(definition) as { sections: Array<{ fields: Array<{ id: string; key: string; label: string }> }> };
+    const section = both.sections.find((entry) => entry.fields.some((field) => field.key === "dietary_needs"))!;
+    const needs = section.fields.find((field) => field.key === "dietary_needs")!;
+    section.fields.push({ ...needs, id: "synthetic_restrictions", key: "dietary_restrictions", label: "Dietary restrictions" });
+    const two = registration("F6", "CONFIRMED", [
+      attendee("f1", "Gil", "Synthetic", { dietary_needs: "None", dietary_restrictions: "synthetic: peanut" }),
+      attendee("f2", "Hal", "Synthetic", { dietary_needs: "Vegan", dietary_restrictions: "vegan" }),
+    ], {}, both);
+    expect(buildAttendeeListingRows([two], { showDietaryDetails: true }).map((row) => row.dietaryNeeds.toLowerCase())).toEqual(["synthetic: peanut", "vegan"]);
+    expect(buildAttendeeListingRows([two], { showDietaryDetails: false }).map((row) => row.dietaryNeeds)).toEqual(["Yes", "Yes"]);
+  });
+
   it("falls back to the typed church when the directory choice is Not listed", () => {
     expect(rows.find((row) => row.name === "Cleo Synthetic")!.church).toBe("Other Fellowship");
   });

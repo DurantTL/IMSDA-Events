@@ -1,5 +1,6 @@
 import { DIRECTORY_NOT_LISTED_VALUE, choiceDisplayLabel, registrationFormDefinitionSchema, type RegistrationFormField } from "@/modules/forms/definition";
 import { attendeeAnswerRecord } from "@/modules/registrations/choice-answer-filter";
+import { NO_DIETARY_NEEDS, hasDietaryNeeds, joinFoodAnswers, shownDietaryText } from "@/modules/registrations/dietary-answers";
 import type { RegistrationRecord } from "@/modules/registrations/repository";
 import { toCsv } from "@/modules/reporting/csv";
 import { formatPersonName } from "@/lib/person-name";
@@ -75,7 +76,7 @@ export type AttendeeListingRow = {
   accountHolderEmail: string;
 };
 
-type Role = "meal" | "dietary" | "allergy" | "childcare" | "volunteer" | "church" | "churchOther";
+type Role = "meal" | "dietary" | "dietaryOther" | "allergy" | "childcare" | "volunteer" | "church" | "churchOther";
 
 /**
  * Fields are found by the keys the built-in form templates and the WR26 import
@@ -88,6 +89,8 @@ type Role = "meal" | "dietary" | "allergy" | "childcare" | "volunteer" | "church
 export const LISTING_FIELD_KEYS: Record<Role, readonly string[]> = {
   meal: ["meal_preference"],
   dietary: ["dietary_needs", "dietary_restrictions"],
+  // The same question under its other name; read as well when a form carries both.
+  dietaryOther: ["dietary_restrictions"],
   allergy: ["food_allergies"],
   childcare: ["childcare_needed"],
   volunteer: ["volunteer"],
@@ -112,6 +115,7 @@ export function resolveListingFields(definition: Record<string, unknown> | null 
       }
     }
   }
+  if (resolved.dietaryOther?.key === resolved.dietary?.key) delete resolved.dietaryOther;
   return resolved;
 }
 
@@ -177,12 +181,7 @@ function mealCategoryOfRow(fields: ResolvedListingFields, mealPreference: string
   return choices.length === 1 ? mealCategoryOf(choices[0]!) : "other";
 }
 
-export const NO_DIETARY_NEEDS = /^(?:none(?: needed| known)?|n\/?a|na|nope|no(?: (?:dietary )?(?:restrictions?|needs?))?|no (?:known )?(?:food )?allerg(?:y|ies)|nka|nkfa|neither|nil|nothing|-+|\.)\.?$/i;
-
-export function hasDietaryNeeds(text: string): boolean {
-  const parts = text.split(";").map((part) => part.replace(/\s+/g, " ").trim()).filter(Boolean);
-  return parts.length > 0 && parts.some((part) => !NO_DIETARY_NEEDS.test(part));
-}
+export { NO_DIETARY_NEEDS, hasDietaryNeeds };
 
 export type BuildListingOptions = {
   /** From `canViewDietaryDetails`. When false the Dietary needs column holds only Yes or No. */
@@ -231,18 +230,12 @@ export function buildAttendeeListingRows(registrations: readonly RegistrationRec
       const mealPreference = answer("meal");
       const mealCategory = mealCategoryOfRow(fields, mealPreference, answer("dietary"));
       // Food allergies (#1665) come first, then the diet choices; the kitchen counts each part on its own.
-      const dietaryAnswer = [answer("allergy"), answer("dietary")].filter(Boolean).join("; ");
+      const dietaryAnswer = joinFoodAnswers([answer("allergy"), answer("dietary"), answer("dietaryOther")]);
       const needs = hasDietaryNeeds(dietaryAnswer);
-      // The staff column leaves out "None"-style parts ("None; Vegan" reads "Vegan"); an all-"None" answer reads "None".
-      const shownNeeds = dietaryAnswer
-        .split(";")
-        .map((part) => part.replace(/\s+/g, " ").trim())
-        .filter((part) => part && !NO_DIETARY_NEEDS.test(part))
-        .join("; ");
       let dietaryNeeds = "";
-      const dietaryField = fields.dietary ?? fields.allergy;
-      if (dietaryField && (index === 0 || dietaryField.scope === "ATTENDEE")) {
-        dietaryNeeds = options.showDietaryDetails ? shownNeeds || (dietaryAnswer ? "None" : "") : needs ? "Yes" : "No";
+      const dietaryFields = [fields.dietary, fields.dietaryOther, fields.allergy].filter((field) => field !== undefined);
+      if (dietaryFields.some((field) => index === 0 || field.scope === "ATTENDEE")) {
+        dietaryNeeds = options.showDietaryDetails ? shownDietaryText(dietaryAnswer) : needs ? "Yes" : "No";
       }
       rows.push({
         registrationId: registration.id,
