@@ -25,12 +25,12 @@ function cents(value: { toString(): string } | number) {
 }
 
 /**
- * The attendee rows whose latest shared-coach seat change carries no charge: the seat is held there while the charge stays
- * on another registration (a member transfer). Attendance reconciliation does not price these rows.
+ * The attendee rows of a transferred coach's seat: the seat arrived without its charge, which stays on the registration
+ * they moved from (a member transfer). Attendance reconciliation decides which of the person's rows is billed.
  */
-export async function seatsWithoutCharge(client: Pick<Tx, "auditLog">, eventId: string, registrationIds: string[]) {
+export async function seatsWithoutCharge(client: Pick<Tx, "auditLog">, eventId: string, registrationIds?: string[]) {
   const changes = await client.auditLog.findMany({
-    where: { eventId, action: "CLUB_TEAM_SHARED_COACH_SEAT", entityType: "Registration", entityId: { in: registrationIds } },
+    where: { eventId, action: "CLUB_TEAM_SHARED_COACH_SEAT", entityType: "Registration", ...(registrationIds ? { entityId: { in: registrationIds } } : {}) },
     orderBy: { createdAt: "asc" },
     select: { metadata: true },
   });
@@ -48,27 +48,30 @@ export async function seatsWithoutCharge(client: Pick<Tx, "auditLog">, eventId: 
 }
 
 /**
- * The people whose seat on one of this club's teams is already held without its charge (cancelled teams included), while
- * the registration that keeps the charge, the one they first moved from, is still submitted or confirmed.
+ * The transferred coaches among `personIds` (a seat of theirs on one of this club's teams already arrived without its
+ * charge, cancelled teams included), and those of them whose stored charge is still held: the registration they first
+ * moved from is submitted or confirmed, so a further move must not add it to a team's total.
  */
-async function peopleChargedElsewhere(tx: Tx, eventId: string, organizationId: string, personIds: string[]) {
+async function transferredCoaches(tx: Tx, eventId: string, organizationId: string, personIds: string[]) {
+  const none = { transferred: [] as string[], chargeStillHeld: [] as string[] };
   const rows = await tx.registrationAttendee.findMany({
     where: { eventId, personId: { in: personIds }, registration: { clubRegistration: { is: { organizationId } } } },
     select: { id: true, personId: true, registrationId: true },
   });
-  if (rows.length === 0) return [];
+  if (rows.length === 0) return none;
   const uncharged = await seatsWithoutCharge(tx, eventId, [...new Set(rows.map((row) => row.registrationId))]);
-  const marked = [...new Set(rows.flatMap((row) => (uncharged.has(row.id) ? [row.personId] : [])))];
-  if (marked.length === 0) return [];
+  const transferred = [...new Set(rows.flatMap((row) => (uncharged.has(row.id) ? [row.personId] : [])))];
+  if (transferred.length === 0) return none;
   const moves = await tx.memberTransferRegistrationMove.findMany({
-    where: { eventId, status: "APPROVED", transfer: { is: { personId: { in: marked } } } },
+    where: { eventId, status: "APPROVED", transfer: { is: { personId: { in: transferred } } } },
     orderBy: { decidedAt: "asc" },
     select: { transfer: { select: { personId: true } }, fromRegistration: { select: { status: true } } },
   });
-  return marked.filter((personId) => {
+  const chargeStillHeld = transferred.filter((personId) => {
     const first = moves.find((move) => move.transfer.personId === personId);
     return SEATED_STATUSES.some((status) => status === first?.fromRegistration?.status);
   });
+  return { transferred, chargeStillHeld };
 }
 
 /**
@@ -221,10 +224,11 @@ export async function reconcileSharedCoachSeats(
   const flips = sharedCoachSeatChanges(rows);
   if (flips.length === 0) return nothing;
 
-  // A seat that moves again keeps the mark: the charge it arrived without is still on the other registration.
-  for (const personId of await peopleChargedElsewhere(tx, input.eventId, input.organizationId, [...new Set(flips.map((flip) => flip.row.personId))])) {
-    unrepricedPeople.add(personId);
-  }
+  // Two questions, kept apart. A transferred coach's seat stays marked on every further move, for reconciliation to
+  // decide who is billed; its stored total is left alone only while the earlier charge is still held.
+  const held = await transferredCoaches(tx, input.eventId, input.organizationId, [...new Set(flips.map((flip) => flip.row.personId))]);
+  const markedPeople = new Set([...unrepricedPeople, ...held.transferred]);
+  for (const personId of held.chargeStillHeld) unrepricedPeople.add(personId);
 
   const flipByRow = new Map(flips.map((flip) => [flip.row.rowId, flip.countsForEvent]));
   const changes: SharedCoachSeatChange[] = flips.map((flip) => ({
@@ -292,12 +296,13 @@ export async function reconcileSharedCoachSeats(
         attendees: touched.map((attendee) => ({
           attendeeId: attendee.id,
           countsForEvent: flipByRow.get(attendee.id) === true,
-          // Read by attendance reconciliation: a seat that arrived without its charge is not priced here.
-          chargeLeftInPlace: unrepricedPeople.has(attendee.personId),
+          // Read by attendance reconciliation: this seat arrived without its charge.
+          chargeLeftInPlace: markedPeople.has(attendee.personId),
+          storedTotalRepriced: !unrepricedPeople.has(attendee.personId),
         })),
         previousTotalCents,
         totalCents,
-        ...(touched.some((attendee) => unrepricedPeople.has(attendee.personId)) ? { chargeLeftInPlace: true } : {}),
+        ...(touched.some((attendee) => markedPeople.has(attendee.personId)) ? { chargeLeftInPlace: true } : {}),
         ...(input.actorAccountId ? { actorAccountId: input.actorAccountId } : {}),
       } as Prisma.InputJsonValue,
     }, tx);

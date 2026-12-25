@@ -297,6 +297,8 @@ describe("reconcileSharedCoachSeats (#2080)", () => {
     );
     const result = await reconcileSharedCoachSeats(tx as never, { eventId: "event-1", organizationId: "club-1" });
     expect(result.repriced).toEqual([{ registrationId: "reg-3", previousTotalCents: 2000, totalCents: 3500 }]);
+    // The total is repriced, and the seat stays marked for reconciliation.
+    expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ chargeLeftInPlace: true, attendees: [expect.objectContaining({ storedTotalRepriced: true })] }) }), tx);
   });
 
   it("prices on the answers being saved, not the last stored ones", async () => {
