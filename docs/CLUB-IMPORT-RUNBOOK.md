@@ -69,6 +69,9 @@ still give it. A Director's role is never changed by an invite, a club's own
 invite changes only a Registrar or Reporter, and a role given after the invite
 was sent stands. The person sees why, and the invite stays open.
 
+An invite that would replace a role is never accepted by opening `/account`;
+it stays listed until the person presses **Accept**.
+
 - Wrong address: change it (the invite goes back to *Not sent*), then send
   it again.
 - Didn't arrive: press **Resend**.

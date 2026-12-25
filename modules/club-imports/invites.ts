@@ -11,6 +11,7 @@ import { AccessDeniedError } from "@/modules/access/authorization";
 import { requireMayHandOutClubRoles, UNION_LIMITED_CLUB_ROLES } from "@/modules/access/union-role-limits";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { ACT_AS_OWN_ACCOUNT_MESSAGE, isActingAdminsOwnEmail } from "@/modules/organizations/act-as-own-account";
+import { runSerializableTransaction } from "@/modules/payments/serializable";
 import { neutralizePlaceholders } from "@/modules/club-applications/email";
 import { isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { queueAccountInviteMessage } from "@/modules/communications/account-invite-message";
@@ -644,7 +645,7 @@ export async function acceptOpenInvitesForAccount(account: { id: string; verifie
   const open = await listInvitesForAccount(account.verifiedEmail, now);
   for (const invite of open) {
     try {
-      await acceptClubInvite(invite.id, account, now);
+      await acceptClubInvite(invite.id, account, now, { keepCurrentRole: true });
       accepted.push(invite.id);
     } catch (error) {
       // A refused invite (including one the sender may no longer give a role with) stays listed.
@@ -725,7 +726,13 @@ async function requireInviteMayChangeRole(
   if (!sender || !(await staffSenderIsActive(tx, sender)) || !(await resolveClubsActor(sender, tx))) {
     throw new ClubInviteError("INVITE_NOT_OPEN", "That invite is no longer open.");
   }
-  if (UNION_LIMITED_CLUB_ROLES.includes(invite.role)) await requireMayHandOutClubRoles(sender, tx);
+  if (UNION_LIMITED_CLUB_ROLES.includes(invite.role)) {
+    // The sender's limit is theirs, not the invited person's: they only hear that the invite is closed.
+    await requireMayHandOutClubRoles(sender, tx).catch((error: unknown) => {
+      if (error instanceof AccessDeniedError) throw new ClubInviteError("INVITE_NOT_OPEN", "That invite is no longer open.");
+      throw error;
+    });
+  }
 }
 
 /**
@@ -734,8 +741,16 @@ async function requireInviteMayChangeRole(
  * and the grant, so two concurrent accepts serialize on the invite row and
  * only one grant is ever created.
  */
-export async function acceptClubInvite(inviteId: string, account: { id: string; verifiedEmail: string }, now = new Date()) {
-  return getPrisma().$transaction(async (tx) => {
+export async function acceptClubInvite(
+  inviteId: string,
+  account: { id: string; verifiedEmail: string },
+  now = new Date(),
+  /** Set when nobody pressed Accept: an invite that would replace a role the person has is left for them. */
+  options: { keepCurrentRole?: boolean } = {},
+) {
+  // Serializable like the staff paths, so a role change made at the same moment can't leave two roles.
+  const roleChanged = () => new ClubInviteError("INVITE_NOT_OPEN", "Your role in this club just changed. Reload the page and try again.");
+  return runSerializableTransaction(async (tx) => {
     const invite = await tx.clubInvite.findUnique({
       where: { id: inviteId },
       select: {
@@ -786,6 +801,9 @@ export async function acceptClubInvite(inviteId: string, account: { id: string; 
     const startedGrants = current.filter((grant) => grant.effectiveFrom <= now);
     const sameRole = (startedGrants.length > 0 ? startedGrants : current).find((grant) => grant.role === invite.role);
     const replaced = sameRole ? [] : current;
+    if (replaced.length > 0 && options.keepCurrentRole) {
+      throw new ClubInviteError("INVITE_ROLE_NOT_ALLOWED", "Press Accept to change your role in this club.");
+    }
     if (replaced.length > 0) await requireInviteMayChangeRole(tx, invite, replaced);
 
     // Guarded before the grant is created: two concurrent accepts of the same invite can't both succeed.
@@ -796,8 +814,8 @@ export async function acceptClubInvite(inviteId: string, account: { id: string; 
     if (guarded.count === 0) throw new ClubInviteError("INVITE_NOT_OPEN", "That invite is no longer open.");
 
     for (const old of replaced) {
-      await tx.clubDirectorGrant.update({
-        where: { id: old.id },
+      const ended = await tx.clubDirectorGrant.updateMany({
+        where: { id: old.id, revokedAt: null },
         data: {
           revokedAt: now,
           revokeReason: "Replaced by an accepted club invite.",
@@ -805,6 +823,7 @@ export async function acceptClubInvite(inviteId: string, account: { id: string; 
           revokedByAccountId: invite.createdByAccountId,
         },
       });
+      if (ended.count === 0) throw roleChanged();
       await writeAuditLog({
         action: invite.source === "CLUB" ? "CLUB_ROLE_REVOKED" : "CLUB_DIRECTOR_REVOKED",
         entityType: "ClubDirectorGrant",
@@ -842,5 +861,5 @@ export async function acceptClubInvite(inviteId: string, account: { id: string; 
       },
     }, tx);
     return { organizationId: invite.organizationId };
-  });
+  }, roleChanged);
 }
