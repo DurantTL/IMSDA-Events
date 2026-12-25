@@ -49,12 +49,18 @@ const allowed: Record<string, string[]> = {
   // Payment, cancellation and refund wording stays English inside elements marked lang="en".
   "app/(public)/account/(portal)/registrations/page.tsx": [
     "remaining",
+    "This account reaches every registration whose contact email is your verified address, and nothing else. It is never matched on your name.",
     "Contact details can be updated with a fresh emailed code. Changes to attendance, rooms, activities, or transfers go through the event team. A cancellation is a request the event team reviews; sending one does not cancel or refund anything.",
   ],
   "app/(public)/manage/[token]/page.tsx": [
     "Estimated total", "No payment is due online. The total is an estimate from the price of each person", "( each)",
     "Payment summary", "Saved order", "Subtotal", "Promo code", "Discounted subtotal", "Card processing",
     "Registration total", "Successful payments, net of refunds", "Refunds recorded", "Amount due now",
+    "Keep this link private", "Anyone with this link can view this registration", "and update its contact details", ", people, locations, and classes", ". It expires",
+  ],
+  "components/verified-email-explainer.tsx": [
+    "Every registration whose contact email is this address appears under My registrations. Registrations are matched on the address, never on a name, so one made with a different address will not appear.",
+    "It does not by itself give staff, club or admin access. Those need their own grant, or an invitation you accept.",
   ],
   // These name a field to the shared English check; a Spanish page passes its own message instead.
   "components/attendee-registration-contact-form.tsx": ["Email", "Phone"],
@@ -204,6 +210,8 @@ describe("the message helper", () => {
   it("translates known server words and flags the rest as English", () => {
     expect(translateServerText("es", "Too many attempts. Try again later.")).toEqual({ text: "Demasiados intentos. Intente más tarde.", translated: true });
     expect(translateServerText("es", "Something new.")).toEqual({ text: "Something new.", translated: false });
+    // The unsaved-changes dialog's untouched English messages.
+    expect(translateServerText("es", "You have unsaved changes. Leave this page and discard them?")).toEqual({ text: es["unsaved.default"], translated: true });
     expect(translateServerText("en", "Something new.")).toEqual({ text: "Something new.", translated: true });
   });
 });

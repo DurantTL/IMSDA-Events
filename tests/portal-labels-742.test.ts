@@ -10,7 +10,7 @@ const portal = "app/(public)/account/(portal)";
 describe("portal labels (#742)", () => {
   it("calls the account tab and its page My registrations", () => {
     expect(read("components/account-portal-nav.ts")).toContain('label: "My registrations"');
-    expect(read(`${portal}/registrations/page.tsx`)).toContain('<AccountPageBanner tabsLang={english} title={t("regs.title")}>');
+    expect(read(`${portal}/registrations/page.tsx`)).toContain('<AccountPageBanner label={t("home.bannerLabel")} tabsLang={english} title={t("regs.title")}>');
     expect(en["regs.title"]).toBe("My registrations");
     expect(read("components/account-page-banner.tsx")).toContain("<h1>{title}</h1>");
   });

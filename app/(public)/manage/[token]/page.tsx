@@ -89,8 +89,8 @@ function submittedLabel(
   return formatInTimeZone(submittedAt, timeZone, { month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }, language === "es" ? "es-US" : "en-US");
 }
 
-function expiryLabel(expiresAt: string, language: Language) {
-  return formatDate(language, new Date(expiresAt), { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+function expiryLabel(expiresAt: string) {
+  return formatDate("en", new Date(expiresAt), { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
 export default async function PublicManagePage({
@@ -514,9 +514,10 @@ export default async function PublicManagePage({
           <section className="public-manage-security-note">
             <CircleDollarSign size={20} aria-hidden="true" />
             <div>
-              <strong>{t("manage.keepPrivate")}</strong>
-              <p>
-                {t(view.readOnly ? "manage.anyoneView" : group ? "manage.anyoneUpdateGroup" : "manage.anyoneUpdate", { date: expiryLabel(view.access.expiresAt, language) })}
+              <strong lang={english}>Keep this link private</strong>
+              <p lang={english}>
+                Anyone with this link can view this registration{view.readOnly ? "" : <> and update its
+                contact details{group ? ", people, locations, and classes" : ""}</>}. It expires {expiryLabel(view.access.expiresAt)}.
               </p>
             </div>
           </section>

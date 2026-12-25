@@ -9,6 +9,8 @@ import { messageTemplate, translator, type Language } from "@/modules/i18n/trans
  */
 export function VerifiedEmailExplainer({ email, language = "en" }: { email: string; language?: Language }) {
   const t = translator(language);
+  // Who reaches what stays English (#2057).
+  const english = language === "es" ? "en" : undefined;
   return (
     <section className="attendee-verified" aria-labelledby="profile-verified-heading">
       <h3 id="profile-verified-heading">{t("profile.verified.title")}</h3>
@@ -21,11 +23,12 @@ export function VerifiedEmailExplainer({ email, language = "en" }: { email: stri
           <li>
             {t("profile.verified.signInAddress")}
           </li>
-          <li>
-            {t("profile.verified.matching")}
+          <li lang={english}>
+            Every registration whose contact email is this address appears under My registrations. Registrations are matched on the address,
+            never on a name, so one made with a different address will not appear.
           </li>
-          <li>
-            {t("profile.verified.access")}
+          <li lang={english}>
+            It does not by itself give staff, club or admin access. Those need their own grant, or an invitation you accept.
           </li>
           <li>
             {t("profile.verified.prefill")}

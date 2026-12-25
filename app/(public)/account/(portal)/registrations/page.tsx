@@ -247,7 +247,7 @@ export default async function AttendeeRegistrationsPage({
 
   return (
     <PageLanguage language={language}>
-      <AccountPageBanner tabsLang={english} title={t("regs.title")}>
+      <AccountPageBanner label={t("home.bannerLabel")} tabsLang={english} title={t("regs.title")}>
         <p>
           {rich(messageTemplate(language, "regs.registeredWith"), { email: <strong translate="no">{account.verifiedEmail}</strong> })}
         </p>
@@ -375,8 +375,9 @@ export default async function AttendeeRegistrationsPage({
             <ShieldCheck size={20} aria-hidden="true" />
             <div>
               <strong>{t("regs.whyTitle")}</strong>
-              <p>
-                {t("regs.whyHelp")}
+              <p lang={english}>
+                This account reaches every registration whose contact email is your verified
+                address, and nothing else. It is never matched on your name.
               </p>
             </div>
           </section>
