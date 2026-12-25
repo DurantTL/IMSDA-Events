@@ -34,6 +34,7 @@ import {
 } from "@/modules/attendee-groups/repository";
 import { groupTypeInputSchema, type GroupTypeInput } from "@/modules/attendee-groups/domain";
 import { endMembershipsForRemovedAttendees } from "@/modules/attendee-groups/attendee-removal";
+import { carryRulesToReplacedPerson, clearOverrideReasonsForPerson } from "@/modules/attendee-groups/person-records";
 
 loadEnvConfig(process.cwd());
 assertLocalDatabase();
@@ -64,6 +65,13 @@ async function makeAttendee(event: string, index: number) {
 
 const typeInput = (name: string, settings: Partial<GroupTypeInput> = {}) => groupTypeInputSchema.parse({ name, ...settings });
 const outcome = (promise: Promise<unknown>) => promise.then(() => "OK", (error: { code?: string }) => error.code ?? String(error));
+
+/** Adds with a reason the way the page does: see what would be overridden, then send it with those keys. */
+async function withReason(groupId: string, attendeeId: string, overrideReason: string, canOverrideKeepApart = false) {
+  const shown = await assignAttendee(eventId, groupId, attendeeId, actor, { canOverrideKeepApart })
+    .then(() => null, (error: { details?: { ruleKeys: string[] } }) => error.details ?? null);
+  return assignAttendee(eventId, groupId, attendeeId, actor, { canOverrideKeepApart, overrideReason, overrideRuleKeys: shown?.ruleKeys });
+}
 
 async function constraints() {
   const people = [];
@@ -98,7 +106,9 @@ async function constraints() {
   const other = inside === a!.attendeeId ? b! : a!;
   assert((await outcome(assignAttendee(eventId, one.id, other.attendeeId, actor, { overrideReason: "Synthetic reason" }))) === "KEEP_APART", "a reason alone is not enough");
   assert((await outcome(assignAttendee(eventId, one.id, other.attendeeId, actor, { canOverrideKeepApart: true }))) === "RULE_CONFLICT", "an administrator still needs a reason");
-  await assignAttendee(eventId, one.id, other.attendeeId, actor, { canOverrideKeepApart: true, overrideReason: "Synthetic reason" });
+  const unseen = await outcome(assignAttendee(eventId, one.id, other.attendeeId, actor, { canOverrideKeepApart: true, overrideReason: "Synthetic reason", overrideRuleKeys: ["another-rule"] }));
+  assert(unseen === "RULE_CONFLICT", "a reason does not cover a conflict that was not shown");
+  await withReason(one.id, other.attendeeId, "Synthetic reason", true);
   const broken = await loadRoster(eventId, one.id);
   assert(broken.violations.length === 1 && broken.violations[0]!.overrideReason === "Synthetic reason", "the broken rule is shown with its reason");
   assert(broken.history.some((entry) => entry.overrode.includes("KEEP_APART") && entry.overrideReason === "Synthetic reason"), "history keeps the override");
@@ -115,13 +125,13 @@ async function constraints() {
   // Keep-together needs a reason to split, from ordinary staff.
   await createRule(eventId, { attendeeId: a!.attendeeId, otherAttendeeId: c!.attendeeId, kind: "KEEP_TOGETHER", groupTypeId: cabins.id }, actor);
   assert((await outcome(assignAttendee(eventId, two.id, c!.attendeeId, actor))) === "RULE_CONFLICT", "splitting a pair needs a reason");
-  await assignAttendee(eventId, two.id, c!.attendeeId, actor, { overrideReason: "Synthetic split" });
+  await withReason(two.id, c!.attendeeId, "Synthetic split");
   assert((await loadGroupsState(eventId)).violations.some((row) => row.overrideReason === "Synthetic split"), "the split is listed");
 
   // One registration split across groups, when the type asks to keep registrations together.
   await prisma.registrationAttendee.update({ where: { id: b!.attendeeId }, data: { registrationId: a!.registrationId, position: 1 } });
   await updateGroupType(eventId, cabins.id, typeInput("Cabin", { capacityHardLimit: false, keepRegistrationsTogether: true }), actor);
-  await assignAttendee(eventId, one.id, a!.attendeeId, actor, { overrideReason: "Synthetic start" });
+  await withReason(one.id, a!.attendeeId, "Synthetic start");
   assert((await outcome(assignAttendee(eventId, two.id, b!.attendeeId, actor))) === "RULE_CONFLICT", "splitting a registration needs a reason");
 
   // A type with keep-apart rules takes an administrator to delete; its rules go with it.
@@ -129,6 +139,37 @@ async function constraints() {
   assert((await outcome(removeGroupType(eventId, cabins.id, actor))) === "FORBIDDEN", "deleting would drop keep-apart");
   await removeGroupType(eventId, cabins.id, actor, true);
   assert((await prisma.attendeeGroupRule.count({ where: { groupTypeId: cabins.id, removedAt: null } })) === 0, "rules removed with the type");
+
+  // Cancel one of a kept-apart pair, add the other: the cancelled place still counts for keep-apart.
+  const tables = await createGroupType(eventId, typeInput("Table"), actor);
+  const table = await createGroup(eventId, tables.id, input("Table one", 8), actor);
+  await assignAttendee(eventId, table.id, a!.attendeeId, actor);
+  await assignAttendee(eventId, table.id, c!.attendeeId, actor);
+  const made = await createRule(eventId, { attendeeId: a!.attendeeId, otherAttendeeId: c!.attendeeId, kind: "KEEP_APART", groupTypeId: null }, actor);
+  assert(made.brokenIn.join() === "Table", "a rule that is already broken says where");
+  const held = (await loadRoster(eventId, table.id)).members.find((member) => member.attendee.id === c!.attendeeId)!;
+  await removeMember(eventId, table.id, held.membershipId, actor);
+  await prisma.registration.update({ where: { id: a!.registrationId }, data: { status: "CANCELLED" } });
+  assert((await outcome(assignAttendee(eventId, table.id, c!.attendeeId, actor))) === "KEEP_APART", "a cancelled partner's place still counts");
+  assert((await loadGroupsState(eventId)).violations.some((row) => row.key.includes(`unmatched:${made.id}`)), "a rule protecting nobody is listed");
+  await prisma.registration.update({ where: { id: a!.registrationId }, data: { status: "CONFIRMED" } });
+
+  // A corrected name gives the same human a new record, and the rule follows it.
+  const renamed = await prisma.person.create({ data: { id: `ag_person_${eventId}_renamed`, firstName: "Synthetic", lastName: "Renamed" } });
+  personIds.push(renamed.id);
+  await prisma.$transaction(async (tx) => {
+    await carryRulesToReplacedPerson(tx, { eventId, attendeeId: a!.attendeeId, fromPersonId: a!.personId, toPersonId: renamed.id });
+    await tx.registrationAttendee.update({ where: { id: a!.attendeeId }, data: { personId: renamed.id } });
+  });
+  const carried = await prisma.attendeeGroupRule.findUniqueOrThrow({ where: { id: made.id } });
+  assert([carried.personAId, carried.personBId].sort().join() === [renamed.id, c!.personId].sort().join(), "the rule moved to the new record");
+  await assignAttendee(eventId, table.id, a!.attendeeId, actor);
+  assert((await outcome(assignAttendee(eventId, table.id, c!.attendeeId, actor))) === "KEEP_APART", "keep-apart still holds after the correction");
+
+  // Anonymizing a person clears the reasons typed about them.
+  await withReason(table.id, c!.attendeeId, "Synthetic reason to clear", true);
+  await prisma.$transaction((tx) => clearOverrideReasonsForPerson(tx, renamed.id));
+  assert((await prisma.attendeeGroupMembership.count({ where: { groupTypeId: tables.id, overrideReason: { not: null } } })) === 0, "reasons are cleared");
 }
 
 const input = (name: string, capacity: number) => ({ name, capacity, locationText: "", leaderName: "" });

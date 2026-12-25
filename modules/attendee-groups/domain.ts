@@ -36,6 +36,8 @@ export const groupInputSchema = z.object({ name, capacity, locationText: text, l
 export const assignInputSchema = z.object({
   attendeeId: z.string().min(1).max(64),
   overrideReason: z.string().trim().min(1, "Enter a reason.").max(MAX_OVERRIDE_REASON_LENGTH, `Use ${MAX_OVERRIDE_REASON_LENGTH} characters or fewer.`).optional(),
+  /** The conflicts the person was shown when they gave the reason. A conflict not listed is asked about again. */
+  overrideRuleKeys: z.array(z.string().min(1).max(100)).max(200).optional(),
 }).strict();
 export const ruleInputSchema = z.object({
   attendeeId: z.string().min(1, "Choose a person.").max(64),

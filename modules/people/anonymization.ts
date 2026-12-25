@@ -1,5 +1,6 @@
 import "server-only";
 
+import { clearOverrideReasonsForPerson } from "@/modules/attendee-groups/person-records";
 import { randomUUID } from "node:crypto";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
@@ -97,6 +98,8 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
       data: { parentEmail: null, sealedBirthDate: null, parentMessageId: null, tokenHash: null, previousTokenHash: null, linkExpiresAt: null },
     });
     await tx.youthAccount.updateMany({ where: { personId: person.id, switchedOffAt: null }, data: { switchedOffAt: new Date() } });
+    // Reasons staff typed about them when overriding a group rule (#89).
+    await clearOverrideReasonsForPerson(tx, person.id);
     // Before the name is replaced below, which is what finds a sign-up not linked to the roster.
     const records: PersonRecordSummary = await erasePersonRecords(tx, person.id, new Date()).catch((error: unknown) => {
       if (error instanceof PersonRecordsBusyError) throw new PersonAnonymizationError("SIGNUP_BEING_DECIDED", error.message);

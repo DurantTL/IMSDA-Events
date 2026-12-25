@@ -2,7 +2,7 @@
 
 import { Download, Printer } from "lucide-react";
 import { useState } from "react";
-import { assignWithReason } from "@/components/attendee-group-assign";
+import { assignWithReason, rememberFocus } from "@/components/attendee-group-assign";
 import { AttendeeGroupProblems } from "@/components/attendee-group-rules";
 import { ExportLink } from "@/components/export-link";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
@@ -64,12 +64,14 @@ export function AttendeeGroupRoster({ eventId, eventName, initial }: { eventId: 
   async function move(member: RosterMember) {
     const target = otherGroups.find((row) => row.id === moveTo[member.membershipId]);
     if (!target) { setMessage({ tone: "error", text: notSavedMessage(`Choose where to move ${member.attendee.name} first.`) }); return; }
+    const restoreFocus = rememberFocus();
     setBusy(member.membershipId);
     setAction("move");
     const url = `/api/events/${encodeURIComponent(eventId)}/attendee-groups/groups/${encodeURIComponent(target.id)}/members`;
     const result = await assignWithReason(url, member.attendee.id, member.attendee.name, ask);
-    if (!result) { setBusy(""); return; }
+    if (!result) { setBusy(""); restoreFocus(); return; }
     await finish(member, result, `${member.attendee.name} was moved to ${target.name}.`);
+    if ("error" in result) restoreFocus();
   }
 
   async function remove(member: RosterMember) {

@@ -16,7 +16,8 @@ ALTER TABLE "AttendeeGroupType" ADD CONSTRAINT "AttendeeGroupType_age_range_chec
 
 ALTER TABLE "AttendeeGroupMembership"
   ADD COLUMN "overrideReason" TEXT,
-  ADD COLUMN "overriddenKinds" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
+  ADD COLUMN "overriddenKinds" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+  ADD COLUMN "overriddenRuleKeys" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];
 
 CREATE TYPE "AttendeeGroupRuleKind" AS ENUM ('KEEP_TOGETHER', 'KEEP_APART');
 

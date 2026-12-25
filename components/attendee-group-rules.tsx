@@ -100,10 +100,11 @@ export function AttendeeGroupRules({ base, type, types, rules, attendees, canCon
     setOpen(false);
   }
 
-  async function saved() {
+  async function saved(brokenIn: string[]) {
     setDirty(false);
     setOpen(false);
-    setMessage({ tone: "success", text: savedMessage("The rule was added.") });
+    const already = brokenIn.length > 0 ? ` It is already broken in ${brokenIn.join(" and ")}: see Needs attention for that group type.` : "";
+    setMessage({ tone: "success", text: savedMessage(`The rule was added.${already}`) });
     await onChanged();
   }
 
@@ -175,7 +176,7 @@ export function AttendeeGroupRules({ base, type, types, rules, attendees, canCon
 type Field = "attendeeId" | "otherAttendeeId";
 
 function RuleForm({ base, type, attendees, onCancel, onDirty, onSaved }: {
-  base: string; type: GroupTypeView; attendees: AttendeeView[]; onCancel: () => void; onDirty: () => void; onSaved: () => Promise<void>;
+  base: string; type: GroupTypeView; attendees: AttendeeView[]; onCancel: () => void; onDirty: () => void; onSaved: (brokenIn: string[]) => Promise<void>;
 }) {
   const [chosen, setChosen] = useState<Record<Field, string>>({ attendeeId: "", otherAttendeeId: "" });
   const [kind, setKind] = useState<"KEEP_TOGETHER" | "KEEP_APART">("KEEP_TOGETHER");
@@ -194,10 +195,10 @@ function RuleForm({ base, type, attendees, onCancel, onDirty, onSaved }: {
     if (chosen.attendeeId && chosen.attendeeId === chosen.otherAttendeeId) issues.otherAttendeeId = "Choose a different second person.";
     if (!fields.report(issues)) return;
     setBusy(true);
-    const result = await sendJson(`${base}/rules`, "POST", input);
+    const result = await sendJson<{ brokenIn: string[] }>(`${base}/rules`, "POST", input);
     setBusy(false);
     if ("error" in result) { setError(result.error); return; }
-    await onSaved();
+    await onSaved(result.data.brokenIn);
   }
 
   const person = (key: Field, label: string) => (

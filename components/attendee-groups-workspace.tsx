@@ -2,7 +2,7 @@
 
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
-import { assignWithReason } from "@/components/attendee-group-assign";
+import { assignWithReason, rememberFocus } from "@/components/attendee-group-assign";
 import { AttendeeGroupProblems, AttendeeGroupRules } from "@/components/attendee-group-rules";
 import { EditorDialog } from "@/components/editor-dialog";
 import { EmptyState } from "@/components/empty-state";
@@ -126,13 +126,15 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
   async function assign(attendee: AttendeeView) {
     const group = groups.find((row) => row.id === choice[attendee.id]);
     if (!group) { setMessage({ at: "people", tone: "error", text: notSavedMessage(`Choose a group for ${attendee.name} first.`) }); return; }
+    const restoreFocus = rememberFocus();
     setBusy(attendee.id);
     setMessage(null);
     const result = await assignWithReason(`${base}/groups/${encodeURIComponent(group.id)}/members`, attendee.id, attendee.name, ask);
-    if (!result) { setBusy(""); return; }
+    if (!result) { setBusy(""); restoreFocus(); return; }
     setMessage("error" in result ? { at: "people", tone: "error", text: result.error } : { at: "people", tone: "success", text: savedMessage(`${attendee.name} was added to ${group.name}.`) });
     await reload("people");
     setBusy("");
+    if ("error" in result) restoreFocus();
   }
 
   async function remove(kind: "type" | "group", id: string, name: string, members: number) {

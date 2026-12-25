@@ -44,14 +44,14 @@ const partnerOf = (rule: PairRule, person: string) => (rule.a === person ? rule.
  * the partner is in the target group. Keep-together: the partner is in a different group of the type.
  */
 export function conflictsFor(rules: readonly PairRule[], others: readonly PlacedMember[], person: string, groupId: string) {
-  const found: Array<{ kind: RuleKind; partner: string; partnerGroupId: string }> = [];
+  const found: Array<{ ruleId: string; kind: RuleKind; partner: string; partnerGroupId: string }> = [];
   for (const rule of rules) {
     const partner = partnerOf(rule, person);
     if (partner === null || partner === person) continue;
     for (const member of others) {
       if (member.person !== partner) continue;
       if (rule.kind === "KEEP_APART" ? member.groupId === groupId : member.groupId !== groupId) {
-        found.push({ kind: rule.kind, partner, partnerGroupId: member.groupId });
+        found.push({ ruleId: rule.id, kind: rule.kind, partner, partnerGroupId: member.groupId });
       }
     }
   }

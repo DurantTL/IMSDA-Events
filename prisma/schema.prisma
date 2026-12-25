@@ -16103,6 +16103,8 @@ model AttendeeGroupMembership {
   /// Why staff added this person against a keep-together or keep-apart rule, and which kinds they overrode.
   overrideReason  String?
   overriddenKinds String[]  @default([])
+  /// Which were overridden: rule ids, or `registration:<id>` for keeping a registration together.
+  overriddenRuleKeys String[] @default([])
 
   event    Event                 @relation(fields: [eventId], references: [id], onDelete: Cascade)
   group    AttendeeGroup         @relation(fields: [groupId, groupTypeId], references: [id, groupTypeId], onDelete: Cascade)

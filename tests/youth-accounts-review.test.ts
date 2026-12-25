@@ -31,6 +31,8 @@ const mocks = vi.hoisted(() => {
   };
 });
 
+// Attendee group override reasons (#89) are proven by `npm run test:attendee-groups`.
+vi.mock("@/modules/attendee-groups/person-records", () => ({ clearOverrideReasonsForPerson: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect: vi.fn(), notFound: vi.fn(), useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({}) }));

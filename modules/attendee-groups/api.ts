@@ -27,7 +27,7 @@ export function attendeeGroupsApiError(error: unknown) {
   if (error instanceof SyntaxError) return jsonNoStore({ error: "INVALID_JSON", message: "The request is not valid JSON." }, 400);
   if (error instanceof AccessDeniedError) return jsonNoStore({ error: error.code, message: error.message }, error.status);
   if (error instanceof AttendeeGroupError) {
-    return jsonNoStore({ error: error.code, message: error.message }, error.code === "NOT_FOUND" ? 404 : error.code === "FORBIDDEN" ? 403 : 409);
+    return jsonNoStore({ error: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) }, error.code === "NOT_FOUND" ? 404 : error.code === "FORBIDDEN" ? 403 : 409);
   }
   logError("Attendee groups request failed", error);
   return jsonNoStore({ error: "ATTENDEE_GROUPS_REQUEST_FAILED", message: "The request could not be completed." }, 500);
