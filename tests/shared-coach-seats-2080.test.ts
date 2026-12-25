@@ -174,12 +174,13 @@ function teamRow(team: Team) {
   };
 }
 
-function reconcileTx(teams: Team[], seatEntries: Array<{ attendeeId: string; chargeLeftInPlace: boolean }> = []) {
+function reconcileTx(teams: Team[], seatEntries: Array<{ attendeeId: string; chargeLeftInPlace: boolean }> = [], holderStatus = "CONFIRMED") {
   const rows = teams.flatMap((team) => team.attendees.map((attendee) => ({ id: attendee.id, personId: attendee.personId, registrationId: team.id })));
   return {
     registration: { findMany: vi.fn().mockResolvedValue(teams.map(teamRow)), update: vi.fn() },
     // The rows include a cancelled team's: its seat entry still counts.
     registrationAttendee: { update: vi.fn(), findMany: vi.fn().mockResolvedValue([...rows, { id: "c-cancelled", personId: "person-coach", registrationId: "reg-cancelled" }]) },
+    memberTransferRegistrationMove: { findMany: vi.fn().mockResolvedValue([{ transfer: { personId: "person-coach" }, fromRegistration: { status: holderStatus } }]) },
     auditLog: { findMany: vi.fn().mockResolvedValue(seatEntries.length > 0 ? [{ metadata: { attendees: seatEntries } }] : []) },
   };
 }
@@ -286,6 +287,16 @@ describe("reconcileSharedCoachSeats (#2080)", () => {
     expect(tx.registrationAttendee.update).toHaveBeenCalledWith({ where: { id: "c3" }, data: { countsForEvent: true } });
     expect(result.repriced).toEqual([]);
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ metadata: expect.objectContaining({ chargeLeftInPlace: true }) }), tx);
+  });
+
+  it("charges the next team once the registration holding the charge is cancelled", async () => {
+    const tx = reconcileTx(
+      [{ id: "reg-3", submittedAt: "2026-11-03T10:00:00Z", totalCents: 2000, attendees: [kid("k5"), kid("k6"), coachOn("c3", false)] }],
+      [{ attendeeId: "c-cancelled", chargeLeftInPlace: true }],
+      "CANCELLED",
+    );
+    const result = await reconcileSharedCoachSeats(tx as never, { eventId: "event-1", organizationId: "club-1" });
+    expect(result.repriced).toEqual([{ registrationId: "reg-3", previousTotalCents: 2000, totalCents: 3500 }]);
   });
 
   it("prices on the answers being saved, not the last stored ones", async () => {

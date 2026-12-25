@@ -47,7 +47,10 @@ export async function seatsWithoutCharge(client: Pick<Tx, "auditLog">, eventId: 
   return new Set([...latest].flatMap(([attendeeId, left]) => (left ? [attendeeId] : [])));
 }
 
-/** The people whose seat on one of this club's teams is already held without its charge, cancelled teams included. */
+/**
+ * The people whose seat on one of this club's teams is already held without its charge (cancelled teams included), while
+ * the registration that keeps the charge, the one they first moved from, is still submitted or confirmed.
+ */
 async function peopleChargedElsewhere(tx: Tx, eventId: string, organizationId: string, personIds: string[]) {
   const rows = await tx.registrationAttendee.findMany({
     where: { eventId, personId: { in: personIds }, registration: { clubRegistration: { is: { organizationId } } } },
@@ -55,7 +58,17 @@ async function peopleChargedElsewhere(tx: Tx, eventId: string, organizationId: s
   });
   if (rows.length === 0) return [];
   const uncharged = await seatsWithoutCharge(tx, eventId, [...new Set(rows.map((row) => row.registrationId))]);
-  return rows.flatMap((row) => (uncharged.has(row.id) ? [row.personId] : []));
+  const marked = [...new Set(rows.flatMap((row) => (uncharged.has(row.id) ? [row.personId] : [])))];
+  if (marked.length === 0) return [];
+  const moves = await tx.memberTransferRegistrationMove.findMany({
+    where: { eventId, status: "APPROVED", transfer: { is: { personId: { in: marked } } } },
+    orderBy: { decidedAt: "asc" },
+    select: { transfer: { select: { personId: true } }, fromRegistration: { select: { status: true } } },
+  });
+  return marked.filter((personId) => {
+    const first = moves.find((move) => move.transfer.personId === personId);
+    return SEATED_STATUSES.some((status) => status === first?.fromRegistration?.status);
+  });
 }
 
 /**

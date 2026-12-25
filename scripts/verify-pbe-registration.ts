@@ -1055,6 +1055,41 @@ async function main() {
   const billedThree = result.groups.flatMap((group) => group.registrations).flatMap((entry) => entry.people).find((entry) => entry.attendeeId === threeCoach.id);
   assert(billedThree?.chargeCents === 0, `the coach is not billed again on the third team: got ${billedThree?.chargeCents}`);
   console.log("ok  a seat moved again still carries no charge");
+
+  // Once the receiving team no longer bills the coach, the held seat is priced again: billed exactly once throughout.
+  const coachBilled = async () => {
+    const rows = new Set((await prisma.registrationAttendee.findMany({ where: { eventId, personId: sharedCoach }, select: { id: true } })).map((row) => row.id));
+    const facts = await loadReconciliationFacts(prisma, eventId);
+    return facts.result.groups.flatMap((group) => group.registrations).flatMap((entry) => entry.people)
+      .filter((entry) => rows.has(entry.attendeeId))
+      .reduce((total, entry) => total + entry.chargeCents, 0);
+  };
+  const billedOnce = async (state: string) => {
+    const billed = await coachBilled();
+    assert(billed === 1500, `${state}: the coach is billed once, got ${billed}`);
+  };
+  const priced = (await rowOf("i", "Priced Team")).registrationId;
+  await billedOnce("with the receiving team active");
+  await cancelRegistration(eventId, priced, staffUserId, "Synthetic check", now);
+  await billedOnce("receiving team cancelled");
+  await reactivateRegistration(eventId, shared.two.registrationId, staffUserId, "Synthetic check", now);
+  await cancelRegistration(eventId, three.registrationId, staffUserId, "Synthetic check", now);
+  await billedOnce("receiving team and the holding team cancelled");
+  await reactivateRegistration(eventId, priced, staffUserId, "Synthetic check", now);
+  await billedOnce("receiving team back");
+  const receiving = await rowOf("i", "Priced Team");
+  await club.amendClubRegistration(clubOf("i"), eventId, actor, {
+    clientRequestId: randomUUID(), expectedUpdatedAt: receiving.registration.updatedAt.toISOString(), selectedMemberIds: ["y1", "y2"].map((key) => members.get(`i:${key}`)!),
+    keptGuestIds: [] as string[], keptOffRosterAttendeeIds: [] as string[], newGuests: [] as never[],
+    attendeeResponses: Object.fromEntries(["y1", "y2"].map((key) => [clientId("i", key), { attendee_type: "Pathfinder" }])),
+    teamKey: "priced team",
+  }, now);
+  assert(!(await rowOf("i", "Priced Team")).registration.attendees.some((attendee) => attendee.personId === sharedCoach), "the coach is off the receiving team");
+  await billedOnce("coach taken off the receiving team");
+  await reactivateRegistration(eventId, three.registrationId, staffUserId, "Synthetic check", now);
+  await cancelRegistration(eventId, shared.two.registrationId, staffUserId, "Synthetic check", now);
+  await billedOnce("coach taken off and the holding team cancelled");
+  console.log("ok  a coach the receiving team drops is billed once on the sending club");
 }
 
 main()

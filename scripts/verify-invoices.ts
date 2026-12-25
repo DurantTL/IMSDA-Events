@@ -675,13 +675,13 @@ async function main() {
   await finalize(ids.eventG, invoiceG.versions[0]!.id, key("g1"), { actor: ids.admin });
   assert(code(await failure(reviseInvoice({ eventId: ids.eventG, invoiceId: invoiceG.id, mode: "FROM_RECONCILIATION", reason: "Check", actorUserId: ids.staff }))) === "NO_CHANGE", "a revision is judged on the figures, not the rule version");
 
-  // A coach whose seat arrived from another team: the earlier approval did not price them.
-  const coachRow = await prisma.registrationAttendee.update({ where: { id: g1.attendees.Ann! }, data: { profileSnapshot: { firstName: "Ann", lastName: "Verify", teamRole: "COACH" }, formResponses: { first_name: "Ann", last_name: "Verify" } } });
+  // A coach with no price line: the earlier approval was made while nothing priced them.
+  const snapshot = { firstName: "Ann", lastName: "Verify" };
+  await prisma.registrationAttendee.update({ where: { id: g1.attendees.Ann! }, data: { formResponses: { first_name: "Ann", last_name: "Verify" } } });
   await prisma.publicRegistrationSubmission.update({ where: { registrationId: g1.id }, data: { pricingSnapshot: { lineItems: [{ key: "attendees.1.fee", label: "Fee", amountCents: 2500, attendeeIndex: 1 }] } } });
-  const unpriced = await prisma.auditLog.create({ data: { eventId: ids.eventG, action: "CLUB_TEAM_SHARED_COACH_SEAT", entityType: "Registration", entityId: g1.id, summary: "Synthetic seat change", correlationId: `${P}-seat`, metadata: { attendees: [{ attendeeId: coachRow.id, countsForEvent: true, chargeLeftInPlace: true }] } } });
   await approveUnderEarlierRules(ids.eventG);
   assert((await approvedFreshness(ids.eventG)) === "CURRENT", "the earlier approval matches before the coach is priced");
-  await prisma.auditLog.delete({ where: { id: unpriced.id } });
+  await prisma.registrationAttendee.update({ where: { id: g1.attendees.Ann! }, data: { profileSnapshot: { ...snapshot, teamRole: "COACH" } } });
   assert((await approvedFreshness(ids.eventG)) === "FACTS_CHANGED", "a moved coach who is now priced shows as changed");
   assert(code(await failure(createInvoiceDrafts({ eventId: ids.eventG, actorUserId: ids.staff }))) === "FACTS_CHANGED", "and must be approved again before invoicing");
 

@@ -141,6 +141,7 @@ const factsSelect = {
       id: true,
       position: true,
       createdAt: true,
+      personId: true,
       profileSnapshot: true,
       formResponses: true,
       countsForEvent: true,
@@ -447,7 +448,8 @@ export async function loadReconciliationFacts(client: Client, eventId: string) {
   }
   const uncharged = rows.some((row) => row.clubRegistration) ? await seatsWithoutCharge(client, eventId, registrationIds) : new Set<string>();
   const rowsById = new Map(rows.map((row) => [row.id, row]));
-  const context: SourceContext = { substitutedAttendeeIds: substituted, seatsWithoutCharge: uncharged, moves, acknowledgements, rows: rowsById, pricing: new Map(rows.map((row) => [row.id, pricingOf(row)])) };
+  const heldElsewhere = new Set(uncharged);
+  const context: SourceContext = { substitutedAttendeeIds: substituted, seatsWithoutCharge: heldElsewhere, moves, acknowledgements, rows: rowsById, pricing: new Map(rows.map((row) => [row.id, pricingOf(row)])) };
   const placesCache = new Map<string, Places>();
   const placesFor = (registrationId: string) => {
     const row = rowsById.get(registrationId);
@@ -459,6 +461,20 @@ export async function loadReconciliationFacts(client: Client, eventId: string) {
     return computed;
   };
   const built = new Map(rows.map((row) => [row.id, sourceFor(row, context, placesFor)]));
+  // A seat marked as charged elsewhere adds nothing only while another row bills the same person. Once nothing does
+  // (that team was cancelled, or the person taken off it), the seat is priced from the form like any other moved seat.
+  const personOfAttendee = new Map(rows.flatMap((row) => row.attendees.map((attendee) => [attendee.id, attendee.personId] as const)));
+  for (const row of rows) {
+    for (const attendee of row.attendees) {
+      if (!heldElsewhere.has(attendee.id) || attendee.countsForEvent === false) continue;
+      const billedElsewhere = [...built.values()].some((entry) => entry.source.people.some((person) => (
+        person.attendeeId !== attendee.id && person.chargeCents > 0 && personOfAttendee.get(person.attendeeId) === attendee.personId
+      )));
+      if (billedElsewhere) continue;
+      heldElsewhere.delete(attendee.id);
+      built.set(row.id, sourceFor(row, context, placesFor));
+    }
+  }
   const byId = new Map([...built].map(([id, entry]) => [id, entry.source]));
   const reviewKeys = new Map([...built].flatMap(([id, entry]) => (entry.reviewKey ? [[id, entry.reviewKey] as const] : [])));
 
@@ -732,13 +748,6 @@ function blockedError(blockers: ResponsibilityBlocker[]) {
 }
 
 /**
- * Prepares a DRAFT reconciliation from the facts now. Refused while billing responsibility has
- * unrecorded, out-of-date or unresolved registrations. Idempotent: when the facts and the rules
- * match a version that is still a draft or approved, that version is returned and nothing is
- * written; otherwise a new draft is made and older drafts are superseded. Two staff preparing at
- * once end with one version (a partial unique index on the fingerprint settles it).
- */
-/**
  * The fingerprint a result has under the rule version a stored version was saved with. A stored version is compared
  * this way, so a newer rule version on its own never reads as a change of facts.
  */
@@ -751,6 +760,13 @@ export function freshnessOf(version: { status: VersionStatus; fingerprint: strin
   return versionFreshness(version, fingerprintUnder(live, version.ruleVersion));
 }
 
+/**
+ * Prepares a DRAFT reconciliation from the facts now. Refused while billing responsibility has
+ * unrecorded, out-of-date or unresolved registrations. Idempotent: when the facts and the rules
+ * match a version that is still a draft or approved, that version is returned and nothing is
+ * written; otherwise a new draft is made and older drafts are superseded. Two staff preparing at
+ * once end with one version (a partial unique index on the fingerprint settles it).
+ */
 export async function prepareReconciliation(input: { eventId: string; actorUserId: string }) {
   const prisma = getPrisma();
   for (let attempt = 0; attempt < 3; attempt += 1) {
