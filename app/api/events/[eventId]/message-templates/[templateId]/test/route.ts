@@ -1,4 +1,4 @@
-import { requirePermission } from "@/modules/access/authorization";
+import { AccessDeniedError, effectivePermissions, requirePermission } from "@/modules/access/authorization";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { messagingApiError } from "@/modules/communications/api-errors";
@@ -22,6 +22,17 @@ async function postHandler(
       findActiveMembership,
     );
     const input = messageTestInputSchema.parse(await request.json());
+    // Naming a registration uses its details and private link, so it also needs the right to read and change it.
+    if (input.confirmationCode) {
+      const permissions = effectivePermissions(access.user, access.membership);
+      if (!permissions.includes("VIEW_SENSITIVE_DATA") || !permissions.includes("MANAGE_REGISTRATION")) {
+        throw new AccessDeniedError(
+          "A test that names a registration also needs permission to view sensitive data and manage registrations. Leave the confirmation code blank to use sample data.",
+          403,
+          "PERMISSION_DENIED",
+        );
+      }
+    }
     const messaging = await sendTestMessage(
       eventId,
       templateId,

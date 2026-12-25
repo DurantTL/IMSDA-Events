@@ -16,6 +16,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { isAccountEmailConfigured, getAccountEmailSender } from "@/modules/communications/account-email";
 import { clubYearFor, rosterClassProblem } from "@/modules/club-rosters/domain";
 import { eraseRosterRow } from "@/modules/club-rosters/repository";
+import { lockRetentionHoldsForRemoval, RETENTION_HOLD_ROSTER_MESSAGE } from "@/modules/legal-holds/removal-guard";
 import { removeRosterMemberPhotoQuietly } from "@/modules/profile-photos/member-photos";
 import type { StaffTransferActor, TransferActor } from "@/modules/club-transfers/access";
 import { transferActorAttribution } from "@/modules/club-transfers/access";
@@ -78,6 +79,7 @@ export type MemberTransferErrorCode =
   | "MOVE_NOT_FOUND"
   | "MOVE_ALREADY_DECIDED"
   | "MOVE_BLOCKED"
+  | "MEMBER_CANNOT_BE_MOVED"
   | "TRANSFER_CONFLICT";
 
 const statusByCode: Record<MemberTransferErrorCode, 400 | 403 | 404 | 409> = {
@@ -98,6 +100,7 @@ const statusByCode: Record<MemberTransferErrorCode, 400 | 403 | 404 | 409> = {
   MOVE_NOT_FOUND: 404,
   MOVE_ALREADY_DECIDED: 409,
   MOVE_BLOCKED: 409,
+  MEMBER_CANNOT_BE_MOVED: 409,
   TRANSFER_CONFLICT: 409,
 };
 
@@ -614,7 +617,15 @@ async function completeTransfer(
   // The birth date moves: it is read sealed from the sending row, the
   // sending row is erased, and only then is the receiving row written. No
   // copy stays behind at the sending club.
-  await eraseRosterRow(tx, sending.id, now);
+  await eraseRosterRow(tx, sending.id, now, {
+    moving: true,
+    refusal: () => new MemberTransferError(
+      "MEMBER_CANNOT_BE_MOVED",
+      "kind" in actor && actor.kind === "ATTENDEE"
+        ? "The conference office needs to keep this record, so this member can't be moved right now. Please contact the conference office."
+        : RETENTION_HOLD_ROSTER_MESSAGE,
+    ),
+  });
   // A class the receiving club's kind doesn't have (#841) does not move with the member.
   const receivingKind = sending.classLevel || sending.isTlt
     ? (await tx.organization.findUnique({ where: { id: transfer.toOrganizationId }, select: { clubKind: true } }))?.clubKind
@@ -821,6 +832,8 @@ export async function acceptTransfer(fromOrganizationId: string, transferId: str
   // Read before the transaction opens (#1016): a read inside one would need a second pool connection.
   const notifyCompleted = await isNotificationEnabled("MEMBER_TRANSFER_COMPLETED");
   return afterCompletion(getPrisma().$transaction(async (tx) => {
+    // Before any row lock, for the hold check the completion makes.
+    await lockRetentionHoldsForRemoval(tx);
     const transfer = await loadTransfer(tx, transferId);
     assertSendingClub(transfer, fromOrganizationId);
     if (transfer.status !== "PENDING") throw new MemberTransferError("NOT_PENDING", "This transfer is no longer waiting on your club.");
@@ -917,6 +930,8 @@ export async function staffFinishTransfer(transferId: string, note: string, acto
   // Read before the transaction opens (#1016): a read inside one would need a second pool connection.
   const notifyCompleted = await isNotificationEnabled("MEMBER_TRANSFER_COMPLETED");
   return afterCompletion(getPrisma().$transaction(async (tx) => {
+    // Before any row lock, for the hold check the completion makes.
+    await lockRetentionHoldsForRemoval(tx);
     const transfer = await loadTransfer(tx, transferId);
     if (transfer.status !== "PENDING") throw new MemberTransferError("NOT_PENDING", "Only a request still waiting on the sending club can be finished. Use override instead.");
     if (!isOverdueForStaffQueue(transfer, now)) {
@@ -950,6 +965,8 @@ export async function staffOverrideTransfer(
   // Read before the transaction opens (#1016): a read inside one would need a second pool connection.
   const notifyCompleted = await isNotificationEnabled("MEMBER_TRANSFER_COMPLETED");
   return afterCompletion(getPrisma().$transaction(async (tx) => {
+    // Before any row lock, for the hold check the completion makes.
+    await lockRetentionHoldsForRemoval(tx);
     const transfer = await loadTransfer(tx, transferId);
     if (!isOpenTransfer(transfer.status)) throw new MemberTransferError("ALREADY_RESOLVED", "This transfer was already resolved.");
     if (transfer.status === "UNMATCHED" && !input.fromRosterMemberId) {

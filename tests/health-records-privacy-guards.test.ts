@@ -171,6 +171,9 @@ describe("removing a roster member erases their Health Record", () => {
   async function erase(row: { organizationId: string; personId: string | null } | null) {
     const calls: string[] = [];
     const tx = {
+      // No legal holds.
+      $executeRaw: vi.fn(),
+      healthSnapshotHold: { findMany: vi.fn(async () => []) },
       clubRosterGuardian: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       clubRosterParent: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       clubRosterMemberContact: { deleteMany: vi.fn(async () => ({ count: 0 })) },

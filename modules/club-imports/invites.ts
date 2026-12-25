@@ -7,9 +7,11 @@ import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
 import { loadInviteContacts } from "@/modules/communications/invite-contacts";
 import { resolveClubsActor } from "@/modules/access/admin-roles";
+import { AccessDeniedError } from "@/modules/access/authorization";
 import { requireMayHandOutClubRoles, UNION_LIMITED_CLUB_ROLES } from "@/modules/access/union-role-limits";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { ACT_AS_OWN_ACCOUNT_MESSAGE, isActingAdminsOwnEmail } from "@/modules/organizations/act-as-own-account";
+import { runSerializableTransaction } from "@/modules/payments/serializable";
 import { neutralizePlaceholders } from "@/modules/club-applications/email";
 import { isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { queueAccountInviteMessage } from "@/modules/communications/account-invite-message";
@@ -618,7 +620,7 @@ export async function cancelClubTeamInvite(organizationId: string, inviteId: str
 }
 
 /** Sent invites waiting for this account, matched on its verified email. Excludes ones that have expired. */
-export async function listInvitesForAccount(verifiedEmail: string, now = new Date()) {
+export async function listInvitesForAccount(verifiedEmail: string, now = new Date(), accountId?: string) {
   const invites = await getPrisma().clubInvite.findMany({
     where: {
       email: verifiedEmail.trim().toLowerCase(),
@@ -629,7 +631,25 @@ export async function listInvitesForAccount(verifiedEmail: string, now = new Dat
     orderBy: { sentAt: "desc" },
     select: { id: true, role: true, organization: { select: { id: true, name: true } } },
   });
-  return invites.map((invite) => ({ id: invite.id, role: invite.role, clubId: invite.organization.id, clubName: invite.organization.name }));
+  // The roles accepting would replace, so the card can say so: the same rule `acceptClubInvite` applies.
+  const grants = accountId && invites.length > 0
+    ? await getPrisma().clubDirectorGrant.findMany({
+      where: { attendeeAccountId: accountId, organizationId: { in: invites.map((invite) => invite.organization.id) }, revokedAt: null, OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
+      select: { organizationId: true, role: true, effectiveFrom: true },
+    })
+    : [];
+  return invites.map((invite) => {
+    const current = grants.filter((grant) => grant.organizationId === invite.organization.id);
+    const started = current.filter((grant) => grant.effectiveFrom <= now);
+    const keeps = (started.length > 0 ? started : current).some((grant) => grant.role === invite.role);
+    return {
+      id: invite.id,
+      role: invite.role,
+      clubId: invite.organization.id,
+      clubName: invite.organization.name,
+      ...(!keeps && current.length > 0 ? { replacesRoles: [...new Set(current.map((grant) => grant.role))] } : {}),
+    };
+  });
 }
 
 /**
@@ -643,10 +663,11 @@ export async function acceptOpenInvitesForAccount(account: { id: string; verifie
   const open = await listInvitesForAccount(account.verifiedEmail, now);
   for (const invite of open) {
     try {
-      await acceptClubInvite(invite.id, account, now);
+      await acceptClubInvite(invite.id, account, now, { keepCurrentRole: true });
       accepted.push(invite.id);
     } catch (error) {
-      if (!(error instanceof ClubInviteError)) throw error;
+      // A refused invite (including one the sender may no longer give a role with) stays listed.
+      if (!(error instanceof ClubInviteError) && !(error instanceof AccessDeniedError)) throw error;
     }
   }
   return accepted;
@@ -696,17 +717,62 @@ async function clubSenderStillAllowed(
 }
 
 /**
+ * Whether accepting this invite may replace the role the person already has in the club. An invite never lowers a
+ * Director; a club's own invite changes only a Registrar or Reporter (the roles a club may give and take away); staff
+ * invites need a sender who may still give the new role; and a role given after the invite was sent stands.
+ */
+async function requireInviteMayChangeRole(
+  tx: Prisma.TransactionClient,
+  invite: { role: ClubRole; source: string; sentAt: Date | null; organizationId: string; createdByUserId: string | null; createdByAccountId: string | null },
+  held: ReadonlyArray<{ role: ClubRole; createdAt: Date }>,
+) {
+  const refuse = (message: string) => new ClubInviteError("INVITE_ROLE_NOT_ALLOWED", message);
+  if (held.some((grant) => grant.role === "DIRECTOR")) {
+    throw refuse("You're already this club's director, so this invite can't change your role. Ask your conference registrar if it should change.");
+  }
+  if (invite.sentAt && held.some((grant) => grant.createdAt > invite.sentAt!)) {
+    throw refuse("Your role in this club changed after this invite was sent. Ask for a new invite if it should change again.");
+  }
+  if (invite.source === "CLUB") {
+    if (held.some((grant) => !clubRoleIsAssignableByClub(grant.role))) {
+      throw refuse("Only conference staff can change a director's or deputy's role. Ask your conference registrar.");
+    }
+    // The sender was already checked for a club's own invite.
+    return;
+  }
+  const sender = invite.createdByUserId;
+  if (!sender || !(await staffSenderIsActive(tx, sender)) || !(await resolveClubsActor(sender, tx))) {
+    throw new ClubInviteError("INVITE_NOT_OPEN", "That invite is no longer open.");
+  }
+  if (UNION_LIMITED_CLUB_ROLES.includes(invite.role)) {
+    // The sender's limit is theirs, not the invited person's: they only hear that the invite is closed.
+    await requireMayHandOutClubRoles(sender, tx).catch((error: unknown) => {
+      if (error instanceof AccessDeniedError) throw new ClubInviteError("INVITE_NOT_OPEN", "That invite is no longer open.");
+      throw error;
+    });
+  }
+}
+
+/**
  * The invited person accepts (#376, #425). The guarded status write happens
  * before the grant is created, in the same transaction as the overlap check
  * and the grant, so two concurrent accepts serialize on the invite row and
  * only one grant is ever created.
  */
-export async function acceptClubInvite(inviteId: string, account: { id: string; verifiedEmail: string }, now = new Date()) {
-  return getPrisma().$transaction(async (tx) => {
+export async function acceptClubInvite(
+  inviteId: string,
+  account: { id: string; verifiedEmail: string },
+  now = new Date(),
+  /** Set when nobody pressed Accept: an invite that would replace a role the person has is left for them. */
+  options: { keepCurrentRole?: boolean } = {},
+) {
+  // Serializable like the staff paths, so a role change made at the same moment can't leave two roles.
+  const roleChanged = () => new ClubInviteError("INVITE_NOT_OPEN", "Your role in this club just changed. Reload the page and try again.");
+  return runSerializableTransaction(async (tx) => {
     const invite = await tx.clubInvite.findUnique({
       where: { id: inviteId },
       select: {
-        id: true, email: true, role: true, status: true, source: true, expiresAt: true,
+        id: true, email: true, role: true, status: true, source: true, expiresAt: true, sentAt: true,
         organizationId: true, createdByUserId: true, createdByAccountId: true,
         organization: { select: { isActive: true, type: true, guestEventId: true, guestEvent: { select: { endsAt: true } } } },
       },
@@ -745,6 +811,19 @@ export async function acceptClubInvite(inviteId: string, account: { id: string; 
       throw new ClubInviteError("INVITE_ROLE_NOT_ALLOWED", "Club roles are for adults.");
     }
 
+    const current = await tx.clubDirectorGrant.findMany({
+      where: { organizationId: invite.organizationId, attendeeAccountId: account.id, revokedAt: null, OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
+      select: { id: true, role: true, effectiveFrom: true, createdAt: true },
+    });
+    // The roles held today; with none yet, the ones that start later.
+    const startedGrants = current.filter((grant) => grant.effectiveFrom <= now);
+    const sameRole = (startedGrants.length > 0 ? startedGrants : current).find((grant) => grant.role === invite.role);
+    const replaced = sameRole ? [] : current;
+    if (replaced.length > 0 && options.keepCurrentRole) {
+      throw new ClubInviteError("INVITE_ROLE_NOT_ALLOWED", "Press Accept to change your role in this club.");
+    }
+    if (replaced.length > 0) await requireInviteMayChangeRole(tx, invite, replaced);
+
     // Guarded before the grant is created: two concurrent accepts of the same invite can't both succeed.
     const guarded = await tx.clubInvite.updateMany({
       where: { id: invite.id, status: "SENT" },
@@ -752,12 +831,28 @@ export async function acceptClubInvite(inviteId: string, account: { id: string; 
     });
     if (guarded.count === 0) throw new ClubInviteError("INVITE_NOT_OPEN", "That invite is no longer open.");
 
-    const current = await tx.clubDirectorGrant.findFirst({
-      where: { organizationId: invite.organizationId, attendeeAccountId: account.id, revokedAt: null, OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
-      select: { id: true },
-    });
-    let grantId = current?.id ?? null;
-    if (!current) {
+    for (const old of replaced) {
+      const ended = await tx.clubDirectorGrant.updateMany({
+        where: { id: old.id, revokedAt: null },
+        data: {
+          revokedAt: now,
+          revokeReason: "Replaced by an accepted club invite.",
+          revokedByUserId: invite.createdByUserId,
+          revokedByAccountId: invite.createdByAccountId,
+        },
+      });
+      if (ended.count === 0) throw roleChanged();
+      await writeAuditLog({
+        action: invite.source === "CLUB" ? "CLUB_ROLE_REVOKED" : "CLUB_DIRECTOR_REVOKED",
+        entityType: "ClubDirectorGrant",
+        entityId: old.id,
+        summary: `Ended a ${clubDirectorRoleLabels[old.role].toLocaleLowerCase("en-US")} role replaced by an accepted club invite.`,
+        metadata: { organizationId: invite.organizationId, inviteId: invite.id, role: old.role, newRole: invite.role, actorAttendeeAccountId: account.id },
+      }, tx);
+    }
+
+    let grantId = sameRole?.id ?? null;
+    if (!sameRole) {
       const grant = await tx.clubDirectorGrant.create({
         data: {
           organizationId: invite.organizationId,
@@ -777,8 +872,12 @@ export async function acceptClubInvite(inviteId: string, account: { id: string; 
       entityType: "ClubInvite",
       entityId: invite.id,
       summary: `Accepted a club invite as ${clubDirectorRoleLabels[invite.role].toLocaleLowerCase("en-US")}.`,
-      metadata: { organizationId: invite.organizationId, grantId, alreadyHadRole: Boolean(current), actorAttendeeAccountId: account.id },
+      metadata: {
+        organizationId: invite.organizationId, grantId, alreadyHadRole: Boolean(sameRole),
+        ...(replaced.length > 0 ? { previousRoles: replaced.map((grant) => grant.role) } : {}),
+        actorAttendeeAccountId: account.id,
+      },
     }, tx);
     return { organizationId: invite.organizationId };
-  });
+  }, roleChanged);
 }

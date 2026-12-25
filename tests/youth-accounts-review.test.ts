@@ -380,6 +380,8 @@ describe("anonymizing the person", () => {
   it("clears the parent address and birth date and keeps the account held", async () => {
     db("user.findUnique").mockResolvedValue({ globalRole: "SYSTEM_ADMIN" });
     db("person.findUnique").mockResolvedValue({ id: "person-1", anonymizedAt: decided });
+    db("clubRosterMember.findMany").mockResolvedValue([]);
+    db("healthSnapshotHold.findMany").mockResolvedValue([]);
     await anonymizePerson({ personId: "person-1", approvedByUserId: "u", approvalReference: "REQ-100" });
     const [clear, off] = db("youthAccount.updateMany").mock.calls.map((call) => call[0]);
     expect(clear.data).toMatchObject({ parentEmail: null, sealedBirthDate: null, tokenHash: null });

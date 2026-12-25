@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   revokeAllAttendeeSessions: vi.fn(),
   sendAccountRecoveryEmail: vi.fn(),
   writeAuditLog: vi.fn(),
+  credentialUpdateMany: vi.fn(async () => ({ count: 0 })),
   requireSystemAdministrator: vi.fn(),
   rejectCrossOriginRequest: vi.fn(),
 }));
@@ -24,6 +25,7 @@ const client = {
   user: { findUnique: mocks.userFindUnique, findFirst: mocks.userFindFirst, update: mocks.userUpdate },
   userMfaEnrollment: { deleteMany: mocks.mfaDeleteMany },
   userPasskey: { updateMany: mocks.userPasskeyUpdateMany },
+  authCredential: { updateMany: mocks.credentialUpdateMany },
   passwordResetToken: { updateMany: mocks.resetTokenUpdateMany },
   attendeeAccount: { findUnique: mocks.accountFindUnique, findFirst: mocks.accountFindFirst, update: mocks.accountUpdate },
   attendeeMfaEnrollment: { deleteMany: mocks.attendeeMfaDeleteMany },
@@ -71,6 +73,13 @@ describe("system administrator account tools (#386)", () => {
     expect(mocks.userPasskeyUpdateMany).toHaveBeenCalledWith({ where: { userId: "user-2", revokedAt: null }, data: { revokedAt: expect.any(Date) } });
     expect(mocks.revokeAllUserSessions).toHaveBeenCalledWith("user-2");
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "STAFF_MFA_RESET", actorUserId: "admin-1", entityId: "user-2" }));
+  });
+
+  it("ends a wait for a two-step reset, and says so in the audit entry", async () => {
+    mocks.credentialUpdateMany.mockResolvedValueOnce({ count: 1 });
+    await resetStaffTwoStep("user-2", "admin-1");
+    expect(mocks.credentialUpdateMany).toHaveBeenCalledWith({ where: { userId: "user-2", secondStepHeldAt: { not: null } }, data: { secondStepHeldAt: null } });
+    expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action: "STAFF_MFA_RESET", metadata: expect.objectContaining({ signInHoldCleared: true }) }));
   });
 
   it("won't reset an administrator's own two-step sign-in", async () => {

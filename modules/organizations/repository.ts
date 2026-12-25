@@ -1,5 +1,6 @@
 import "server-only";
 
+import { clubRecordsUnderHold, lockHeldRecords } from "@/modules/legal-holds/held-records";
 import type { ClubKindValue } from "@/modules/organizations/club-kind";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import {
@@ -601,6 +602,9 @@ export async function getOrganizationDeletionCheck(
   if (counts.honorEnrollments > 0) {
     blockers.push(`This club has ${counts.honorEnrollments} honor enrollment${counts.honorEnrollments === 1 ? "" : "s"}. Deactivate the club instead.`);
   }
+  if (await clubRecordsUnderHold(client, organizationId)) {
+    blockers.push("Records in this club are under a retention hold. Deactivate the club instead.");
+  }
   return {
     id: organization.id,
     type: organization.type,
@@ -629,6 +633,8 @@ export async function deleteOrganization(
   let photoFileKeys: string[] = [];
   let documentFileKeys: string[] = [];
   await getPrisma().$transaction(async (tx) => {
+    // First statement: a hold placed at the same moment lands before the check below, or waits for the deletion.
+    await lockHeldRecords(tx);
     const check = await getOrganizationDeletionCheck(organizationId, tx);
     if (confirmName.trim() !== check.name.trim()) {
       throw new OrganizationOperationError(
@@ -661,7 +667,8 @@ export async function deleteOrganization(
       summary: `Deleted a ${check.type.toLocaleLowerCase("en-US")}.`,
       metadata: { type: check.type, ...check.removes },
     }, tx);
-  });
+  // Checking a whole roster against the holds can take longer than the default five seconds.
+  }, { timeout: 15000 });
   await deleteMemberPhotoFilesQuietly(photoFileKeys);
   await deleteClubDocumentFilesQuietly(documentFileKeys);
   return listOrganizations();

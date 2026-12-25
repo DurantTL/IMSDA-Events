@@ -121,6 +121,16 @@ The recorded deletion decision is anonymize, not erase. `anonymizePerson`
 replaces the declared `PERSON_ANONYMIZED_FIELDS` (first and last name, email,
 phone) and sets `Person.anonymizedAt`, records a `PersonAnonymization` row
 (approver, approval reference, fields) and writes one ids-only audit entry. It
+also removes the person's parent sign-ups and invitations, roster guardian,
+parent and member contacts, live health record and open health links
+(`anonymization-records.ts`, using the roster removal code). A legal hold on
+the person keeps all of these; a hold on an event keeps that event's sign-ups,
+and, when the person is registered for it, their contacts and health record.
+Open links are turned off either way. The screen shows the counts first. A
+repeat call removes leftovers. A sign-up never linked to a roster row is
+removed only when club, name and birth date all match a roster entry. Roster entries,
+club form answers, sealed health copies and contact details the person gave as
+someone else's parent stay. It
 is idempotent, needs a system administrator approver, and never reads or
 changes payments, the ledger, consent or acknowledgment evidence,
 registrations or audit rows. It is a separate file that the merge code does
@@ -145,6 +155,38 @@ someone else until it is anonymized; the screen warns about such records. A file
 on a retention hold is kept. A file that could not be deleted is retried by the
 retention sweep. Files with no registration are not tied to a person, so
 anonymizing does not reach them; only the retention year removes them.
+
+### Parent sign-up retention (`modules/parent-signups/retention.ts`)
+
+Parent sign-ups that were declined and never approved, and approvals
+the conference overrode, are deleted 90 days after the event ends by the
+scheduled sweep. An approved child keeps their sign-up, also when a later change
+is waiting or declined, and a sign-up nobody has answered is kept until someone
+decides. A sign-up with a decision in progress waits for the next
+run. A legal hold keeps it, as below.
+
+### What a legal hold keeps (`modules/legal-holds/held-records.ts`)
+
+The sign-up clean-up, anonymizing, roster removal and club transfers ask one
+check. A hold on a person covers every record merged with them. A sign-up is
+kept when it is, or could be, about a held person: it is linked to them, it is
+recorded as kept for them (`keptForPersonIds`), the child's name matches
+(accents and case ignored) whatever the club or birth date, or, when it is not
+linked to anyone, the club and birth date match their roster entry (the birth
+date alone once they are anonymized). A hold on an event keeps that event's
+sign-ups and invitations, and the contacts and health record of someone
+registered for it. When unsure, the record is kept.
+
+- **Roster removal** is refused for a held person, and for any entry whose
+  removal would delete something a hold keeps. Nothing changes. Staff are told
+  about the hold; a director is told the conference office needs to keep the
+  record.
+- **A club transfer** moves a held person when nothing held would be deleted,
+  and is refused the same way otherwise.
+- **Deleting a club** is refused while it has records a hold keeps: deactivate
+  the club instead.
+- **Anonymizing** waits while a parent sign-up for the person is being decided.
+  Afterwards a name cannot be written onto the anonymized record again.
 
 ## Disclosure matrix, invariants and read audit (`disclosure-matrix.ts`, `identity-read-audit.ts`)
 

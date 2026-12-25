@@ -1,6 +1,7 @@
 import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { ListPage } from "@/components/page-templates/list-page";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AreaCoordinatorImport } from "@/components/area-coordinator-import";
 import { ActAsButton } from "@/components/act-as-button";
@@ -13,7 +14,7 @@ import { PeopleDirectory } from "@/components/people-directory";
 import { PendingInvites } from "@/components/pending-invites";
 import { countPendingAreaCoordinatorInvites } from "@/modules/organizations/area-coordinator-invites";
 import { resolvePeopleViewer } from "@/modules/system-admin/people-access";
-import { listClubOptions, listEventOptions, searchPeople } from "@/modules/system-admin/people-directory";
+import { listClubOptions, listEventOptions, listSecondStepHeld, searchPeople } from "@/modules/system-admin/people-directory";
 import { listPendingInvitesPage } from "@/modules/system-admin/pending-invites";
 import { keepKnownFilterIds, peopleFilterCount, parsePeopleFilters, parsePeoplePage, parsePeopleQuery } from "@/modules/system-admin/people-directory-model";
 import { isUnionOnlyClubsAdministrator } from "@/modules/access/club-event-access";
@@ -50,12 +51,13 @@ export default async function PeopleAccessPage({
   // Pending invites (#1276) show above the list when no role filter is on, and are the list when it is the only role (#1277).
   const pendingOnly = filters.roles.length === 1 && filters.roles[0].kind === "pending";
   const showPending = peopleFilterCount(filters) === 0 || pendingOnly;
-  const [result, pending, waitingAreaInvites] = await Promise.all([
+  const [result, pending, waitingAreaInvites, waitingForReset] = await Promise.all([
     pendingOnly
       ? { rows: [], page: 1, pageCount: 1, total: 0 }
       : searchPeople(query, parsePeoplePage(params.page), viewer.scope, filters),
     showPending ? listPendingInvitesPage({ query, scope: viewer.scope }, parsePeoplePage(params.pendingPage)) : { invites: [], emailConfigured: false, total: 0, page: 1, pageSize: 1 },
     full ? countPendingAreaCoordinatorInvites() : 0,
+    full ? listSecondStepHeld() : [],
   ]);
   return (
     <>
@@ -79,7 +81,23 @@ export default async function PeopleAccessPage({
               role="Area Coordinator"
             />
           ),
-          below: full ? <div className={styles.headerTools}><AreaCoordinatorImport pendingCount={waitingAreaInvites} /></div> : undefined,
+          below: full ? (
+            <div className={styles.headerTools}>
+              {waitingForReset.length > 0 ? (
+                <div className={styles.waiting}>
+                  <p>Waiting for a two-step reset before they can sign in:</p>
+                  <ul>
+                    {waitingForReset.map((person) => (
+                      <li key={person.id}>
+                        <Link className="text-link" href={`/admin/people/staff/${encodeURIComponent(person.id)}`}>{person.name}</Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              <AreaCoordinatorImport pendingCount={waitingAreaInvites} />
+            </div>
+          ) : undefined,
         }}
       >
         <PeopleDirectory

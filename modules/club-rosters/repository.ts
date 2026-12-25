@@ -3,6 +3,7 @@ import "server-only";
 import type { ClubRosterBaptized, ClubRosterChurchMember, ClubRosterSchoolGrade, ClubRosterSchoolType, Prisma } from "@prisma/client";
 import { syncYouthAccountBirthDate } from "@/modules/youth-accounts/birth-date-sync";
 import { getPrisma } from "@/lib/prisma";
+import { isLockTimeoutError } from "@/lib/prisma-errors";
 import { removeRosterMemberPhotoQuietly } from "@/modules/profile-photos/member-photos";
 import { canRosterMemberHavePhoto } from "@/modules/profile-photos/member-photo-domain";
 import { writeAuditLog } from "@/modules/audit/audit-service";
@@ -17,6 +18,8 @@ import type { RosterMemberInput, RosterMemberUpdate } from "@/modules/club-roste
 import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { consumesClassSeat } from "@/modules/honors/enrollment-domain";
 import { upcomingEventWithClassPlaces } from "@/modules/honors/seat-type-change";
+import { rosterRowHolds, rosterRowScope } from "@/modules/legal-holds/held-records";
+import { lockRetentionHoldsForRosterRemoval, RETENTION_HOLD_ROSTER_MESSAGE } from "@/modules/legal-holds/removal-guard";
 import { formatPersonName } from "@/lib/person-name";
 
 /**
@@ -49,7 +52,15 @@ export type RosterErrorCode =
   | "MARKED_NON_DRIVER"
   | "MEMBER_NOT_ACTIVE"
   | "DATA_KEY_UNAVAILABLE"
-  | "MEMBER_CHANGED";
+  | "MEMBER_CHANGED"
+  | "MEMBER_CANNOT_BE_REMOVED"
+  | "PERSON_ANONYMIZED"
+  | "ROSTER_BUSY";
+
+const ROSTER_KEPT_DIRECTOR_MESSAGE =
+  "The conference office needs to keep this record, so this person can't be removed from the roster right now. Please contact the conference office.";
+
+export const PERSON_ANONYMIZED_NAME_MESSAGE = "This person's record has been anonymized, so a name can't be added to it again.";
 
 export class RosterOperationError extends Error {
   constructor(public readonly code: RosterErrorCode, message: string) {
@@ -504,6 +515,10 @@ export async function updateRosterMember(
       await assertNotDuplicate(tx, organizationId, member.clubYear, firstName, lastName, birthDate, memberId);
     }
     if ((input.firstName !== undefined || input.lastName !== undefined) && member.personId) {
+      if (firstName !== member.person?.firstName || lastName !== member.person?.lastName) {
+        const stored = await tx.person.findUnique({ where: { id: member.personId }, select: { anonymizedAt: true } });
+        if (stored?.anonymizedAt) throw new RosterOperationError("PERSON_ANONYMIZED", PERSON_ANONYMIZED_NAME_MESSAGE);
+      }
       await tx.person.update({ where: { id: member.personId }, data: { firstName, lastName } });
     }
     // Grade, school type and church membership (#1664, #1668) are a youth's own: a member who is not (or is
@@ -586,6 +601,31 @@ export async function updateRosterMember(
   return result;
 }
 
+/** Deletes one roster row's guardian, parent and member contact details. Counts only. */
+export async function eraseRosterContacts(tx: Prisma.TransactionClient, memberId: string) {
+  // Guardian contacts are kept only while the member is on the roster (#510).
+  const guardiansErased = await deleteGuardiansForMember(tx, memberId);
+  // Parent or guardian contacts go the same way (#2058).
+  const parentsErased = await deleteParentsForMember(tx, memberId);
+  // The member's own contact details go the same way (#2060).
+  const contactErased = (await deleteMemberContact(tx, memberId)) > 0;
+  return { guardiansErased, parentsErased, contactErased };
+}
+
+export async function eraseHealthRecords(tx: Prisma.TransactionClient, where: Prisma.HealthRecordWhereInput) {
+  await tx.healthRecord.deleteMany({ where });
+}
+
+export async function revokeOpenHealthLinks(tx: Prisma.TransactionClient, where: Prisma.HealthRecordLinkWhereInput, now: Date) {
+  await tx.healthRecordLink.updateMany({ where: { status: "OPEN", ...where }, data: { status: "REVOKED", revokedAt: now, tokenHash: null } });
+}
+
+/** A parent's sign-up or completion invitation about a person (#485), with its private links. */
+export async function eraseParentSignups(tx: Prisma.TransactionClient, where: Prisma.ClubParentInvitationWhereInput & Prisma.ClubParentSubmissionWhereInput) {
+  await tx.clubParentInvitation.deleteMany({ where });
+  await tx.clubParentSubmission.deleteMany({ where });
+}
+
 /**
  * Erases one roster row the way ADR 0005 Addendum A section 6 requires:
  * birth date, gender, role, class, school grade, school type, church membership, reported age, the person link, and
@@ -594,14 +634,22 @@ export async function updateRosterMember(
  * leaving its sending row behind, so the two can never drift apart. Clearing
  * `personId` also frees the `[organizationId, clubYear, personId]` unique
  * key, which is what lets the same person transfer back later in the year.
+ *
+ * A legal hold comes first: a removal of a held person, or any erasure that
+ * would delete something a hold keeps, is refused and nothing changes. A
+ * transfer (`moving`) of a held person goes ahead when it deletes nothing held.
  */
-export async function eraseRosterRow(tx: Prisma.TransactionClient, memberId: string, now: Date): Promise<{ guardiansErased: number; parentsErased: number; contactErased: boolean }> {
-  // Guardian contacts are kept only while the member is on the roster (#510).
-  const guardiansErased = await deleteGuardiansForMember(tx, memberId);
-  // Parent or guardian contacts go the same way (#2058).
-  const parentsErased = await deleteParentsForMember(tx, memberId);
-  // The member's own contact details go the same way (#2060).
-  const contactErased = (await deleteMemberContact(tx, memberId)) > 0;
+export async function eraseRosterRow(
+  tx: Prisma.TransactionClient,
+  memberId: string,
+  now: Date,
+  options: { moving?: boolean; refusal?: () => Error } = {},
+): Promise<{ guardiansErased: number; parentsErased: number; contactErased: boolean }> {
+  const holds = await rosterRowHolds(tx, memberId);
+  if (holds.erasesHeldData || (!options.moving && holds.personHeld)) {
+    throw options.refusal?.() ?? new RosterOperationError("MEMBER_CANNOT_BE_REMOVED", ROSTER_KEPT_DIRECTOR_MESSAGE);
+  }
+  const { guardiansErased, parentsErased, contactErased } = await eraseRosterContacts(tx, memberId);
   // A meeting check-off names the member by roster row; it goes with them (#653).
   await tx.clubMeetingAttendance.deleteMany({ where: { rosterMemberId: memberId } });
   // Removing someone erases their Health Record at once, whether or not the
@@ -610,17 +658,10 @@ export async function eraseRosterRow(tx: Prisma.TransactionClient, memberId: str
   // A record follows the person across club-year roster rows, so every record
   // and open link for this person in this club goes, not only this row's. This
   // runs before `personId` is cleared below.
-  const row = await tx.clubRosterMember.findUnique({ where: { id: memberId }, select: { organizationId: true, personId: true } });
-  const sameRow = { rosterMemberId: memberId };
-  const samePerson = row?.personId ? { organizationId: row.organizationId, rosterMember: { personId: row.personId } } : null;
-  await tx.healthRecord.deleteMany({ where: samePerson ? { OR: [sameRow, samePerson] } : sameRow });
-  await tx.healthRecordLink.updateMany({
-    where: { status: "OPEN", ...(samePerson ? { OR: [sameRow, samePerson] } : sameRow) },
-    data: { status: "REVOKED", revokedAt: now, tokenHash: null },
-  });
-  // A parent's sign-up or completion invitation about this person (#485), with its private links, goes with them.
-  await tx.clubParentInvitation.deleteMany({ where: samePerson ? { OR: [sameRow, samePerson] } : sameRow });
-  await tx.clubParentSubmission.deleteMany({ where: samePerson ? { OR: [sameRow, samePerson] } : sameRow });
+  const { whose } = await rosterRowScope(tx, memberId);
+  await eraseHealthRecords(tx, whose);
+  await revokeOpenHealthLinks(tx, whose, now);
+  await eraseParentSignups(tx, whose);
   // The person leaves any unit and any counselor, captain or scribe label (#1690).
   await tx.clubUnit.updateMany({ where: { counselorMemberId: memberId }, data: { counselorMemberId: null } });
   await tx.clubUnit.updateMany({ where: { captainMemberId: memberId }, data: { captainMemberId: null } });
@@ -709,7 +750,13 @@ async function blankTransferText(tx: Prisma.TransactionClient, personId: string,
  * See ADR 0005 Addendum B for exactly what stays.
  */
 export async function removeRosterMember(organizationId: string, memberId: string, actor: Actor, now = new Date()): Promise<{ personId: string | null; nameKept: boolean }> {
-  const result = await removeRosterMemberRow(organizationId, memberId, actor, now);
+  const result = await removeRosterMemberRow(organizationId, memberId, actor, now).catch((error: unknown) => {
+    // A lock wait that gave up, or a transaction that ran out of time waiting: nothing was removed.
+    if (isLockTimeoutError(error) || (error && typeof error === "object" && "code" in error && error.code === "P2028")) {
+      throw new RosterOperationError("ROSTER_BUSY", "The roster is busy right now, so nothing was removed. Try again in a moment.");
+    }
+    throw error;
+  });
   // A photo a director added for this member is deleted with them (#1640), after the removal commits. Never throws.
   await removeRosterMemberPhotoQuietly(memberId, "removed from the roster");
   return result;
@@ -722,6 +769,8 @@ async function removeRosterMemberRow(organizationId: string, memberId: string, a
     // or move to ORDERED between the cancel below and the keep-the-Person
     // check. Only the lock wait is bounded.
     await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '5s'");
+    // Before any row lock, the order every path that takes the hold table uses.
+    await lockRetentionHoldsForRosterRemoval(tx);
     await lockClubOrders(tx, organizationId);
     const member = await findMember(tx, organizationId, memberId);
     if (member.personId) {
@@ -729,7 +778,10 @@ async function removeRosterMemberRow(organizationId: string, memberId: string, a
     }
     // Both waits are done: a stuck lock gave up fast (55P03 -> 503) above.
     await tx.$executeRawUnsafe("SET LOCAL lock_timeout = 0");
-    const { guardiansErased, parentsErased, contactErased } = await eraseRosterRow(tx, memberId, now);
+    const { guardiansErased, parentsErased, contactErased } = await eraseRosterRow(tx, memberId, now, {
+      // Staff are told about the hold; a director is told only what to do.
+      refusal: () => new RosterOperationError("MEMBER_CANNOT_BE_REMOVED", "userId" in actor ? RETENTION_HOLD_ROSTER_MESSAGE : ROSTER_KEPT_DIRECTOR_MESSAGE),
+    });
     // A need this club has not ordered yet has no reason to outlive the
     // membership (#566). ORDERED, RECEIVED and AWARDED needs are history and stay.
     let ordersCancelled = 0;

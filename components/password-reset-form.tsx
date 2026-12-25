@@ -7,6 +7,7 @@ import { KeyRound } from "lucide-react";
 export function PasswordResetForm({ token }: { token: string }) {
   const [error, setError] = useState("");
   const [complete, setComplete] = useState(false);
+  const [held, setHeld] = useState(false);
   const [busy, setBusy] = useState(false);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -22,6 +23,7 @@ export function PasswordResetForm({ token }: { token: string }) {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message ?? "Unable to reset the password.");
+      setHeld(result.secondStepHeld === true);
       setComplete(true);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to reset the password.");
@@ -30,6 +32,7 @@ export function PasswordResetForm({ token }: { token: string }) {
     }
   }
 
+  if (complete && held) return <div className="auth-success warning"><strong>Password changed</strong><p>This removed your passkeys, so you can&apos;t sign in yet. Ask a system administrator to reset your two-step sign-in.</p><Link className="primary-button" href="/sign-in">Go to sign in</Link></div>;
   if (complete) return <div className="auth-success"><strong>Password changed</strong><p>All previous sessions were signed out. Sign in again with the new password.</p><Link className="primary-button" href="/sign-in">Continue to sign in</Link></div>;
   if (!token) return <div className="auth-success warning"><strong>Reset link missing</strong><p>Request a new local reset link to continue.</p><Link className="primary-button" href="/forgot-password">Request a reset link</Link></div>;
 

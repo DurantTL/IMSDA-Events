@@ -42,6 +42,7 @@ import { createAttendeeSession } from "@/modules/attendee-accounts/session-store
 export type UnifiedSignInOutcome =
   | { kind: "refused" }
   | { kind: "passkey_required" }
+  | { kind: "two_step_reset_required" }
   | { kind: "mfa"; userId: string; gate: "challenge" | "enrol" }
   | {
     kind: "signed_in";
@@ -72,6 +73,7 @@ export async function unifiedPasswordSignIn(
     if (!result) return { kind: "refused" };
     if (result.outcome === "mfa") return { kind: "mfa", userId: result.userId, gate: result.gate };
     if (result.outcome === "passkey_required") return { kind: "passkey_required" };
+    if (result.outcome === "two_step_reset_required") return { kind: "two_step_reset_required" };
     // Staff access needs the staff-grade method. `complete` only ever returns a session for
     // the staff password, so this is that method and no other.
     if (staffSessionAllowedFor("STAFF_PASSWORD_AND_SECOND_FACTOR").allowed) {

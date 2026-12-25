@@ -6,7 +6,17 @@ import { clubDirectorRoleLabels, type ClubRole } from "@/modules/organizations/d
 import { useBranding } from "@/components/branding-provider";
 import { withThe } from "@/modules/system-admin/branding-domain";
 
-type Invite = { id: string; role: ClubRole; clubId: string; clubName: string };
+type Invite = { id: string; role: ClubRole; clubId: string; clubName: string; replacesRoles?: ClubRole[] };
+
+const roleName = (role: ClubRole) => clubDirectorRoleLabels[role].toLocaleLowerCase("en-US");
+
+/** What accepting does to a role the person already has in this club. A director's role is never changed by an invite. */
+function currentRoleNote(replaces: ClubRole[] | undefined) {
+  if (!replaces?.length) return "";
+  return replaces.includes("DIRECTOR")
+    ? ". You're this club's director, so this invite can't change your role."
+    : `. Accepting replaces your current role, ${replaces.map(roleName).join(" and ")}.`;
+}
 type Fill = "all" | "first" | "none";
 
 /** One invite card for the account page: a heading and one row with an Accept button per invite. Club and Area Coordinator invites share it (#376, #1276). */
@@ -87,7 +97,7 @@ export function ClubInviteAccept({ invites, fill = "all" }: {
       items={invites.map((invite) => ({
         id: invite.id,
         title: invite.clubName,
-        detail: `As ${clubDirectorRoleLabels[invite.role].toLocaleLowerCase("en-US")}, from ${withThe(shortName)}`,
+        detail: `As ${roleName(invite.role)}, from ${withThe(shortName)}${currentRoleNote(invite.replacesRoles)}`,
         translateTitle: true,
       }))}
       nextUrl={(result) => result.clubUrl}

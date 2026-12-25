@@ -35,7 +35,7 @@ const youth = {
 
 function fakeDatabase() {
   let sequence = 0;
-  const db = { classAttendees: [] as Row[], classPick: null as { registrationAttendeeId: string } | null, requestedCountKeys: [] as string[], guardians: [] as Row[], parents: [] as Row[], contacts: [] as Row[], people: [] as Row[], members: [] as Row[], otherReferences: new Set<string>(), guardianReferences: new Set<string>(), snapshotReferences: new Set<string>(), mergeReferences: new Set<string>(), anonymizedReferences: new Set<string>(), honorEntries: [] as Row[], needs: [] as Row[], blankedTransferWhere: [] as unknown[], classCompletions: [] as Row[], attendanceErased: [] as string[], calls: [] as string[], unitClears: [] as unknown[], transferBlanks: [] as unknown[], tltProfilesErased: [] as string[], masterGuideErased: [] as Row[] };
+  const db = { classAttendees: [] as Row[], classPick: null as { registrationAttendeeId: string } | null, requestedCountKeys: [] as string[], guardians: [] as Row[], parents: [] as Row[], contacts: [] as Row[], people: [] as Row[], members: [] as Row[], otherReferences: new Set<string>(), guardianReferences: new Set<string>(), snapshotReferences: new Set<string>(), mergeReferences: new Set<string>(), anonymizedReferences: new Set<string>(), honorEntries: [] as Row[], needs: [] as Row[], blankedTransferWhere: [] as unknown[], classCompletions: [] as Row[], attendanceErased: [] as string[], calls: [] as string[], unitClears: [] as unknown[], transferBlanks: [] as unknown[], tltProfilesErased: [] as string[], masterGuideErased: [] as Row[], holds: [] as Row[] };
   const matches = (row: Row, where: Record<string, unknown> = {}) => Object.entries(where).every(([key, value]) => {
     if (value === undefined) return true;
     if (value && typeof value === "object" && "not" in value) return row[key] !== (value as { not: unknown }).not;
@@ -49,10 +49,13 @@ function fakeDatabase() {
   const client = {
     // No youth account in these fixtures.
     youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
-    $executeRaw: async () => { db.calls.push("lock"); return 0; },
+    $executeRaw: async (sql: TemplateStringsArray) => { db.calls.push(String(sql[0]).includes("HealthSnapshotHold") ? "hold-lock" : "lock"); return 0; },
     $queryRaw: async () => { db.calls.push("person-row-lock"); return []; },
     $executeRawUnsafe: async () => 0,
+    healthSnapshotHold: { findMany: async () => db.holds },
+    personMerge: { findFirst: async () => null, findMany: async () => [] },
     person: {
+      findMany: async () => db.people,
       create: async ({ data }: { data: Row }) => { const row = { ...data, id: `person-${++sequence}` }; db.people.push(row); return row; },
       update: async ({ where, data }: { where: Row; data: Row }) => Object.assign(db.people.find((person) => person.id === where.id)!, data),
       delete: async ({ where }: { where: Row }) => { db.people = db.people.filter((person) => person.id !== where.id); },
@@ -73,6 +76,7 @@ function fakeDatabase() {
           ["mergesAsPrimary", "mergesAsSecondary"].filter((key) => requested[key]).map((key) => [key, db.mergeReferences.has(person.id) ? 1 : 0]),
         );
         return {
+          anonymizedAt: person.anonymizedAt ?? null,
           _count: {
             ...mergeCounts,
             householdMembers: 0, heldRegistrations: 0, registrationEvents: referenced, externalIdentities: 0,
@@ -97,7 +101,7 @@ function fakeDatabase() {
     memberTransferRegistrationMove: {
       updateMany: async (args: unknown) => { db.transferBlanks.push(args); return { count: 0 }; },
     },
-    clubRosterGuardian: {
+    clubRosterGuardian: { count: async () => 0,
       findMany: async ({ where }: { where: { rosterMemberId: string } }) => db.guardians.filter((row) => row.rosterMemberId === where.rosterMemberId),
       upsert: async ({ where, create, update }: { where: { rosterMemberId_position: { rosterMemberId: string; position: number } }; create: Row; update: Row }) => {
         const key = where.rosterMemberId_position;
@@ -114,9 +118,9 @@ function fakeDatabase() {
         return { count: before - db.guardians.length };
       },
     },
-    clubParentSubmission: { deleteMany: async () => ({ count: 0 }) },
-    clubParentInvitation: { deleteMany: async () => ({ count: 0 }) },
-    clubRosterParent: {
+    clubParentSubmission: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
+    clubParentInvitation: { findMany: async () => [], deleteMany: async () => ({ count: 0 }) },
+    clubRosterParent: { count: async () => 0,
       findMany: async ({ where }: { where: { rosterMemberId: string } }) => db.parents.filter((row) => row.rosterMemberId === where.rosterMemberId),
       upsert: async ({ where, create, update }: { where: { rosterMemberId_position: { rosterMemberId: string; position: number } }; create: Row; update: Row }) => {
         const key = where.rosterMemberId_position;
@@ -133,7 +137,7 @@ function fakeDatabase() {
         return { count: before - db.parents.length };
       },
     },
-    clubRosterMemberContact: {
+    clubRosterMemberContact: { count: async () => 0,
       findUnique: async ({ where }: { where: { rosterMemberId: string } }) => db.contacts.find((row) => row.rosterMemberId === where.rosterMemberId) ?? null,
       upsert: async ({ where, create, update }: { where: { rosterMemberId: string }; create: Row; update: Row }) => {
         const found = db.contacts.find((row) => row.rosterMemberId === where.rosterMemberId);
@@ -149,9 +153,9 @@ function fakeDatabase() {
       },
     },
     organization: { findUnique: async () => ({ clubKind: "PATHFINDER" }) },
-    healthRecord: { deleteMany: async () => ({ count: 0 }) },
+    healthRecord: { count: async () => 0, deleteMany: async () => ({ count: 0 }) },
     healthRecordLink: { updateMany: async () => ({ count: 0 }) },
-    clubMeetingAttendance: {
+    clubMeetingAttendance: { count: async () => 0,
       deleteMany: async ({ where }: { where: { rosterMemberId: string } }) => { db.attendanceErased.push(where.rosterMemberId); return { count: 1 }; },
     },
     memberClassCompletion: {
@@ -960,13 +964,36 @@ describe("club roster storage", () => {
     expect(db.people.find((person) => person.id === personId)).toMatchObject({ normalizedEmail: "test.youth@example.test" });
   });
 
+  it("keeps a roster entry under a retention hold, and words the refusal for who is asking", async () => {
+    const { memberId: id } = await addRosterMember("club-1", "2026-27", youth, actor, { now });
+    const personId = db.members[0].personId as string;
+    db.holds.push({ id: "hold-1", scope: "PERSON", personId, eventId: null });
+
+    await expect(removeRosterMember("club-1", id, actor, now)).rejects.toMatchObject({
+      code: "MEMBER_CANNOT_BE_REMOVED",
+      message: expect.stringContaining("conference office needs to keep this record"),
+    });
+    await expect(removeRosterMember("club-1", id, { userId: "staff-1" }, now)).rejects.toMatchObject({ message: expect.stringContaining("retention hold") });
+    expect(db.members[0]).toMatchObject({ status: "ACTIVE", personId });
+    expect(db.people.some((person) => person.id === personId)).toBe(true);
+  });
+
+  it("does not write a name onto an anonymized record", async () => {
+    const { memberId: id } = await addRosterMember("club-1", "2026-27", youth, actor, { now });
+    Object.assign(db.people[0]!, { firstName: "Anonymized", lastName: "Person", anonymizedAt: now });
+
+    await expect(updateRosterMember("club-1", id, { firstName: "Test", lastName: "Youth" }, actor, now)).rejects.toMatchObject({ code: "PERSON_ANONYMIZED" });
+    expect(db.people[0]).toMatchObject({ firstName: "Anonymized", lastName: "Person" });
+  });
+
   it("takes the club lock before reading the member or erasing anything (#566)", async () => {
     const { memberId: id } = await addRosterMember("club-1", "2026-27", youth, actor, { now });
     db.calls.length = 0;
 
     await removeRosterMember("club-1", id, actor, now);
 
-    expect(db.calls.slice(0, 4)).toEqual(["lock", "find-member", "person-row-lock", "erase-row"]);
+    // The hold table first, then the club lock; the hold check runs before the row is erased.
+    expect(db.calls.slice(0, 6)).toEqual(["hold-lock", "lock", "find-member", "person-row-lock", "hold-lock", "erase-row"]);
   });
 
   it("keeps a registered person's email and phone even with an ordered need, and says the name stays (#566)", async () => {

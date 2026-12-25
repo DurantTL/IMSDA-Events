@@ -52,7 +52,7 @@ const person: PersonDetail = {
   youthAdministrator: false,
     siteContentEditor: false,
   areaCoordinator: false,
-  staff: { status: "ACTIVE", signInDisabled: false, displayName: "Sample Person", jobTitle: "", phone: "", bio: "", twoStep: "On", lastSignedInAt: null },
+  staff: { status: "ACTIVE", signInDisabled: false, secondStepHeld: false, displayName: "Sample Person", jobTitle: "", phone: "", bio: "", twoStep: "On", lastSignedInAt: null },
   account: { status: "ACTIVE", signInDisabled: false, emailVerified: false, twoStep: "On", lastSignedInAt: null },
   events: [{ membershipId: "m-1", eventId: "e-1", eventName: "Synthetic Event One", role: "READ_ONLY_STAFF", active: true, healthInformation: false, finalizeInvoices: false, registrationOverride: false }],
   clubs: [

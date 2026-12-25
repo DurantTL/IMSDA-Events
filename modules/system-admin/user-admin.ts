@@ -122,9 +122,11 @@ export async function resetStaffTwoStep(userId: string, actorUserId: string, now
     throw new UserAdminError("NOT_ON_YOURSELF", "Ask another system administrator to reset your own two-step sign-in.");
   }
   await requireStaffUser(userId);
-  const [, revoked] = await getPrisma().$transaction([
+  const [, revoked, released] = await getPrisma().$transaction([
     getPrisma().userMfaEnrollment.deleteMany({ where: { userId } }),
     getPrisma().userPasskey.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: now } }),
+    // Lets a sign-in held after a password reset go on to set up two-step again.
+    getPrisma().authCredential.updateMany({ where: { userId, secondStepHeldAt: { not: null } }, data: { secondStepHeldAt: null } }),
   ]);
   await revokeAllUserSessions(userId);
   await writeAuditLog({
@@ -133,7 +135,7 @@ export async function resetStaffTwoStep(userId: string, actorUserId: string, now
     entityType: "User",
     entityId: userId,
     summary: "A system administrator reset a team member's two-step sign-in and removed their passkeys.",
-    metadata: { passkeysRevoked: revoked.count },
+    metadata: { passkeysRevoked: revoked.count, ...(released.count > 0 ? { signInHoldCleared: true } : {}) },
   });
 }
 

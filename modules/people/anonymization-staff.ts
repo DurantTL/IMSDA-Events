@@ -4,6 +4,7 @@ import { logError } from "@/lib/logger";
 import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
 import { countFormUploadsForPerson, countFormUploadsOnRegistrationsOf, type RegistrationToCheck } from "@/modules/form-uploads/repository";
+import { previewPersonRecords, type PersonRecordSummary } from "@/modules/people/anonymization-records";
 import { auditCrossEventIdentityRead } from "@/modules/people/identity-read-audit";
 import { ANONYMIZATION_REFERENCE_MIN_LENGTH, anonymizePerson, PersonAnonymizationError } from "@/modules/people/anonymization";
 import { listMergedRecordIds } from "@/modules/people/person-merge-repository";
@@ -29,6 +30,8 @@ export type AnonymizationPreview = {
   registrationCount: number;
   /** Uploaded form files that will be deleted, those a retention hold keeps, and those on shared registrations. */
   formFiles: { toDelete: number; keptOnHold: number; onSharedRegistrations: number; registrationsToCheck: RegistrationToCheck[] };
+  /** Club records that will be removed, and what a legal hold keeps. */
+  records: PersonRecordSummary;
   /** Records merged with this one that are not anonymized yet; nothing of theirs is changed here. */
   mergedRecords: MergedRecords;
 };
@@ -111,6 +114,7 @@ export async function openPersonForAnonymization(actorUserId: string, personId: 
     current: { name: formatPersonName(row), email: row.normalizedEmail, phone: row.phone },
     registrationCount: row._count.heldRegistrations,
     formFiles: await countFormUploadsForPerson(row.id),
+    records: await previewPersonRecords(getPrisma(), row.id),
     mergedRecords: await mergedRecordsToAnonymize(row.id),
   };
 }

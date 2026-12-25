@@ -47,7 +47,7 @@ export function rosterApiError(error: unknown, action: string) {
   if (error instanceof RosterOperationError) {
     const status = error.code === "MEMBER_NOT_FOUND"
       ? 404
-      : error.code === "CARRY_FORWARD_BUSY" || error.code === "DATA_KEY_UNAVAILABLE"
+      : error.code === "CARRY_FORWARD_BUSY" || error.code === "DATA_KEY_UNAVAILABLE" || error.code === "ROSTER_BUSY"
         ? 503
       : error.code === "BIRTH_DATE_INVALID" || error.code === "CLASS_NOT_ALLOWED" || error.code === "NOT_AN_ADULT" || error.code === "MARKED_NON_DRIVER" || error.code === "GENDER_REQUIRED" || error.code === "GUARDIAN_PHONE_INVALID" || error.code === "GUARDIAN_EMAIL_INVALID" || error.code === "PARENT_PHONE_INVALID" || error.code === "PARENT_EMAIL_INVALID" || error.code === "CONTACT_EMAIL_INVALID" || error.code === "CONTACT_PHONE_INVALID" || error.code === "CONTACT_STATE_INVALID" || error.code === "CONTACT_POSTAL_CODE_INVALID"
         ? 400

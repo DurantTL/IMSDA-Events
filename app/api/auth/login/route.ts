@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { z } from "zod";
-import { authenticateWithPassword } from "@/modules/access/auth-service";
+import { authenticateWithPassword, TWO_STEP_RESET_REQUIRED_MESSAGE } from "@/modules/access/auth-service";
 import { issueMfaChallenge } from "@/modules/access/mfa-service";
 import { DEFAULT_POST_LOGIN_DESTINATION } from "@/modules/access/login-routing";
 import { resolvePostLoginDestination } from "@/modules/access/post-login-destination";
@@ -101,6 +101,10 @@ async function postHandler(request: Request) {
         error: "PASSKEY_REQUIRED",
         message: "This account signs in with a passkey. Choose “Sign in with a passkey”, or ask a system administrator to reset your two-step sign-in.",
       }, { status: 403 }), rateLimit);
+    }
+
+    if (authentication.outcome === "two_step_reset_required") {
+      return applyRateLimitHeaders(Response.json({ error: "TWO_STEP_RESET_REQUIRED", message: TWO_STEP_RESET_REQUIRED_MESSAGE }, { status: 403 }), rateLimit);
     }
 
     // A correct password for an account that carries a second factor produces a

@@ -69,6 +69,10 @@ function buildFake(fixture: { people?: string[]; merges?: MergeRow[]; candidates
   let next = 1;
   const tx = {
     // No youth account in these fixtures.
+    // No club records and no legal holds.
+    clubRosterMember: { findMany: async () => [] },
+    healthSnapshotHold: { findMany: async () => [] },
+    clubParentSubmission: { findMany: async () => [] },
     youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     $executeRaw: vi.fn(async () => 1),
     person: {
@@ -411,7 +415,8 @@ describe("anonymization", () => {
     const fake = buildFake({ people: ["p1", "p2", "p3"], candidates, users: [{ id: "admin", globalRole: "SYSTEM_ADMIN" }] });
     mocks.getPrisma.mockReturnValue(fake.prisma);
     await anonymizePerson({ personId: "p1", approvedByUserId: "admin", approvalReference: "Request 2026-14" });
-    expect(fake.tx.$executeRaw).toHaveBeenCalledTimes(1);
+    // The legal hold table lock, then the merge lock.
+    expect(fake.tx.$executeRaw).toHaveBeenCalledTimes(2);
     expect(fake.prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { timeout: 15000 });
     expect(candidates.map((c) => c.state)).toEqual(["SUPERSEDED", "OPEN"]);
   });

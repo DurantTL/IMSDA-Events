@@ -46,6 +46,7 @@ vi.mock("@/modules/communications/outbox-sweep", () => ({
   isAuthorizedSweepRequest: mocks.isAuthorizedSweepRequest,
   sweepOutbox: mocks.sweepOutbox,
 }));
+vi.mock("@/modules/parent-signups/retention", () => ({ deleteExpiredParentSignups: async () => ({ deleted: 0, events: 0 }) }));
 vi.mock("@/modules/club-chat/retention", () => ({ deleteExpiredClubChatMessages: async () => ({ chatMessages: 0, chatReports: 0 }) }));
 vi.mock("@/modules/community/repository", () => ({ pruneExpiredCommunityContent: mocks.pruneExpiredCommunityContent }));
 vi.mock("@/modules/operations/alert-scan", () => ({ runAlertScan: mocks.runAlertScan }));
@@ -392,7 +393,7 @@ describe("the sweep records every remaining step for the System report (#1377)",
     expect(recorded()).toContainEqual(["club-draft-reminders", "SUCCEEDED", { status: "RAN", events: 2, reminded: 4, noRecipient: 1, skippedEmailOff: 1, failed: 0, delivered: 7 }]);
     expect(recorded()).toContainEqual(["club-calendar-reminders", "SUCCEEDED", { status: "RAN", clubs: 2, reminded: 3, noRecipient: 1, failed: 0, delivered: 9 }]);
     expect(recorded()).toContainEqual(["health-snapshot-sweep", "SUCCEEDED", { enabled: true, taken: 6, sealFailed: 1, deleted: 4, heldSkipped: 2 }]);
-    expect(recorded()).toContainEqual(["retention-cleanup", "SUCCEEDED", { community: 5, alertFeed: 6, analytics: 7, formUploads: 2, clubFormFiles: 0, eventPhotos: 4, sharedCards: 0, meetings: 0, profiles: 0, reports: 0, chatMessages: 0, chatReports: 0 }]);
+    expect(recorded()).toContainEqual(["retention-cleanup", "SUCCEEDED", { community: 5, alertFeed: 6, analytics: 7, formUploads: 2, clubFormFiles: 0, eventPhotos: 4, sharedCards: 0, meetings: 0, profiles: 0, reports: 0, chatMessages: 0, chatReports: 0, parentSignups: 0 }]);
     expect(JSON.stringify(recorded())).not.toContain("secret-key-name");
   });
 

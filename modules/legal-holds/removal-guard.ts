@@ -11,6 +11,10 @@ import { answersHeld, loadActiveHoldTargets } from "@/modules/legal-holds/answer
 export const RETENTION_HOLD_REMOVAL_MESSAGE =
   "This person is under a retention hold, so they cannot be removed from this registration. Ask a system administrator to lift the hold first.";
 
+/** What staff are told when a roster entry is kept. A director is told only that the conference office keeps it. */
+export const RETENTION_HOLD_ROSTER_MESSAGE =
+  "This person is under a retention hold, so they cannot be removed from this roster or moved off it. Ask a system administrator to lift the hold first.";
+
 export type RemovalCandidate = { id: string; personId: string | null };
 
 /**
@@ -20,6 +24,14 @@ export type RemovalCandidate = { id: string; personId: string | null };
  */
 export async function lockRetentionHoldsForRemoval(tx: Prisma.TransactionClient) {
   await tx.$executeRaw`LOCK TABLE "HealthSnapshotHold" IN SHARE MODE`;
+}
+
+/**
+ * The same, for a roster removal. Deleting a Person also reaches the hold table, so removals take the lock one at a time:
+ * several at once would otherwise wait on each other's share lock.
+ */
+export async function lockRetentionHoldsForRosterRemoval(tx: Prisma.TransactionClient) {
+  await tx.$executeRaw`LOCK TABLE "HealthSnapshotHold" IN SHARE ROW EXCLUSIVE MODE`;
 }
 
 /** The candidates a hold covers (empty when none do). Reads only; the caller holds the lock above on a real change. */

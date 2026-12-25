@@ -101,7 +101,7 @@ export default async function AttendeeAccountOverviewPage() {
     getAttendeeMfaStatus(account.id),
     listDirectedClubs(account.id),
     // Only the person themselves may accept, so staff viewing an account don't see them.
-    mayHoldRoles ? listInvitesForAccount(account.verifiedEmail) : Promise.resolve([]),
+    mayHoldRoles ? listInvitesForAccount(account.verifiedEmail, undefined, account.id) : Promise.resolve([]),
     // Area Coordinator invites (#1276), matched and accepted the same way.
     mayHoldRoles ? listAreaCoordinatorInvitesForAccount(account.verifiedEmail) : Promise.resolve([]),
     // Null unless this is the person's own session with an active Area Coordinator grant and second step (#656).

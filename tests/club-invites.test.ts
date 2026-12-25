@@ -18,6 +18,9 @@ const mocks = vi.hoisted(() => ({
   clubsGrantFindFirst: vi.fn(),
   grantFindFirst: vi.fn(),
   grantCreate: vi.fn(),
+  grantFindMany: vi.fn(),
+  grantUpdate: vi.fn(),
+  unionGrantFindFirst: vi.fn(),
   getCurrentAttendee: vi.fn(),
   rejectCrossOriginRequest: vi.fn(),
 }));
@@ -37,10 +40,11 @@ const client = {
   user: { findUnique: mocks.userFindUnique, findFirst: mocks.userFindFirst },
   attendeeAccount: { findFirst: mocks.attendeeFindFirst },
   clubsAdministratorGrant: { findFirst: mocks.clubsGrantFindFirst },
+  unionAdministratorGrant: { findFirst: mocks.unionGrantFindFirst },
   messageOutbox: { create: mocks.outboxCreate },
   // The branding the invite wording reads (#2026): the seeded site's names, set explicitly.
   platformSettings: { findUnique: async () => ({ organizationName: "Iowa-Missouri Conference of Seventh-day Adventists", shortName: "Iowa-Missouri Conference", productName: "IMAdventist" }) },
-  clubDirectorGrant: { findFirst: mocks.grantFindFirst, create: mocks.grantCreate },
+  clubDirectorGrant: { findFirst: mocks.grantFindFirst, findMany: mocks.grantFindMany, updateMany: mocks.grantUpdate, create: mocks.grantCreate },
   $transaction: (work: (tx: unknown) => unknown) => work(client),
 };
 
@@ -59,6 +63,7 @@ vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: 
 import { POST as ACCEPT } from "@/app/api/attendee/club-invites/[inviteId]/accept/route";
 import {
   acceptClubInvite,
+  acceptOpenInvitesForAccount,
   cancelClubTeamInvite,
   clubInviteExpiry,
   clubInviteEmailContent,
@@ -87,6 +92,8 @@ const sentInvite = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.grantUpdate.mockResolvedValue({ count: 1 });
+  mocks.unionGrantFindFirst.mockResolvedValue(null);
   mocks.configured.mockReturnValue(true);
   mocks.inviteFindMany.mockResolvedValue([
     { id: "invite-1", email: "leader@example.test", name: "Pat Example", role: "DIRECTOR", organizationId: "club-1", organization: { name: "Example Pathfinders" } },
@@ -96,6 +103,7 @@ beforeEach(() => {
   mocks.userFindFirst.mockResolvedValue({ id: "admin-1" });
   mocks.attendeeFindFirst.mockResolvedValue({ id: "account-9" });
   mocks.grantFindFirst.mockResolvedValue(null);
+  mocks.grantFindMany.mockResolvedValue([]);
   mocks.grantCreate.mockResolvedValue({ id: "grant-1" });
   mocks.rejectCrossOriginRequest.mockReturnValue(null);
   mocks.organizationFindUnique.mockResolvedValue({ id: "club-1", name: "Example Pathfinders", type: "CLUB", isActive: true });
@@ -182,11 +190,118 @@ describe("accepting a club invite", () => {
     await expect(acceptClubInvite("invite-1", account, now)).rejects.toMatchObject({ code: "INVITE_NOT_OPEN" });
   });
 
-  it("doesn't add a second grant for someone who already has a role", async () => {
-    mocks.grantFindFirst.mockResolvedValue({ id: "grant-existing" });
+  const holding = (role: string, createdAt = new Date("2026-09-01T00:00:00Z")) =>
+    mocks.grantFindMany.mockResolvedValue([{ id: "grant-existing", role, effectiveFrom: createdAt, createdAt }]);
+
+  it("doesn't add a second grant for someone who already has the invited role", async () => {
+    holding("DIRECTOR");
     await acceptClubInvite("invite-1", account, now);
     expect(mocks.grantCreate).not.toHaveBeenCalled();
+    expect(mocks.grantUpdate).not.toHaveBeenCalled();
     expect(mocks.inviteUpdateMany).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["REPORTER", "REGISTRAR", "CLUB", "CLUB_ROLE_REVOKED"],
+    ["REGISTRAR", "REPORTER", "CLUB", "CLUB_ROLE_REVOKED"],
+    ["DEPUTY", "DIRECTOR", "PEOPLE", "CLUB_DIRECTOR_REVOKED"],
+  ])("replaces %s with the invited %s, ending the old grant and auditing it", async (held, invited, source, action) => {
+    holding(held);
+    mocks.inviteFindUnique.mockResolvedValue({ ...sentInvite, role: invited, source });
+    mocks.userFindUnique.mockResolvedValue({ globalRole: "SYSTEM_ADMIN" });
+    mocks.grantFindFirst.mockResolvedValue({ id: "sender-grant" });
+    if (source === "CLUB") mocks.inviteFindUnique.mockResolvedValue({ ...sentInvite, role: invited, source, createdByUserId: null, createdByAccountId: "account-9" });
+    await acceptClubInvite("invite-1", account, now);
+    expect(mocks.grantUpdate).toHaveBeenCalledWith({ where: { id: "grant-existing", revokedAt: null }, data: expect.objectContaining({ revokedAt: now }) });
+    expect(mocks.grantCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ role: invited }), select: { id: true } });
+    expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({ action, entityId: "grant-existing" }), expect.anything());
+  });
+
+  it.each([
+    ["a director", "DIRECTOR", { role: "DEPUTY" }, "director"],
+    ["a deputy, on a club's own invite", "DEPUTY", { role: "REPORTER", source: "CLUB", createdByUserId: null, createdByAccountId: "account-9" }, "conference staff"],
+    ["a role given after the invite was sent", "REGISTRAR", { role: "REPORTER", sentAt: new Date("2026-08-01T00:00:00Z") }, "changed after"],
+  ])("keeps the role of %s and says why", async (_name, held, invite, words) => {
+    holding(held);
+    mocks.inviteFindUnique.mockResolvedValue({ ...sentInvite, ...invite });
+    mocks.grantFindFirst.mockResolvedValue({ id: "sender-grant" });
+    await expect(acceptClubInvite("invite-1", account, now)).rejects.toMatchObject({ code: "INVITE_ROLE_NOT_ALLOWED", message: expect.stringContaining(words) });
+    expect(mocks.inviteUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.grantUpdate).not.toHaveBeenCalled();
+    expect(mocks.grantCreate).not.toHaveBeenCalled();
+  });
+
+  it("doesn't change a role on an invite whose staff sender may no longer give it", async () => {
+    holding("REPORTER");
+    mocks.inviteFindUnique.mockResolvedValue({ ...sentInvite, role: "REGISTRAR", source: "IMPORT" });
+    mocks.userFindUnique.mockResolvedValue({ globalRole: null });
+    mocks.clubsGrantFindFirst.mockResolvedValue(null);
+    await expect(acceptClubInvite("invite-1", account, now)).rejects.toMatchObject({ code: "INVITE_NOT_OPEN" });
+    expect(mocks.grantUpdate).not.toHaveBeenCalled();
+  });
+
+  it("leaves an invite that would replace a role for the Accept button", async () => {
+    holding("REPORTER");
+    const invite = { ...sentInvite, role: "REGISTRAR", source: "CLUB", createdByUserId: null, createdByAccountId: "account-9" };
+    mocks.inviteFindUnique.mockResolvedValue(invite);
+    mocks.inviteFindMany.mockResolvedValue([{ ...invite, organization: { name: "Sample Club" } }]);
+    mocks.grantFindFirst.mockResolvedValue({ id: "sender-grant" });
+    await expect(acceptOpenInvitesForAccount(account, now)).resolves.toEqual([]);
+    expect(mocks.inviteUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.grantUpdate).not.toHaveBeenCalled();
+    await expect(acceptClubInvite("invite-1", account, now)).resolves.toEqual({ organizationId: "club-1" });
+    expect(mocks.grantUpdate).toHaveBeenCalled();
+  });
+
+  it("stops when the old role was ended at the same moment", async () => {
+    holding("REPORTER");
+    mocks.inviteFindUnique.mockResolvedValue({ ...sentInvite, role: "REGISTRAR", source: "IMPORT" });
+    mocks.userFindUnique.mockResolvedValue({ globalRole: "SYSTEM_ADMIN" });
+    mocks.grantUpdate.mockResolvedValueOnce({ count: 0 });
+    await expect(acceptClubInvite("invite-1", account, now)).rejects.toMatchObject({ code: "INVITE_NOT_OPEN" });
+    expect(mocks.grantCreate).not.toHaveBeenCalled();
+  });
+
+  it("only says the invite is closed when its sender may no longer give that role", async () => {
+    holding("REPORTER");
+    mocks.inviteFindUnique.mockResolvedValue({ ...sentInvite, role: "DIRECTOR", source: "PEOPLE" });
+    mocks.userFindUnique.mockResolvedValue({ globalRole: null });
+    mocks.clubsGrantFindFirst.mockResolvedValue(null);
+    mocks.unionGrantFindFirst.mockResolvedValue({ id: "union-grant" });
+    await expect(acceptClubInvite("invite-1", account, now)).rejects.toMatchObject({ code: "INVITE_NOT_OPEN", message: "That invite is no longer open." });
+    expect(mocks.grantUpdate).not.toHaveBeenCalled();
+  });
+
+  it("leaves an invite that would replace a role for the Accept button", async () => {
+    holding("REPORTER");
+    const invite = { ...sentInvite, role: "REGISTRAR", source: "CLUB", createdByUserId: null, createdByAccountId: "account-9" };
+    mocks.inviteFindUnique.mockResolvedValue(invite);
+    mocks.inviteFindMany.mockResolvedValue([{ ...invite, organization: { name: "Sample Club" } }]);
+    mocks.grantFindFirst.mockResolvedValue({ id: "sender-grant" });
+    await expect(acceptOpenInvitesForAccount(account, now)).resolves.toEqual([]);
+    expect(mocks.inviteUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.grantUpdate).not.toHaveBeenCalled();
+    await expect(acceptClubInvite("invite-1", account, now)).resolves.toEqual({ organizationId: "club-1" });
+    expect(mocks.grantUpdate).toHaveBeenCalled();
+  });
+
+  it("stops when the old role was ended at the same moment", async () => {
+    holding("REPORTER");
+    mocks.inviteFindUnique.mockResolvedValue({ ...sentInvite, role: "REGISTRAR", source: "IMPORT" });
+    mocks.userFindUnique.mockResolvedValue({ globalRole: "SYSTEM_ADMIN" });
+    mocks.grantUpdate.mockResolvedValueOnce({ count: 0 });
+    await expect(acceptClubInvite("invite-1", account, now)).rejects.toMatchObject({ code: "INVITE_NOT_OPEN" });
+    expect(mocks.grantCreate).not.toHaveBeenCalled();
+  });
+
+  it("only says the invite is closed when its sender may no longer give that role", async () => {
+    holding("REPORTER");
+    mocks.inviteFindUnique.mockResolvedValue({ ...sentInvite, role: "DIRECTOR", source: "PEOPLE" });
+    mocks.userFindUnique.mockResolvedValue({ globalRole: null });
+    mocks.clubsGrantFindFirst.mockResolvedValue(null);
+    mocks.unionGrantFindFirst.mockResolvedValue({ id: "union-grant" });
+    await expect(acceptClubInvite("invite-1", account, now)).rejects.toMatchObject({ code: "INVITE_NOT_OPEN", message: "That invite is no longer open." });
+    expect(mocks.grantUpdate).not.toHaveBeenCalled();
   });
 
   it("refuses an expired invite (#425)", async () => {

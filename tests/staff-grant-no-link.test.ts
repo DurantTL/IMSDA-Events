@@ -19,6 +19,8 @@ const client = {
     create: vi.fn().mockResolvedValue({ id: "m1" }),
     update: vi.fn(),
   },
+  userSession: { updateMany: vi.fn() },
+  userMfaEnrollment: { findUnique: vi.fn().mockResolvedValue(null) },
   attendeeAccount: { findUnique: mocks.attendeeFindUnique, createMany: mocks.attendeeCreateMany },
   $transaction: (work: (tx: unknown) => unknown) => work(client),
 };

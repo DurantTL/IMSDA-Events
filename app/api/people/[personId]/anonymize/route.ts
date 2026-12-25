@@ -28,7 +28,7 @@ async function postHandler(request: Request, context: { params: Promise<{ person
     if (body === undefined) return json({ error: "INVALID_REQUEST", message: "Review the request and try again." }, { status: 400 });
     const input = inputSchema.parse(body);
     const result = await anonymizePersonFromScreen({ actorUserId: actor.id, personId, ...input });
-    return json({ personId: result.personId, alreadyAnonymized: result.alreadyAnonymized, formFiles: result.formFiles, mergedRecords: result.mergedRecords });
+    return json({ personId: result.personId, alreadyAnonymized: result.alreadyAnonymized, formFiles: result.formFiles, records: result.records, mergedRecords: result.mergedRecords });
   } catch (error) {
     if (error instanceof AccessDeniedError) return json({ error: error.code, message: error.message }, { status: error.status });
     if (error instanceof z.ZodError) {
@@ -38,7 +38,7 @@ async function postHandler(request: Request, context: { params: Promise<{ person
       return json({ error: error.code, message: error.message }, { status: error.code === "NOT_FOUND" ? 404 : 400 });
     }
     if (error instanceof PersonAnonymizationError) {
-      const status = error.code === "NOT_FOUND" ? 404 : error.code === "APPROVER_NOT_ALLOWED" ? 403 : 400;
+      const status = error.code === "NOT_FOUND" ? 404 : error.code === "APPROVER_NOT_ALLOWED" ? 403 : error.code === "SIGNUP_BEING_DECIDED" ? 409 : 400;
       return json({ error: error.code, message: error.message }, { status });
     }
     logError("Anonymizing a person failed", error);

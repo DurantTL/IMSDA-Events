@@ -176,6 +176,7 @@ async function main() {
           failedAttempts: 0,
           lockedUntil: null,
           disabledAt: null,
+          secondStepHeldAt: null,
         },
         create: { userId: record.id, passwordHash },
       });

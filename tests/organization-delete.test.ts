@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 const client = {
+  // No legal holds unless a test places one.
+  $executeRaw: vi.fn(),
+  healthSnapshotHold: { findMany: vi.fn(async (): Promise<unknown[]> => []) },
   organization: { findUnique: mocks.orgFindUnique, findMany: mocks.orgFindMany, deleteMany: mocks.orgDeleteMany },
   clubRosterMember: { deleteMany: mocks.rosterDeleteMany },
   clubDirectorGrant: { deleteMany: mocks.grantDeleteMany },
@@ -71,6 +74,17 @@ beforeEach(() => {
 });
 
 describe("deleting Clubs and churches (#386)", () => {
+  it("blocks deleting a club with records for a held event, and says to deactivate", async () => {
+    client.healthSnapshotHold.findMany.mockResolvedValue([{ scope: "EVENT", personId: null, eventId: "event-1" }]);
+    Object.assign(client.clubRosterMember, { findMany: vi.fn(async () => []) });
+    Object.assign(client, { clubParentSubmission: { findMany: vi.fn(async () => []) }, clubParentInvitation: { count: vi.fn(async () => 1) } });
+
+    expect((await getOrganizationDeletionCheck("club-1")).blockers).toEqual(["Records in this club are under a retention hold. Deactivate the club instead."]);
+    await expect(deleteOrganization("club-1", "Test Pathfinders", "admin-1")).rejects.toMatchObject({ code: "ORGANIZATION_DELETE_BLOCKED" });
+    expect(mocks.rosterDeleteMany).not.toHaveBeenCalled();
+    client.healthSnapshotHold.findMany.mockResolvedValue([]);
+  });
+
   it("blocks deleting an organization with billing contacts or billing responsibility (#165) and says to deactivate", async () => {
     mocks.orgFindUnique.mockResolvedValue({ id: "church-1", type: "CHURCH", name: "Test Church", _count: counts({ billingContacts: 1, billingResponsibilities: 3 }) });
     const check = await getOrganizationDeletionCheck("church-1");

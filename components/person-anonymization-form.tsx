@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { notSavedMessage } from "@/components/form-message";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
-import { mergedRecordsText } from "@/components/person-anonymization-text";
+import { mergedRecordsText, recordResultText, type RecordSummary } from "@/components/person-anonymization-text";
 import styles from "@/components/person-anonymization.module.css";
 
 /** Kept in step with `modules/people/anonymization-staff.ts` (a test compares them). */
@@ -30,7 +30,7 @@ export function formFileResultText(counts: FormFileCounts | null) {
  * The confirm step (#1519): a reason and the typed word. The button stays off until both are right, and the server checks
  * them again. A finished anonymization cannot be undone from this screen.
  */
-export function PersonAnonymizationForm({ personId, alreadyAnonymized, mergedRecords }: { personId: string; alreadyAnonymized: boolean; mergedRecords: MergedRecords }) {
+export function PersonAnonymizationForm({ personId, alreadyAnonymized, mergedRecords, hasLeftovers = false }: { personId: string; alreadyAnonymized: boolean; mergedRecords: MergedRecords; hasLeftovers?: boolean }) {
   const id = useId();
   const router = useRouter();
   const [reason, setReason] = useState("");
@@ -40,6 +40,7 @@ export function PersonAnonymizationForm({ personId, alreadyAnonymized, mergedRec
   const [done, setDone] = useState(false);
   const [formFiles, setFormFiles] = useState<FormFileCounts | null>(null);
   const [merged, setMerged] = useState<MergedRecords | null>(null);
+  const [records, setRecords] = useState<RecordSummary | null>(null);
   const messageRef = useRef<HTMLDivElement>(null);
   useUnsavedChangesGuard(reason !== "" || typed !== "");
   const ready = reason.trim().length >= ANONYMIZATION_REASON_MIN && typed.trim() === ANONYMIZATION_CONFIRMATION_WORD;
@@ -61,7 +62,7 @@ export function PersonAnonymizationForm({ personId, alreadyAnonymized, mergedRec
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ reason, confirmation: typed }),
       });
-      const body = await response.json().catch(() => ({})) as { message?: string; formFiles?: FormFileCounts | null; mergedRecords?: MergedRecords | null };
+      const body = await response.json().catch(() => ({})) as { message?: string; formFiles?: FormFileCounts | null; mergedRecords?: MergedRecords | null; records?: RecordSummary };
       if (!response.ok) {
         setMessage({ tone: "error", text: notSavedMessage(body.message ?? "The person was not anonymized.") });
         return;
@@ -72,6 +73,7 @@ export function PersonAnonymizationForm({ personId, alreadyAnonymized, mergedRec
       setMessage({ tone: "success", text: "Anonymized." });
       setFormFiles(body.formFiles ?? null);
       setMerged(body.mergedRecords ?? null);
+      setRecords(body.records ?? null);
       setDone(true);
       router.refresh();
     } catch {
@@ -81,16 +83,16 @@ export function PersonAnonymizationForm({ personId, alreadyAnonymized, mergedRec
     }
   }
 
-  const finished = done || alreadyAnonymized;
+  const finished = done || (alreadyAnonymized && !hasLeftovers);
   // Before confirming, the preview's figures; afterwards, the ones the request returned.
   const shownMerged = done ? merged : mergedRecords;
   const classes = message.text ? `inline-notice ${message.tone === "error" ? "error" : "success"}` : "sr-only";
   return (
     <>
       {alreadyAnonymized && !done ? (
-        <p className={styles.warning} role="status">This person has already been anonymized. Nothing more can be changed here.</p>
+        <p className={styles.warning} role="status">This person has already been anonymized. {hasLeftovers ? "Some records about them are left. Confirm again to remove them." : "Nothing more can be changed here."}</p>
       ) : null}
-      {done ? <p className={styles.text}>Done. The name, email and phone were replaced. {formFileResultText(formFiles)} Nothing more can be changed here.</p> : null}
+      {done ? <p className={styles.text}>Done. The name, email and phone were replaced. {formFileResultText(formFiles)} {records ? `${recordResultText(records)} ` : ""}Nothing more can be changed here.</p> : null}
       {done && !merged ? <p className={styles.warning}>Merged records could not be checked. Look in the Merged people list.</p> : null}
       {shownMerged && shownMerged.count > 0 ? <p className={styles.warning}>{mergedRecordsText(shownMerged)}</p> : null}
       {finished ? null : (

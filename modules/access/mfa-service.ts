@@ -217,6 +217,9 @@ export async function confirmMfaEnrollment(
     },
   });
 
+  // A confirmed authenticator ends any wait left by a password reset that removed passkeys.
+  await getPrisma().authCredential.updateMany({ where: { userId, secondStepHeldAt: { not: null } }, data: { secondStepHeldAt: null } });
+
   const recoveryCodes = await replaceRecoveryCodes(enrollment.id);
 
   await writeAuditLog({

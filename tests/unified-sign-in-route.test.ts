@@ -83,6 +83,7 @@ type StaffRow = {
   locked?: boolean;
   disabled?: boolean;
   attendeeAccountId?: string | null;
+  held?: boolean;
 };
 type AttendeeRow = { locked?: boolean; disabled?: boolean; unverified?: boolean };
 
@@ -111,6 +112,7 @@ function database(options: { staff?: StaffRow | null; attendee?: AttendeeRow | n
               failedAttempts: 0,
               lockedUntil: staff.locked ? FUTURE : null,
               disabledAt: staff.disabled ? new Date() : null,
+              secondStepHeldAt: staff.held ? new Date() : null,
             },
           };
         }
@@ -236,6 +238,23 @@ describe("one response for every failure", () => {
       expect(created.userSession).not.toHaveBeenCalled();
       expect(created.attendeeSession).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("a staff account waiting for a two-step reset", () => {
+  it("says so only for the right password, with no session, cookie or challenge", async () => {
+    const created = database({ staff: { globalRole: "SYSTEM_ADMIN", held: true }, attendee: null });
+    passwordMatches({ staff: true });
+    const response = await POST(request());
+    expect(response.status).toBe(403);
+    expect((await response.json()).error).toBe("TWO_STEP_RESET_REQUIRED");
+    expect(created.userSession).not.toHaveBeenCalled();
+    expect(mocks.issueMfaChallenge).not.toHaveBeenCalled();
+    expect(mocks.cookieSet).not.toHaveBeenCalled();
+
+    database({ staff: { globalRole: "SYSTEM_ADMIN", held: true }, attendee: null });
+    passwordMatches({});
+    expect((await POST(request())).status).toBe(401);
   });
 });
 

@@ -502,6 +502,7 @@ export function AccountActions({ staff, account, isSelf, linkedEmailChangesToget
     bio: string;
     signInDisabled: boolean;
     twoStepOn: boolean;
+    secondStepHeld?: boolean;
   };
   account: null | { id: string; email: string; emailVerified: boolean; twoStepOn: boolean };
   isSelf: boolean;
@@ -604,11 +605,11 @@ export function AccountActions({ staff, account, isSelf, linkedEmailChangesToget
             <button className="secondary-button" disabled={busy} onClick={() => open("profile")} type="button">Edit profile</button>
             <button className="secondary-button" disabled={busy} onClick={() => void staffAction({ action: "send-password-reset" }, "A reset link could not be sent.")} type="button">Send password reset</button>
             <button className="secondary-button" disabled={busy} onClick={() => open("change-staff-email")} type="button">Change staff email</button>
-            {!isSelf && staff.twoStepOn ? (
+            {!isSelf && (staff.twoStepOn || staff.secondStepHeld) ? (
               <button
                 className="secondary-button"
                 disabled={busy}
-                onClick={() => void confirmed(`Reset two-step sign-in for ${staff.displayName}?`, "Their authenticator and passkeys are removed and they are signed out. They set it up again at their next sign-in.", `Reset two-step for ${staff.displayName}`, () => staffAction({ action: "reset-two-step" }, "Two-step could not be reset."))}
+                onClick={() => void confirmed(`Reset two-step sign-in for ${staff.displayName}?`, staff.secondStepHeld ? "A password reset removed their passkeys, so sign-in is waiting. Check that it is really them first. They set up two-step sign-in again at their next sign-in." : "Their authenticator and passkeys are removed and they are signed out. They set it up again at their next sign-in.", `Reset two-step for ${staff.displayName}`, () => staffAction({ action: "reset-two-step" }, "Two-step could not be reset."))}
                 type="button"
               >
                 Reset staff two-step

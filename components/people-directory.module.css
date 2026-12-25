@@ -36,6 +36,10 @@
 /* The Area Coordinator import row under the Staff and access title (#1591). */
 .headerTools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .headerTools > p, .headerTools > :global(.inline-notice) { flex-basis: 100%; margin: 0; }
+.waiting { flex-basis: 100%; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.waiting p { margin: 0; }
+.waiting ul { display: flex; flex-wrap: wrap; column-gap: 16px; margin: 0; padding: 0; list-style: none; }
+.waiting a { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
 /* Controls (#1275 round b). */
 .controlsStack { display: grid; gap: 10px; min-width: 0; }
 .control { display: grid; gap: 8px; min-width: 0; border-top: 1px solid var(--line); padding-top: 10px; list-style: none; }
