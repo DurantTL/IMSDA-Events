@@ -280,7 +280,7 @@ export async function listClubReportLayouts(eventId: string, viewer: ClubReportV
 }
 
 function nameTaken() {
-  return new ClubReportError("LAYOUT_NAME_TAKEN", "A saved layout with this name already exists. Choose another name.");
+  return new ClubReportError("LAYOUT_NAME_TAKEN", "That name is taken. Choose another.");
 }
 
 /** Saves a named layout's column keys. The keys are checked against the viewer, so a refused column is never stored. */

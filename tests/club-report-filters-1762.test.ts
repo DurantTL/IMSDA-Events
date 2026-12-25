@@ -241,6 +241,14 @@ describe("saved layouts with filters", () => {
     expect(mocks.layoutCreate).not.toHaveBeenCalled();
   });
 
+  it("asks for another name when the name is taken", async () => {
+    mocks.layoutFindFirst.mockResolvedValue({ id: "old" });
+    const response = await staffPost(post({ action: "save-layout", name: "Plain", columns: ["name"] }), context);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ message: "That name is taken. Choose another." });
+    expect(mocks.layoutCreate).not.toHaveBeenCalled();
+  });
+
   it("stores no filters when none are chosen", async () => {
     await staffPost(post({ action: "save-layout", name: "Plain", columns: ["name"] }), context);
     expect(mocks.layoutCreate.mock.calls[0]![0].data).not.toHaveProperty("filters");
