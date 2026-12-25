@@ -516,6 +516,14 @@ describe("saving a record that has changed since the form loaded", () => {
     expect(mocks.reportUpdate).not.toHaveBeenCalled();
   });
 
+  it.each([["P2025", saved()], ["P2002", null]])("answers a conflict when another save lands first (%s)", async (code, existing) => {
+    mocks.reportFindUnique.mockResolvedValue(existing);
+    const lost = Object.assign(new Error("Lost the race"), { code });
+    (existing ? mocks.reportUpdate : mocks.reportCreate).mockRejectedValueOnce(lost);
+    await expect(saveClubReport("club-1", "2026-10", { ...input(), updatedAt: existing ? loaded : null }, actor, when))
+      .rejects.toMatchObject({ code: "CLUB_REPORT_CONFLICT" });
+  });
+
   it("keeps a submitted record submitted when a draft is saved", async () => {
     mocks.reportFindUnique.mockResolvedValue(saved({ status: "SUBMITTED" }));
     await expect(saveClubReport("club-1", "2026-10", { ...input({ status: "DRAFT" }), updatedAt: loaded }, actor, when))

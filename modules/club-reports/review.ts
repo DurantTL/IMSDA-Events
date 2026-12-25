@@ -17,17 +17,18 @@ export async function setClubReportReviewed(
   actorUserId: string,
   now = new Date(),
 ): Promise<{ reviewedAt: string | null; changed: boolean }> {
-  return getPrisma().$transaction(async (tx) => {
+  const write = getPrisma().$transaction(async (tx) => {
     const report = await tx.clubMonthlyReport.findUnique({
       where: { organizationId_reportMonth: { organizationId, reportMonth } },
-      select: { id: true, status: true, reviewedAt: true, organization: { select: { type: true, name: true } } },
+      select: { id: true, status: true, reviewedAt: true, updatedAt: true, organization: { select: { type: true, name: true } } },
     });
     if (!report || report.organization.type !== "CLUB") throw new ClubReportError("CLUB_REPORT_NOT_FOUND", "That record could not be found.");
     if (report.status !== "SUBMITTED") throw new ClubReportError("CLUB_REPORT_NOT_SUBMITTED", "Only a submitted record can be marked reviewed.");
     if (Boolean(report.reviewedAt) === reviewed) return { reviewedAt: report.reviewedAt?.toISOString() ?? null, changed: false };
+    // The mark changes no answer, so `updatedAt` (the version open forms and coordinator reviews send back) stays as it is.
     await tx.clubMonthlyReport.update({
-      where: { id: report.id },
-      data: reviewed ? { reviewedAt: now, reviewedByUserId: actorUserId } : { reviewedAt: null, reviewedByUserId: null },
+      where: { id: report.id, updatedAt: report.updatedAt },
+      data: { ...(reviewed ? { reviewedAt: now, reviewedByUserId: actorUserId } : { reviewedAt: null, reviewedByUserId: null }), updatedAt: report.updatedAt },
     });
     await writeAuditLog({
       actorUserId,
@@ -38,6 +39,13 @@ export async function setClubReportReviewed(
       metadata: { organizationId, reportMonth, reportId: report.id, at: now.toISOString() },
     }, tx);
     return { reviewedAt: reviewed ? now.toISOString() : null, changed: true };
+  });
+  return write.catch((error: unknown) => {
+    // The record was saved while it was being marked: nothing is marked.
+    if (error instanceof Error && "code" in error && error.code === "P2025") {
+      throw new ClubReportError("CLUB_REPORT_CONFLICT", "This record changed. Reload to see the latest.");
+    }
+    throw error;
   });
 }
 
