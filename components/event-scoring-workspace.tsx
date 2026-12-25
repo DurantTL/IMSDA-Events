@@ -287,7 +287,7 @@ export function EventScoringWorkspace({ endpoint, initial }: { endpoint: string;
                       <strong translate="no">{event.name}</strong>
                       <span className={styles.muted}>{kindLabels[event.kind]} · {unitLabels[event.unit]} · {event.higherWins ? "Higher wins" : "Lower wins"}</span>
                       <span className={styles.muted}>{ribbonRuleSummary(event)}. {event.scoreCount} {event.scoreCount === 1 ? "score" : "scores"} {state.otherClubsHidden ? "for your clubs" : "entered"}.</span>
-                      {caps.canDefine && !event.canChange && <span className={styles.muted}>Staff change this one: it holds other clubs&apos; scores.</span>}
+                      {caps.canDefine && !event.canChange && <span className={styles.muted}>You can enter scores here. Staff edit or remove this one because it holds other clubs&apos; scores.</span>}
                     </span>
                     {caps.canDefine && event.canChange && (!published || caps.canCorrectAfterPublish) && (
                       <span className={styles.actions}>
