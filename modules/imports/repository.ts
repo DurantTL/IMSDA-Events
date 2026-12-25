@@ -946,7 +946,8 @@ async function commitImportRunInner(eventId: string, importRunId: string, actorU
         metadata: { created, updated, skipped, sourceSystem: SOURCE_SYSTEM, productionWrite: false },
       },
     });
-  }, { timeout: 30_000 });
+  // A full-size file writes every row in this one transaction, so it is given more than the usual time.
+  }, { timeout: 90_000 });
   } catch (error) {
     // The transaction rolled the run back to PENDING. Record the failure so it shows on the System report and
     // operational health (#1379); only a run still PENDING is touched, and a failure here never hides the real error.
