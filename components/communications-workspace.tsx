@@ -2242,7 +2242,7 @@ export function CommunicationsWorkspace({
                   </label>
                 ) : (
                   <p>
-                    Tests use sample data and a placeholder link. Naming a real registration needs permission to view sensitive data and manage registrations.
+                    Tests use sample data and a placeholder link. Naming a real registration needs permission to view sensitive data and manage registrations. Ask this event&rsquo;s Event Admin or a system administrator for access.
                   </p>
                 )}
                 {testConfirmationCode.trim() && testRealDelivery && (
