@@ -12,7 +12,7 @@ import { removeClubFormFilesForPerson } from "@/modules/club-forms/files";
 import { removeClubChatPushForPerson } from "@/modules/club-chat/push-removal";
 import { removeFormUploadsForPerson } from "@/modules/form-uploads/repository";
 import { lockRetentionHoldsForRemoval } from "@/modules/legal-holds/removal-guard";
-import { erasePersonRecords, removedPersonRecords, type PersonRecordSummary } from "@/modules/people/anonymization-records";
+import { erasePersonRecords, PersonRecordsBusyError, removedPersonRecords, type PersonRecordSummary } from "@/modules/people/anonymization-records";
 import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/disclosure-matrix";
 
 /**
@@ -42,7 +42,7 @@ export const ANONYMIZATION_REFERENCE_MIN_LENGTH = 5;
 
 export class PersonAnonymizationError extends Error {
   constructor(
-    public readonly code: "NOT_FOUND" | "INVALID_REFERENCE" | "APPROVER_NOT_ALLOWED",
+    public readonly code: "NOT_FOUND" | "INVALID_REFERENCE" | "APPROVER_NOT_ALLOWED" | "SIGNUP_BEING_DECIDED",
     message: string,
   ) {
     super(message);
@@ -98,7 +98,10 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
     });
     await tx.youthAccount.updateMany({ where: { personId: person.id, switchedOffAt: null }, data: { switchedOffAt: new Date() } });
     // Before the name is replaced below, which is what finds a sign-up not linked to the roster.
-    const records: PersonRecordSummary = await erasePersonRecords(tx, person.id, new Date());
+    const records: PersonRecordSummary = await erasePersonRecords(tx, person.id, new Date()).catch((error: unknown) => {
+      if (error instanceof PersonRecordsBusyError) throw new PersonAnonymizationError("SIGNUP_BEING_DECIDED", error.message);
+      throw error;
+    });
     // Only when something changed: what a hold keeps is shown on the screen, not logged again on every repeat.
     if (removedPersonRecords(records)) {
       await writeAuditLog({

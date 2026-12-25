@@ -74,6 +74,7 @@ async function cleanup() {
   await prisma.clubRosterMember.deleteMany({ where: { organizationId: { in: [draftClub, registeredClub] } } });
   await prisma.organization.deleteMany({ where: { id: { in: [draftClub, registeredClub] } } });
   await prisma.personAnonymization.deleteMany({ where: { approvedByUserId: staffUserId } });
+  await prisma.personMerge.deleteMany({ where: { actorUserId: staffUserId } });
   await prisma.person.deleteMany({ where: { OR: [{ id: { in: people.filter((id): id is string => Boolean(id)) } }, { lastName: { startsWith: "Psu" } }] } });
   await prisma.healthSnapshotHold.deleteMany({ where: { placedByUserId: staffUserId } });
   await prisma.person.deleteMany({ where: { id: { startsWith: `${P}_p_` } } });
@@ -427,6 +428,14 @@ async function main() {
   await verifyRetentionAndAnonymization(sealBirthDate);
 }
 
+type HeldHelpers = {
+  roster: (key: string, firstName: string, organizationId: string, birthDate: string) => Promise<{ id: string; personId: string | null }>;
+  signup: (key: string, row: { child: string; club?: string; birthDate?: string; status?: "PENDING" | "APPROVED" | "DECLINED"; deciding?: Date; memberId?: string }) => Promise<void>;
+  present: (...keys: string[]) => Promise<boolean>;
+  gone: (...keys: string[]) => Promise<boolean>;
+  holdOn: (personId: string) => Promise<{ id: string }>;
+};
+
 /**
  * The deletions on a real database: the 90-day clean-up of parent sign-ups and what anonymizing a person removes,
  * with and without legal holds. Long-ended events, so the clean-up's cut-off leaves every other row alone.
@@ -473,7 +482,7 @@ async function verifyRetentionAndAnonymization(sealBirthDate: (value: string) =>
   const present = async (...keys: string[]) => { const all = await remaining(); return keys.every((key) => all.includes(key)); };
 
   // A held person with a roster entry, and one with no roster entry at all.
-  const heldMember = await roster("held", "Holly", registeredClub, "2012-01-01");
+  const heldMember = await roster("held", "Holly", registeredClub, "2012-02-02");
   await prisma.person.create({ data: { id: `${P}_p_norow`, firstName: "Norah", lastName: "Psuold" } });
   const holdOn = (personId: string) => prisma.healthSnapshotHold.create({ data: { scope: "PERSON", personId, reason: "Synthetic hold for verification", placedByUserId: staffUserId } });
   const personHold = await holdOn(heldMember.personId!);
@@ -489,7 +498,9 @@ async function verifyRetentionAndAnonymization(sealBirthDate: (value: string) =>
   await signup("deciding", { child: "Gus", birthDate: "2014-07-07", deciding: new Date("2019-12-01T11:59:00Z") });
   await signup("held_event", { child: "Hal", event: oldHeldEventId });
   await signup("held_linked", { child: "Holly", memberId: heldMember.id });
-  await signup("held_strict", { child: "Holly", status: "DECLINED" });
+  await signup("held_strict", { child: "Holly", birthDate: "2012-02-02", status: "DECLINED" });
+  await signup("held_nickname", { child: "Hollie", birthDate: "2012-02-02" });
+  await signup("held_accent", { child: "Hólly", club: draftClub, birthDate: "2013-04-04" });
   await signup("held_other_club", { child: "Holly", club: draftClub, birthDate: "2013-03-03" });
   await signup("held_sibling", { child: "Hugo" });
   await signup("norow", { child: "Norah" });
@@ -500,27 +511,27 @@ async function verifyRetentionAndAnonymization(sealBirthDate: (value: string) =>
   assert(await gone("overridden", "declined", "never_approved"), "never-approved and overridden sign-ups are deleted");
   assert(await present("deciding"), "a sign-up with a decision in progress is left");
   assert(await present("held_event"), "a held event keeps its sign-ups");
-  assert(await present("held_linked", "held_strict", "held_other_club", "norow"), "a hold on a person keeps what is or could be theirs");
+  assert(await present("held_linked", "held_strict", "held_other_club", "held_nickname", "held_accent", "norow"), "a hold on a person keeps what is or could be theirs");
   assert(await gone("held_sibling"), "a sibling's sign-up is not theirs");
   console.log("ok  retention: approved kept, never approved deleted, holds respected");
 
   // Anonymizing the held person keeps everything, and the clean-up still knows afterwards.
   const preview = await previewPersonRecords(prisma, heldMember.personId!);
-  assert(preview.kept.parentSignups === 3 && preview.removed.parentSignups === 0, "the screen counts what the hold keeps");
+  assert(preview.kept.parentSignups === 5 && preview.removed.parentSignups === 0, "the screen counts what the hold keeps");
   const heldResult = await anonymizePerson({ personId: heldMember.personId!, approvedByUserId: staffUserId, approvalReference: "Synthetic request 1" });
-  assert(heldResult.records.kept.parentSignups === 3, "and the result says the same");
+  assert(heldResult.records.kept.parentSignups === 5, "and the result says the same");
   await deleteExpiredParentSignups(new Date("2019-12-03T12:00:00Z"));
-  assert(await present("held_linked", "held_strict", "held_other_club"), "kept after the name is gone");
+  assert(await present("held_linked", "held_strict", "held_other_club", "held_nickname", "held_accent"), "kept after the name is gone");
   assert(await gone("deciding"), "the earlier claim has lapsed, so a later run takes it");
   const afterwards = await previewPersonRecords(prisma, heldMember.personId!);
-  assert(afterwards.kept.parentSignups === 3, "still listed as kept");
+  assert(afterwards.kept.parentSignups === 5, "still listed as kept");
   assert((await deleteExpiredParentSignups(new Date("2019-12-04T12:00:00Z"))).deleted === 0, "a second run deletes nothing more");
   console.log("ok  retention: a held person's sign-ups stay after anonymizing");
 
   // Lifting the hold: a repeat removes what is certainly theirs; the less certain one follows the ordinary rules.
   await prisma.healthSnapshotHold.update({ where: { id: personHold.id }, data: { liftedAt: new Date() } });
   await anonymizePerson({ personId: heldMember.personId!, approvedByUserId: staffUserId, approvalReference: "Synthetic request 2" });
-  assert(await gone("held_linked", "held_strict") && await present("held_other_club"), "a repeat removes only the certain ones");
+  assert(await gone("held_linked", "held_strict") && await present("held_other_club", "held_nickname", "held_accent"), "a repeat removes only the certain ones");
   await deleteExpiredParentSignups(new Date("2019-12-05T12:00:00Z"));
   assert(await gone("held_other_club") && await present("norow", "approved", "held_event"), "then the retention period applies");
 
@@ -543,6 +554,79 @@ async function verifyRetentionAndAnonymization(sealBirthDate: (value: string) =>
   const again = await anonymizePerson({ personId: member.personId!, approvedByUserId: staffUserId, approvalReference: "Synthetic request 4" });
   assert(again.records.removed.parentSignups === 0 && await prisma.auditLog.count({ where: { action: "PERSON_ANONYMIZATION_RECORDS_REMOVED", entityId: member.personId! } }) === 1, "a repeat finds nothing and logs nothing more");
   console.log("ok  anonymizing: certain records removed, the rest kept, holds respected");
+  await verifyHeldAcrossRecords({ roster, signup, present, gone, holdOn });
+}
+
+/** Holds that reach across records: a second record of the same child, merged records, two people of one name. */
+async function verifyHeldAcrossRecords({ roster, signup, present, gone, holdOn }: HeldHelpers) {
+  const { deleteExpiredParentSignups } = await import("../modules/parent-signups/retention");
+  const { anonymizePerson } = await import("../modules/people/anonymization");
+  const rosters = await import("../modules/club-rosters/repository");
+  const director = { userId: staffUserId };
+  const clubYearNow = new Date("2019-03-01T12:00:00Z");
+  const anonymize = (personId: string, reference: string) => anonymizePerson({ personId, approvedByUserId: staffUserId, approvalReference: reference });
+  const lift = (id: string) => prisma.healthSnapshotHold.update({ where: { id }, data: { liftedAt: new Date() } });
+  const active = async (id: string) => (await prisma.clubRosterMember.findUniqueOrThrow({ where: { id } })).status === "ACTIVE";
+  const refusedRemoval = async (organizationId: string, id: string, message: string) => {
+    await expectCode(rosters.removeRosterMember(organizationId, id, director, clubYearNow), "MEMBER_CANNOT_BE_REMOVED", message);
+    assert(await active(id), message);
+  };
+
+  // A second record of a held child: its sign-up and roster entry are kept.
+  const held = await roster("jude_held", "Jude", draftClub, "2011-01-01");
+  const second = await roster("jude_second", "Jude", registeredClub, "2011-01-01");
+  const judeHold = await holdOn(held.personId!);
+  await signup("jude_second", { child: "Jude", birthDate: "2011-01-01", status: "DECLINED", memberId: second.id });
+  await signup("jude_unlinked", { child: "Jude", birthDate: "2011-01-01", status: "DECLINED" });
+  const result = await anonymize(second.personId!, "Synthetic request 5");
+  assert(result.records.removed.parentSignups === 0 && await present("jude_second", "jude_unlinked"), "kept for the held record");
+  await refusedRemoval(registeredClub, second.id, "removing the second entry is refused while its sign-up is kept");
+  assert(await present("jude_second", "jude_unlinked"), "and nothing is deleted");
+  await expectCode(rosters.updateRosterMember(registeredClub, second.id, { firstName: "Jude", lastName: "Psuold" }, director, clubYearNow), "PERSON_ANONYMIZED", "no name goes back onto an anonymized record");
+
+  // The held entry itself, before and after anonymizing: the person and the hold stay.
+  await refusedRemoval(draftClub, held.id, "a held entry is not removed");
+  await anonymize(held.personId!, "Synthetic request 6");
+  await refusedRemoval(draftClub, held.id, "nor once anonymized");
+  assert(await prisma.person.count({ where: { id: held.personId! } }) === 1 && await prisma.healthSnapshotHold.count({ where: { id: judeHold.id, liftedAt: null } }) === 1, "the person and the hold are still there");
+  console.log("ok  holds: a second record and a held roster entry are kept");
+
+  // A hold on a record merged into another covers the survivor's records.
+  const survivor = await roster("kit", "Kit", registeredClub, "2010-02-02");
+  const mergedAway = await prisma.person.create({ data: { id: `${P}_p_mira`, firstName: "Mira", lastName: "Psuold" } });
+  await prisma.personMerge.create({ data: { primaryPersonId: survivor.personId!, secondaryPersonId: mergedAway.id, actorUserId: staffUserId, reason: "Synthetic merge", evidence: {}, priorState: {} } });
+  await holdOn(mergedAway.id);
+  await prisma.healthRecord.create({ data: { organizationId: registeredClub, rosterMemberId: survivor.id } });
+  await signup("kit", { child: "Kit", status: "DECLINED", memberId: survivor.id });
+  await deleteExpiredParentSignups(new Date("2019-12-06T12:00:00Z"));
+  assert(await present("kit"), "the clean-up keeps the survivor's sign-up");
+  const merged = await anonymize(survivor.personId!, "Synthetic request 7");
+  assert(merged.records.kept.healthRecords === 1 && merged.records.kept.parentSignups === 1 && await present("kit"), "anonymizing keeps the survivor's records");
+  await refusedRemoval(registeredClub, survivor.id, "and so does roster removal");
+  assert(await prisma.healthRecord.count({ where: { rosterMemberId: survivor.id } }) === 1, "the health record is untouched");
+  console.log("ok  holds: merged records are covered");
+
+  // Two held people of one name: the sign-up stays while either hold stands.
+  const first = await roster("lee_one", "Lee", registeredClub, "2009-03-03");
+  const other = await roster("lee_two", "Lee", draftClub, "2009-04-04");
+  const firstHold = await holdOn(first.personId!);
+  const otherHold = await holdOn(other.personId!);
+  await signup("lee", { child: "Lee", birthDate: "2001-01-01", status: "DECLINED" });
+  await anonymize(first.personId!, "Synthetic request 8");
+  await anonymize(other.personId!, "Synthetic request 9");
+  await lift(otherHold.id);
+  await deleteExpiredParentSignups(new Date("2019-12-07T12:00:00Z"));
+  assert(await present("lee"), "the first hold still keeps it");
+  await lift(firstHold.id);
+  await deleteExpiredParentSignups(new Date("2019-12-08T12:00:00Z"));
+  assert(await gone("lee"), "and it goes once no hold covers it");
+  console.log("ok  holds: every held person a sign-up could be about is recorded");
+
+  const busy = await roster("max", "Max", registeredClub, "2008-08-08");
+  await signup("max", { child: "Max", memberId: busy.id, deciding: new Date() });
+  await expectCode(anonymize(busy.personId!, "Synthetic request 10"), "SIGNUP_BEING_DECIDED", "anonymizing waits for a decision in progress");
+  assert(await present("max") && (await prisma.person.findUniqueOrThrow({ where: { id: busy.personId! } })).anonymizedAt === null, "and changes nothing");
+  console.log("ok  anonymizing: waits for a decision in progress");
 }
 
 main()

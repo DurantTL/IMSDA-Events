@@ -162,11 +162,28 @@ Parent sign-ups that were never approved (waiting or declined), and approvals
 the conference overrode, are deleted 90 days after the event ends by the
 scheduled sweep. An approved child keeps their sign-up, also when a later change
 is waiting or declined. A sign-up with a decision in progress waits for the next
-run. A legal hold on the event, or on the person the sign-up is about, keeps it.
-For a held person, a sign-up not linked to the roster is also kept when the
-child's name matches, whatever the club or birth date; once they are anonymized,
-what was kept is recorded on the sign-up (`keptForPersonId`), and a matching
-roster birth date keeps one too. The audit log holds counts only.
+run. A legal hold keeps it, as below.
+
+### What a legal hold keeps (`modules/legal-holds/held-records.ts`)
+
+The sign-up clean-up, anonymizing, roster removal and club transfers ask one
+check. A hold on a person covers every record merged with them. A sign-up is
+kept when it is, or could be, about a held person: it is linked to them, it is
+recorded as kept for them (`keptForPersonIds`), the child's name matches
+(accents and case ignored) whatever the club or birth date, or, when it is not
+linked to anyone, the club and birth date match their roster entry (the birth
+date alone once they are anonymized). A hold on an event keeps that event's
+sign-ups and invitations, and the contacts and health record of someone
+registered for it. When unsure, the record is kept.
+
+- **Roster removal** is refused for a held person, and for any entry whose
+  removal would delete something a hold keeps. Nothing changes. Staff are told
+  about the hold; a director is told the conference office needs to keep the
+  record.
+- **A club transfer** moves a held person when nothing held would be deleted,
+  and is refused the same way otherwise.
+- **Anonymizing** waits while a parent sign-up for the person is being decided.
+  Afterwards a name cannot be written onto the anonymized record again.
 
 ## Disclosure matrix, invariants and read audit (`disclosure-matrix.ts`, `identity-read-audit.ts`)
 

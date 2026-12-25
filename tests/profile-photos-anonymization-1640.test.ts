@@ -17,6 +17,7 @@ function transactionFor(person: { id: string; anonymizedAt: Date | null } | null
     // No youth account in these fixtures.
     // No club records and no legal holds.
     clubRosterMember: { findMany: async () => [] },
+    clubParentSubmission: { findMany: async () => [] },
     healthSnapshotHold: { findMany: async () => [] },
     youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     $executeRaw: vi.fn(),

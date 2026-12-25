@@ -2,5 +2,5 @@
 -- Cleared by a system administrator's two-step reset.
 ALTER TABLE "AuthCredential" ADD COLUMN "secondStepHeldAt" TIMESTAMP(3);
 
--- A parent sign-up kept under a legal hold on a person who has since been anonymized.
-ALTER TABLE "ClubParentSubmission" ADD COLUMN "keptForPersonId" TEXT;
+-- The people under a legal hold a parent sign-up is kept for, recorded when anonymizing replaces a name.
+ALTER TABLE "ClubParentSubmission" ADD COLUMN "keptForPersonIds" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[];

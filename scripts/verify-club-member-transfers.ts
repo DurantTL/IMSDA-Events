@@ -79,6 +79,7 @@ await prisma.registration.deleteMany({ where: { eventId } });
   await prisma.clubMonthlyReport.deleteMany({ where: { organizationId: { in: clubIds } } });
   await prisma.clubDirectorGrant.deleteMany({ where: { organizationId: { in: clubIds } } });
   await prisma.attendeeAccount.deleteMany({ where: { id: { in: Object.values(accounts) } } });
+  await prisma.healthSnapshotHold.deleteMany({ where: { placedByUserId: staffUserId } });
   await prisma.user.deleteMany({ where: { id: staffUserId } });
   await prisma.organization.deleteMany({ where: { id: { in: clubIds } } });
   await prisma.person.deleteMany({ where: { id: { startsWith: `${P}_` } } });
@@ -386,6 +387,25 @@ async function main() {
   await repo.staffOverrideTransfer(s.transferId, { note: "Club confirmed by phone.", fromRosterMemberId: sam.id }, staff, later);
   assert((await prisma.clubRosterMember.findUniqueOrThrow({ where: { id: sam.id } })).status === "REMOVED", "overridden: the sending row is erased");
   console.log("ok  staff override of an unmatched request with a chosen member and a required note");
+
+  // Legal holds: a held member with nothing to erase moves; one whose records would be erased stays where they are.
+  const una = await addMember(clubs.a, "una", "Una", "Testperson");
+  const vic = await addMember(clubs.a, "vic", "Vic", "Testperson");
+  for (const personId of [una.personId!, vic.personId!]) {
+    await prisma.healthSnapshotHold.create({ data: { scope: "PERSON", personId, reason: "Synthetic hold for verification", placedByUserId: staffUserId } });
+  }
+  await prisma.healthRecord.create({ data: { organizationId: clubs.a, rosterMemberId: vic.id } });
+  const u = await repo.requestTransfer(clubs.b, { fromOrganizationId: clubs.a, firstName: "Una", lastName: "Testperson", reason: "Moving." }, directorB, later);
+  await repo.acceptTransfer(clubs.a, u.transferId, directorA, later);
+  assert((await prisma.clubRosterMember.findUniqueOrThrow({ where: { id: una.id } })).status === "REMOVED"
+    && await prisma.clubRosterMember.count({ where: { organizationId: clubs.b, personId: una.personId, status: "ACTIVE" } }) === 1, "a held member with nothing to erase moves");
+  const v = await repo.requestTransfer(clubs.b, { fromOrganizationId: clubs.a, firstName: "Vic", lastName: "Testperson", reason: "Moving." }, directorB, later);
+  await expectCode(repo.acceptTransfer(clubs.a, v.transferId, directorA, later), "MEMBER_CANNOT_BE_MOVED", "accepting when a held record would be erased");
+  await expectCode(repo.staffOverrideTransfer(v.transferId, { note: "Checked." }, staff, later), "MEMBER_CANNOT_BE_MOVED", "nor by staff");
+  assert((await prisma.clubRosterMember.findUniqueOrThrow({ where: { id: vic.id } })).status === "ACTIVE"
+    && await prisma.healthRecord.count({ where: { rosterMemberId: vic.id } }) === 1
+    && (await prisma.memberTransfer.findUniqueOrThrow({ where: { id: v.transferId } })).status === "PENDING", "and nothing changes");
+  console.log("ok  legal holds: a move that would erase a held record is refused");
 
   // 11. The two notices have their own switches (#1016): off, the transfer still works and nothing is queued; the
   // switch rows this adds are removed again.

@@ -672,6 +672,13 @@ async function main() {
   assert((await prisma.healthRecord.count({ where: { rosterMemberId: rmGoneMember.id } })) === 0 && (await prisma.clubRosterMember.count({ where: { id: rmGoneMember.id } })) === 1, "the live record is gone; the roster row is erased in place");
   assert((await prisma.clubRosterMember.findUniqueOrThrow({ where: { id: rmGoneMember.id } })).status === "REMOVED", "the roster row is marked removed");
   assert((await prisma.healthRecordSnapshot.count({ where: { personId: ids.rmGone } })) === 1, "the sealed copy is untouched by the removal");
+  // A held person's roster entry is not removed, so the Person row and the hold both stay.
+  const rosterHold = await prisma.healthSnapshotHold.create({ data: { scope: "PERSON", personId: ids.rmReg, reason: "Synthetic hold for verification" } });
+  await expectCode(rosterRepo.removeRosterMember(clubId, rmRegMember.id, { accountId: accounts.director }, now), "MEMBER_CANNOT_BE_REMOVED", "removing a held person");
+  assert((await prisma.clubRosterMember.findUniqueOrThrow({ where: { id: rmRegMember.id } })).status !== "REMOVED"
+    && await prisma.person.count({ where: { id: ids.rmReg } }) === 1
+    && await prisma.healthSnapshotHold.count({ where: { id: rosterHold.id, liftedAt: null } }) === 1, "the entry, the person and the hold are unchanged");
+  await prisma.healthSnapshotHold.delete({ where: { id: rosterHold.id } });
   const removedReg = await rosterRepo.removeRosterMember(clubId, rmRegMember.id, { accountId: accounts.director }, now);
   assert(removedReg.personId === ids.rmReg && removedReg.nameKept === false, "a registered person with a copy is kept, and nameKept stays false");
   const regAfter = await prisma.person.findUniqueOrThrow({ where: { id: ids.rmReg } });

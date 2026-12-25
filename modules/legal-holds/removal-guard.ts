@@ -11,6 +11,10 @@ import { answersHeld, loadActiveHoldTargets } from "@/modules/legal-holds/answer
 export const RETENTION_HOLD_REMOVAL_MESSAGE =
   "This person is under a retention hold, so they cannot be removed from this registration. Ask a system administrator to lift the hold first.";
 
+/** What staff are told when a roster entry is kept. A director is told only that the conference office keeps it. */
+export const RETENTION_HOLD_ROSTER_MESSAGE =
+  "This person is under a retention hold, so they cannot be removed from this roster or moved off it. Ask a system administrator to lift the hold first.";
+
 export type RemovalCandidate = { id: string; personId: string | null };
 
 /**

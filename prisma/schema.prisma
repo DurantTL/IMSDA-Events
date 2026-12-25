@@ -15606,8 +15606,8 @@ model ClubParentSubmission {
   decidedByUserId         String?
   /// Held while a decision is being applied, so two can't run at once.
   decidingAt              DateTime?
-  /// Set when an anonymization kept this sign-up under a legal hold on this person, whose name can no longer find it.
-  keptForPersonId         String?
+  /// Ids of the people under a legal hold this sign-up is kept for, recorded when anonymizing replaces a name.
+  keptForPersonIds String[] @default([])
   createdAt               DateTime                   @default(now())
   updatedAt               DateTime                   @updatedAt
 

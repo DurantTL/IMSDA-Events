@@ -16,8 +16,9 @@ type Hold = { scope: "PERSON" | "EVENT"; personId: string | null; eventId: strin
 let holds: Hold[] = [];
 let registeredAtHeldEvent = 0;
 
-const linked = [{ id: "signup-a", eventId: "event-1" }, { id: "signup-b", eventId: "event-2" }];
 const child = { childFirstName: "Avery", childLastName: "Sample" };
+const onRoster = { organizationId: "club-1", sealedBirthDate: "2015-04-02", rosterMember: { personId: "person-1" }, ...child };
+const linked = [{ id: "signup-a", eventId: "event-1", ...onRoster }, { id: "signup-b", eventId: "event-2", ...onRoster }];
 const unlinked = [
   { id: "signup-c", eventId: "event-1", organizationId: "club-1", sealedBirthDate: "2015-04-02", ...child },
   { id: "signup-d", eventId: "event-1", organizationId: "club-1", sealedBirthDate: "2012-01-01", ...child },
@@ -27,14 +28,18 @@ const count = (value: number) => ({ count: vi.fn(async () => value), deleteMany:
 const tx = {
   $executeRaw: vi.fn(),
   healthSnapshotHold: { findMany: vi.fn(async () => holds) },
-  person: { findUnique: vi.fn(async () => ({ firstName: "Avery", lastName: "Sample", anonymizedAt: null })) },
+  personMerge: { findFirst: vi.fn(async () => null), findMany: vi.fn(async () => []) },
+  person: {
+    findUnique: vi.fn(async () => ({ firstName: "Avery", lastName: "Sample", anonymizedAt: null })),
+    findMany: vi.fn(async () => [{ firstName: "Avery", lastName: "Sample", anonymizedAt: null }]),
+  },
   clubRosterMember: { findMany: vi.fn(async () => [{ id: "member-1", organizationId: "club-1", sealedBirthDate: "2015-04-02" }]) },
   registrationAttendee: { count: vi.fn(async () => registeredAtHeldEvent) },
   clubParentSubmission: {
-    findMany: vi.fn(async (args: { where: { rosterMemberId?: unknown; keptForPersonId?: string } }) => (
-      args.where.keptForPersonId ? [] : args.where.rosterMemberId === null ? unlinked : linked
+    findMany: vi.fn(async (args: { where: { rosterMemberId?: unknown; keptForPersonIds?: unknown } }) => (
+      args.where.keptForPersonIds ? [] : args.where.rosterMemberId === null ? unlinked : linked
     )),
-    deleteMany: vi.fn(),
+    deleteMany: vi.fn(async (args: { where: { id: { in: string[] } } }) => ({ count: args.where.id.in.length })),
     updateMany: vi.fn(),
   },
   clubParentInvitation: { findMany: vi.fn(async () => [{ id: "invite-a", eventId: "event-1" }]), deleteMany: vi.fn() },
@@ -60,21 +65,40 @@ describe("club records on anonymization", () => {
       kept: { parentSignups: 0, parentInvitations: 0, contacts: 0, healthRecords: 0 },
       healthLinks: 1,
     });
-    expect(tx.clubParentSubmission.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["signup-a", "signup-b", "signup-c"] } } });
+    expect(tx.clubParentSubmission.deleteMany.mock.calls[0]![0].where.id).toEqual({ in: ["signup-a", "signup-b", "signup-c"] });
     expect(tx.clubRosterGuardian.deleteMany).toHaveBeenCalledWith({ where: { rosterMemberId: "member-1" } });
     expect(tx.healthRecord.deleteMany).toHaveBeenCalledTimes(1);
     expect(tx.healthRecordLink.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a sign-up that could be about another held person with the same name", async () => {
+    holds = [{ scope: "PERSON", personId: "person-2", eventId: null }];
+    const summary = await erasePersonRecords(client, "person-1", new Date());
+    expect(summary.removed.parentSignups).toBe(0);
+    expect(tx.clubParentSubmission.updateMany).toHaveBeenCalledWith({ where: { id: "signup-c" }, data: { keptForPersonIds: ["person-2"] } });
+    expect(tx.clubParentSubmission.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing while a sign-up is being decided", async () => {
+    const now = new Date("2026-12-24T12:00:00Z");
+    tx.clubParentSubmission.findMany.mockImplementationOnce(async () => [{ ...linked[0]!, decidingAt: now }]);
+    await expect(erasePersonRecords(client, "person-1", now)).rejects.toThrow("Try again in a few minutes.");
+    expect(tx.clubParentSubmission.deleteMany).not.toHaveBeenCalled();
+    expect(tx.healthRecord.deleteMany).not.toHaveBeenCalled();
   });
 
   it("keeps everything under a hold on the person, and only turns the open link off", async () => {
     holds = [{ scope: "PERSON", personId: "person-1", eventId: null }];
     const summary = await erasePersonRecords(client, "person-1", new Date());
     expect(summary.removed).toEqual({ parentSignups: 0, parentInvitations: 0, contacts: 0, healthRecords: 0 });
-    expect(summary.kept).toEqual({ parentSignups: 4, parentInvitations: 1, contacts: 4, healthRecords: 1 });
+    expect(summary.kept).toEqual({ parentSignups: 5, parentInvitations: 1, contacts: 4, healthRecords: 1 });
     expect(tx.clubParentSubmission.deleteMany).not.toHaveBeenCalled();
     // The matching sign-up is linked, and every one that could be theirs records the hold.
     expect(tx.clubParentSubmission.updateMany).toHaveBeenCalledWith({ where: { id: "signup-c" }, data: { rosterMemberId: "member-1" } });
-    expect(tx.clubParentSubmission.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["signup-a", "signup-b", "signup-c", "signup-d"] } }, data: { keptForPersonId: "person-1" } });
+    // Including one with another first name but the same club and birth date.
+    for (const id of ["signup-a", "signup-b", "signup-c", "signup-d", "signup-e"]) {
+      expect(tx.clubParentSubmission.updateMany).toHaveBeenCalledWith({ where: { id }, data: { keptForPersonIds: ["person-1"] } });
+    }
     expect(tx.clubRosterGuardian.deleteMany).not.toHaveBeenCalled();
     expect(tx.healthRecord.deleteMany).not.toHaveBeenCalled();
     expect(tx.healthRecordLink.updateMany).toHaveBeenCalledTimes(1);

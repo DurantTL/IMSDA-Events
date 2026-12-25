@@ -105,6 +105,8 @@ beforeEach(() => {
       ? [{ id: "row-ada", personId: "person-ada", person: { firstName: "Ada", lastName: "Testperson" } }]
       : []
   ));
+  // No legal holds.
+  db.healthSnapshotHold.findMany.mockResolvedValue([]);
   db.clubRosterGuardian.deleteMany.mockResolvedValue({ count: 0 });
   db.clubRosterParent.deleteMany.mockResolvedValue({ count: 0 });
   db.clubRosterMemberContact.deleteMany.mockResolvedValue({ count: 0 });
@@ -244,6 +246,29 @@ describe("completing a transfer", () => {
     db.memberTransfer.findUnique.mockResolvedValue({ ...pendingTransfer, status: "UNMATCHED" });
     await expect(staffOverrideTransfer("transfer-1", { note: "Checked." }, staff, now)).rejects.toMatchObject({ code: "MEMBER_CHOICE_REQUIRED" });
     await expect(staffOverrideTransfer("transfer-1", { note: " " }, staff, now)).rejects.toMatchObject({ code: "REASON_REQUIRED" });
+  });
+
+  it("does not move an entry when the erasure would delete something a retention hold keeps", async () => {
+    db.memberTransfer.findUnique.mockResolvedValue(pendingTransfer);
+    db.memberTransfer.updateMany.mockResolvedValue({ count: 1 });
+    db.memberTransfer.findFirst.mockResolvedValue(null);
+    db.clubRosterMember.findFirst.mockResolvedValue(null);
+    db.clubRosterMember.findUnique.mockResolvedValue({
+      id: "row-ada", organizationId: "club-a", clubYear: "2026-27", personId: "person-ada", attendeeType: "YOUTH", role: "Pathfinder", status: "ACTIVE",
+    });
+    db.healthSnapshotHold.findMany.mockResolvedValue([{ scope: "PERSON", personId: "person-ada", eventId: null }]);
+    db.personMerge.findMany.mockResolvedValue([]);
+    db.person.findMany.mockResolvedValue([]);
+    db.clubRosterMember.findMany.mockResolvedValue([]);
+    db.clubParentSubmission.findMany.mockResolvedValue([]);
+    db.clubParentInvitation.findMany.mockResolvedValue([]);
+    for (const model of [db.clubRosterGuardian, db.clubRosterParent, db.clubRosterMemberContact, db.clubMeetingAttendance]) model.count.mockResolvedValue(0);
+    db.healthRecord.count.mockResolvedValue(1);
+    await expect(acceptTransfer("club-a", "transfer-1", directorA, now)).rejects.toMatchObject({
+      code: "MEMBER_CANNOT_BE_MOVED", status: 409, message: expect.stringContaining("conference office needs to keep this record"),
+    });
+    expect(db.healthRecord.deleteMany).not.toHaveBeenCalled();
+    expect(db.clubRosterMember.create).not.toHaveBeenCalled();
   });
 
   it("erases the sending row with every ADR 0005 field, then creates the receiving row with the sealed birth date", async () => {
@@ -626,6 +651,7 @@ describe("no medical or insurance data", () => {
     await acceptTransfer("club-a", "transfer-1", directorA, now).catch(() => undefined);
     await listClubTransfers("club-a", directorA, now).catch(() => undefined);
     const touched = [...db.touchedModels];
-    expect(touched.filter((name) => /background|medical|insurance|health/i.test(name))).toEqual([]);
+    // The legal hold table is read (ids only) before a row is erased; it holds no health information.
+    expect(touched.filter((name) => name !== "healthSnapshotHold" && /background|medical|insurance|health/i.test(name))).toEqual([]);
   });
 });
