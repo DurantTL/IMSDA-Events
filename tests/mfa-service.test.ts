@@ -120,6 +120,7 @@ function prismaFixture(fixture: Fixture = {}) {
     // Re-read immediately before a session is minted, so a disable landing
     // mid-sign-in cannot produce a session that works once re-enabled.
     authCredential: {
+      updateMany: vi.fn(async () => ({ count: 0 })),
       findUnique: vi.fn().mockResolvedValue({
         disabledAt: null,
         user: { globalRole: fixture.user?.globalRole ?? null },
@@ -191,7 +192,7 @@ describe("enrolment", () => {
   });
 
   it("activates only on a code from the real secret, and issues recovery codes", async () => {
-    const { state } = prismaFixture({ enrollment: { status: "PENDING" } });
+    const { state, prisma } = prismaFixture({ enrollment: { status: "PENDING" } });
 
     const confirmed = await confirmMfaEnrollment("user-1", totpCode(SECRET, now), { now });
 
@@ -201,6 +202,8 @@ describe("enrolment", () => {
     for (const [index, stored] of state.recoveryCodeCreates.entries()) {
       expect(stored.codeHash).toBe(hashOpaqueToken(confirmed.recoveryCodes[index]));
     }
+    // A wait for a two-step reset ends with a confirmed authenticator.
+    expect(prisma.authCredential.updateMany).toHaveBeenCalledWith({ where: { userId: "user-1", secondStepHeldAt: { not: null } }, data: { secondStepHeldAt: null } });
     expect(state.enrollmentUpdates[0]).toMatchObject({
       status: "ACTIVE",
       lastUsedStep: BigInt(totpStep(now)),
