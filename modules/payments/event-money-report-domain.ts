@@ -1,3 +1,4 @@
+import { countLabel } from "@/lib/pluralize";
 import { registrationStatusWordOrRaw } from "@/modules/registrations/status-words";
 import { activeFinancialStatuses, attendeeBalanceCents, summarizeFinanceTotals } from "@/modules/registrations/finance-view";
 
@@ -220,7 +221,7 @@ export function moneyReportCsvRows(eventName: string, report: MoneyReport, range
     ["Staff price overrides", dollars(charges.priceOverrideCents), "Net change from staff setting one person's price, net of reversals, on active registrations. Already inside net due; positive raised what is owed, negative lowered it."],
     ...moneyMethods.map((method): Array<string | number> => [`Paid: ${moneyMethodLabels[method]}`, dollars(paid.byMethod[method]), "Successful payments, before refunds, on any registration of this event."]),
     ["Paid: total", dollars(paid.totalCents), "All successful payments, before refunds."],
-    ...(report.unallocatedShared.count > 0 ? [["Received, not applied to a registration", dollars(report.unallocatedShared.cents), `What ${report.unallocatedShared.count} payments for several registrations have left over. Not part of any other figure.`]] : []),
+    ...(report.unallocatedShared.count > 0 ? [["Received, not applied to a registration", dollars(report.unallocatedShared.cents), `Left over from ${countLabel(report.unallocatedShared.count, "payment")} for several registrations. Not part of any other figure.`]] : []),
     ["Refunds", dollars(report.refundsCents), "Successful refunds of successful payments."],
     ["Outstanding balance", dollars(report.outstandingCents), "What attendee-billed active registrations still owe. Church-billed registrations are never counted here."],
     ["Church-billed estimate", dollars(report.churchBilled.estimatedCents), `${report.churchBilled.registrationCount} church-billed active registrations; billed to the church after the event.`],

@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { formatPersonName } from "@/lib/person-name";
 import { assertEventOpenForMoney } from "@/modules/events/money-lock";
@@ -54,6 +54,7 @@ async function isReplay(client: Pick<Prisma.TransactionClient, "splitPayment">, 
     existing.amountCents !== input.amountCents
     || existing.method !== input.method
     || (existing.reference ?? "") !== input.reference
+    || existing.reason !== input.reason
     || shareKey(existing.payments.map((payment) => ({ registrationId: payment.registrationId, amountCents: cents(payment.amount) }))) !== shareKey(input.portions)
   ) {
     throw new SplitPaymentError("PAYMENT_IDEMPOTENCY_KEY_REUSED");
@@ -76,22 +77,26 @@ export async function recordSplitPayment(
     if (await isReplay(tx, eventId, input)) return;
     await assertEventOpenForMoney(tx, eventId, "staff");
 
-    const registrations: Array<{ id: string; confirmationCode: string; amountCents: number; balanceCents: number }> = [];
-    for (const portion of portions) {
-      await tx.$queryRaw`
-        SELECT "id" FROM "Registration"
-        WHERE "id" = ${portion.registrationId} AND "eventId" = ${eventId}
-        FOR NO KEY UPDATE
-      `;
-      const registration = await tx.registration.findFirst({
-        where: { id: portion.registrationId, eventId },
-        select: {
-          status: true,
-          confirmationCode: true,
-          totalAmount: true,
-          payments: { where: { status: "SUCCEEDED" }, select: { amount: true, refunds: { where: { status: "SUCCEEDED" }, select: { amount: true } } } },
-        },
-      });
+    // Locked and read in one go each, so fifty registrations do not take a hundred round trips.
+    const ids = portions.map((portion) => portion.registrationId);
+    await tx.$queryRaw`
+      SELECT "id" FROM "Registration"
+      WHERE "id" IN (${Prisma.join(ids)}) AND "eventId" = ${eventId}
+      ORDER BY "id"
+      FOR NO KEY UPDATE
+    `;
+    const found = new Map((await tx.registration.findMany({
+      where: { id: { in: ids }, eventId },
+      select: {
+        id: true,
+        status: true,
+        confirmationCode: true,
+        totalAmount: true,
+        payments: { where: { status: "SUCCEEDED" }, select: { amount: true, refunds: { where: { status: "SUCCEEDED" }, select: { amount: true } } } },
+      },
+    })).map((registration) => [registration.id, registration]));
+    const registrations = portions.map((portion) => {
+      const registration = found.get(portion.registrationId);
       if (!registration) throw new SplitPaymentError("REGISTRATION_NOT_FOUND");
       if (registration.status !== "SUBMITTED" && registration.status !== "CONFIRMED") {
         throw new SplitPaymentError("REGISTRATION_NOT_PAYABLE", registration.confirmationCode);
@@ -101,8 +106,8 @@ export async function recordSplitPayment(
       ), 0);
       const balanceCents = Math.max(cents(registration.totalAmount) - netPaidCents, 0);
       if (portion.amountCents > balanceCents) throw new SplitPaymentError("PAYMENT_EXCEEDS_BALANCE", registration.confirmationCode);
-      registrations.push({ id: portion.registrationId, confirmationCode: registration.confirmationCode, amountCents: portion.amountCents, balanceCents });
-    }
+      return { id: registration.id, confirmationCode: registration.confirmationCode, amountCents: portion.amountCents };
+    });
 
     const receivedAt = new Date();
     const split = await tx.splitPayment.create({
@@ -165,7 +170,7 @@ export async function recordSplitPayment(
         },
       },
     });
-  }, () => new SplitPaymentError("PAYMENT_CONFLICT"));
+  }, () => new SplitPaymentError("PAYMENT_CONFLICT"), undefined, { timeout: 30_000, maxWait: 10_000 });
 
   for (const portion of portions) await flushHostedDeletionsAfterResponse({ registrationId: portion.registrationId });
   return listSplitPayments(eventId);

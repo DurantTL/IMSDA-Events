@@ -120,8 +120,10 @@ unallocated remainder: it is listed on the Payments page, the event money report
 registration. Code: `modules/payments/split-payment-repository.ts`; check: `npm run test:split-payments`. Off until a
 system administrator turns it on in Platform settings.
 
-Not built: applying a remainder to a registration later, recording that a remainder was given back, and overpayment
-credit (slice 4).
+**There is no correction path.** A mistyped amount received cannot be edited or deleted, and a remainder that was given
+back cannot be recorded: it stays listed as unallocated, warns at event closeout and stays in the money reports. Only a
+share can be refunded, on its own registration. Applying a remainder later and overpayment credit are slice 4; neither
+is built.
 
 ## Refund allocations and disputes (#119)
 

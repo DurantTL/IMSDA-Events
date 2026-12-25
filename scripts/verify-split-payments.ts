@@ -80,6 +80,7 @@ async function main() {
     await recordSplitPayment(eventId, actor, input);
     await recordSplitPayment(eventId, actor, input);
     await rejects(recordSplitPayment(eventId, actor, { ...input, reference: "1002" }), "already used", "a changed retry");
+    await rejects(recordSplitPayment(eventId, actor, { ...input, reason: "Another reason" }), "already used", "a retry with another reason");
     const [split, ...more] = await listSplitPayments(eventId);
     assert(split && more.length === 0, "one record after a retry");
     assert(split.unallocatedCents === 7_000, "the rest is unallocated");
@@ -112,6 +113,12 @@ async function main() {
     await prisma.event.update({ where: { id: eventId }, data: { lifecycleState: "CLOSED" } });
     await rejects(recordSplitPayment(eventId, actor, { ...input, idempotencyKey: `${P}-key-0002` }), "closed", "a Closed event");
     await prisma.event.update({ where: { id: eventId }, data: { lifecycleState: null } });
+
+    // The largest payment allowed, within the transaction limit.
+    const many = [];
+    for (let index = 0; index < 50; index += 1) many.push({ registrationId: (await make(`M${index}`, 10)).id, amountCents: 1_000 });
+    await recordSplitPayment(eventId, actor, { ...input, amountCents: 50_000, portions: many, idempotencyKey: `${P}-key-0050` });
+    assert((await listSplitPayments(eventId)).find((row) => row.amountCents === 50_000)?.shares.length === 50, "fifty shares are recorded");
 
     await removeEvent();
     assert(await prisma.splitPayment.count({ where: { eventId } }) === 0 && await prisma.payment.count({ where: { eventId } }) === 0, "event deletion removes it all");

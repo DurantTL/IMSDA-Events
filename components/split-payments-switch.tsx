@@ -45,7 +45,7 @@ export function SplitPaymentsSwitch({ initial }: { initial: SplitPaymentsSwitchS
         <span>Shared payments are {state.enabled ? "on" : "off"}</span>
       </label>
       <p className={`field-help ${styles.help}`}>
-        Off by default. When on, finance staff can record one check or cash payment across several registrations of an event on the Payments page. Turning it off stops new ones; recorded payments stay.
+        Off by default. When on, finance staff can record one check or cash payment across several registrations of an event on the Payments page. Turning it off stops new ones; recorded payments stay. A recorded payment cannot be edited or deleted, and there is no way here to fix a mistyped amount received or to record that left-over money was given back. Check the amount before recording; a share can only be refunded on its own registration.
       </p>
       {state.setAt && <p className={`field-help ${styles.help}`}>Last changed {formatInConferenceTime(state.setAt, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}.</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
