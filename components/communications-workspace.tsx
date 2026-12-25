@@ -130,8 +130,8 @@ type CommunicationsWorkspaceProps = {
   initialAnnouncements: AnnouncementRecord[];
   initialMessaging: MessagingWorkspaceData | null;
   canManage: boolean;
-  /** May name a real registration in a test message: needs sensitive data and registration management too. */
-  canTestRegistration?: boolean;
+  /** May name a real registration in a test message, or send a confirmation copy to a different address: needs sensitive data and registration management too. */
+  canUseRegistrationDetails?: boolean;
   /** Communications managers and event managers: may mark an announcement essential, so it reaches people who opted out (#838). */
   canMarkEssential?: boolean;
   /** Registrations whose contact address opted out of announcements (#838). */
@@ -334,7 +334,7 @@ export function CommunicationsWorkspace({
   initialAnnouncements,
   initialMessaging,
   canManage,
-  canTestRegistration = false,
+  canUseRegistrationDetails = false,
   canMarkEssential = false,
   announcementOptOuts = [],
   initialView,
@@ -2227,7 +2227,7 @@ export function CommunicationsWorkspace({
                     </small>
                   </span>
                 </label>
-                {canTestRegistration ? (
+                {canUseRegistrationDetails ? (
                   <label>
                     Real registration (optional)
                     <input
@@ -2476,20 +2476,26 @@ export function CommunicationsWorkspace({
                           <p className="eyebrow">Audited confirmation copy</p>
                           <h3>Resend this registration confirmation</h3>
                           <p>
-                            The subject and body above will be copied exactly. A corrected destination applies only to this copy and never changes the person or registration contact record. If the original sender was blank, the copy uses the event’s current sender.
+                            The subject and body above will be copied exactly.{canUseRegistrationDetails ? " A corrected destination applies only to this copy and never changes the person or registration contact record." : ""} If the original sender was blank, the copy uses the event’s current sender.
                           </p>
                         </div>
-                        <label>
-                          Corrected email for this copy (optional)
-                          <input
-                            type="email"
-                            value={resendRecipientEmail}
-                            maxLength={254}
-                            placeholder={selectedMessage.recipientEmail}
-                            onChange={(event) => setResendRecipientEmail(event.target.value)}
-                          />
-                          <small>Leave blank to use {selectedMessage.recipientEmail}.</small>
-                        </label>
+                        {canUseRegistrationDetails ? (
+                          <label>
+                            Corrected email for this copy (optional)
+                            <input
+                              type="email"
+                              value={resendRecipientEmail}
+                              maxLength={254}
+                              placeholder={selectedMessage.recipientEmail}
+                              onChange={(event) => setResendRecipientEmail(event.target.value)}
+                            />
+                            <small>Leave blank to use {selectedMessage.recipientEmail}.</small>
+                          </label>
+                        ) : (
+                          <p>
+                            This copy goes to {selectedMessage.recipientEmail}. Sending it to a different address needs permission to view sensitive data and manage registrations.
+                          </p>
+                        )}
                         <label className="message-enabled-toggle">
                           <input
                             type="checkbox"

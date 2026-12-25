@@ -308,7 +308,7 @@ const writtenHelpGuides: readonly HelpGuide[] = [
       "Captured means the email was kept here and not sent. An event that is paused, or a site with no email provider set up, only captures email.",
       "Failed usually means a problem with the address. Check it on the registration.",
       "A Suppressed address gets no email, confirmations included, until a system administrator re-enables it on Email.",
-      "A registrant's confirmation can be resent. Choose its row, then Resend this registration confirmation. This is offered once the message is no longer Queued or Processing.",
+      "A registrant's confirmation can be resent. Choose its row, then Resend this registration confirmation. This is offered once the message is no longer Queued or Processing. Sending the copy to a different address also needs permission to view sensitive data and manage registrations.",
       "Every event sends from one central sender address, and an event cannot change it. If the sender is not set, emails wait and go out once it is saved. They are not lost. The Settings tab changes the display name, the reply-to address and who gets internal registration emails, but not the sender address.",
       "A system administrator manages the rest on Email (Admin, then Email under Settings). Delivery & sender holds the central sender, Events with email paused lists paused events, and Is email getting through? shows the provider, delivery reports and recent problems. Staff alerts are on the same page.",
       "If you are not a system administrator, tell one which event and roughly when. Do not send addresses or message text in chat.",
