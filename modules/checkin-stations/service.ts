@@ -593,7 +593,9 @@ export async function noteStationSquareAppPayment(
 async function unmatchedForRegistration(eventId: string, registrationId: string) {
   const report = await listUnmatchedSquarePayments({ eventId, days: 1 });
   if (report.unreachableSquare) return null;
-  return report.findings.filter((finding) => finding.registrationId === registrationId);
+  // Attaching always refuses a differing or second payment for a card payment, so neither is offered.
+  return report.findings.filter((finding) => finding.registrationId === registrationId
+    && finding.code !== "ATTEMPT_AMOUNT_DIFFERS" && finding.code !== "ATTEMPT_SECOND_PAYMENT");
 }
 
 async function registrationHasPayment(eventId: string, registrationId: string) {

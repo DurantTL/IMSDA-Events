@@ -570,7 +570,9 @@ async function autoLink(
   for (const finding of report.findings.filter(isActionable)) {
     const label = `${formatCents(finding.amountCents)} ${finding.providerPaymentId}`;
     if (finding.code.startsWith("ATTEMPT_")) {
-      console.log(`[skip] ${label} \u2014 from a card payment started on this site. Attach it through Finance.`);
+      console.log(finding.code === "ATTEMPT_UNSETTLED"
+        ? `[skip] ${label} \u2014 from a card payment started on this site. Attach it through Finance.`
+        : `[skip] ${label} \u2014 ${finding.detail}`);
       continue;
     }
     // The payment note is only half the evidence. A payment-link or Square

@@ -240,6 +240,7 @@ async function main() {
     const held = await prisma.payment.findMany({ where: { externalReference: owner.payment.id } });
     assert(held.length === 1 && held[0]!.id === elsewhere.id && held[0]!.registrationId === other.registrationId, "the row on another registration is not adopted or repeated");
     assert(await prisma.auditLog.count({ where: { eventId, action: "SQUARE_PAYMENT_ALREADY_RECORDED_ELSEWHERE" } }) > 0, "staff are told");
+    assert((await prisma.paymentAttempt.findUniqueOrThrow({ where: { id: owner.attempt.id } })).activeRegistrationKey !== null, "money on another registration keeps the card payment waiting");
 
     // A counted row stays counted when its card payment no longer fits the registration.
     for (const [what, change] of [
@@ -259,6 +260,30 @@ async function main() {
       const kept = await prisma.payment.findMany({ where: { externalReference: moved.payment.id } });
       assert(kept.length === 1 && kept[0]!.id === row.id && kept[0]!.status === "SUCCEEDED", `${what}: the counted row still counts`);
       assert(await prisma.squareDuplicateCharge.count({ where: { providerPaymentId: moved.payment.id } }) === 0, `${what}: nothing is held as evidence`);
+    }
+
+    // After an adopted row conflicts, the registration can pay again, but never for money already counted.
+    for (const [what, totalCents, refundCents] of [
+      ["the total was lowered", 25_000, 0],
+      ["it was partly refunded and the total lowered", 20_000, 10_000],
+      ["it was partly refunded", TOTAL_CENTS, 10_000],
+    ] as const) {
+      const counted = await unconfirmedCheckout("BALANCE");
+      const row = await rowWithoutAttempt(counted.registrationId, counted.payment);
+      await prisma.registration.update({ where: { id: counted.registrationId }, data: { totalAmount: totalCents / 100 } });
+      if (refundCents) await prisma.refund.create({ data: { eventId, paymentId: row.id, amount: refundCents / 100, status: "SUCCEEDED", reason: "Square card refund", externalReference: `${P}-PART-${totalCents}` } });
+      await sendWebhook("payment", counted.payment);
+      const held = await prisma.paymentAttempt.findUniqueOrThrow({ where: { id: counted.attempt.id } });
+      assert(held.activeRegistrationKey === null, `${what}: the registration is not left waiting on the held payment`);
+      const owedCents = Math.max(totalCents - (counted.payment.amount_money.amount - refundCents), 0);
+      const chargesBefore = square.payments.size;
+      await caught(createAttendeeSquarePayment(counted.access, { sourceId: "cnon:synthetic-card-nonce", idempotencyKey: randomUUID(), kind: "BALANCE" }, { configuration }));
+      if (owedCents === 0) {
+        assert(square.payments.size === chargesBefore, `${what}: nothing is charged for money already counted`);
+      } else {
+        const next = await prisma.paymentAttempt.findFirstOrThrow({ where: { registrationId: counted.registrationId, id: { not: counted.attempt.id } } });
+        assert(square.payments.size === chargesBefore + 1 && next.amountCents - next.surchargeCents === owedCents, `${what}: only the amount still owed is charged`);
+      }
     }
 
     // A match that would record nothing is refused: the attempt has seen a later notice than Square now shows.

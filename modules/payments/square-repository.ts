@@ -795,6 +795,11 @@ function paymentsWithoutAttempt(tx: Prisma.TransactionClient, providerPaymentId:
   });
 }
 
+/** Lets the registration start another card payment; the attempt itself is left as it is for staff. */
+function releaseCardSlot(tx: Prisma.TransactionClient, attemptId: string) {
+  return tx.paymentAttempt.update({ where: { id: attemptId }, data: { activeRegistrationKey: null } });
+}
+
 /**
  * The attempt's payment is already on a row that cannot safely become its payment (another registration, more than one
  * row, or one with refunds). Nothing is added or moved; staff are told to check it.
@@ -1024,6 +1029,9 @@ async function applyProviderPayment(
       || attempt.status === "SUCCEEDED"
       || (attempt.surchargeCents > 0 && adopted.refunds.length > 0)
     ) {
+      // Money counted on this registration is not in flight, so the registrant is not left waiting on it. A new
+      // checkout quotes what is still owed with that money already counted.
+      if (rows.every((row) => row.registrationId === attempt.registrationId)) await releaseCardSlot(tx, attempt.id);
       return holdRecordedElsewhere(tx, attempt, provider.id, rows.map((row) => row.id));
     }
   }
@@ -1033,7 +1041,7 @@ async function applyProviderPayment(
     // Money already counted never stops counting because its attempt no longer fits: nothing moves and staff check it.
     if (conflict && adopted) {
       // This money is recorded, so no card payment is in flight for the registration.
-      await tx.paymentAttempt.update({ where: { id: attempt.id }, data: { activeRegistrationKey: null } });
+      await releaseCardSlot(tx, attempt.id);
       return holdRecordedElsewhere(tx, attempt, provider.id, [adopted.id], duplicateReasonText[conflict.reason] ?? conflict.reason);
     }
     if (conflict) {

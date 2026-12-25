@@ -93,12 +93,12 @@ const findingCopy: Record<string, { label: string; guidance: string }> = {
   },
 };
 
-/** Merchandise money is never attached to a registration. */
 /** Payments this screen only explains: there is no registration to choose. */
 function isViewOnlyFinding(finding: SquareReconciliationFinding) {
   return isMerchandiseFinding(finding) || finding.code === "ATTEMPT_AMOUNT_DIFFERS" || finding.code === "ATTEMPT_SECOND_PAYMENT";
 }
 
+/** Merchandise money is never attached to a registration. */
 function isMerchandiseFinding(finding: SquareReconciliationFinding) {
   return finding.code.startsWith("MERCHANDISE_");
 }
