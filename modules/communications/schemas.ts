@@ -15,10 +15,11 @@ const optionalEmail = emailAddressSchema;
 export const messagingSettingsInputSchema = z.object({
   senderName: z.string().trim().min(2).max(120),
   replyToEmail: optionalEmail,
-  internalNotificationEmails: z.array(emailAddressSchema.refine((value) => value !== "", EMAIL_FIELD_MESSAGE)).max(20),
+  /** Left out keeps the saved list; changing it also needs registration access. */
+  internalNotificationEmails: z.array(emailAddressSchema.refine((value) => value !== "", EMAIL_FIELD_MESSAGE)).max(20).optional(),
 }).strict().transform((input) => ({
   ...input,
-  internalNotificationEmails: [...new Set(input.internalNotificationEmails)],
+  internalNotificationEmails: input.internalNotificationEmails && [...new Set(input.internalNotificationEmails)],
 }));
 
 /** The inbox preview line (#836): one line of plain text, at most `PREHEADER_MAX_LENGTH` characters, or none. */

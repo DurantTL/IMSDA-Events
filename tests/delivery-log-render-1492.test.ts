@@ -79,3 +79,25 @@ describe("the confirmation copy form", () => {
     expect(html).toContain("Sending it to a different address needs permission");
   });
 });
+
+describe("the registration notice recipients", () => {
+  const renderSettings = (canUseRegistrationDetails: boolean, emails: string[]) => {
+    const data = messaging(1, 1);
+    data.settings.internalNotificationEmails = emails;
+    return renderToStaticMarkup(createElement(CommunicationsWorkspace, {
+      eventId: "event-1", eventName: "Synthetic Event", initialAnnouncements: [], initialMessaging: data, canManage: true, canUseRegistrationDetails, initialView: "settings",
+    }));
+  };
+
+  it("can be edited by staff who can view and manage registrations", () => {
+    expect(renderSettings(true, ["office@example.test"])).toMatch(/<textarea[^>]*name="internalNotificationEmails"[^>]*>office@example\.test/);
+  });
+
+  it("are listed, with the permission needed, for everyone else", () => {
+    const html = renderSettings(false, ["office@example.test"]);
+    expect(html).not.toContain('name="internalNotificationEmails"');
+    expect(html).toContain("<li>office@example.test</li>");
+    expect(html).toContain("Changing this list needs permission");
+    expect(renderSettings(false, [])).toContain("No one gets a notice yet.");
+  });
+});

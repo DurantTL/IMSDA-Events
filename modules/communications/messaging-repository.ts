@@ -1,5 +1,6 @@
 import "server-only";
 
+import { AccessDeniedError } from "@/modules/access/authorization";
 import { registrationPdfHoldUntil } from "@/modules/registration-pdf/hold";
 import {
   getEffectiveDelivery,
@@ -1027,22 +1028,40 @@ export async function updateMessagingSettings(
   eventId: string,
   input: MessagingSettingsInput,
   actorUserId: string,
+  options: { canChangeRecipients: boolean },
 ) {
   const prisma = getPrisma();
   await prisma.$transaction(async (tx) => {
+    const saved = await tx.eventMessageSettings.findUnique({
+      where: { eventId },
+      select: { internalNotificationEmails: true },
+    });
+    const savedRecipients = stringArrayFromJson(saved?.internalNotificationEmails ?? []);
+    const requested = input.internalNotificationEmails;
+    const recipientsChanged = requested !== undefined
+      && JSON.stringify([...requested].sort()) !== JSON.stringify([...savedRecipients].sort());
+    // Staff notices carry registration details, so changing who gets them also needs the right to read and change registrations.
+    if (recipientsChanged && !options.canChangeRecipients) {
+      throw new AccessDeniedError(
+        "Changing who gets new-registration notices also needs permission to view sensitive data and manage registrations. Nothing was saved. Reload the page to see the current list.",
+        403,
+        "PERMISSION_DENIED",
+      );
+    }
+    const recipients = recipientsChanged ? requested : undefined;
     // The delivery switch and the From address are not editable here (#1043). A new row is not paused: real email is on.
     await tx.eventMessageSettings.upsert({
       where: { eventId },
       update: {
         senderName: input.senderName,
         replyToEmail: input.replyToEmail || null,
-        internalNotificationEmails: input.internalNotificationEmails,
+        internalNotificationEmails: recipients,
       },
       create: {
         eventId,
         senderName: input.senderName,
         replyToEmail: input.replyToEmail || null,
-        internalNotificationEmails: input.internalNotificationEmails,
+        internalNotificationEmails: recipients ?? [],
       },
     });
     await tx.auditLog.create({
@@ -1055,7 +1074,8 @@ export async function updateMessagingSettings(
         correlationId: randomUUID(),
         summary: "Updated event message settings.",
         metadata: {
-          internalRecipientCount: input.internalNotificationEmails.length,
+          internalRecipientCount: (recipients ?? savedRecipients).length,
+          internalRecipientsChanged: recipientsChanged,
           replyToConfigured: Boolean(input.replyToEmail),
         },
       },

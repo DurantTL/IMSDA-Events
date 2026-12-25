@@ -390,7 +390,7 @@ Never place real attendee exports, medical details, production identifiers, or c
 - `POST /api/events/:eventId/attendees/:attendeeId/check-in` records or safely retries an arrival using a strict client UUID idempotency key; `DELETE` explicitly undoes the active arrival while online.
 - `GET|POST /api/events/:eventId/announcements` lists announcements or creates a draft.
 - `PATCH /api/events/:eventId/announcements/:announcementId` publishes a draft; eligible all-attendee notices appear on the public event landing feed after their publication time.
-- `PATCH /api/events/:eventId/messaging-settings` updates local-capture mode, sender/reply-to details, and internal notification recipients.
+- `PATCH /api/events/:eventId/messaging-settings` updates local-capture mode, sender/reply-to details, and internal notification recipients. Changing the recipients also needs `VIEW_SENSITIVE_DATA` and `MANAGE_REGISTRATION`.
 - `PUT /api/events/:eventId/message-templates/:templateId` validates and publishes a new immutable template version.
 - `POST /api/events/:eventId/message-templates/:templateId/test` renders and captures a fictitious test message locally.
 - `POST /api/events/:eventId/messages/process-local` claims pending outbox rows and records local capture attempts.

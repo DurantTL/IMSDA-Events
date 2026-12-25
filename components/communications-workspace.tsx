@@ -130,7 +130,7 @@ type CommunicationsWorkspaceProps = {
   initialAnnouncements: AnnouncementRecord[];
   initialMessaging: MessagingWorkspaceData | null;
   canManage: boolean;
-  /** May name a real registration in a test message, or send a confirmation copy to a different address: needs sensitive data and registration management too. */
+  /** May name a real registration in a test message, send a confirmation copy to a different address, or change who gets registration notices: needs sensitive data and registration management too. */
   canUseRegistrationDetails?: boolean;
   /** Communications managers and event managers: may mark an announcement essential, so it reaches people who opted out (#838). */
   canMarkEssential?: boolean;
@@ -580,7 +580,7 @@ export function CommunicationsWorkspace({
   // flagged but never blocks; the address list names the line that fails, never the address.
   const [settingsTouched, setSettingsTouched] = useState({ replyTo: false, recipients: false });
   const replyToProblem = inlineFieldProblem("Reply-to email", "email", settingsDraft.replyToEmail, messaging?.settings.replyToEmail, settingsTouched.replyTo);
-  const badRecipientLine = settingsDraft.internalNotificationEmails.split(/[\n,;]+/).map((email) => email.trim()).filter(Boolean).findIndex((email) => !isEmail(email));
+  const badRecipientLine = !canUseRegistrationDetails ? -1 : settingsDraft.internalNotificationEmails.split(/[\n,;]+/).map((email) => email.trim()).filter(Boolean).findIndex((email) => !isEmail(email));
   const recipientsProblem = badRecipientLine >= 0 && settingsTouched.recipients ? problemMessage(`Recipient ${badRecipientLine + 1}`, EMAIL_PROBLEM) : "";
   const savedSettingsDraft = settingsDraftFromMessaging(messaging, productName);
   const settingsDirty = JSON.stringify(settingsDraft) !== JSON.stringify(savedSettingsDraft);
@@ -1217,7 +1217,7 @@ export function CommunicationsWorkspace({
         body: JSON.stringify({
           senderName: settingsDraft.senderName,
           replyToEmail: settingsDraft.replyToEmail,
-          internalNotificationEmails: recipients,
+          ...(canUseRegistrationDetails ? { internalNotificationEmails: recipients } : {}),
         }),
       },
       savedMessage(),
@@ -2596,7 +2596,17 @@ export function CommunicationsWorkspace({
               <label>Display name<input name="senderName" value={settingsDraft.senderName} minLength={2} maxLength={120} required onChange={(event) => setSettingsDraft((current) => ({ ...current, senderName: event.target.value }))} /><small>Shown as the sender, for example &quot;Women&apos;s Retreat Team&quot;. The platform name is {messaging.settings.centralSenderName}.</small></label>
               <label>Reply-to email<input name="replyToEmail" type="email" inputMode="email" autoComplete="off" aria-invalid={replyToProblem.message ? true : undefined} aria-describedby={replyToProblem.message ? "reply-to-error" : undefined} onBlur={() => setSettingsTouched((current) => ({ ...current, replyTo: true }))} value={settingsDraft.replyToEmail} placeholder={messaging.settings.centralReplyToEmail || "registration@example.test"} onChange={(event) => setSettingsDraft((current) => ({ ...current, replyToEmail: event.target.value }))} /><small>Leave blank to use the platform reply-to{messaging.settings.centralReplyToEmail ? ` (${messaging.settings.centralReplyToEmail})` : ""}.</small>{replyToProblem.message && <small className="field-error" id="reply-to-error" role="alert">{replyToProblem.message}</small>}</label>
             </div>
-            <label>Internal registration recipients<textarea name="internalNotificationEmails" aria-invalid={recipientsProblem ? true : undefined} aria-describedby={recipientsProblem ? "internal-recipients-error" : undefined} onBlur={() => setSettingsTouched((current) => ({ ...current, recipients: true }))} value={settingsDraft.internalNotificationEmails} rows={5} placeholder={"registration@example.test\nfinance@example.test"} onChange={(event) => setSettingsDraft((current) => ({ ...current, internalNotificationEmails: event.target.value }))} /><small>One email per line. Every new public registration creates one internal-notice row per recipient.</small>{recipientsProblem && <small className="field-error" id="internal-recipients-error" role="alert">{recipientsProblem}</small>}</label>
+            {canUseRegistrationDetails ? (
+              <label>Internal registration recipients<textarea name="internalNotificationEmails" aria-invalid={recipientsProblem ? true : undefined} aria-describedby={recipientsProblem ? "internal-recipients-error" : undefined} onBlur={() => setSettingsTouched((current) => ({ ...current, recipients: true }))} value={settingsDraft.internalNotificationEmails} rows={5} placeholder={"registration@example.test\nfinance@example.test"} onChange={(event) => setSettingsDraft((current) => ({ ...current, internalNotificationEmails: event.target.value }))} /><small>One email per line. Every new public registration creates one internal-notice row per recipient.</small>{recipientsProblem && <small className="field-error" id="internal-recipients-error" role="alert">{recipientsProblem}</small>}</label>
+            ) : (
+              <div className={styles.recipientList}>
+                <h3>Internal registration recipients</h3>
+                {messaging.settings.internalNotificationEmails.length > 0
+                  ? <ul>{messaging.settings.internalNotificationEmails.map((email) => <li key={email}>{email}</li>)}</ul>
+                  : <p>No one gets a notice yet.</p>}
+                <p>Changing this list needs permission to view sensitive data and manage registrations.</p>
+              </div>
+            )}
             <div className="builder-actions">{settingsDirty && <span className="unsaved-dot" role="status">Unsaved changes</span>}<button className="primary-button" type="submit" disabled={saving || !settingsDirty}><Save size={16} aria-hidden="true" /> {saving ? "Saving…" : "Save settings"}</button></div>
           </form>
           <aside className="panel message-boundary-card">
