@@ -453,8 +453,11 @@ const recordSelect = {
 
 type Row = Prisma.NewClubApplicationGetPayload<{ select: typeof recordSelect }>;
 
-/** Possible duplicates for the waiting applications: same name and church, a church that already has a club, or a twin application. */
-async function duplicateFlags(rows: Row[]): Promise<Map<string, DuplicateFlag[]>> {
+/**
+ * Possible duplicates for the waiting applications: same name and church, a church that already has a club, or a twin
+ * application. A coordinator's notes name only clubs and applications of their ministries.
+ */
+async function duplicateFlags(rows: Row[], viewer: ApplicationViewer): Promise<Map<string, DuplicateFlag[]>> {
   const flags = new Map<string, DuplicateFlag[]>();
   const pending = rows.filter((row) => row.status === "PENDING" && row.sponsoringChurchId);
   if (pending.length === 0) return flags;
@@ -462,11 +465,11 @@ async function duplicateFlags(rows: Row[]): Promise<Map<string, DuplicateFlag[]>
   const churchIds = [...new Set(pending.map((row) => row.sponsoringChurchId!))];
   const [clubs, twins] = await Promise.all([
     prisma.organization.findMany({
-      where: { type: "CLUB", parentOrganizationId: { in: churchIds } },
+      where: { type: "CLUB", parentOrganizationId: { in: churchIds }, ...(typeof viewer === "object" ? { clubKind: { in: [...viewer.clubKinds] } } : {}) },
       select: { name: true, normalizedName: true, parentOrganizationId: true },
     }),
     prisma.newClubApplication.findMany({
-      where: { status: "PENDING", sponsoringChurchId: { in: churchIds } },
+      where: { status: "PENDING", sponsoringChurchId: { in: churchIds }, ...viewerWhere(viewer) },
       select: { id: true, clubName: true, sponsoringChurchId: true },
     }),
   ]);
@@ -493,10 +496,10 @@ function churchUnavailable(row: Row) {
   return !row.sponsoringChurchOther;
 }
 
-async function toRecords(rows: Row[], now: Date): Promise<NewClubApplicationRecord[]> {
+async function toRecords(rows: Row[], now: Date, viewer: ApplicationViewer): Promise<NewClubApplicationRecord[]> {
   const [states, duplicates] = await Promise.all([
     directorBackgroundStatesByEmail(rows.map((row) => ({ email: row.directorEmail, name: row.directorName })), now),
-    duplicateFlags(rows),
+    duplicateFlags(rows, viewer),
   ]);
   return rows.map((row) => ({
     id: row.id,
@@ -558,7 +561,7 @@ export async function listNewClubApplications(viewer: ApplicationViewer | null |
     status === "decided" ? [] : prisma.newClubApplication.findMany({ where: { status: "PENDING", ...viewerWhere(viewer) }, orderBy: { createdAt: "asc" }, take: 200, select: recordSelect }),
     status === "waiting" ? [] : prisma.newClubApplication.findMany({ where: { status: { not: "PENDING" }, ...viewerWhere(viewer) }, orderBy: { decidedAt: "desc" }, take: 50, select: recordSelect }),
   ]);
-  return toRecords([...waiting, ...decided], now);
+  return toRecords([...waiting, ...decided], now, viewer);
 }
 
 /** One application by id, for its own page (#1589). Same viewers and same mapping as the queue; null when there is none. */
@@ -567,7 +570,7 @@ export async function getNewClubApplication(viewer: ApplicationViewer | null | u
   if (!applicationId || applicationId.length > 100) return null;
   const row = await getPrisma().newClubApplication.findUnique({ where: { id: applicationId, ...viewerWhere(viewer) }, select: recordSelect });
   if (!row) return null;
-  const [record] = await toRecords([row], now);
+  const [record] = await toRecords([row], now, viewer);
   return record ?? null;
 }
 

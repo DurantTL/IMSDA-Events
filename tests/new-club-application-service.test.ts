@@ -123,7 +123,7 @@ function fakeDatabase() {
       findFirst: vi.fn(async ({ where }: any) => [...organizations.values()].find((org) => org.id === where.id
         && (typeof where.type === "string" ? org.type === where.type : where.type.in.includes(org.type))
         && org.isActive === where.isActive) ?? null),
-      findMany: vi.fn(async ({ where }: any) => [...organizations.values()].filter((org) => org.type === where.type && where.parentOrganizationId.in.includes(org.parentOrganizationId))),
+      findMany: vi.fn(async ({ where }: any) => [...organizations.values()].filter((org) => org.type === where.type && where.parentOrganizationId.in.includes(org.parentOrganizationId) && (!where.clubKind || where.clubKind.in.includes(org.clubKind ?? "PATHFINDER")))),
       create: vi.fn(async ({ data }: any) => {
         const row = { id: next("org"), ...data };
         organizations.set(row.id, row);
@@ -432,6 +432,17 @@ describe("the review flags", () => {
       expect(record.duplicates.map((flag) => flag.kind)).toEqual(["SAME_NAME_AND_CHURCH", "PENDING_SAME_NAME"]);
     }
     expect(byName("Brand New Club")[0]!.duplicates.map((flag) => flag.kind)).toEqual(["CHURCH_HAS_CLUB"]);
+  });
+
+  it("names only clubs of the coordinator's ministries in a duplicate note", async () => {
+    db.organizations.set("club-adv", { id: "club-adv", type: "CLUB", clubKind: "ADVENTURER", name: "Little Lambs", normalizedName: "little lambs", parentOrganizationId: "church-1", isActive: true });
+    await submitNewClubApplication(input(), { now: NOW });
+    await submitNewClubApplication(input({ directorEmail: "second@example.test" }), { now: NOW });
+    db.applications[1].clubType = "ADVENTURER";
+    const [mine] = await listNewClubApplications(COORDINATOR, NOW);
+    expect(mine!.duplicates).toEqual([]);
+    const [first] = await listNewClubApplications("SYSTEM_ADMIN", NOW);
+    expect(first!.duplicates.map((flag) => flag.kind)).toEqual(["CHURCH_HAS_CLUB", "PENDING_SAME_NAME"]);
   });
 });
 
