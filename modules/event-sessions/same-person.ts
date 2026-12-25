@@ -10,3 +10,8 @@ export async function keepSessionSignups<T>(tx: Prisma.TransactionClient, attend
   await tx.$executeRaw`SELECT set_config('event_sessions.same_person_attendee', '', true)`;
   return result;
 }
+
+/** Someone else had taken the place and the row is now named back: that person's sign-ups don't go with the name. */
+export async function dropSessionSignups(tx: Prisma.TransactionClient, attendeeId: string) {
+  await tx.$executeRaw`SELECT "event_session_signup_drop"(NULL, ${attendeeId}, 'Removed a session sign-up: another person took the place.')`;
+}

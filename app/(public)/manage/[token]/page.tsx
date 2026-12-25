@@ -142,7 +142,8 @@ export default async function PublicManagePage({
   const uploadFields = uploadAccess
     ? await getRegistrantUploadFields({ registrationId: uploadAccess.registrationId, eventId: uploadAccess.eventId }).catch(() => [])
     : [];
-  // Session sign-up (#207): only where the event opened it, for an active registration. A failure must not take the page down.
+  // Session sign-up (#207), for an active registration: choices while sign-up is open, and held times read-only after.
+  // A failure must not take the page down.
   const sessionAccess = !view.isClub && (view.registration.status === "SUBMITTED" || view.registration.status === "CONFIRMED")
     ? await authorizeRegistrationAccessToken(token)
     : null;

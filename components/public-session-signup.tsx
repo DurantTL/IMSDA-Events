@@ -72,6 +72,12 @@ export function PublicSessionSignup({ token, initialView }: { token: string; ini
                     <br />
                     {time.when}
                     {time.cancelled && <> (cancelled)</>}
+                    {time.hidden && (
+                      <>
+                        <br />
+                        To change this time, contact the event office.
+                      </>
+                    )}
                   </span>
                   {!view.readOnly && !time.started && !time.hidden && (
                     <button aria-label={`Remove ${entry.name} from ${time.title}, ${time.when}`} className="secondary-button" disabled={busy !== null} onClick={() => void remove(entry, time)} type="button">Remove</button>

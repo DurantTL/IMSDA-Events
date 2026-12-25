@@ -6,7 +6,7 @@ import { approveRegistrationMove } from "@/modules/club-transfers/repository";
 import {
   EventSessionError, createOccurrence, createSession, loadSchedule, setOccurrenceCancelled, setSessionCancelled, updateOccurrence, updateSession,
 } from "@/modules/event-sessions/repository";
-import { keepSessionSignups } from "@/modules/event-sessions/same-person";
+import { dropSessionSignups, keepSessionSignups } from "@/modules/event-sessions/same-person";
 import {
   getRegistrantSessionView, loadRoster, registrantRemoveSignup, registrantSignUp, setSignupOpen, staffRemoveSignup, staffSignUp,
 } from "@/modules/event-sessions/signups";
@@ -119,6 +119,10 @@ async function verifyInterleaved(actorId: string) {
     await prisma.$transaction((tx) => keepSessionSignups(tx, source.attendeeId, () => tx.registrationAttendee.update({ where: { id: source.attendeeId }, data: { personId: corrected.id } })));
     assert.equal((await held(source.attendeeId)).length, 1);
     assert.equal(await removals(), 2);
+    // A re-import naming a substituted row back drops the replacement's sign-up.
+    await prisma.$transaction((tx) => dropSessionSignups(tx, source.attendeeId));
+    assert.deepEqual(await held(source.attendeeId), []);
+    assert.equal(await removals(), 3);
 
     // After sign-up closes and staff hide the session, its holder still sees that the time is taken, and nothing else.
     await setSignupOpen(eventId, true, actorId);

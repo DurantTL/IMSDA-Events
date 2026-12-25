@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   auditLogCreate: vi.fn(),
   registrationCreate: vi.fn(),
   personCreate: vi.fn(),
+  executeRaw: vi.fn(),
 }));
 
 const existingRegistrationId = "reg_1";
@@ -125,6 +126,7 @@ vi.mock("@/lib/prisma", () => ({
         auditLog: { create: mocks.auditLogCreate },
         // The event's stored state, read before a payment or refund row is written.
         $queryRaw: vi.fn().mockResolvedValue([{ lifecycleState: "FINANCIAL_RECONCILIATION" }]),
+        $executeRaw: mocks.executeRaw,
       };
       return callback(tx);
     },
@@ -262,5 +264,30 @@ describe("commitImportRun updates to an existing registration", () => {
       where: { registrationId: existingRegistrationId, releasedAt: null },
       data: { releasedAt: expect.any(Date) },
     });
+  });
+});
+
+/** Session sign-ups (#207) follow the human in the row, not the name the sheet puts back on it. */
+describe("commitImportRun renaming an attendee row", () => {
+  const rowHolding = (profileSnapshot: Record<string, string>) => mocks.registrationFindUnique.mockResolvedValue({
+    id: existingRegistrationId,
+    accountHolderPersonId: existingPersonId,
+    contactSnapshot: {},
+    accountHolderPerson: { id: existingPersonId, firstName: "Caleb", lastName: "Durant", normalizedEmail: normalizedData.email, phone: null },
+    attendees: [{ id: existingAttendeeId, personId: existingPersonId, person: { firstName: "Other", lastName: "Sample", phone: null }, profileSnapshot: { sourceId: normalizedData.sourceId, ...profileSnapshot } }],
+    publicFormSubmission: null,
+  });
+  const statements = () => mocks.executeRaw.mock.calls.map(([strings]) => (strings as TemplateStringsArray).join("?"));
+
+  it("drops a staff substitute's sign-ups", async () => {
+    rowHolding({ identityUpdatedBy: "STAFF_ATTENDEE_SUBSTITUTION" });
+    await commitImportRun("evt_1", "imp_1", "usr_1");
+    expect(statements().some((sql) => sql.includes("event_session_signup_drop"))).toBe(true);
+  });
+
+  it("leaves them for a corrected name", async () => {
+    rowHolding({});
+    await commitImportRun("evt_1", "imp_1", "usr_1");
+    expect(statements().some((sql) => sql.includes("event_session_signup_drop"))).toBe(false);
   });
 });

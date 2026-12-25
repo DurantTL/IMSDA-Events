@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
+import { isSerializationFailure, pauseBeforeRetry } from "@/lib/prisma-errors";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { isModuleEnabled } from "@/modules/event-modules/service";
 import { isArchivedReadOnly } from "@/modules/events/archived-read-only";
@@ -187,6 +188,18 @@ async function lockRegistration(tx: Tx, eventId: string, registrationId: string)
   return registration;
 }
 
+/** A save that loses a deadlock to an amendment wrote nothing, so it simply runs again. */
+async function retrying(work: (tx: Tx) => Promise<void>) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await getPrisma().$transaction(work);
+    } catch (error) {
+      if (attempt >= 3 || !isSerializationFailure(error)) throw error;
+      await pauseBeforeRetry(attempt);
+    }
+  }
+}
+
 type AddInput = {
   eventId: string;
   registrationId: string;
@@ -198,7 +211,7 @@ type AddInput = {
 };
 
 async function addSignup({ eventId, registrationId, attendeeId, occurrenceId, actorUserId, now }: AddInput) {
-  await getPrisma().$transaction(async (tx) => {
+  await retrying(async (tx) => {
     const registration = await lockRegistration(tx, eventId, registrationId);
     // The same for a substitution or transfer of this row.
     await tx.$executeRaw`UPDATE "RegistrationAttendee" SET "updatedAt" = "updatedAt" WHERE "id" = ${attendeeId} AND "registrationId" = ${registrationId}`;
@@ -247,7 +260,7 @@ export async function registrantSignUp(access: RegistrantSessionAccess, input: {
 
 export async function registrantRemoveSignup(access: RegistrantSessionAccess, input: { attendeeId: string; occurrenceId: string }, now = new Date()) {
   const context = await requireRegistrantWrite(access);
-  await getPrisma().$transaction(async (tx) => {
+  await retrying(async (tx) => {
     await lockRegistration(tx, access.eventId, access.registrationId);
     const occurrence = await tx.eventSessionOccurrence.findFirst({ where: { id: input.occurrenceId, eventId: access.eventId }, select: { startsAtLocal: true, session: { select: { isVisible: true } } } });
     if (!occurrence?.session.isVisible) throw new EventSessionError("NOT_FOUND", "That session time no longer exists.");
