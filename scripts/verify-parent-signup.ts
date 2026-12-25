@@ -475,7 +475,7 @@ async function verifyRetentionAndAnonymization(sealBirthDate: (value: string) =>
       data: {
         id: `${P}_s_${key}`, intakeId: `${event}_${organizationId}`, eventId: event, organizationId, childFirstName: row.child, childLastName: "Psuold",
         sealedBirthDate: sealBirthDate(row.birthDate ?? "2012-01-01"), parentName: "Psu Parent", parentEmail: `${P}-old-parent@example.test`, parentPhone: "(515) 555-0100",
-        status: row.status ?? "PENDING", firstApprovedAt: row.approved ? new Date("2019-05-01T00:00:00Z") : null,
+        status: row.status ?? "DECLINED", firstApprovedAt: row.approved ? new Date("2019-05-01T00:00:00Z") : null,
         staffOverrideReason: row.override ? "Synthetic override reason" : "", decidingAt: row.deciding ?? null, rosterMemberId: row.memberId ?? null,
       },
     });
@@ -496,8 +496,8 @@ async function verifyRetentionAndAnonymization(sealBirthDate: (value: string) =>
   await signup("declined_change", { child: "Ben", status: "DECLINED", approved: true });
   await signup("overridden", { child: "Cal", status: "DECLINED", approved: true, override: true });
   await signup("declined", { child: "Dee", status: "DECLINED" });
-  await signup("pending_change", { child: "Eli", approved: true });
-  await signup("never_approved", { child: "Fay" });
+  await signup("pending_change", { child: "Eli", status: "PENDING", approved: true });
+  await signup("unanswered", { child: "Fay", status: "PENDING" });
   await signup("deciding", { child: "Gus", birthDate: "2014-07-07", deciding: new Date("2019-12-01T11:59:00Z") });
   await signup("held_event", { child: "Hal", event: oldHeldEventId });
   await signup("held_linked", { child: "Holly", memberId: heldMember.id });
@@ -511,12 +511,13 @@ async function verifyRetentionAndAnonymization(sealBirthDate: (value: string) =>
   const firstRun = new Date("2019-12-01T12:00:00Z");
   await deleteExpiredParentSignups(firstRun);
   assert(await present("approved", "declined_change", "pending_change"), "an approved child keeps their sign-up, also with a later change declined or waiting");
-  assert(await gone("overridden", "declined", "never_approved"), "never-approved and overridden sign-ups are deleted");
+  assert(await gone("overridden", "declined"), "declined and overridden sign-ups are deleted");
+  assert(await present("unanswered"), "a sign-up nobody has answered is left");
   assert(await present("deciding"), "a sign-up with a decision in progress is left");
   assert(await present("held_event"), "a held event keeps its sign-ups");
   assert(await present("held_linked", "held_strict", "held_other_club", "held_nickname", "held_accent", "norow"), "a hold on a person keeps what is or could be theirs");
   assert(await gone("held_sibling"), "a sibling's sign-up is not theirs");
-  console.log("ok  retention: approved kept, never approved deleted, holds respected");
+  console.log("ok  retention: approved and unanswered kept, declined deleted, holds respected");
 
   // Anonymizing the held person keeps everything, and the clean-up still knows afterwards.
   const preview = await previewPersonRecords(prisma, heldMember.personId!);

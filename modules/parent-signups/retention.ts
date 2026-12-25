@@ -10,17 +10,15 @@ export const PARENT_SIGNUP_RETENTION_DAYS = 90;
 const BATCH = 500;
 
 /**
- * The sign-ups the retention period applies to: never approved and still waiting or declined, or declined by the
- * conference over an approval. An approved child keeps their sign-up, also when a later change to it was declined.
+ * The sign-ups the retention period applies to: declined and never approved, or declined by the conference
+ * over an approval. An approved child keeps their sign-up, also when a later change to it was declined, and a sign-up
+ * nobody has answered is left for a person to decide.
  */
 function expiredSignups(now: Date): Prisma.ClubParentSubmissionWhereInput {
   return {
     AND: [
       {
-        OR: [
-          { status: "DECLINED", OR: [{ firstApprovedAt: null }, { staffOverrideReason: { not: "" } }] },
-          { status: "PENDING", firstApprovedAt: null },
-        ],
+        status: "DECLINED", OR: [{ firstApprovedAt: null }, { staffOverrideReason: { not: "" } }],
       },
       // Not while a decision on it is being applied.
       { OR: [{ decidingAt: null }, { decidingAt: { lt: new Date(now.getTime() - DECISION_CLAIM_MILLISECONDS) } }] },
@@ -29,7 +27,7 @@ function expiredSignups(now: Date): Prisma.ClubParentSubmissionWhereInput {
 }
 
 /**
- * Deletes parent sign-ups that are declined, or were never approved, once the event ended more than 90 days ago (owner
+ * Deletes parent sign-ups that were declined once the event ended more than 90 days ago (owner
  * decision, December 24). A legal hold on the event, or on a person the sign-up is or could be about
  * (`heldPeopleFor`), keeps it.
  *
@@ -65,7 +63,7 @@ export async function deleteExpiredParentSignups(now = new Date()): Promise<{ de
       events += 1;
       await writeAuditLog({
         eventId, action: "PARENT_SIGNUPS_EXPIRED", entityType: "ClubParentSubmission", entityId: eventId,
-        summary: "Deleted declined and never-approved parent sign-ups after the retention period.", metadata: { count },
+        summary: "Deleted declined parent sign-ups after the retention period.", metadata: { count },
       }, tx);
     }
     return { deleted, events };

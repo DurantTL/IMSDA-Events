@@ -158,10 +158,11 @@ anonymizing does not reach them; only the retention year removes them.
 
 ### Parent sign-up retention (`modules/parent-signups/retention.ts`)
 
-Parent sign-ups that were never approved (waiting or declined), and approvals
+Parent sign-ups that were declined and never approved, and approvals
 the conference overrode, are deleted 90 days after the event ends by the
 scheduled sweep. An approved child keeps their sign-up, also when a later change
-is waiting or declined. A sign-up with a decision in progress waits for the next
+is waiting or declined, and a sign-up nobody has answered is kept until someone
+decides. A sign-up with a decision in progress waits for the next
 run. A legal hold keeps it, as below.
 
 ### What a legal hold keeps (`modules/legal-holds/held-records.ts`)

@@ -163,7 +163,7 @@ async function postHandler(request: Request) {
       logError("The club group message retention sweep failed after a successful outbox sweep", error);
       return null;
     });
-    // Declined and never-approved parent sign-ups are deleted 90 days after their event ends, except under a legal hold.
+    // Declined parent sign-ups are deleted 90 days after their event ends, except under a legal hold.
     // Counts only. Its failure counts against the row below.
     const parentSignupRetention = await deleteExpiredParentSignups().catch((error) => {
       logError("The parent sign-up retention sweep failed after a successful outbox sweep", error);

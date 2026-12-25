@@ -131,13 +131,14 @@ describe("parent sign-up retention", () => {
   const retentionTx = { ...tx, event, clubParentSubmission };
   beforeEach(() => mocks.getPrisma.mockReturnValue({ $transaction: (run: (client: unknown) => unknown) => run(retentionTx) }));
 
-  it("deletes declined and never-approved sign-ups 90 days after the event, leaving a held event, and audits counts", async () => {
+  it("deletes declined sign-ups, never waiting ones, 90 days after the event, leaving a held event, and audits counts", async () => {
     holds = [{ scope: "EVENT", personId: null, eventId: "event-held" }];
     const now = new Date("2026-12-24T12:00:00Z");
     expect(await deleteExpiredParentSignups(now)).toEqual({ deleted: 2, events: 1 });
     expect(event.findMany).toHaveBeenCalledWith({ where: { endsAt: { lt: new Date("2026-09-25T12:00:00Z") } }, select: { id: true } });
     const where = JSON.stringify(clubParentSubmission.findMany.mock.calls[0]![0]);
     expect(where).toContain('"DECLINED"');
+    expect(where).not.toContain('"PENDING"');
     expect(where).toContain('"firstApprovedAt":null');
     expect(where).toContain('"staffOverrideReason":{"not":""}');
     expect(where).toContain('"decidingAt":{"lt"');
