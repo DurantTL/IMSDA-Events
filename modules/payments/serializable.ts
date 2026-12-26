@@ -38,11 +38,14 @@ export async function runSerializableTransaction<T>(
   exhausted: () => Error,
   /** An operator script passes its own client; the app uses the shared one. */
   client: Pick<PrismaClient, "$transaction"> = getPrisma(),
+  /** For a transaction that writes many rows, where the 5 second default is too short. */
+  limits: { timeout?: number; maxWait?: number } = {},
 ) {
   for (let attempt = 0; attempt < 4; attempt += 1) {
     try {
       return await client.$transaction(operation, {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        ...limits,
       });
     } catch (error) {
       if (!retryableTransactionError(error)) throw error;

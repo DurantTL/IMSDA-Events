@@ -2250,6 +2250,10 @@ model PlatformSettings {
   spanishPagesEnabled        Boolean            @default(false)
   spanishPagesSetAt          DateTime?
   spanishPagesSetByUserId    String?
+  /// One check or cash across several registrations (#118). OFF by default; a system administrator turns it on.
+  splitPaymentsEnabled       Boolean            @default(false)
+  splitPaymentsSetAt         DateTime?
+  splitPaymentsSetByUserId   String?
   /// Marks this copy as a union's own copy (#2365). OFF by default. While off, the Union Admin role is not offered and
   /// has no effect. Each change is audited.
   unionCopyEnabled           Boolean            @default(false)
@@ -2705,6 +2709,7 @@ model Event {
   consentPolicies              ConsentPolicy[]
   consentPolicyApplicabilities EventConsentPolicyApplicability[]
   paymentAllocations          PaymentAllocation[]
+  splitPayments SplitPayment[]
   refundAllocations           RefundAllocation[]
   paymentDisputes             PaymentDispute[]
   apiKeys                     ApiKeyEvent[]
@@ -5131,9 +5136,12 @@ model Payment {
   /// A check-in station's cash/check entry (#892): one key per submission attempt, so a retry after a lost
   /// response replays the saved payment instead of recording a second. Null for every other payment.
   idempotencyKey    String?       @unique
+  /// This registration's share of one check or cash received for several (#118). Set only when written, never changed.
+  splitPaymentId    String?
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
 
+  splitPayment   SplitPayment? @relation(fields: [splitPaymentId], references: [id], onDelete: NoAction)
   event          Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
   registration   Registration    @relation(fields: [registrationId], references: [id], onDelete: Cascade)
   refunds        Refund[]
@@ -5144,6 +5152,30 @@ model Payment {
 
   @@index([eventId, status])
   @@index([registrationId])
+  @@index([splitPaymentId])
+}
+
+/// One check or cash received for several registrations of one event (#118). Each share is an ordinary `Payment`; what
+/// the shares do not add up to is unallocated and stays visible. Append-only, and the database refuses shares above
+/// `amountCents`.
+model SplitPayment {
+  id                String        @id @default(cuid())
+  eventId           String
+  amountCents       Int
+  method            PaymentMethod
+  reference         String?
+  reason            String
+  /// A snapshot, with no foreign key: the row can never be updated.
+  actorUserId       String
+  actorNameSnapshot String
+  idempotencyKey    String
+  receivedAt        DateTime      @default(now())
+  createdAt         DateTime      @default(now())
+
+  event    Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  payments Payment[]
+
+  @@unique([eventId, idempotencyKey])
 }
 
 /// How much of one payment counts toward one registration, in signed cents (#118). Append-only: a change is a new row,

@@ -1,0 +1,19 @@
+.panel { display: grid; gap: 12px; padding: 16px; }
+.heading { margin: 0; font-size: max(var(--type-staff-floor, 0px), 1.0625rem); }
+.note { margin: 0; }
+.candidates, .shares { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.candidates { max-height: 18rem; overflow-y: auto; }
+.candidates > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 9rem); align-items: center; gap: 8px; }
+.candidates .pick { display: flex; flex-direction: row; align-items: center; gap: 10px; min-height: 44px; overflow-wrap: anywhere; }
+.candidates .pick input { width: 20px; height: 20px; min-height: 0; flex: none; }
+.records summary { min-height: 44px; padding-block: 12px; box-sizing: border-box; cursor: pointer; }
+.dialog button, .dialog select, .dialog input:not([type="checkbox"]) { min-height: 44px; }
+.dialog :global(.modal-close-button) { min-width: 44px; }
+.dialog .search { display: flex; flex-direction: row; align-items: center; }
+.dialog .search input { flex: 1; min-width: 0; border: 0; background: transparent; }
+.open { justify-self: start; }
+@media (max-width: 480px) {
+  .candidates > li { grid-template-columns: minmax(0, 1fr); }
+}
+.dialog .search:has([aria-invalid="true"]) { border-color: var(--danger, var(--coral)); }
+.dialog .search input[aria-invalid="true"] { box-shadow: none; }

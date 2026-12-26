@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     payment: { findMany: vi.fn() },
     registrationAdjustment: { findMany: vi.fn() },
     promoCodeRedemption: { findMany: vi.fn() },
+    splitPayment: { findMany: vi.fn() },
   },
 }));
 
@@ -43,6 +44,7 @@ beforeEach(() => {
   mocks.prisma.payment.findMany.mockResolvedValue([{ registrationId: "reg_1", status: "SUCCEEDED", method: "CASH", amount: "25.00", refunds: [] }]);
   mocks.prisma.registrationAdjustment.findMany.mockResolvedValue([]);
   mocks.prisma.promoCodeRedemption.findMany.mockResolvedValue([]);
+  mocks.prisma.splitPayment.findMany.mockResolvedValue([]);
   mocks.loadEventLedger.mockResolvedValue([]);
 });
 

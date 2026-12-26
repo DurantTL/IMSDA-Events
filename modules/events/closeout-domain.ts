@@ -24,6 +24,7 @@ export const closeoutCheckIds = [
   "closed-event-money",
   "outstanding-balances",
   "overpaid-credit",
+  "unallocated-shared",
   "failed-payments",
   "failed-messages",
   "waitlist",
@@ -52,7 +53,7 @@ export type CloseoutCheck = {
 export type CloseoutFacts = {
   eventId: string;
   /** The money report, or null when it could not be built. */
-  report: Pick<MoneyReport, "check" | "uncountedPayments" | "uncountedRefunds" | "outstandingCents" | "overpaidCreditCents" | "owing"> | null;
+  report: Pick<MoneyReport, "check" | "uncountedPayments" | "uncountedRefunds" | "outstandingCents" | "overpaidCreditCents" | "unallocatedShared" | "owing"> | null;
   churchBilled: boolean;
   /** Invoices still in draft; null when unreadable. */
   draftInvoices: number | null;
@@ -167,6 +168,14 @@ export function buildCloseoutChecklist(facts: CloseoutFacts): CloseoutCheck[] {
     : overpaid === 0
       ? { id: "overpaid-credit", label: "Overpaid credit", ...reportLink, state: "ready", count: null, cents: 0, sentence: "Nobody has paid more than they owe." }
       : { id: "overpaid-credit", label: "Overpaid credit", ...reportLink, state: "warning", count: null, cents: overpaid, sentence: `Registrations have paid ${dollars(overpaid)} more than they owe. That credit is owed back or needs to be applied.` });
+  checks.push(countCheck({ id: "unallocated-shared", label: "Shared payments not applied", ...paymentsLink, href: path("/finance", eventId) }, {
+    count: report?.unallocatedShared.count ?? null,
+    cents: report?.unallocatedShared.cents ?? null,
+    whenOpen: "warning",
+    what: "Shared payments",
+    open: (count) => `${plural(count, "payment for several registrations has", "payments for several registrations have")} ${dollars(report!.unallocatedShared.cents)} that is not applied to any registration. Return it or account for it outside the site.`,
+    clear: "Every shared payment is fully applied.",
+  }));
   checks.push(countCheck({ id: "failed-payments", label: "Failed payments", ...paymentsLink }, {
     count: report?.uncountedPayments.FAILED.count ?? null,
     cents: report?.uncountedPayments.FAILED.cents ?? null,
@@ -283,6 +292,7 @@ export const checkLabels: Record<CloseoutCheckId, string> = {
   "closed-event-money": "Money recorded while closed",
   "outstanding-balances": "Balances still owed",
   "overpaid-credit": "Overpaid credit",
+  "unallocated-shared": "Shared payments not applied",
   "failed-payments": "Failed payments",
   "failed-messages": "Failed message deliveries",
   "waitlist": "Waitlist",

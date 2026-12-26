@@ -110,6 +110,7 @@
     "test:pbe-advancement": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-pbe-advancement.ts",
     "test:general-link-registration": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-general-link-registration.ts",
     "test:ledger-shadow": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-ledger-shadow.ts",
+    "test:split-payments": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-split-payments.ts",
     "test:staff-invitations": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-staff-invitations.ts",
     "test:club-forms": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-club-forms.ts",
     "test:club-form-uploads": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-club-form-uploads.ts",

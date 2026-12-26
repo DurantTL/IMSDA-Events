@@ -23,6 +23,7 @@ const cleanFacts = (overrides: Partial<CloseoutFacts> = {}): CloseoutFacts => ({
     uncountedRefunds: { PENDING: tally(), FAILED: tally() },
     outstandingCents: 0,
     overpaidCreditCents: 0,
+    unallocatedShared: tally(),
     owing: [],
   },
   churchBilled: false,
@@ -46,7 +47,7 @@ describe("the closeout checklist (#1515)", () => {
       expect(check.label, check.id).toBe(checkLabels[check.id]);
     }
     expect(checks.every((check) => check.state === "ready")).toBe(true);
-    expect(summarizeCloseout(checks)).toEqual({ blocking: 0, warning: 0, ready: 12, canSignOff: true });
+    expect(summarizeCloseout(checks)).toEqual({ blocking: 0, warning: 0, ready: 13, canSignOff: true });
   });
 
   it("blocks when the money report does not add up", () => {
@@ -58,6 +59,7 @@ describe("the closeout checklist (#1515)", () => {
     ["pending-payments", { uncountedPayments: { PENDING: tally(2, 3000), FAILED: tally(), VOIDED: tally() } }, "blocking", 2, 3000],
     ["pending-refunds", { uncountedRefunds: { PENDING: tally(1, 1000), FAILED: tally() } }, "blocking", 1, 1000],
     ["failed-refunds", { uncountedRefunds: { PENDING: tally(), FAILED: tally(3, 4500) } }, "blocking", 3, 4500],
+    ["unallocated-shared", { unallocatedShared: tally(1, 700) }, "warning", 1, 700],
     ["failed-payments", { uncountedPayments: { PENDING: tally(), FAILED: tally(1, 500), VOIDED: tally() } }, "warning", 1, 500],
   ] as const)("%s: one is enough, and the count and amount come from the report", (id, change, state, count, cents) => {
     const check = stateOf(withReport(change), id);
@@ -150,7 +152,7 @@ describe("the sign-off decision", () => {
 describe("the stored snapshot", () => {
   it("keeps ids, states, counts and cents only", () => {
     const snapshot = closeoutSnapshot(buildCloseoutChecklist(cleanFacts({ waitlistWaiting: 3 })));
-    expect(snapshot).toHaveLength(12);
+    expect(snapshot).toHaveLength(13);
     for (const row of snapshot) expect(Object.keys(row).sort()).toEqual(["cents", "count", "id", "state"]);
     expect(JSON.stringify(snapshot)).not.toMatch(/evt_1|\/finance|waiting on/);
   });

@@ -30,6 +30,7 @@ import type { DiscordAlertSettingsView } from "@/modules/operations/discord-aler
 import { YouthAccountsSwitch, type YouthAccountsSwitchState } from "@/components/youth-accounts-switch";
 import { ClubChatSwitch, type ClubChatSwitchState } from "@/components/club-chat-switch";
 import { SpanishPagesSwitch, type SpanishPagesSwitchState } from "@/components/spanish-pages-switch";
+import { SplitPaymentsSwitch, type SplitPaymentsSwitchState } from "@/components/split-payments-switch";
 import { UnionCopySwitch, type UnionCopySwitchState } from "@/components/union-copy-switch";
 import { LeaderDirectorySwitch, type LeaderDirectorySwitchState } from "@/components/leader-directory-switch";
 import { ClubMemberPhotosSwitch, type ClubMemberPhotosSwitchState } from "@/components/club-member-photos-switch";
@@ -137,6 +138,7 @@ export function PlatformSettingsWorkspace({
   initialLeaderDirectory,
   initialYouthAccounts,
   initialSpanishPages,
+  initialSplitPayments,
   initialUnionCopy,
   initialClubChat,
   initialClubMemberPhotos,
@@ -151,6 +153,7 @@ export function PlatformSettingsWorkspace({
   initialLeaderDirectory: LeaderDirectorySwitchState;
   initialYouthAccounts: YouthAccountsSwitchState;
   initialSpanishPages?: SpanishPagesSwitchState;
+  initialSplitPayments?: SplitPaymentsSwitchState;
   initialUnionCopy?: UnionCopySwitchState;
   initialClubChat?: ClubChatSwitchState;
   initialClubMemberPhotos: ClubMemberPhotosSwitchState;
@@ -417,7 +420,7 @@ export function PlatformSettingsWorkspace({
         }))}
       />
 
-      <div><LeaderDirectorySwitch initial={initialLeaderDirectory} /><YouthAccountsSwitch initial={initialYouthAccounts} />{initialSpanishPages && <SpanishPagesSwitch initial={initialSpanishPages} />}{initialClubChat && <ClubChatSwitch initial={initialClubChat} />}{initialUnionCopy && <UnionCopySwitch initial={initialUnionCopy} />}</div>
+      <div><LeaderDirectorySwitch initial={initialLeaderDirectory} /><YouthAccountsSwitch initial={initialYouthAccounts} />{initialSpanishPages && <SpanishPagesSwitch initial={initialSpanishPages} />}{initialSplitPayments && <SplitPaymentsSwitch initial={initialSplitPayments} />}{initialClubChat && <ClubChatSwitch initial={initialClubChat} />}{initialUnionCopy && <UnionCopySwitch initial={initialUnionCopy} />}</div>
 
       <div><ClubMemberPhotosSwitch initial={initialClubMemberPhotos} consentIsPlaceholder={consentTextIsPlaceholder()} /></div>
 

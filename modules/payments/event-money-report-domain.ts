@@ -1,3 +1,4 @@
+import { countLabel } from "@/lib/pluralize";
 import { registrationStatusWordOrRaw } from "@/modules/registrations/status-words";
 import { activeFinancialStatuses, attendeeBalanceCents, summarizeFinanceTotals } from "@/modules/registrations/finance-view";
 
@@ -74,6 +75,8 @@ export type MoneyReportInput = {
   /** Payments that are not counted as paid, by status. */
   uncountedPayments: { PENDING: StatusTally; FAILED: StatusTally; VOIDED: StatusTally };
   uncountedRefunds: { PENDING: StatusTally; FAILED: StatusTally };
+  /** Money received in shared payments (#118) that is on no registration. In no other figure. */
+  unallocatedShared?: StatusTally;
   /** Church invoices of the event, from the existing invoice arithmetic (`outstandingFigures`). */
   churchInvoices: { invoiceCount: number; invoicedCents: number; receivedCents: number; stillOwedCents: number; overpaidCents: number };
 };
@@ -87,6 +90,8 @@ export type MoneyReport = {
   uncountedPayments: MoneyReportInput["uncountedPayments"];
   uncountedRefunds: MoneyReportInput["uncountedRefunds"];
   outstandingCents: number;
+  /** Received in shared payments but on no registration: not in paid, outstanding or the reconciliation. */
+  unallocatedShared: StatusTally;
   /** Active, attendee-billed registrations with a balance, largest first. */
   owing: MoneyReportRegistration[];
   churchBilled: { registrationCount: number; estimatedCents: number; attendeePaymentsNetCents: number; invoices: MoneyReportInput["churchInvoices"] };
@@ -172,6 +177,7 @@ export function buildMoneyReport(input: MoneyReportInput): MoneyReport {
     uncountedPayments: input.uncountedPayments,
     uncountedRefunds: input.uncountedRefunds,
     outstandingCents,
+    unallocatedShared: input.unallocatedShared ?? { count: 0, cents: 0 },
     owing,
     churchBilled: {
       registrationCount: churchBilledRows.length,
@@ -215,6 +221,7 @@ export function moneyReportCsvRows(eventName: string, report: MoneyReport, range
     ["Staff price overrides", dollars(charges.priceOverrideCents), "Net change from staff setting one person's price, net of reversals, on active registrations. Already inside net due; positive raised what is owed, negative lowered it."],
     ...moneyMethods.map((method): Array<string | number> => [`Paid: ${moneyMethodLabels[method]}`, dollars(paid.byMethod[method]), "Successful payments, before refunds, on any registration of this event."]),
     ["Paid: total", dollars(paid.totalCents), "All successful payments, before refunds."],
+    ...(report.unallocatedShared.count > 0 ? [["Received, not applied to a registration", dollars(report.unallocatedShared.cents), `Left over from ${countLabel(report.unallocatedShared.count, "payment")} for several registrations. Not part of any other figure.`]] : []),
     ["Refunds", dollars(report.refundsCents), "Successful refunds of successful payments."],
     ["Outstanding balance", dollars(report.outstandingCents), "What attendee-billed active registrations still owe. Church-billed registrations are never counted here."],
     ["Church-billed estimate", dollars(report.churchBilled.estimatedCents), `${report.churchBilled.registrationCount} church-billed active registrations; billed to the church after the event.`],

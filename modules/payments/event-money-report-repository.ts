@@ -16,6 +16,7 @@ import {
   type MoneyReportRegistration,
   type StatusTally,
 } from "@/modules/payments/event-money-report-domain";
+import { listUnallocatedSplitRemainders } from "@/modules/payments/split-payment-repository";
 
 /**
  * The Event money report (#1962) for one event. Reads only: registrations through the existing balance code
@@ -35,7 +36,7 @@ export type EventMoneyReport = { eventName: string; report: Omit<MoneyReport, "o
 /** `client` is a transaction client when the caller reads inside a transaction (the closeout sign-off), so no second pool connection is taken. */
 export async function loadEventMoneyReport(eventId: string, client: Prisma.TransactionClient | PrismaClient = getPrisma()): Promise<EventMoneyReport> {
   const prisma = client;
-  const [event, registrations, payments, adjustments, redemptions, ledger] = await Promise.all([
+  const [event, registrations, payments, adjustments, redemptions, ledger, remainders] = await Promise.all([
     prisma.event.findUnique({ where: { id: eventId }, select: { name: true } }),
     listRegistrations(eventId, undefined, client),
     prisma.payment.findMany({
@@ -48,6 +49,7 @@ export async function loadEventMoneyReport(eventId: string, client: Prisma.Trans
     }),
     prisma.promoCodeRedemption.findMany({ where: { eventId }, select: { registrationId: true, discountAmountCents: true } }),
     loadEventLedger(eventId, {}, client),
+    listUnallocatedSplitRemainders([eventId], client),
   ]);
 
   const gross = new Map<string, Record<MoneyMethod, number>>();
@@ -115,6 +117,7 @@ export async function loadEventMoneyReport(eventId: string, client: Prisma.Trans
     registrations: rows,
     uncountedPayments,
     uncountedRefunds,
+    unallocatedShared: { count: remainders.length, cents: remainders.reduce((total, remainder) => total + remainder.cents, 0) },
     churchInvoices: {
       invoiceCount: ledger.length,
       invoicedCents: ledger.reduce((total, invoice) => total + invoice.figures.amountDueCents, 0),
