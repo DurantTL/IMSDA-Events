@@ -28,9 +28,9 @@ type Instructor = {
   tracks: string[];
   classChangeEmails: "DAILY" | "IMMEDIATE" | "OFF";
 };
-type ListResponse = { instructors?: Instructor[]; classes?: ClassOption[]; tracks?: TrackOption[]; emailQueued?: boolean; hasEmail?: boolean; message?: string };
+type ListResponse = { instructors?: Instructor[]; classes?: ClassOption[]; tracks?: TrackOption[]; emailQueued?: boolean; hasEmail?: boolean; sharedEmail?: boolean; message?: string };
 type Candidate = { memberId: string; name: string; clubName: string; role: string; hasEmail: boolean };
-type SearchResponse = { scope?: "ALL_CLUBS" | "EVENT_CLUBS"; candidates?: Candidate[]; message?: string };
+type SearchResponse = { scope?: "ALL_CLUBS" | "EVENT_CLUBS"; candidates?: Candidate[]; more?: boolean; message?: string };
 
 const statusLabels = { INVITED: "Invited", ACCEPTED: "Accepted", REMOVED: "Removed" } as const;
 const statusTone = { INVITED: "gold", ACCEPTED: "green", REMOVED: "coral" } as const;
@@ -67,6 +67,7 @@ export function HonorsInstructorsWorkspace({
   const ticket = useSearchTicket();
   const settledQuery = useDebouncedSearch(query.trim());
   const [picked, setPicked] = useState<Candidate | null>(null);
+  const [withoutInvite, setWithoutInvite] = useState(false);
   const [addedEmails, setAddedEmails] = useState<Record<string, string>>({});
   const [edits, setEdits] = useState<Record<string, string[]>>({});
   const [trackEdits, setTrackEdits] = useState<Record<string, string[]>>({});
@@ -149,15 +150,18 @@ export function HonorsInstructorsWorkspace({
   async function invite(event: React.FormEvent) {
     event.preventDefault();
     const { firstName, lastName, ...rest } = draft;
-    const body = picked ? { ...rest, rosterMemberId: picked.memberId } : { ...rest, firstName, lastName };
+    const body = picked ? { ...rest, rosterMemberId: picked.memberId, ...(withoutInvite ? { withoutInvite: true } : {}) } : { ...rest, firstName, lastName };
     const ok = await call(base, "POST", body, (result) => (result.emailQueued
       ? "Invite emailed."
-      : result.hasEmail === false
+      : result.sharedEmail
+        ? "Instructor added, but the email on their club record is shared with someone else, so no invite was sent. Add their own email."
+        : result.hasEmail === false
         ? "Instructor added without an email, so no invite was sent. You can add an email later."
         : emailConfigured ? "Instructor saved. No new email was sent." : "Instructor added. Account email isn't set up, so no email was sent yet."));
     if (ok) {
       setDraft({ firstName: "", lastName: "", email: "", offeringIds: [], tracks: [] });
       setPicked(null);
+      setWithoutInvite(false);
       setSearch(null);
       setQuery("");
     }
@@ -198,7 +202,7 @@ export function HonorsInstructorsWorkspace({
           {picked ? (
             <div className={styles.full}>
               <p><strong translate="no">{picked.name}</strong> · <span translate="no">{picked.clubName}</span></p>
-              <button className="secondary-button" onClick={() => setPicked(null)} type="button">Choose someone else</button>
+              <button className="secondary-button" onClick={() => { setPicked(null); setWithoutInvite(false); }} type="button">Choose someone else</button>
             </div>
           ) : (
             <div className={styles.full}>
@@ -209,6 +213,7 @@ export function HonorsInstructorsWorkspace({
               <p className={`field-help ${styles.note}`}>Type at least 3 letters of a name.</p>
               <div role="status">
                 {found?.candidates?.length === 0 && <p>No club staff found. Enter their name below.</p>}
+                {found?.more && <p>More people match. Type more of the name.</p>}
                 {found?.scope === "EVENT_CLUBS" && <p className={`field-help ${styles.note}`}>Only staff of clubs registered for this event are searched.</p>}
               </div>
               {found?.candidates && found.candidates.length > 0 && (
@@ -233,6 +238,12 @@ export function HonorsInstructorsWorkspace({
             {picked?.hasEmail ? "A different email (optional)" : "Email (optional)"}
             <input autoComplete="off" maxLength={254} onChange={(event) => setDraft({ ...draft, email: event.target.value })} type="email" value={draft.email} />
           </label>
+          {picked?.hasEmail && draft.email.trim() === "" && (
+            <label className={`checkbox-row ${styles.full}`}>
+              <input checked={withoutInvite} onChange={(event) => setWithoutInvite(event.target.checked)} type="checkbox" />
+              List them without sending an invite
+            </label>
+          )}
           <p className={`field-help ${styles.note}`}>
             {picked?.hasEmail
               ? "Leave it blank to invite them at the email on their club record."

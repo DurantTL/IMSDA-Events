@@ -830,6 +830,8 @@ async function removeRosterMemberRow(organizationId: string, memberId: string, a
               networkingProfiles: true,
               userLinks: true,
               clubRosterMemberships: true,
+              // A class instructor (#833) is tied to the Person with `onDelete: Restrict`.
+              honorInstructorRoles: true,
               // Other clubs' class completions keep the Person (#566): the
               // foreign key is `onDelete: Restrict`.
               memberClassCompletions: true,
@@ -868,6 +870,11 @@ async function removeRosterMemberRow(organizationId: string, memberId: string, a
       const anonymizationRecords = await tx.personAnonymization.count({ where: { personId: member.personId } });
       // Holds a Person id with no foreign key (#87).
       const networkingReports = await tx.networkingReport.count({ where: { reportedPersonId: member.personId } });
+      // An instructor's address copied from this roster record goes with it, unless they already signed in with it.
+      await tx.honorInstructor.updateMany({
+        where: { personId: member.personId, emailFromRoster: true, acceptedAt: null },
+        data: { email: null, emailFromRoster: false },
+      });
       if (person) {
         const { heldRegistrations, registrationEvents, healthSnapshots, ...others } = person._count;
         const otherUses = Object.values(others).reduce((sum, count) => sum + count, 0) + openElsewhere + anonymizationRecords + networkingReports;

@@ -476,7 +476,7 @@ async function main() {
     const member = await prisma.clubRosterMember.create({
       data: {
         id: `${person.id}_roster`, organizationId: options.org ?? clubId, clubYear, personId: person.id, attendeeType, role: "Counselor", status: "ACTIVE", source: "DIRECTOR",
-        reportedAge: options.reportedAge ?? null, ...(options.contact ? { contact: { create: { email: options.contact } } } : {}),
+        reportedAge: options.reportedAge ?? 30, ...(options.contact ? { contact: { create: { email: options.contact } } } : {}),
       },
       select: { id: true },
     });
@@ -522,6 +522,24 @@ async function main() {
   assert(first.instructorId === second.instructorId && !first.hasEmail, "a typed name with no email is listed once");
   const { loadOfferingInstructors } = await import("../modules/honors/schedule-repository");
   assert((await loadOfferingInstructors(prisma, eventId)).get(o1.id)?.some((person) => person.name.startsWith("Typed")), "the schedule board shows them");
+  const unknownAge = await staffMember("unknown", "STAFF");
+  await prisma.clubRosterMember.update({ where: { id: unknownAge.memberId }, data: { reportedAge: null } });
+  assert(!(await candidates.searchInstructorCandidates(eventId, eventStaff, "Linkedunknown")).candidates.length, "staff of unknown age are not offered");
+  const shared = await staffMember("shared", "STAFF", { contact: `${P}-linked-one@example.test` });
+  const sharedResult = await repo.inviteHonorInstructor(eventId, { rosterMemberId: shared.memberId, offeringIds: [o1.id] }, staffUserId, now, "USER");
+  assert(sharedResult.sharedEmail && !sharedResult.hasEmail && !sharedResult.emailQueued, "an address shared with someone else is not used");
+  await prisma.clubRosterMemberContact.deleteMany({ where: { rosterMemberId: shared.memberId } });
+  // A wrong address can be replaced until it is accepted, and after removing and adding again.
+  await repo.inviteHonorInstructor(eventId, { rosterMemberId: withEmail.memberId, email: `${P}-linked-new@example.test`, offeringIds: [o1.id] }, staffUserId, now, "USER");
+  await repo.inviteHonorInstructor(eventId, { rosterMemberId: withEmail.memberId, offeringIds: [o2.id] }, staffUserId, now, "USER");
+  assert((await prisma.honorInstructor.findUniqueOrThrow({ where: { id: linked.instructorId } })).email === `${P}-linked-new@example.test`, "adding a class keeps the address they have");
+  await repo.removeHonorInstructor(eventId, linked.instructorId, staffUserId);
+  await repo.inviteHonorInstructor(eventId, { rosterMemberId: withEmail.memberId, offeringIds: [o1.id] }, staffUserId, now, "USER");
+  assert((await prisma.honorInstructor.findUniqueOrThrow({ where: { id: linked.instructorId } })).email === `${P}-linked-one@example.test`, "added again, they start from the club record");
+  const { removeRosterMember } = await import("../modules/club-rosters/repository");
+  await removeRosterMember(clubId, withEmail.memberId, { userId: staffUserId } as never);
+  const afterRemoval = await prisma.honorInstructor.findUniqueOrThrow({ where: { id: linked.instructorId } });
+  assert(afterRemoval.email === null, "removing them from the roster works and drops the copied address");
   console.log("ok  club staff are linked without showing contact details; instructors can be listed without an email");
 
   console.log("Honors Weekend instructor checks passed.");

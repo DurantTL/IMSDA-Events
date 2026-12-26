@@ -52,6 +52,7 @@ export const instructorInviteSchema = z.object({
   firstName: z.string().trim().max(100).optional(),
   lastName: z.string().trim().max(100).optional(),
   email: z.union([z.literal(""), instructorEmail]).optional(),
+  withoutInvite: z.boolean().optional(),
   offeringIds: z.array(z.string().min(1).max(100)).max(50),
   tracks: trackSelection.optional(),
 }).strict()

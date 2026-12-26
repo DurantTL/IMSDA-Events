@@ -201,6 +201,9 @@ function fakeDatabase() {
     tltProfile: {
       deleteMany: async ({ where }: { where: { personId: string } }) => { db.tltProfilesErased.push(where.personId); return { count: 1 }; },
     },
+    honorInstructor: {
+      updateMany: async () => ({ count: 0 }),
+    },
     masterGuideCandidate: {
       deleteMany: async ({ where }: { where: Row }) => { db.masterGuideErased.push(where); return { count: 1 }; },
     },

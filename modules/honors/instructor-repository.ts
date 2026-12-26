@@ -112,6 +112,8 @@ export type InstructorInviteSelection = {
   lastName?: string;
   /** Optional: without one (and none on the club record) they are listed as the teacher, with no invite. */
   email?: string;
+  /** With a picked person and no typed email: list them without using the address on their club record. */
+  withoutInvite?: boolean;
   offeringIds: string[];
   tracks?: string[];
 };
@@ -238,41 +240,61 @@ export async function inviteHonorInstructor(eventId: string, input: InstructorIn
     assertSomethingToTeach(offeringIds, tracks.length);
     const picked = input.rosterMemberId && scope ? await loadInstructorCandidate(tx, eventId, scope, input.rosterMemberId) : null;
     if (input.rosterMemberId && !picked) throw new HonorInstructorError("INSTRUCTOR_NOT_FOUND", "That club staff member could not be found. Search again.");
-    const email = typedEmail || picked?.emailOnFile || null;
+    const select = { id: true, personId: true, email: true, revokedAt: true, acceptedAt: true } as const;
+    const pickedRows = picked ? await tx.honorInstructor.findMany({ where: { eventId, personId: picked.person.id }, orderBy: { createdAt: "asc" }, select }) : [];
+    const activeRow = pickedRows.find((row) => !row.revokedAt);
+    // A typed address wins; else the one they are already listed with; else the one on their club record.
+    const fromRoster = !typedEmail && !activeRow?.email && !input.withoutInvite && Boolean(picked?.emailOnFile);
+    let email = typedEmail || activeRow?.email || (fromRoster ? picked!.emailOnFile : null);
+    let sharedEmail = !typedEmail && !activeRow?.email && !input.withoutInvite && Boolean(picked?.sharedEmail);
     // The person is found by email, but only if the name agrees: someone sharing an address (a spouse, say)
     // must not pass on the other's Sterling Volunteers check.
-    const found = email ? await tx.person.findUnique({ where: { normalizedEmail: email }, select: { id: true, firstName: true, lastName: true } }) : null;
+    let found = email ? await tx.person.findUnique({ where: { normalizedEmail: email }, select: { id: true, firstName: true, lastName: true } }) : null;
+    let byEmail = email ? await tx.honorInstructor.findUnique({ where: { eventId_email: { eventId, email } }, select }) : null;
     const wantedName = picked ? formatPersonName(picked.person) : formatPersonName({ firstName, lastName });
-    if (found && found.id !== picked?.person.id && !namesAgree(wantedName, found)) {
-      throw new HonorInstructorError("INSTRUCTOR_EMAIL_CONFLICT", EMAIL_BELONGS_TO_OTHER_MESSAGE);
-    }
-    const select = { id: true, personId: true, email: true, revokedAt: true } as const;
-    const byEmail = email ? await tx.honorInstructor.findUnique({ where: { eventId_email: { eventId, email } }, select }) : null;
-    const knownPersonId = picked?.person.id ?? found?.id;
+    const nameClash = Boolean(found && found.id !== picked?.person.id && !namesAgree(wantedName, found));
     // An existing row for this email belongs to the person it was made for; never re-point it.
-    if (byEmail && byEmail.personId !== knownPersonId) throw new HonorInstructorError("INSTRUCTOR_EMAIL_CONFLICT", EMAIL_BELONGS_TO_OTHER_MESSAGE);
-    // The same person already listed, without an email or (with none given now) with one. A typed name with no email
-    // matches only an earlier typed-by-hand row without one.
-    const existing = byEmail ?? (knownPersonId
-      ? await tx.honorInstructor.findFirst({ where: { eventId, personId: knownPersonId }, orderBy: { createdAt: "asc" }, select })
-      : email ? null : await tx.honorInstructor.findFirst({ where: { eventId, email: null, name: wantedName }, orderBy: { createdAt: "asc" }, select }));
-    if (existing?.email && email && existing.email !== email) {
-      throw new HonorInstructorError("INSTRUCTOR_EMAIL_CONFLICT", "That person is already an instructor here with a different email address.");
+    const rowClash = Boolean(byEmail && byEmail.personId !== (picked?.person.id ?? found?.id));
+    if (nameClash || rowClash) {
+      if (!fromRoster) throw new HonorInstructorError("INSTRUCTOR_EMAIL_CONFLICT", EMAIL_BELONGS_TO_OTHER_MESSAGE);
+      // The club record's address is someone else's: list them without it rather than send it to the wrong person.
+      email = null;
+      found = null;
+      byEmail = null;
+      sharedEmail = true;
+    }
+    const knownPersonId = picked?.person.id ?? found?.id;
+    // The same person already listed. A typed name with no email matches only an earlier hand-typed listing.
+    const existing = byEmail ?? activeRow ?? (picked
+      ? pickedRows[0] ?? null
+      : found
+        ? await tx.honorInstructor.findFirst({ where: { eventId, personId: found.id }, orderBy: { createdAt: "asc" }, select })
+        : email ? null : await tx.honorInstructor.findFirst({
+          where: { eventId, email: null, revokedAt: null, name: wantedName, person: { clubRosterMemberships: { none: {} } } },
+          orderBy: { createdAt: "asc" }, select,
+        }));
+    const changesEmail = Boolean(existing) && (existing!.email ?? null) !== email;
+    if (existing && changesEmail && existing.acceptedAt && !existing.revokedAt) {
+      throw new HonorInstructorError("INSTRUCTOR_EMAIL_CONFLICT", "That person already accepted with a different email address. Remove them first to change it.");
     }
     const personId = existing?.personId ?? knownPersonId
       ?? (await tx.person.create({ data: { firstName, lastName, normalizedEmail: email }, select: { id: true } })).id;
     const name = picked ? formatPersonName(picked.person) : found ? formatPersonName(found) : wantedName;
-    const addedEmail = email && !existing?.email ? { email, emailFromRoster: !typedEmail } : {};
+    const emailData = changesEmail || existing?.revokedAt ? { email, emailFromRoster: Boolean(email) && fromRoster } : {};
     const rowSelect = { id: true, email: true, name: true, eventId: true } as const;
     const instructor = existing
       ? await tx.honorInstructor.update({
         where: { id: existing.id },
-        // A removed instructor invited again starts over: exactly the new classes, and they must accept again.
-        data: { revokedAt: null, revokedByUserId: null, name, ...addedEmail, ...(existing.revokedAt ? { acceptedAt: null, attendeeAccountId: null, sentAt: null } : {}) },
+        data: {
+          revokedAt: null, revokedByUserId: null, name, ...emailData,
+          // A new address hasn't been emailed yet. A removed instructor invited again starts over and accepts again.
+          ...(changesEmail ? { sentAt: null } : {}),
+          ...(existing.revokedAt ? { acceptedAt: null, attendeeAccountId: null, sentAt: null } : {}),
+        },
         select: rowSelect,
       })
       : await tx.honorInstructor.create({
-        data: { eventId, personId, email, emailFromRoster: Boolean(email) && !typedEmail, name, createdByUserId: actorUserId },
+        data: { eventId, personId, email, emailFromRoster: Boolean(email) && fromRoster, name, createdByUserId: actorUserId },
         select: rowSelect,
       });
     if (existing?.revokedAt) {
@@ -294,17 +316,17 @@ export async function inviteHonorInstructor(eventId: string, input: InstructorIn
       summary: offeringIds.length > 0 ? "Added an instructor to teach Honors Weekend classes." : "Added an instructor to teach training tracks.",
       metadata: { eventId, offeringIds, ...(tracks.length > 0 ? { trackCount: tracks.length } : {}), emailQueued: Boolean(messageId), reinvite: Boolean(existing), fromClubRoster: Boolean(picked), hasEmail: Boolean(instructor.email) },
     }, tx);
-    return { instructorId: instructor.id, personId, emailQueued: Boolean(messageId), hasEmail: Boolean(instructor.email) };
+    return { instructorId: instructor.id, personId, emailQueued: Boolean(messageId), hasEmail: Boolean(instructor.email), sharedEmail };
   });
   await refreshBackgroundCheckMatchesSafely([result.personId]);
-  return { instructorId: result.instructorId, emailQueued: result.emailQueued, hasEmail: result.hasEmail };
+  return { instructorId: result.instructorId, emailQueued: result.emailQueued, hasEmail: result.hasEmail, sharedEmail: result.sharedEmail };
 }
 
 /** Staff add the email of an instructor listed without one; that invites them. */
 export async function addHonorInstructorEmail(eventId: string, instructorId: string, rawEmail: string, actorUserId: string, now = new Date()) {
   const email = rawEmail.trim().toLowerCase();
   const canSend = isAccountEmailConfigured();
-  return getPrisma().$transaction(async (tx) => {
+  const result = await getPrisma().$transaction(async (tx) => {
     const instructor = await tx.honorInstructor.findFirst({
       where: { id: instructorId, eventId, revokedAt: null, email: null },
       select: { id: true, personId: true, name: true, eventId: true },
@@ -315,7 +337,19 @@ export async function addHonorInstructorEmail(eventId: string, instructorId: str
     if (taken || (found && found.id !== instructor.personId && !namesAgree(instructor.name, found))) {
       throw new HonorInstructorError("INSTRUCTOR_EMAIL_CONFLICT", EMAIL_BELONGS_TO_OTHER_MESSAGE);
     }
-    await tx.honorInstructor.update({ where: { id: instructor.id }, data: { email, emailFromRoster: false } });
+    // A hand-typed listing has a person made just for it: give that person the address, or use the one already on
+    // file under it, so the Sterling Volunteers check can match. A rostered person's record is never changed here.
+    let personId = instructor.personId;
+    const current = await tx.person.findUnique({
+      where: { id: personId },
+      select: { normalizedEmail: true, _count: { select: { clubRosterMemberships: true, registrationEvents: true, honorInstructorRoles: true } } },
+    });
+    const madeForThis = Boolean(current && !current.normalizedEmail && current._count.clubRosterMemberships === 0
+      && current._count.registrationEvents === 0 && current._count.honorInstructorRoles === 1);
+    if (madeForThis && found) personId = found.id;
+    else if (madeForThis) await tx.person.update({ where: { id: personId }, data: { normalizedEmail: email } });
+    await tx.honorInstructor.update({ where: { id: instructor.id }, data: { email, emailFromRoster: false, personId } });
+    if (personId !== instructor.personId) await tx.person.delete({ where: { id: instructor.personId } });
     const emailQueued = canSend && await claimInviteSend(tx, instructor.id, now)
       ? Boolean(await queueInviteEmail(tx, { ...instructor, email }))
       : false;
@@ -323,8 +357,10 @@ export async function addHonorInstructorEmail(eventId: string, instructorId: str
       eventId, actorUserId, action: "HONOR_INSTRUCTOR_EMAIL_ADDED", entityType: "HonorInstructor", entityId: instructor.id,
       summary: "Added an instructor's email.", metadata: { eventId, emailQueued },
     }, tx);
-    return { emailQueued };
+    return { emailQueued, personId };
   });
+  await refreshBackgroundCheckMatchesSafely([result.personId]);
+  return { emailQueued: result.emailQueued };
 }
 
 /**
