@@ -4,7 +4,7 @@ import { formatLongDate } from "@/modules/calendar/domain";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { EmailInput } from "@/components/email-input";
 import { FormMessage } from "@/components/form-message";
-import { attachSquare, destroySquare, squareCall, SquareScript } from "@/components/square-script";
+import { attachSquare, destroySquare, squareCall, squareRetryUrl, SquareScript } from "@/components/square-script";
 import { SubmitButton } from "@/components/submit-button";
 import { formatCents } from "@/modules/payments/format-cents";
 import { Money } from "@/components/exact-value";
@@ -82,6 +82,7 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
   const [cardReady, setCardReady] = useState(false);
   const [cardFailed, setCardFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [retryUrl, setRetryUrl] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState("");
   const [error, setError] = useState("");
@@ -167,6 +168,10 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
   }, [phase, endpoint]);
 
   function retryCardForm() {
+    // The button goes away with the failure box: keep keyboard focus at the card form.
+    document.getElementById(cardId)?.focus();
+    const nextUrl = square ? squareRetryUrl(square.scriptUrl) : null;
+    if (nextUrl) setRetryUrl(nextUrl);
     setSdkFailed(false);
     setCardFailed(false);
     // A script that already loaded only needs its card form built again; one that failed is requested again.
@@ -302,8 +307,7 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
           nonce={nonce}
           onError={() => setSdkFailed(true)}
           onReady={() => { setSdkReady(true); setSdkFailed(false); }}
-          // A fragment makes a retry a new script to the loader; the request is the same.
-          src={loadAttempt > 0 ? `${square.scriptUrl}#retry-${loadAttempt}` : square.scriptUrl}
+          src={retryUrl ?? square.scriptUrl}
         />
       )}
       <form noValidate onSubmit={(event) => void pay(event)}>
@@ -325,7 +329,7 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
           <div className={styles.field}>
             <span id={`${cardId}-label`}>Card</span>
             {!cardReady && !cardFailed && !sdkFailed && <p className={styles.help} role="status">Loading secure card form…</p>}
-            <div aria-labelledby={`${cardId}-label`} className={styles.cardFields} id={cardId} />
+            <div aria-labelledby={`${cardId}-label`} className={styles.cardFields} id={cardId} role="group" tabIndex={-1} />
           </div>
         )}
         {offer && view.autopayResume && <p className={styles.help}>Automatic charges were chosen for this payment. To keep them, tick the box and use the same email address. If you do not, that payment page is closed and a new one is opened.</p>}
@@ -336,9 +340,9 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
           </label>
         )}
         {!hosted && (sdkFailed || cardFailed) && (
-          <div className="inline-notice error" role="alert">
+          <div className={`inline-notice error ${styles.failure}`} role="alert">
             <p>The card form could not load. Try again, or ask the club&apos;s director how else to pay.</p>
-            <button className="secondary-button" onClick={retryCardForm} type="button">Try again</button>
+            <button className="secondary-button" disabled={phase === "SENDING"} onClick={retryCardForm} type="button">Try again</button>
           </div>
         )}
         <div className={styles.actions}>

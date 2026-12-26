@@ -3,7 +3,7 @@
 import { LoaderCircle, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Money } from "@/components/exact-value";
-import { attachSquare, destroySquare, squareCall, SquareScript } from "@/components/square-script";
+import { attachSquare, destroySquare, squareCall, squareRetryUrl, SquareScript } from "@/components/square-script";
 import { merchandiseLines, PublicMerchandiseStep, type MerchandiseSelection } from "@/components/public-merchandise-step";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
 import type { MerchandiseCardView } from "@/modules/merchandise/card-payments";
@@ -57,6 +57,7 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
   const [cardFailed, setCardFailed] = useState(false);
   const [scriptFailed, setScriptFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [retryUrl, setRetryUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState<Unconfirmed | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "error" | "pending"; message: string } | null>(null);
@@ -140,6 +141,10 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
   }, [cardNeeded, containerId, sdkReady, square, loadAttempt]);
 
   function retryCardForm() {
+    // The button goes away with the failure message: keep keyboard focus at the card form.
+    document.getElementById(containerId)?.focus();
+    const nextUrl = square ? squareRetryUrl(square.scriptUrl) : null;
+    if (nextUrl) setRetryUrl(nextUrl);
     setScriptFailed(false);
     setCardFailed(false);
     // A script that already loaded only needs its card form built again; one that failed is requested again.
@@ -282,18 +287,17 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
             <>
               <SquareScript
                 key={loadAttempt}
-                // A fragment makes a retry a new script to the loader; the request is the same.
-                src={loadAttempt > 0 ? `${view.square.scriptUrl}#retry-${loadAttempt}` : view.square.scriptUrl}
+                src={retryUrl ?? view.square.scriptUrl}
                 nonce={nonce}
                 onReady={() => { setSdkReady(true); setScriptFailed(false); }}
                 onError={() => setScriptFailed(true)}
               />
               {!cardReady && !cardFailed && !scriptFailed && <p className={styles.note} role="status">Loading secure card form…</p>}
-              <div id={containerId} className="public-square-card-frame" />
+              <div aria-label="Card details" className="public-square-card-frame" id={containerId} role="group" tabIndex={-1} />
               {(cardFailed || scriptFailed) && (
                 <>
                   <p className="form-error" role="alert">The secure card form could not load. Turn off any content blocker for this page, then try again.</p>
-                  <button type="button" className={`secondary-button ${styles.button}`} onClick={retryCardForm}>Try again</button>
+                  <button type="button" className={`secondary-button ${styles.button}`} disabled={busy} onClick={retryCardForm}>Try again</button>
                 </>
               )}
             </>

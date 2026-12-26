@@ -11,7 +11,8 @@ import {
 } from "react";
 import { SubmitRetryNotice } from "@/components/submit-retry-notice";
 import { useBranding } from "@/components/branding-provider";
-import { attachSquare, destroySquare, squareCall, SquareScript, SQUARE_LOAD_TIMEOUT_MS } from "@/components/square-script";
+import styles from "@/components/public-square-payment.module.css";
+import { attachSquare, destroySquare, squareCall, squareRetryUrl, SquareScript, SQUARE_LOAD_TIMEOUT_MS } from "@/components/square-script";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
 import { CreditCard, ExternalLink, LoaderCircle, ShieldCheck, TriangleAlert } from "lucide-react";
 import {
@@ -269,6 +270,10 @@ export function PublicSquarePayment({
   // Square's script or card form could not load (a blocker, a privacy setting or the network, #1445). Try again reloads it.
   const [sdkFailed, setSdkFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [retryUrl, setRetryUrl] = useState<string | null>(null);
+  // A wallet keeps its space until its call settles, so a late one does not push the card field and Pay button down.
+  const [applePaySettled, setApplePaySettled] = useState(false);
+  const [googlePaySettled, setGooglePaySettled] = useState(false);
   const [cardReady, setCardReady] = useState(false);
   const [cardFailed, setCardFailed] = useState(false);
   const [applePayReady, setApplePayReady] = useState(false);
@@ -387,6 +392,8 @@ export function PublicSquarePayment({
             setApplePayReady(true);
           } catch {
             // Not offered in this browser.
+          } finally {
+            if (active) setApplePaySettled(true);
           }
         })();
         void (async () => {
@@ -400,10 +407,15 @@ export function PublicSquarePayment({
             setGooglePayReady(true);
           } catch {
             // Not offered in this browser.
+          } finally {
+            if (active) setGooglePaySettled(true);
           }
         })();
       } catch {
-        if (active) setCardFailed(true);
+        if (!active) return;
+        setCardFailed(true);
+        setApplePaySettled(true);
+        setGooglePaySettled(true);
       }
     })();
     return () => {
@@ -418,6 +430,8 @@ export function PublicSquarePayment({
       setCardReady(false);
       setApplePayReady(false);
       setGooglePayReady(false);
+      setApplePaySettled(false);
+      setGooglePaySettled(false);
       destroySquare(card);
       destroySquare(applePay);
       destroySquare(googlePay);
@@ -433,6 +447,10 @@ export function PublicSquarePayment({
   }, [squareWaiting, loadAttempt]);
 
   function retrySquareLoad() {
+    // The button goes away with the failure box: keep keyboard focus at the card form.
+    document.getElementById(cardContainerId)?.focus();
+    const nextUrl = checkout?.square ? squareRetryUrl(checkout.square.scriptUrl) : null;
+    if (nextUrl) setRetryUrl(nextUrl);
     setSdkFailed(false);
     setCardFailed(false);
     setNotice(null);
@@ -901,6 +919,8 @@ export function PublicSquarePayment({
     );
   }
 
+  const applePayPending = !applePaySettled && !sdkFailed;
+  const googlePayPending = !googlePaySettled && !sdkFailed;
   const testModeNotice = squareTestModeNotice({ environment: checkout.square.environment, staffPreview });
   return (
     <div className="public-payment-stack">
@@ -910,8 +930,7 @@ export function PublicSquarePayment({
       <SquareScript
         key={loadAttempt}
         id={`square-web-payments-${checkout.square.environment}-${loadAttempt}`}
-        // A fragment makes a retry a new script to the loader (it remembers addresses it has tried); the request is the same.
-        src={loadAttempt > 0 ? `${checkout.square.scriptUrl}#retry-${loadAttempt}` : checkout.square.scriptUrl}
+        src={retryUrl ?? checkout.square.scriptUrl}
         nonce={nonce}
         onReady={() => {
           // A load that finishes after the give-up timer still counts.
@@ -935,7 +954,7 @@ export function PublicSquarePayment({
                 : "You can still pay another way: contact the event team."}
               {checkout.hostedLink && " If this keeps failing, Pay on Square below opens Square's own page, which a blocker may stop too."}
             </p>
-            <button className="secondary-button" onClick={retrySquareLoad} type="button">Try again</button>
+            <button className="secondary-button" disabled={Boolean(submittingMethod) || hostedSubmitting} onClick={retrySquareLoad} type="button">Try again</button>
           </div>
         </div>
       )}
@@ -993,23 +1012,23 @@ export function PublicSquarePayment({
         <button
           type="button"
           aria-label={`Pay ${formatCents(checkout.amountCents)} with Apple Pay`}
-          className={`public-square-apple-pay${applePayReady ? "" : " is-unavailable"}`}
+          className={`public-square-apple-pay${applePayReady ? "" : applePayPending ? ` ${styles.walletPending}` : " is-unavailable"}`}
           disabled={!applePayReady || Boolean(submittingMethod)}
           onClick={submitApplePay}
         />
         <div
           id={googlePayContainerId}
-          className={`public-square-google-pay${googlePayReady ? "" : " is-unavailable"}`}
+          className={`public-square-google-pay${googlePayReady ? "" : googlePayPending ? ` ${styles.walletPending}` : " is-unavailable"}`}
           onClick={submitGooglePay}
         />
       </div>
-      {(applePayReady || googlePayReady) && (
-        <div className="public-square-divider"><span>or enter a card</span></div>
+      {(applePayReady || googlePayReady || applePayPending || googlePayPending) && (
+        <div className={`public-square-divider${applePayReady || googlePayReady ? "" : ` ${styles.walletPending}`}`}><span>or enter a card</span></div>
       )}
       {!cardReady && !cardFailed && !sdkFailed && (
         <p className="public-square-hosted-note" role="status">Loading secure card form…</p>
       )}
-      <div id={cardContainerId} className="public-square-card-frame" />
+      <div aria-label="Card details" className="public-square-card-frame" id={cardContainerId} role="group" tabIndex={-1} />
       <button
         type="button"
         className="public-square-pay-button"

@@ -3,9 +3,11 @@ import { act, createElement, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
+const scripts = vi.hoisted(() => [] as Array<{ src: string; onError?: () => void }>);
 vi.mock("next/script", () => ({
-  default: function Script({ onReady }: { onReady?: () => void }) {
-    useEffect(() => { onReady?.(); }, [onReady]);
+  default: function Script({ src, onReady, onError }: { src: string; onReady?: () => void; onError?: () => void }) {
+    useEffect(() => { if ((window as unknown as { Square?: unknown }).Square) onReady?.(); }, [onReady]);
+    useEffect(() => { scripts.push({ src, onError }); });
     return null;
   },
 }));
@@ -56,6 +58,7 @@ let mounted: Mounted | null = null;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
   calls = {};
+  scripts.length = 0;
   destroyed.mockClear();
   installSquare();
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -71,6 +74,7 @@ afterEach(async () => {
   delete (window as unknown as { Square?: unknown }).Square;
 });
 
+const cardFrame = () => document.activeElement as HTMLElement;
 const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 async function open(element: Parameters<typeof mount>[0]) {
   mounted = await mount(element);
@@ -102,6 +106,7 @@ describe.each(forms)("%s", (_name, openForm) => {
     expect(container.textContent).toContain("card form could not load");
     delete calls[call];
     await click(buttonByText(container, "Try again"));
+    expect(cardFrame().getAttribute("role")).toBe("group");
     await tick(500);
     expect(container.textContent).not.toContain("could not load");
     expect(payButton(container).disabled).toBe(false);
@@ -148,5 +153,45 @@ describe("wallets never hold up the card", () => {
     expect(apple().disabled).toBe(false);
     await tick(SQUARE_LOAD_TIMEOUT_MS);
     expect(container.textContent).toContain("You can still use the wallet button below.");
+  });
+});
+
+describe("wallet space", () => {
+  it("is held, unseen, until each wallet call settles", async () => {
+    calls.applePay = never;
+    const container = await open(createElement(PublicSquarePayment, { token: "synthetic-token" }));
+    const apple = () => container.querySelector(".public-square-apple-pay")!;
+    expect(apple().className).toContain("walletPending");
+    expect(apple().className).not.toContain("is-unavailable");
+    expect(container.querySelector(".public-square-divider")!.className).toContain("walletPending");
+    await tick(SQUARE_LOAD_TIMEOUT_MS);
+    expect(apple().className).toContain("is-unavailable");
+    expect(container.querySelector(".public-square-divider")).toBeNull();
+  });
+});
+
+describe.each(forms)("%s when the script fails", (_name, openForm) => {
+  it("asks for a new address on every Try again, without a fragment, and recovers", async () => {
+    delete (window as unknown as { Square?: unknown }).Square;
+    const container = await openForm();
+    expect(scripts.at(-1)!.src).toBe(square.scriptUrl);
+    const asked = new Set<string>();
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await act(async () => { scripts.at(-1)!.onError!(); });
+      expect(container.textContent).toContain("card form could not load");
+      await click(buttonByText(container, "Try again"));
+      const { src } = scripts.at(-1)!;
+      expect(src).toMatch(/\?retry=\d+$/);
+      expect(src).not.toContain("#");
+      asked.add(src);
+    }
+    expect(asked.size).toBe(2);
+    const late = scripts.at(-1)!;
+    installSquare();
+    await tick(500);
+    // A late error from a request that was given up on changes nothing once Square is here.
+    await act(async () => { late.onError!(); });
+    expect(container.textContent).not.toContain("could not load");
+    expect(payButton(container).disabled).toBe(false);
   });
 });

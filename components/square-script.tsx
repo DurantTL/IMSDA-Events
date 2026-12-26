@@ -45,6 +45,21 @@ export async function attachSquare<T extends { attach(selector: string): Promise
 
 const squarePresent = () => typeof window !== "undefined" && Boolean((window as { Square?: unknown }).Square);
 
+// One counter for the whole page, so two payment forms never ask for the same retry address.
+let retries = 0;
+
+/**
+ * The address to ask for on "Try again" after the script failed: a different URL every time, because a browser does not
+ * send a new request for a changed #fragment. Null when Square has arrived, so it is never loaded a second time.
+ */
+export function squareRetryUrl(scriptUrl: string): string | null {
+  if (squarePresent()) return null;
+  const url = new URL(scriptUrl);
+  retries += 1;
+  url.searchParams.set("retry", String(retries));
+  return url.toString();
+}
+
 /**
  * The one way a page loads Square's payment script. Several payment forms can be on one page and the script loader
  * tells only one of them when it arrives, so each also watches for `window.Square`, and says it failed if nothing
@@ -59,6 +74,11 @@ export function SquareScript({ src, id, nonce, onReady, onError }: {
 }) {
   const callbacks = useRef({ onReady, onError });
   useEffect(() => { callbacks.current = { onReady, onError }; });
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   useEffect(() => {
     const startedAt = Date.now();
@@ -77,5 +97,8 @@ export function SquareScript({ src, id, nonce, onReady, onError }: {
     return () => window.clearInterval(timer);
   }, [src]);
 
-  return <Script id={id} nonce={nonce} src={src} strategy="afterInteractive" onReady={() => callbacks.current.onReady()} onError={() => callbacks.current.onError()} />;
+  return <Script id={id} nonce={nonce} src={src} strategy="afterInteractive" onReady={() => callbacks.current.onReady()} onError={() => {
+    // A late error says nothing once another request has delivered Square, or after this loader is gone.
+    if (mounted.current && !squarePresent()) callbacks.current.onError();
+  }} />;
 }

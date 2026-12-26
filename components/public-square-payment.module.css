@@ -1,0 +1,2 @@
+/* A wallet still loading keeps its space, unseen, so nothing below it moves when it arrives. */
+.walletPending { visibility: hidden; }
