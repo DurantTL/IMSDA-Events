@@ -2,12 +2,14 @@ import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
+import { RECIPIENT_PROBLEM_STATUSES } from "@/modules/communications/delivery-problems";
 import { normalizeSuppressionEmail } from "@/modules/communications/effective-delivery";
 
 /**
- * Messages whose problem staff have already cleared: a system administrator re-enabled the address at or after the
- * bounce, spam mark or failure. A later problem counts again. A failed read clears nothing, so problems are never
- * hidden by an error.
+ * Recipient problems staff have already cleared: a bounce or spam mark reported at or before the time a system
+ * administrator re-enabled the address. A send the app or provider could not make is never cleared this way. A new
+ * bounce on a re-enabled address stops it again and drops that re-enable time, so the older ones count again too. A
+ * failed read clears nothing, so problems are never hidden by an error.
  */
 export async function loadClearedMessageIds(since?: Date): Promise<string[]> {
   try {
@@ -20,17 +22,14 @@ export async function loadClearedMessageIds(since?: Date): Promise<string[]> {
     const clearedAt = new Map(reenabled.map((row) => [row.normalizedEmail, row.reenabledAt as Date]));
     const messages = await prisma.messageOutbox.findMany({
       where: {
-        AND: [
-          { OR: [{ status: "FAILED" }, { providerDeliveryStatus: { in: ["BOUNCED", "COMPLAINED", "FAILED"] } }] },
-          { OR: reenabled.map((row) => ({ recipientEmail: { equals: row.normalizedEmail, mode: "insensitive" as const } })) },
-        ],
+        providerDeliveryStatus: { in: [...RECIPIENT_PROBLEM_STATUSES] },
+        OR: reenabled.map((row) => ({ recipientEmail: { equals: row.normalizedEmail, mode: "insensitive" as const } })),
       },
-      select: { id: true, recipientEmail: true, providerStatusAt: true, failedAt: true },
+      select: { id: true, recipientEmail: true, providerStatusAt: true },
     });
     return messages.flatMap((message) => {
       const cleared = clearedAt.get(normalizeSuppressionEmail(message.recipientEmail));
-      const at = message.providerStatusAt ?? message.failedAt;
-      return cleared && at && at <= cleared ? [message.id] : [];
+      return cleared && message.providerStatusAt && message.providerStatusAt <= cleared ? [message.id] : [];
     });
   } catch (error) {
     logError("Reading cleared email problems failed", error);

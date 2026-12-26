@@ -15,6 +15,7 @@ import { buildOperationalHealth, type OperationalHealthSource } from "@/modules/
 import { buildAttentionSummary, type AttentionSignals } from "@/modules/system-admin/attention-model";
 import { failedEmailWheres } from "@/modules/system-admin/email-problem-filters";
 import { buildHealthSignals } from "@/modules/system-admin/health-model";
+import { toDashboardEventSource } from "@/modules/system-admin/repository";
 
 /** Which delivery problems count, and how they are shown. Synthetic data only. */
 
@@ -47,9 +48,12 @@ describe("cleared addresses", () => {
     prisma.messageOutbox.findMany.mockResolvedValue([
       { id: "before", recipientEmail: "Pat@Church.org", providerStatusAt: hoursAgo(9), failedAt: null },
       { id: "after", recipientEmail: "pat@church.org", providerStatusAt: hoursAgo(1), failedAt: null },
-      { id: "other", recipientEmail: "other@church.org", providerStatusAt: null, failedAt: hoursAgo(9) },
+      { id: "other", recipientEmail: "other@church.org", providerStatusAt: hoursAgo(9) },
+      { id: "no-status", recipientEmail: "pat@church.org", providerStatusAt: null, failedAt: hoursAgo(9) },
     ]);
     expect(await loadClearedMessageIds(hoursAgo(48))).toEqual(["before"]);
+    // Only bounces and spam marks are read, so a provider FAILED or a failure with no status is never cleared.
+    expect(prisma.messageOutbox.findMany.mock.calls[0]![0].where.providerDeliveryStatus).toEqual({ in: ["BOUNCED", "COMPLAINED"] });
     for (const where of failedEmailWheres(now, undefined, ["before"])) expect(where.id).toEqual({ notIn: ["before"] });
   });
 
@@ -97,16 +101,30 @@ describe("how bounces are shown", () => {
   });
 
   it("is a watch item in operational health until there is a spike", () => {
-    const message = (id: number) => ({
+    const message = (id: number, reportedHoursAgo: number) => ({
       id: `m${id}`, registrationId: null, confirmationCode: null, templateKey: "EVENT_ANNOUNCEMENT", status: "FAILED",
-      providerDeliveryStatus: "BOUNCED", attemptCount: 1, availableAt: hoursAgo(2), createdAt: hoursAgo(2), updatedAt: hoursAgo(1), hasRetry: false,
+      providerDeliveryStatus: "BOUNCED", providerStatusAt: hoursAgo(reportedHoursAgo), attemptCount: 1, availableAt: hoursAgo(2), createdAt: hoursAgo(2), updatedAt: hoursAgo(1), hasRetry: false,
     });
-    const run = (count: number) => buildOperationalHealth(
-      { paymentAttempts: [], messages: Array.from({ length: count }, (_, id) => message(id)), importRuns: [], registrations: [], eventCapacity: null, forms: [], capacityUsage: [] } satisfies OperationalHealthSource,
+    const run = (count: number, reportedHoursAgo = 1) => buildOperationalHealth(
+      { paymentAttempts: [], messages: Array.from({ length: count }, (_, id) => message(id, reportedHoursAgo)), importRuns: [], registrations: [], eventCapacity: null, forms: [], capacityUsage: [] } satisfies OperationalHealthSource,
       { finance: false, communications: true, imports: false, capacity: false },
       now,
     ).summary;
     expect(run(1)).toMatchObject({ urgent: 0, watch: 1 });
     expect(run(BOUNCE_SPIKE_THRESHOLD)).toMatchObject({ urgent: BOUNCE_SPIKE_THRESHOLD, watch: 0 });
+    // Old reports on recently touched rows are not a spike.
+    expect(run(BOUNCE_SPIKE_THRESHOLD, 30)).toMatchObject({ urgent: 0, watch: BOUNCE_SPIKE_THRESHOLD });
+  });
+
+  it("counts a spike as an exception on an event card", () => {
+    const card = (count: number) => {
+      const source = toDashboardEventSource({
+        registrations: [], attendees: [], checkIns: [], memberships: [], registrationForms: [], waitlistEntries: [], importRuns: [],
+        messageOutbox: Array.from({ length: count }, (_, id) => ({ id: `m${id}`, providerDeliveryStatus: "BOUNCED", providerStatusAt: new Date() })),
+      } as unknown as Parameters<typeof toDashboardEventSource>[0]);
+      return source.deliveryFollowUpCount;
+    };
+    expect(card(2)).toBe(2);
+    expect(card(BOUNCE_SPIKE_THRESHOLD)).toBe(0);
   });
 });

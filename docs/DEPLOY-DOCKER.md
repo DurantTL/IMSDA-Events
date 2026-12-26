@@ -504,8 +504,10 @@ Failed email** for seven days, shows as "to follow up" on the health cards, and
 raises no "gave up after every retry" alert. It stops counting when:
 
 - the message was sent again successfully;
-- a system administrator re-enabled the address at or after the bounce (a later
-  bounce counts again); or
+- a system administrator re-enabled the address at or after the bounce or spam
+  mark. A new bounce on a re-enabled address stops it again, and the older ones
+  inside the seven days count again too. A send that failed for another reason
+  is not cleared this way; or
 - the address is only a test: `example.com`, `example.net`, `example.org`,
   names ending `.test`, `.example`, `.invalid` or `.localhost`, the SES
   simulator (`simulator.amazonses.com`) and `resend.dev`.

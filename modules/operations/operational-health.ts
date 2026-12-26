@@ -32,6 +32,7 @@ export type OperationalHealthSource = {
     templateKey: string;
     status: string;
     providerDeliveryStatus: string | null;
+    providerStatusAt?: Date | null;
     attemptCount: number;
     availableAt: Date;
     createdAt: Date;
@@ -278,7 +279,7 @@ function messageIssues(
   const spikeSince = now.getTime() - BOUNCE_SPIKE_WINDOW_HOURS * 60 * 60_000;
   const spike = messages.filter((message) => (
     !message.hasRetry
-    && message.updatedAt.getTime() >= spikeSince
+    && (message.providerStatusAt?.getTime() ?? 0) >= spikeSince
     && (message.providerDeliveryStatus === "BOUNCED" || message.providerDeliveryStatus === "COMPLAINED")
   )).length >= BOUNCE_SPIKE_THRESHOLD;
   return messages.flatMap((message): MessageIssue[] => {
