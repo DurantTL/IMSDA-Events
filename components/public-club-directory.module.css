@@ -270,3 +270,6 @@
 .count small { display: block; margin-top: 4px; }
 
 .clearFilters { justify-self: start; }
+
+/* A club's upcoming meetings (#1999). */
+.meetings { display: grid; gap: 4px; margin: 0 0 4px; padding: 0; list-style: none; }

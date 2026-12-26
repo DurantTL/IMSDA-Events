@@ -42,7 +42,7 @@ page that replaced them.
 | `/events/[eventSlug]/forms/[slug]` | Anyone (public events) | A link the conference shares, or an embed | An event information form |
 | `/events/[eventSlug]/day-passes` | Anyone (public events with Day passes switched on) | A link the conference shares | Buy day passes without naming each person; places an unpaid order held for a short time |
 | `/calendar` | Anyone | Header: Calendar | The conference calendar |
-| `/clubs` | Anyone | Header: Club ministry | The club ministry page |
+| `/clubs` | Anyone | Header: Club ministry | The club ministry page; a listed club can show its upcoming meetings |
 | `/clubs/forms` | Anyone | Club forms on Club ministry | Public list of club forms |
 | `/clubs/forms/apply/[templateKey]` | Anyone | A form on the club forms list | An open club application |
 | `/clubs/register` | Anyone | Register a new club on the club forms list | Apply to start a new club |
@@ -199,7 +199,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/card-payments` | Director, deputy, when turned on | Open button on its tile on Club tools | Connect the church's Square, Stripe or PayPal account, see whether the conference approved it, and disconnect; nothing is charged |
 | `/account/clubs/[organizationId]/card-payments/help` | Director, deputy, when turned on | "Open the full help page with pictures" under the setup steps on the Card payments page | Step-by-step card payments setup help, with a marked picture placeholder for each step and a conference contact placeholder |
 | `/account/clubs/[organizationId]/card-payments/charges` | Director, deputy, when turned on | "Open charges" on the Card payments page | Make a charge or a dated payment plan (optionally offering automatic charges), copy or email a private pay link, stop automatic charges, and cancel; a charge is marked paid only when Square, Stripe or PayPal confirms it |
-| `/account/clubs/[organizationId]/calendar` | Any club role to view; director, deputy to change, when turned on | Open button on its tile on Club tools | Club calendar and reminders |
+| `/account/clubs/[organizationId]/calendar` | Any club role to view; director, deputy to change, when turned on | Open button on its tile on Club tools | Club calendar, reminders and public finder meetings |
 | `/account/clubs/[organizationId]/ledger` | Director, deputy, when turned on | Open button on its tile on Club tools | The club's money in and out with a running balance; lines are voided, never deleted |
 | `/account/clubs/[organizationId]/ledger/dues` | Director, deputy, when turned on | "Dues" on Club money | The club's dues for a club year, who has paid and who still owes; recording a payment adds a money-in line to the ledger |
 | `/account/clubs/[organizationId]/ledger/receipts/[entryId]` | Director, deputy, when turned on | "Receipt" on a money-in line or a dues payment | A printable receipt for one money-in line, with a receipt number made from the line's id |
