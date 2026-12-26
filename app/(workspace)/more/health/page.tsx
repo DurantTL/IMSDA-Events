@@ -207,7 +207,7 @@ export default async function OperationalHealthPage({
         <article className={`${styles.summaryCard} ${styles.summaryCardUrgent}`}>
           <strong>{health.summary.urgent}</strong>
           <span>Needs action</span>
-          <small>Failed, or at limit</small>
+          <small>Failed, at limit, or many bounces</small>
         </article>
         <article className={`${styles.summaryCard} ${styles.summaryCardWatch}`}>
           <strong>{health.summary.watch}</strong>
