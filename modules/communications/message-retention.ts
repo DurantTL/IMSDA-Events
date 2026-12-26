@@ -228,9 +228,12 @@ const hidesOlderBounce = Prisma.sql`COALESCE(
 /** Rows that lose their content and stay. */
 const mustStay = Prisma.sql`(${invoiceRecord} OR ${onlyBounceRecord} OR ${heldSignupNotice} OR ${hidesOlderBounce})`;
 
-/** Already blanked and with nothing more to remove. An invoice row that kept its address while waiting loses it later. */
-const settled = Prisma.sql`(m."subjectSnapshot" = ${REMOVED_MESSAGE_SUBJECT} AND (${onlyBounceRecord} OR ${heldSignupNotice}
-  OR ${hidesOlderBounce} OR (${invoiceRecord} AND m."recipientEmail" = ${REMOVED_RECIPIENT})))`;
+/**
+ * Already blanked and with nothing more to remove. An invoice row or held notice that kept its address while it was a
+ * delivery status record loses the address later.
+ */
+const settled = Prisma.sql`(m."subjectSnapshot" = ${REMOVED_MESSAGE_SUBJECT} AND (${onlyBounceRecord} OR ${hidesOlderBounce}
+  OR ((${invoiceRecord} OR ${heldSignupNotice}) AND m."recipientEmail" = ${REMOVED_RECIPIENT})))`;
 
 /** A message that is past its keep time. `m` and `r` are joined by `messageFrom`. */
 function expiredMessage(cutoffDay: string, kept: Kept, open: OpenEvents, now: Date) {
@@ -313,22 +316,38 @@ function expiredAttachment(cutoffDay: string, kept: Kept, open: OpenEvents) {
     AND ${Prisma.join(parts, " AND ")}`;
 }
 
-/** Addresses and names on the approved list of a finished scheduled email. The row stays, for the schedule's counts. */
-function expiredScheduledRecipient(cutoffDay: string, kept: Kept, open: OpenEvents) {
+/** The outbox row `o` has had its content removed. */
+const blanked = Prisma.sql`o."subjectSnapshot" = ${REMOVED_MESSAGE_SUBJECT}`;
+
+/**
+ * Addresses and names on the approved list of a finished scheduled email. The row stays, for the schedule's counts.
+ * `gone` says which outbox row `o` no longer needs them: a blanked one, and in a preview one that is due.
+ */
+function expiredScheduledRecipient(cutoffDay: string, kept: Kept, open: OpenEvents, gone: Prisma.Sql = blanked) {
   const parts: Prisma.Sql[] = [sqlTrue];
   if (kept.eventIds.length) parts.push(Prisma.sql`s."eventId" NOT IN (${list(kept.eventIds)})`);
   if (kept.registrationIds.length) parts.push(Prisma.sql`s."registrationId" NOT IN (${list(kept.registrationIds)})`);
   if (kept.emails.length) parts.push(Prisma.sql`lower(btrim(s."recipientEmail")) NOT IN (${list(kept.emails)})`);
   for (const name of kept.names) parts.push(Prisma.sql`strpos(lower(s."recipientName"), ${name}) = 0`);
   return Prisma.sql`
-    s."recipientEmail" NOT LIKE 'removed:%' AND s."outboxMessageId" IS NULL
+    s."recipientEmail" NOT LIKE 'removed:%'
+    AND (s."outboxMessageId" IS NULL OR EXISTS (SELECT 1 FROM "MessageOutbox" o WHERE o."id" = s."outboxMessageId" AND (${gone})))
     AND b."status"::text IN ('COMPLETED', 'CANCELLED', 'FAILED')
     AND ${before(Prisma.sql`GREATEST(s."updatedAt", b."sendAt")`, CONFERENCE_TIME_ZONE, cutoffDay)}
     AND ${eventOver(Prisma.sql`s."eventId"`, open)}
     AND ${Prisma.join(parts, " AND ")}`;
 }
 
-/** A club's own record of an email it sent (subject and text), once its messages are gone. */
+/**
+ * A message of a club's record that still needs it: delivery `d` to outbox row `o` that is not `gone`, or to a held
+ * person's address.
+ */
+function clubDeliveryLeft(kept: Kept, gone: Prisma.Sql = blanked) {
+  return Prisma.sql`SELECT 1 FROM "ClubMessageDelivery" d JOIN "MessageOutbox" o ON o."id" = d."outboxMessageId"
+    WHERE d."messageId" = c."id" AND (NOT (${gone})${kept.emails.length ? Prisma.sql` OR lower(btrim(o."recipientEmail")) IN (${list(kept.emails)})` : Prisma.empty})`;
+}
+
+/** A club's own record of an email it sent (subject and text), once its messages are gone or blanked. */
 function expiredClubMessage(cutoffDay: string, kept: Kept) {
   const parts: Prisma.Sql[] = [sqlTrue];
   for (const name of kept.names) parts.push(Prisma.sql`strpos(lower(concat_ws(' ', c."subject", c."bodyText")), ${name}) = 0`);
@@ -348,6 +367,8 @@ async function runStep(
   step: (db: Db, kept: Kept, open: OpenEvents, counts: MessageRetentionCounts) => Promise<void>,
 ) {
   const done = await getPrisma().$transaction(async (tx) => {
+    // Compiling these queries costs far more than running them.
+    await tx.$executeRaw`SET LOCAL jit = off`;
     const kept = await keptByHolds(tx, await lockHeldRecords(tx));
     const counts = { ...EMPTY };
     await step(tx, kept, await openEvents(tx, cutoffDay, now), counts);
@@ -383,7 +404,7 @@ export async function deleteExpiredMessageHistory(now = new Date(), options: { b
         WHERE ${expiredScheduledRecipient(cutoffDay, kept, open)} LIMIT ${batch})`);
     counts.clubMessages += await tx.$executeRaw(Prisma.sql`DELETE FROM "ClubMessage" WHERE "id" IN (
       SELECT c."id" FROM "ClubMessage" c WHERE ${expiredClubMessage(cutoffDay, kept)}
-        AND NOT EXISTS (SELECT 1 FROM "ClubMessageDelivery" d WHERE d."messageId" = c."id") LIMIT ${batch})`);
+        AND NOT EXISTS (${clubDeliveryLeft(kept)}) LIMIT ${batch})`);
   });
 
   // Apart from the rest: the database only allows this once its migration is in, and a refusal must not undo the above.
@@ -407,6 +428,7 @@ export async function previewExpiredMessageHistory(now = new Date()): Promise<Me
   const open = await openEvents(db, cutoffDay, now);
   const expired = expiredMessage(cutoffDay, kept, open, now);
   const due = Prisma.sql`SELECT m."id" ${messageFrom} WHERE ${expired}`;
+  const goneAfterSweep = Prisma.sql`${blanked} OR o."id" IN (${due})`;
   const number = async (query: Prisma.Sql) => Number((await db.$queryRaw<Array<{ count: bigint }>>(query))[0]?.count ?? 0);
   const [messages, messagesBlanked, deliveryAttempts, matchedEvents, unmatchedEvents, attachments, scheduledRecipients, clubMessages] = await Promise.all([
     number(Prisma.sql`SELECT count(*) AS count ${messageFrom} WHERE ${expired} AND NOT ${mustStay}`),
@@ -417,9 +439,9 @@ export async function previewExpiredMessageHistory(now = new Date()): Promise<Me
     number(Prisma.sql`SELECT count(*) AS count FROM "MessageAttachment" a WHERE ${expiredAttachment(cutoffDay, kept, open)}
       AND NOT EXISTS (SELECT 1 FROM "MessageOutbox" o WHERE o."attachmentId" = a."id" AND o."id" NOT IN (${due}))`),
     number(Prisma.sql`SELECT count(*) AS count FROM "ScheduledEmailRecipient" s JOIN "ScheduledEmailBatch" b ON b."id" = s."batchId"
-      WHERE ${expiredScheduledRecipient(cutoffDay, kept, open)}`),
+      WHERE ${expiredScheduledRecipient(cutoffDay, kept, open, goneAfterSweep)}`),
     number(Prisma.sql`SELECT count(*) AS count FROM "ClubMessage" c WHERE ${expiredClubMessage(cutoffDay, kept)}
-      AND NOT EXISTS (SELECT 1 FROM "ClubMessageDelivery" d WHERE d."messageId" = c."id" AND d."outboxMessageId" NOT IN (${due}))`),
+      AND NOT EXISTS (${clubDeliveryLeft(kept, goneAfterSweep)})`),
   ]);
   return { cutoffDay, messages, messagesBlanked, deliveryAttempts, providerEvents: matchedEvents + unmatchedEvents, attachments, scheduledRecipients, clubMessages };
 }

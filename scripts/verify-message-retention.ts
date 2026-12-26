@@ -47,6 +47,8 @@ async function cleanup() {
   await prisma.messageOutbox.deleteMany({ where: { idempotencyKey: { startsWith: P } } });
   await prisma.deadlineReminderBatch.deleteMany({ where: { id: { startsWith: P } } });
   await prisma.calendarEntry.deleteMany({ where: { id: { startsWith: P } } });
+  await prisma.clubParentSubmission.deleteMany({ where: { organizationId: club } });
+  await prisma.clubParentIntake.deleteMany({ where: { organizationId: club } });
   await prisma.event.deleteMany({ where: { id: { in: Object.values(eventIds) } } });
   await prisma.organization.deleteMany({ where: { id: club } });
   await prisma.person.deleteMany({ where: { id: people.holder } });
@@ -193,8 +195,21 @@ async function main() {
   await clubNote("recent", RECENT);
 
   const bouncedUpdatedAt = (await row("bounce")).updatedAt.getTime();
+  // Records that point at a row which is blanked rather than deleted, or at one that stays.
+  const delivered = (note: string, outbox: string) => prisma.clubMessageDelivery.create({ data: { messageId: `${P}_club_${note}`, outboxMessageId: `${P}_${outbox}` } });
+  await clubNote("blanked", new Date("2017-01-11T12:00:00Z"));
+  await delivered("blanked", "bounce");
+  await clubNote("waiting", new Date("2017-01-12T12:00:00Z"));
+  await delivered("waiting", "newer-delivered");
+  await delivered("waiting", "pending");
+  const linked = await prisma.scheduledEmailRecipient.create({ data: { batchId: batch.id, eventId: eventIds.over, registrationId: `${P}_reg_y`, recipientEmail: address("linked"), recipientName: "Linked Name", outboxMessageId: `${P}_tie-bounced`, updatedAt: OLD } });
+  // A held sign-up notice that bounced keeps its address as the record of the bounce, and loses it once superseded.
+  const intake = await prisma.clubParentIntake.create({ data: { eventId: eventIds.over, organizationId: club } });
+  await prisma.clubParentSubmission.create({ data: { intakeId: intake.id, eventId: eventIds.over, organizationId: club, childFirstName: "Verify", childLastName: "Child", parentName: "Verify Parent", parentEmail: address("parent"), parentPhone: "(515) 555-0100" } });
+  await message("notice", { eventId: null, templateKey: "PARENT_SIGNUPS_HELD", idempotencyKey: `${P}:${eventIds.over}:notice`, providerDeliveryStatus: "BOUNCED", providerStatusAt: OLD });
+
   const preview = await previewExpiredMessageHistory(now);
-  assert(preview.messages > 0 && preview.messagesBlanked === 5 && preview.attachments === 0 && preview.scheduledRecipients === 1 && preview.clubMessages === 1, `the preview counts what is due: ${JSON.stringify(preview)}`);
+  assert(preview.messages > 0 && preview.messagesBlanked === 6 && preview.attachments === 0 && preview.scheduledRecipients === 2 && preview.clubMessages === 2, `the preview counts what is due: ${JSON.stringify(preview)}`);
   assert((await exists("old")) && (await fileExists("orphan")), "the preview changes nothing");
 
   // While a person is under a hold, files and notices that can't be tied to anyone stay.
@@ -228,6 +243,15 @@ async function main() {
   assert((await prisma.clubMessage.count({ where: { id: `${P}_club_old` } })) === 0 && (await prisma.clubMessage.count({ where: { id: `${P}_club_recent` } })) === 1, "a club's copy of an old message goes");
   const cleared = await prisma.scheduledEmailRecipient.findUniqueOrThrow({ where: { id: listed.id } });
   assert(cleared.recipientEmail === `removed:${listed.id}` && cleared.recipientName === "", "a finished schedule's list loses its addresses and names");
+
+  assert((await prisma.clubMessage.count({ where: { id: `${P}_club_blanked` } })) === 0, "a club's copy goes when its message is blanked");
+  assert((await prisma.clubMessage.count({ where: { id: `${P}_club_waiting` } })) === 1, "a club's copy stays while one of its messages is waiting");
+  const unlinked = await prisma.scheduledEmailRecipient.findUniqueOrThrow({ where: { id: linked.id } });
+  assert(unlinked.recipientEmail === `removed:${linked.id}` && unlinked.recipientName === "", "a schedule's entry for a blanked message loses its name and address");
+  assert((await row("notice")).recipientEmail === address("notice"), "a bounced held notice keeps its address as the bounce record");
+  await message("notice-later", { recipientEmail: address("notice"), providerDeliveryStatus: "DELIVERED", providerStatusAt: new Date("2017-04-01T00:00:00Z"), createdAt: RECENT, sentAt: RECENT });
+  await run();
+  assert((await row("notice")).recipientEmail === REMOVED_RECIPIENT, "and loses the address once a later status supersedes it");
 
   // Without the person hold.
   await prisma.healthSnapshotHold.updateMany({ where: { reason: `${P} person hold` }, data: { liftedAt: new Date() } });
