@@ -11,6 +11,12 @@ const EMAIL_RESULT: Record<string, string> = {
   queued: "The email is waiting to be sent.",
   failed: "The email could not be delivered.",
   skipped: "No email was sent.",
+  held: "The sender is under 18 and no parent or club director could be copied, so no email was sent. They can read your reply on their Support page if they were signed in.",
+};
+
+const COPIED: Record<string, string> = {
+  parent: " A copy went to a parent.",
+  director: " A copy went to their club director.",
 };
 
 /**
@@ -45,9 +51,9 @@ export function SupportReplyForm({ id, reference, team, open }: { id: string; re
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message, complete }),
       });
-      const body = await response.json().catch(() => ({})) as { message?: string; email?: string };
+      const body = await response.json().catch(() => ({})) as { message?: string; email?: string; copiedTo?: string | null };
       if (!response.ok) throw new Error(body.message ?? "The reply could not be sent.");
-      const done = !team ? "Reply sent." : `Reply saved. ${EMAIL_RESULT[body.email ?? "skipped"] ?? EMAIL_RESULT.skipped}`;
+      const done = !team ? "Reply sent." : `Reply saved. ${EMAIL_RESULT[body.email ?? "skipped"] ?? EMAIL_RESULT.skipped}${COPIED[body.copiedTo ?? ""] ?? ""}`;
       setResult(done);
       setMessage("");
       setComplete(false);

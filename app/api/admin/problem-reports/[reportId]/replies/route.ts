@@ -33,8 +33,9 @@ async function postHandler(request: Request, context: RouteContext) {
       completed: saved.completed,
       recipient: saved.recipient,
       canReadOnline: saved.canReadOnline,
+      youthCheck: saved.youthCheck,
     });
-    return Response.json({ id: saved.replyId, email, completed: saved.completed }, { status: 201 });
+    return Response.json({ id: saved.replyId, ...email, completed: saved.completed }, { status: 201 });
   } catch (error) {
     if (error instanceof AccessDeniedError) return Response.json({ error: error.code, message: error.message }, { status: error.status });
     if (error instanceof z.ZodError) return Response.json({ error: "INVALID_REPLY", message: error.issues[0]?.message ?? "Check your reply." }, { status: 400 });

@@ -177,7 +177,7 @@ export async function addTeamReply(input: { reportId: string; actorUserId: strin
   return getPrisma().$transaction(async (tx) => {
     const report = await tx.problemReport.findFirst({
       where: { id: input.reportId, ...inScope(input.scope) },
-      select: { number: true, email: true, userId: true, attendeeAccountId: true, status: true },
+      select: { number: true, email: true, userId: true, attendeeAccountId: true, status: true, team: true },
     });
     if (!report) return null;
     const reply = await tx.problemReportReply.create({
@@ -209,6 +209,8 @@ export async function addTeamReply(input: { reportId: string; actorUserId: strin
       completed,
       reference: problemReportReference(report.number),
       recipient,
+      // Replies on a youth director request are checked for a sender under 18.
+      youthCheck: report.team === "YOUTH" ? { accountId: report.attendeeAccountId, email: report.email } : null,
       canReadOnline: Boolean(report.userId || report.attendeeAccountId),
     };
   });

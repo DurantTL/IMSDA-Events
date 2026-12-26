@@ -59,26 +59,52 @@ export function problemReportCopyEmailContent(input: { reference: string; messag
  * text and the reply in one quoted block, with no Markdown processing. The sender's own words are not repeated, so this
  * can't be used to mail text to a stranger. `link` is given only to someone who can read the request while signed in.
  */
-export function supportReplyEmailContent(input: { reference: string; reply: string; productName: string; completed: boolean; link: string | null }) {
+export type CopiedAdult = "parent" | "director";
+
+const copiedAdultText: Record<CopiedAdult, string> = { parent: "your parent or guardian", director: "your club director" };
+
+export function supportReplyEmailContent(input: { reference: string; reply: string; productName: string; completed: boolean; link: string | null; copiedTo?: CopiedAdult | null }) {
   const words = normalizeMessage(input.reply);
   const intro = `We have replied about ${input.reference}.${input.completed ? " We have marked it completed." : ""}`;
   const outro = input.link
     ? "To answer, sign in and open your requests:"
     : "To answer, write to the help address and include the reference above.";
+  const copied = input.copiedTo ? `A copy of this reply also went to ${copiedAdultText[input.copiedTo]}.` : null;
   const bodyText = [
     "Hello,", "", intro, "",
-    ...words.split("\n").map((line) => (line ? `> ${line}` : ">")),
-    "", outro, ...(input.link ? [input.link] : []), "", input.productName,
+    ...quoted(words),
+    "", ...(copied ? [copied, ""] : []), outro, ...(input.link ? [input.link] : []), "", input.productName,
   ].join("\n");
   const bodyHtml = [
     `<p style="${PARAGRAPH}">Hello,</p>`,
     `<p style="${PARAGRAPH}">${escapeHtml(intro)}</p>`,
-    `<blockquote style="margin:0 0 16px;padding:10px 14px;border:1px solid #c9d3d8;border-left:4px solid #8aa0ab;border-radius:6px;font-size:15px;line-height:1.5;color:${INK};white-space:normal;word-break:break-word;">${escapeHtml(words).replace(/\n/g, "<br>")}</blockquote>`,
+    quoteHtml(words),
+    ...(copied ? [`<p style="${PARAGRAPH}">${escapeHtml(copied)}</p>`] : []),
     `<p style="${PARAGRAPH}">${escapeHtml(outro)}</p>`,
     ...(input.link ? [`<p style="${PARAGRAPH}"><a href="${escapeHtml(input.link)}">See your requests</a></p>`] : []),
     `<p style="${PARAGRAPH}">${escapeHtml(input.productName)}</p>`,
   ].join("\n");
   return { subject: `Reply to your request ${input.reference}`, bodyText, bodyHtml };
+}
+
+const quoted = (words: string) => words.split("\n").map((line) => (line ? `> ${line}` : ">"));
+
+const quoteHtml = (words: string) => `<blockquote style="margin:0 0 16px;padding:10px 14px;border:1px solid #c9d3d8;border-left:4px solid #8aa0ab;border-radius:6px;font-size:15px;line-height:1.5;color:${INK};white-space:normal;word-break:break-word;">${escapeHtml(words).replace(/\n/g, "<br>")}</blockquote>`;
+
+/** The same reply, to the parent or club director of a sender under 18. It names the sender and no one else. */
+export function supportReplyCopyContent(input: { reference: string; reply: string; productName: string; name: string }) {
+  const words = normalizeMessage(input.reply);
+  const intro = `${input.name} is under 18 and wrote to the conference youth director. You are getting a copy of the reply about ${input.reference}.`;
+  const outro = "If you have questions, write to the help address and include the reference above.";
+  const bodyText = ["Hello,", "", intro, "", ...quoted(words), "", outro, "", input.productName].join("\n");
+  const bodyHtml = [
+    `<p style="${PARAGRAPH}">Hello,</p>`,
+    `<p style="${PARAGRAPH}">${escapeHtml(intro)}</p>`,
+    quoteHtml(words),
+    `<p style="${PARAGRAPH}">${escapeHtml(outro)}</p>`,
+    `<p style="${PARAGRAPH}">${escapeHtml(input.productName)}</p>`,
+  ].join("\n");
+  return { subject: `Copy of a reply to ${input.name}: ${input.reference}`, bodyText, bodyHtml };
 }
 
 /** Tells a youth director or Clubs Administrator that a request is waiting. It holds none of the sender's words. */
