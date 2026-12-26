@@ -3,7 +3,7 @@ import { guestTotals, roomFill, roomGuests, splitHouseholdKeys } from "@/modules
 
 type Person = Parameters<typeof splitHouseholdKeys>[0][number] & Parameters<typeof guestTotals>[0][number];
 const stay = (unitId: string, label: string) => ({ assignmentId: `${unitId}-a`, unitId, bucketId: null, label, firstNight: "2027-06-15", lastNight: "2027-06-17", people: 1 });
-const person = (occupantKey: string, extra: Partial<Person> = {}): Person => ({ occupantKey, householdKeys: [], placements: [], active: true, asksForLodging: true, people: 1, uncoveredNights: 3, ...extra });
+const person = (occupantKey: string, extra: Partial<Person> = {}): Person => ({ occupantKey, registrationId: "r1", roomCount: 1, householdKeys: [], placements: [], active: true, asksForLodging: true, people: 1, uncoveredNights: 3, ...extra });
 
 describe("what the lodging map says about rooms and guests", () => {
   it("names each person in a room once, and counts the busiest night", () => {
@@ -33,6 +33,32 @@ describe("what the lodging map says about rooms and guests", () => {
     expect(pair([at("u123", one, one), at("u120", two, two)], [at("u120", one, one), at("u123", two, two)])).toBe(2);
     expect(pair([at("u123", one, one), at("u120", two, two)], [at("u123", one, one), at("u120", two, two)])).toBe(0);
     expect(pair([at("u123", one, one)], [at("u123", one, two)])).toBe(0);
+  });
+
+  it("lets a family that booked more than one room be spread over that many rooms, and no more", () => {
+    const night = "2027-06-15";
+    const at = (unitId: string) => ({ ...stay(unitId, unitId), firstNight: night, lastNight: night });
+    const family = (rooms: string[], roomCount: number) => splitHouseholdKeys(rooms.map((room, index) => person(`p${index}`, {
+      roomCount, householdKeys: rooms.map((_, other) => `p${other}`).filter((key) => key !== `p${index}`), placements: [at(room)],
+    }))).size;
+    expect(family(["u1", "u2"], 2)).toBe(0);
+    expect(family(["u1", "u2"], 1)).toBe(2);
+    expect(family(["u1", "u2", "u3"], 2)).toBe(3);
+    // Housing arranged elsewhere is not one of the booked rooms.
+    const away = [
+      person("a", { roomCount: 2, householdKeys: ["b"], placements: [at("u1")] }),
+      person("b", { roomCount: 2, householdKeys: ["a"], placements: [{ ...at("u2"), unitId: null, bucketId: "hotel" }] }),
+    ];
+    expect(splitHouseholdKeys(away).size).toBe(2);
+    // Someone with no room at all is still a split.
+    const waiting = [person("a", { roomCount: 2, householdKeys: ["b"], placements: [at("u1")] }), person("b", { roomCount: 2, householdKeys: ["a"] })];
+    expect([...splitHouseholdKeys(waiting)]).toEqual(["a"]);
+    // Two registrations of one room each, kept together by staff, are still expected in one place.
+    const joined = [
+      person("a", { registrationId: "r1", householdKeys: ["b"], placements: [at("u1")] }),
+      person("b", { registrationId: "r2", householdKeys: ["a"], placements: [at("u2")] }),
+    ];
+    expect(splitHouseholdKeys(joined).size).toBe(2);
   });
 
   it("totals people, counting an expected group by its size and leaving out the inactive and those not staying", () => {

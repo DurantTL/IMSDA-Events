@@ -358,6 +358,16 @@ describe("warnings, conflicts and reports", () => {
     expect(assignmentWarnings({ nights, together, occupantKeyByPerson: keys, segments: [segment("s1", "ka", "a")] }).map((warning) => warning.kind)).toEqual(["SPLIT_HOUSEHOLD"]);
   });
 
+  it("does not warn when a family is spread over the rooms it booked", () => {
+    const segments = [segment("s1", "ka", "a"), segment("s2", "kb", "b")];
+    const kinds = (roomCount: number) => assignmentWarnings({
+      nights, together, occupantKeyByPerson: keys, segments,
+      bookedByOccupantKey: new Map([["ka", { registrationId: "r1", roomCount }], ["kb", { registrationId: "r1", roomCount }]]),
+    }).map((warning) => warning.kind);
+    expect(kinds(2)).toEqual([]);
+    expect(kinds(1)).toEqual(["SPLIT_HOUSEHOLD"]);
+  });
+
   it("reports a room closed or held after people were placed, and a room over capacity, night by night", () => {
     const closed = unit("a", 2, { unavailable: true });
     const over = unit("b", 1);

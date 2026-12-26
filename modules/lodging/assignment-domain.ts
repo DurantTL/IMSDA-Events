@@ -691,6 +691,20 @@ export type AssignmentWarning =
   | { kind: "SPLIT_HOUSEHOLD"; night: string; members: string[] }
   | { kind: "KEEP_APART"; night: string; ruleId: string; members: [string, string]; unitId: string };
 
+/** What a person's registration booked; a placeholder has no registration. */
+export type BookedRooms = { registrationId: string | null; roomCount: number };
+
+/**
+ * Whether people in different places are apart on purpose (Caleb, December 26, 2026): their family booked more than one
+ * room, every place is a real room, and there are no more rooms than it booked. `places` are `placeKey` values.
+ */
+export function apartWithinBooking(places: readonly string[], members: readonly BookedRooms[]) {
+  const booked = [...new Map(members.map((member) => [member.registrationId, member.roomCount])).values()];
+  if (!booked.some((count) => count > 1)) return false;
+  const rooms = new Set(places);
+  return [...rooms].every((place) => place.startsWith("unit:")) && rooms.size <= booked.reduce((total, count) => total + count, 0);
+}
+
 /**
  * Keep-together groups that are split across different places (or partly unassigned) on a night, and keep-apart
  * people who share a unit. Warnings only: staff may still go ahead. `personByKey` maps an occupant key to a person id.
@@ -701,6 +715,8 @@ export function assignmentWarnings(input: {
   together: TogetherInput;
   /** Occupant key by person id (attendees only: a placeholder has no household). */
   occupantKeyByPerson: ReadonlyMap<string, string>;
+  /** Rooms booked, by occupant key: a family spread over its own booked rooms is not split. */
+  bookedByOccupantKey?: ReadonlyMap<string, BookedRooms>;
 }): AssignmentWarning[] {
   const warnings: AssignmentWarning[] = [];
   const placeOn = (occupantKey: string, night: string) => {
@@ -715,7 +731,8 @@ export function assignmentWarnings(input: {
       const placed = places.filter((place): place is string => place !== null);
       // Nobody placed yet is not a split; some placed apart, or some placed and some not, is.
       if (placed.length === 0) continue;
-      if (new Set(placed).size > 1 || placed.length < group.length) {
+      const booked = group.flatMap((personId) => input.bookedByOccupantKey?.get(input.occupantKeyByPerson.get(personId) ?? personId) ?? []);
+      if (placed.length < group.length || (new Set(placed).size > 1 && !apartWithinBooking(placed, booked))) {
         const fingerprint = [...group].sort().join(",");
         if (!seenSplit.has(fingerprint)) {
           seenSplit.add(fingerprint);
