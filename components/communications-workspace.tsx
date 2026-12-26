@@ -1672,7 +1672,7 @@ export function CommunicationsWorkspace({
         <div className="communications-grid">
           <section className="announcement-list">
             {announcements.map((announcement) => (
-              <article className={`announcement-card ${announcement.status === "PUBLISHED" ? "published" : "draft"}`} key={announcement.id}>
+              <article className={`announcement-card ${announcement.status === "PUBLISHED" ? "published" : "draft"}`} key={announcement.id} id={`announcement-${announcement.id}`}>
                 <div className="announcement-head">
                   <span className="announcement-icon"><Megaphone aria-hidden="true" size={18} /></span>
                   <span className={`status-chip ${announcement.status === "PUBLISHED" ? "green" : "gold"}`}>{friendlyStatus(announcement.status)}</span>
