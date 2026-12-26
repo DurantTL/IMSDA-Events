@@ -9,6 +9,8 @@
 @media (max-width: 480px) {
   .facts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
+.rowActions { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px 16px; }
+.rowButton { display: inline-flex; justify-self: start; align-items: center; gap: 6px; min-height: 44px; }
 .outcome { margin: 0; padding: 0 14px; color: var(--ink); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 .outcome:not(:empty) { padding-block: 10px; }
 .tools { display: grid; gap: 8px; padding: 10px 14px; }

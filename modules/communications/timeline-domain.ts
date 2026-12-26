@@ -88,6 +88,33 @@ export const TIMELINE_SEND_AGAIN_TEMPLATE_KEYS: ReadonlySet<string> = new Set([
   "CUSTOM_MESSAGE",
 ]);
 
+/**
+ * What the registration's status must be for a message about that status to still be true. Types not listed (receipts,
+ * refund notices, cancellation request notices, announcements, custom messages) may go whatever the status.
+ */
+const ACTIVE_STATUSES = ["SUBMITTED", "CONFIRMED"] as const;
+const SEND_AGAIN_STATUSES: Readonly<Record<string, readonly string[]>> = {
+  REGISTRATION_CANCELLED: ["CANCELLED"],
+  WAITLIST_REMOVED: ["CANCELLED"],
+  WAITLIST_JOINED: ["WAITLISTED"],
+  WAITLIST_PROMOTED: ACTIVE_STATUSES,
+  REGISTRATION_REACTIVATED: ACTIVE_STATUSES,
+  REGISTRATION_UPDATED: ACTIVE_STATUSES,
+  REGISTRATION_CONFIRMATION_ORGANIZATION_BILLED: ACTIVE_STATUSES,
+  REGISTRATION_CONTACT_UPDATED: [...ACTIVE_STATUSES, "WAITLISTED"],
+  ATTENDEE_SUBSTITUTED: [...ACTIVE_STATUSES, "WAITLISTED"],
+};
+
+/** A later email of the same type in one of these states replaces an earlier one. */
+export const SUPERSEDING_STATUSES = ["PENDING", "PROCESSING", "SENT", "CAPTURED"] as const;
+
+/** A staff invitation email carries a private link, whatever template it was recorded under. */
+function isStaffInvitationMetadata(metadata: unknown) {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return false;
+  const value = metadata as Record<string, unknown>;
+  return value.trigger === "STAFF_INVITATION_SENT" || Boolean(value.staffInvitationId);
+}
+
 /** Why this message may not be sent again, or `null` when it may. */
 export function sendAgainRefusal(message: {
   templateKey: string;
@@ -99,10 +126,14 @@ export function sendAgainRefusal(message: {
   providerDeliveryStatus: string | null;
   metadata: unknown;
   hasResend: boolean;
+  registrationStatus: string;
+  /** A newer email of the same type to the same address for this registration was sent, captured or queued. */
+  hasLaterSameType: boolean;
 }): string | null {
   if (!TIMELINE_SEND_AGAIN_TEMPLATE_KEYS.has(message.templateKey) || message.recipientKind !== "REGISTRANT") {
     return "This kind of email cannot be sent again from here.";
   }
+  if (isStaffInvitationMetadata(message.metadata)) return "An invitation is sent again from Staff invitations.";
   if (isScheduledEmailMetadata(message.metadata)) return "A scheduled email is retried only by its schedule.";
   if (message.status !== "FAILED" || ["DELIVERED", "BOUNCED", "COMPLAINED", "SUPPRESSED"].includes(message.providerDeliveryStatus ?? "")) {
     return "Only an email that failed to send can be sent again.";
@@ -110,6 +141,11 @@ export function sendAgainRefusal(message: {
   if (message.hasResend) return "This email already has a newer copy. Use that one.";
   if (message.recipientEmail.trim().toLowerCase() !== message.currentContactEmail.trim().toLowerCase()) {
     return "The registration's contact email has changed since this email. Send a new email instead.";
+  }
+  if (message.hasLaterSameType) return "A newer email of this kind has already gone to this address. Send a new email instead.";
+  const statuses = SEND_AGAIN_STATUSES[message.templateKey];
+  if (statuses && !statuses.includes(message.registrationStatus)) {
+    return "The registration has changed since this email, so it is out of date. Send a new email instead.";
   }
   return null;
 }

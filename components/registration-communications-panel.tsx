@@ -52,7 +52,11 @@ export function RegistrationCommunicationsPanel({
   // "Send again" for a failed message other than the confirmation. The outcome is said here, beside the history.
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [sendNotice, setSendNotice] = useState("");
-  const [sendError, setSendError] = useState("");
+  // A refusal is shown in its own row, beside the button that was pressed.
+  const [sendError, setSendError] = useState<{ id: string; text: string } | null>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  // The button was disabled while sending and so lost focus; the refusal takes it.
+  useEffect(() => { if (sendError) errorRef.current?.focus(); }, [sendError]);
   const [sent, setSent] = useState(0);
   const outcomeRef = useRef<HTMLParagraphElement>(null);
   // One request id per failed message, so pressing again after a lost answer repeats the same request.
@@ -88,7 +92,7 @@ export function RegistrationCommunicationsPanel({
     sendRequests.current.set(message.id, clientRequestId);
     setSendingId(message.id);
     setSendNotice("");
-    setSendError("");
+    setSendError(null);
     try {
       const response = await fetch(`${base}/${encodeURIComponent(message.id)}/resend`, {
         method: "POST",
@@ -107,7 +111,7 @@ export function RegistrationCommunicationsPanel({
       // The button goes away once there is a newer copy, so focus moves to what happened.
       outcomeRef.current?.focus();
     } catch (caught) {
-      setSendError(caught instanceof Error ? caught.message : "The email could not be sent again.");
+      setSendError({ id: message.id, text: caught instanceof Error ? caught.message : "The email could not be sent again." });
     } finally {
       setSendingId(null);
     }
@@ -136,7 +140,6 @@ export function RegistrationCommunicationsPanel({
         </div>
       )}
       <p className={styles.outcome} ref={outcomeRef} role="status" tabIndex={-1}>{sendNotice}</p>
-      {sendError && <p className={`form-error ${styles.outcome}`} role="alert">{sendError}</p>}
       <div className="registration-related-list">
         {state.status === "loading" && <p className="quiet-copy" role="status">Loading email history…</p>}
         {state.status === "error" && <p className="quiet-copy" role="status">The email history could not be loaded.</p>}
@@ -193,23 +196,28 @@ export function RegistrationCommunicationsPanel({
                   </p>
                 )}
                 {message.lastError && <p className="form-error">Delivery issue: {message.lastError}</p>}
-                {message.canSendAgain && (
-                  <button className="text-button" type="button" disabled={sendingId !== null} onClick={() => sendAgain(message)}>
-                    <Send aria-hidden="true" size={14} />
-                    {sendingId === message.id ? "Sending…" : "Send again"}
-                  </button>
+                {(message.canSendAgain || (canResend && canResendConfirmationMessage(message))) && (
+                  <div className={styles.rowActions}>
+                    {message.canSendAgain && (
+                      <button className={`text-button ${styles.rowButton}`} type="button" disabled={sendingId !== null} onClick={() => sendAgain(message)}>
+                        <Send aria-hidden="true" size={14} />
+                        {sendingId === message.id ? "Sending…" : "Send again"}
+                      </button>
+                    )}
+                    {canResend && canResendConfirmationMessage(message) && (
+                      <button
+                        className={`text-button ${styles.rowButton}`}
+                        type="button"
+                        disabled={resendingMessageId === message.id}
+                        onClick={() => onResend(message)}
+                      >
+                        <Send aria-hidden="true" size={14} />
+                        {resendingMessageId === message.id ? "Resending…" : "Resend confirmation"}
+                      </button>
+                    )}
+                  </div>
                 )}
-                {canResend && canResendConfirmationMessage(message) && (
-                  <button
-                    className="text-button"
-                    type="button"
-                    disabled={resendingMessageId === message.id}
-                    onClick={() => onResend(message)}
-                  >
-                    <Send aria-hidden="true" size={14} />
-                    {resendingMessageId === message.id ? "Resending…" : "Resend confirmation"}
-                  </button>
-                )}
+                {sendError?.id === message.id && <p className="form-error" ref={errorRef} role="alert" tabIndex={-1}>{sendError.text}</p>}
               </div>
             </details>
           );

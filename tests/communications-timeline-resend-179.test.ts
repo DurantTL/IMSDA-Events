@@ -33,6 +33,8 @@ const eligible = {
   providerDeliveryStatus: null,
   metadata: null,
   hasResend: false,
+  registrationStatus: "CONFIRMED",
+  hasLaterSameType: false,
 };
 
 function message(overrides: Record<string, unknown> = {}) {
@@ -67,7 +69,7 @@ function message(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function fixture(source = message(), options: { contact?: string; suppressed?: boolean; child?: boolean; deliveryMode?: string } = {}) {
+function fixture(source = message(), options: { contact?: string; suppressed?: boolean; child?: boolean; later?: boolean; status?: string; deliveryMode?: string } = {}) {
   const settings = { deliveryMode: options.deliveryMode ?? "LOCAL_CAPTURE", senderName: "IMSDA Events", senderEmail: "events@example.test", replyToEmail: null, internalNotificationEmails: [] };
   const create = vi.fn(async () => ({ id: "msg_copy", status: "PENDING" }));
   const update = vi.fn();
@@ -89,13 +91,14 @@ function fixture(source = message(), options: { contact?: string; suppressed?: b
       findUnique: vi.fn().mockResolvedValue(options.suppressed ? { id: "sup", reason: "HARD_BOUNCE", releasedAt: null } : null),
     },
     registration: {
-      findFirst: vi.fn().mockResolvedValue({ id: "reg_1", contactSnapshot: { email: options.contact ?? "sam@example.test" }, accountHolderPerson: { normalizedEmail: null } }),
+      findFirst: vi.fn().mockResolvedValue({ id: "reg_1", status: options.status ?? "CONFIRMED", contactSnapshot: { email: options.contact ?? "sam@example.test" }, accountHolderPerson: { normalizedEmail: null } }),
     },
     messageOutbox: {
       findUnique: vi.fn().mockResolvedValue(null),
-      findFirst: vi.fn(async (args: { where: { id?: string; retryOfMessageId?: string } }) => (
-        args.where.retryOfMessageId ? (options.child ? { id: "msg_child" } : null) : source
-      )),
+      findFirst: vi.fn(async (args: { where: { id?: string; retryOfMessageId?: string; createdAt?: unknown } }) => {
+        if (args.where.createdAt) return options.later ? { id: "msg_later" } : null;
+        return args.where.retryOfMessageId ? (options.child ? { id: "msg_child" } : null) : source;
+      }),
       findMany: vi.fn().mockResolvedValue([source]),
       create,
       update,
@@ -137,6 +140,34 @@ describe("which timeline emails may be sent again (#179)", () => {
   });
 });
 
+describe("out-of-date emails (#179)", () => {
+  it("matches messages about a status to the registration's status now", () => {
+    const allowed = (templateKey: string, registrationStatus: string) => sendAgainRefusal({ ...eligible, templateKey, registrationStatus }) === null;
+    expect(allowed("REGISTRATION_CANCELLED", "CANCELLED")).toBe(true);
+    expect(allowed("REGISTRATION_CANCELLED", "CONFIRMED")).toBe(false);
+    for (const key of ["WAITLIST_PROMOTED", "REGISTRATION_REACTIVATED", "REGISTRATION_UPDATED"]) {
+      expect(allowed(key, "CONFIRMED"), key).toBe(true);
+      expect(allowed(key, "CANCELLED"), key).toBe(false);
+      expect(allowed(key, "WAITLISTED"), key).toBe(false);
+    }
+    expect(allowed("WAITLIST_JOINED", "WAITLISTED")).toBe(true);
+    expect(allowed("WAITLIST_JOINED", "CONFIRMED")).toBe(false);
+    for (const key of ["PAYMENT_RECEIPT", "MERCHANDISE_RECEIPT", "REFUND_NOTICE"]) expect(allowed(key, "CANCELLED"), key).toBe(true);
+    expect(sendAgainRefusal({ ...eligible, hasLaterSameType: true })).not.toBeNull();
+  });
+
+  it("does not offer send again when a later email of the type went to the address", async () => {
+    const { client } = fixture();
+    const failed = message();
+    const newer = { templateKey: failed.templateKey, recipientEmail: "SAM@example.test", createdAt: new Date("2026-06-02T00:00:00.000Z") };
+    client.messageOutbox.findMany.mockImplementation((async (args: { where: { status?: unknown }; distinct?: unknown }) => (
+      args.where.status && !args.distinct ? [newer] : [failed]
+    )) as never);
+    const timeline = await loadRegistrationTimeline({ eventId: "evt_1", registrationId: "reg_1", permissions: ["VIEW_SENSITIVE_DATA", "MANAGE_COMMUNICATIONS"] });
+    expect(timeline!.rows[0]!.canSendAgain).toBe(false);
+  });
+});
+
 describe("sending again (#179)", () => {
   it("makes a new linked row to the same address and audits it, leaving the old row alone", async () => {
     const { create, update, auditCreate } = fixture();
@@ -150,10 +181,21 @@ describe("sending again (#179)", () => {
   it.each([
     ["a changed contact address", { contact: "new@example.test" }],
     ["a newer copy", { child: true }],
+    ["a later email of the same type", { later: true }],
+    ["a registration cancelled since", { status: "CANCELLED" }],
+    ["a suppressed address", { suppressed: true }],
   ])("creates nothing for %s", async (_name, options) => {
     const { create } = fixture(message(), options);
     await expect(resendTimelineMessage(input)).rejects.toMatchObject({ code: "MESSAGE_NOT_RETRYABLE" });
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it("creates nothing for a staff invitation email", async () => {
+    for (const metadata of [{ trigger: "STAFF_INVITATION_SENT" }, { staffInvitationId: "inv_1" }]) {
+      const { create } = fixture(message({ templateKey: "CUSTOM_MESSAGE", metadata }));
+      await expect(resendTimelineMessage(input)).rejects.toMatchObject({ code: "MESSAGE_NOT_RETRYABLE" });
+      expect(create).not.toHaveBeenCalled();
+    }
   });
 
   it("creates nothing for a type that carries a security link", async () => {
@@ -169,6 +211,16 @@ describe("send again route (#179)", () => {
     method: "POST",
     headers: { "Content-Type": "application/json", origin: "http://localhost:3000" },
     body: JSON.stringify({ clientRequestId: input.clientRequestId }),
+  });
+
+  it("creates the copy for someone who manages communications and may see contact details", async () => {
+    const { create } = fixture();
+    mocks.session.mockResolvedValue({ user: { id: "usr_1", globalRole: "SYSTEM_ADMIN" } });
+    mocks.membership.mockResolvedValue(null);
+    const response = await POST(request(), context);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ operation: { sourceMessageId: "msg_1", messageId: "msg_copy" } });
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it.each(["VIEWER", "FINANCE_MANAGER", "REGISTRATION_MANAGER", "COMMUNICATIONS_MANAGER"])("refuses %s before reading any message", async (role) => {
