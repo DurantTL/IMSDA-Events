@@ -212,6 +212,7 @@ A role's tab row lists only the pages that role may open; every route keeps its 
 | `/more/reports/packets` | Page link | Events (inside an event) | Reports | Printouts | More, This event | Event menu | - | `app/(workspace)/more/reports/packets/page.tsx` |
 | `/more/reports/printouts` | Page link | Events (inside an event) | Reports | Printouts | More, This event | Event menu | - | `app/(workspace)/more/reports/printouts/page.tsx` |
 | `/more/sessions` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/sessions/page.tsx` |
+| `/more/sessions/[occurrenceId]` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/sessions/[occurrenceId]/page.tsx` |
 | `/more/tags` | Event sidebar | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/tags/page.tsx` |
 | `/more/team-results` | Page link | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/team-results/page.tsx` |
 | `/more/wallet-passes` | More directory | Events (inside an event) | Event setup | Event setup | More, This event | Event menu | - | `app/(workspace)/more/wallet-passes/page.tsx` |

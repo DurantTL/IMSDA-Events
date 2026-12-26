@@ -127,6 +127,21 @@ describe("private manage-link budgets", () => {
       ["public.manage.pass.client-token", 300],
     ]);
   });
+
+  it("lets a large party sign up for sessions on its own budget", async () => {
+    const request = new Request("https://events.imsda.test/api/public/manage/token", {
+      headers: { "x-forwarded-for": "192.0.2.10" },
+    });
+
+    await checkPublicManageRateLimit(request, "private-token", "sessions");
+
+    const [rules] = repositoryMocks.enforceRateLimitRules.mock.calls[0]!;
+    expect((rules as Array<{ policy: string; limit: number }>).map(({ policy, limit }) => [policy, limit])).toEqual([
+      ["public.manage.sessions.client", 600],
+      ["public.manage.sessions.token", 300],
+      ["public.manage.sessions.client-token", 250],
+    ]);
+  });
 });
 
 describe("check-in desk limiter sizes (#825)", () => {

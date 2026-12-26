@@ -76,6 +76,7 @@ import type { RegistrationAmendmentInput } from "@/modules/registrations/schemas
 import { formatPersonName } from "@/lib/person-name";
 import { attendeesUnderRetentionHold, lockRetentionHoldsForRemoval, RETENTION_HOLD_REMOVAL_MESSAGE } from "@/modules/legal-holds/removal-guard";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { keepSessionSignups } from "@/modules/event-sessions/same-person";
 
 /** The role answer that maps to a team member (#1050). */
 const MEMBER_ROLE_ANSWER = "Pathfinder";
@@ -1895,7 +1896,7 @@ async function amendRegistrationInner(
               // A corrected name, the same human: their keep-together and keep-apart rules (#89) follow the new record.
               await carryRulesToReplacedPerson(tx, { eventId, attendeeId: current.id, fromPersonId: current.personId, toPersonId: personSync.personId });
             }
-            await tx.registrationAttendee.update({
+            const saveAttendee = () => tx.registrationAttendee.update({
               where: { id: current.id },
               data: {
                 position,
@@ -1919,6 +1920,8 @@ async function amendRegistrationInner(
                 formResponses: attendee.responses as Prisma.InputJsonValue,
               },
             });
+            if (personSync?.outcome === "REPLACED") await keepSessionSignups(tx, current.id, saveAttendee);
+            else await saveAttendee();
             committedAttendees.push({
               attendeeId: current.id,
               responses: attendee.responses,
