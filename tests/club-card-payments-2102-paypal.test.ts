@@ -574,7 +574,7 @@ describe("the PayPal webhook route", () => {
     expect(response.status).toBe(403);
     expect(handled.process).not.toHaveBeenCalled();
     expect(handled.alert).toHaveBeenCalledTimes(1);
-    expect(handled.alert.mock.calls[0]![0][0].key).toBe("system.club-payments.paypal-webhook-rejected");
+    expect(handled.alert.mock.calls[0]![0][0]).toMatchObject({ key: "system.club-payments.paypal-webhook-rejected", group: "site-health" });
     expect(JSON.stringify(await response.json())).not.toContain("WEBHOOKSYNTH1");
   });
 
@@ -596,7 +596,7 @@ describe("the PayPal webhook route", () => {
     expect((await call(body)).status).toBe(503);
     expect(handled.process).not.toHaveBeenCalled();
     expect(handled.alert).toHaveBeenCalledTimes(1);
-    expect(handled.alert.mock.calls[0]![0][0].key).toBe("system.club-payments.paypal-credentials-rejected");
+    expect(handled.alert.mock.calls[0]![0][0]).toMatchObject({ key: "system.club-payments.paypal-credentials-rejected", group: "site-health" });
   });
 
   it("forgets the platform token when PayPal answers 401, signs in again and repeats the call once", async () => {

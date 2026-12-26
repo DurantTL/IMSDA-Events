@@ -50,6 +50,7 @@ async function postHandler(request: Request) {
     await dispatchAlerts([{
       key: "system.club-payments.webhook-rejected",
       severity: "URGENT",
+      group: "site-health",
       summary: "A club payment webhook failed signature verification",
       detail: "Confirm SQUARE_OAUTH_WEBHOOK_SIGNATURE_KEY and SQUARE_OAUTH_WEBHOOK_NOTIFICATION_URL match Square exactly. Until they do, no club card payment is being confirmed.",
     }]).catch(() => undefined);

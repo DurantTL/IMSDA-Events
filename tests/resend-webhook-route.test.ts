@@ -86,7 +86,7 @@ describe("Resend webhook route", () => {
     // A mismatched secret means every bounce and complaint is discarded, which
     // is invisible from the application's own state.
     expect(mocks.dispatchAlerts).toHaveBeenCalledWith([
-      expect.objectContaining({ key: "system.email.webhook-rejected" }),
+      expect.objectContaining({ key: "system.email.webhook-rejected", group: "site-health" }),
     ]);
   });
 });

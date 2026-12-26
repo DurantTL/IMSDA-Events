@@ -125,7 +125,7 @@ describe("Square webhook route", () => {
     // Either forged payment events, or a signature key that no longer matches
     // Square — in which case every real payment result is being rejected.
     expect(mocks.dispatchAlerts).toHaveBeenCalledWith([
-      expect.objectContaining({ key: "system.payments.webhook-rejected" }),
+      expect.objectContaining({ key: "system.payments.webhook-rejected", group: "site-health" }),
     ]);
   });
 

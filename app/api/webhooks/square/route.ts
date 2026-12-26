@@ -63,6 +63,7 @@ async function postHandler(request: Request) {
     await dispatchAlerts([{
       key: "system.payments.webhook-rejected",
       severity: "URGENT",
+      group: "site-health",
       summary: "A Square webhook failed signature verification",
       detail: "Confirm SQUARE_WEBHOOK_SIGNATURE_KEY and SQUARE_WEBHOOK_NOTIFICATION_URL match Square exactly. Until they do, no payment result is being recorded.",
     }]).catch(() => undefined);

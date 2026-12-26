@@ -1555,6 +1555,8 @@ What pages, and when:
 | A card payment never reached a result after 15 minutes | urgent | the sweep — this is usually the Square webhook not arriving |
 | A Square webhook failed signature verification | urgent | the webhook, immediately |
 | A Resend webhook failed verification | watch | the webhook, immediately |
+| A club Square, Stripe or PayPal webhook failed verification, or PayPal refused the sign-in | urgent | the webhook, immediately |
+| A club card payment or refund needs a human look | urgent | the payment handling, immediately |
 
 The scan runs at the end of the outbox sweep, so its frequency is
 `OUTBOX_SWEEP_INTERVAL_SECONDS` (300 by default).
@@ -1586,7 +1588,7 @@ Four switches choose what is sent, all on to begin with:
 
 | Group | What it sends |
 | --- | --- |
-| Site health and errors | The alerts in the table above (not the instant webhook-verification ones), and a "back to normal" message when each clears |
+| Site health and errors | The alerts in the table above, except "database is unreachable" (the Discord address is kept in the database). The ones the sweep checks also get a "back to normal" message when they clear |
 | Deploys | "Deployed version `<short id>`" once per version; a deploy that failed or is being held; the server could not fetch or fast-forward; the database copy before a deploy failed or was skipped (#1790) |
 | Backups and restore checks | The nightly backup failed or is overdue; the off-host copy is overdue; the automatic restore check passed or failed |
 | Practice runs | A restore drill or load rehearsal result (see "Practice runs" in `docs/BACKUPS.md`) |
@@ -1628,8 +1630,21 @@ Every health response sends `Cache-Control: no-store`. Whatever runs the sweep o
 `outbox-sweeper` service or a cron entry — must `POST` to
 `/api/internal/outbox/sweep` with the `OUTBOX_SWEEP_TOKEN` bearer token for
 any of this to register. A condition that persists pages
-once per `ALERT_REPEAT_MINUTES` (60 by default) rather than every run; when it
-stops being true it is cleared, so a recurrence pages immediately.
+once per `ALERT_REPEAT_MINUTES` (60 by default) rather than every run. When a
+condition the sweep checks stops being true it is cleared, so a recurrence pages
+immediately. The alerts raised by a single event (the webhook and club card ones)
+have nothing to re-check: they stay open until 24 hours after they were last
+sent (or raised, if they never were), then close with no "back to normal"
+message. Payment alerts and a club refund that could not be matched are the
+exceptions: they stay open, and the refund is sent only once.
+
+An alert that could not be delivered, or had nowhere to go, stays open and is
+not marked as sent. While it is open, the sweep tries the webhook, club card and
+payment alerts again (after a failure, no sooner than 4 minutes later), so one
+raised before a destination existed is sent once there is one. The sweep does
+not retry server job messages (deploys and practice runs); those are tried again
+only if the server reports the same thing again. An alert about one particular
+payment (it carries ids or amounts) is never sent to Discord.
 
 Every alert is also written to the log as a JSON line carrying `alertKey` and
 `severity`, at error level for urgent ones. A deployment with no webhook set

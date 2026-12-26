@@ -69,7 +69,7 @@ export function emailNoticeFields(
   return { key, state: result.state, checkedAt: iso(input.lastNoticeAt), whenLabel: "Last notice", noTimeLabel: "Never", resultText: result.text };
 }
 
-const KEPT_NOTE = "A rejection whose alert could not be delivered is not kept.";
+const KEPT_NOTE = "A rejection is kept even when its alert cannot be delivered.";
 
 export function rejectedNoticeFields(
   key: string,
@@ -95,14 +95,8 @@ export function rejectedNoticeFields(
       resultText: `No Square or Resend rejections in the last 7 days. SES rejections are only written to the server log, so they cannot be read here. ${KEPT_NOTE}`,
     };
   }
-  if (alertDeliveryConfigured) {
-    return {
-      ...base,
-      state: "info",
-      resultText: `No rejected Square or Resend notices stored in the last 7 days. An alert webhook is set up, and a rejection whose alert could not be delivered is not kept, so this cannot show that none happened.`,
-    };
-  }
-  return { ...base, state: "ok", resultText: `No rejected Square or Resend notices in the last 7 days. No alert webhook is set up, so every rejection is kept.` };
+  const delivery = alertDeliveryConfigured ? "Alert delivery is set up." : "No alert destination is set up.";
+  return { ...base, state: "ok", resultText: `No rejected Square or Resend notices in the last 7 days. ${delivery} ${KEPT_NOTE}` };
 }
 
 export function suppressionFields(key: string, input: { bounces: number; complaints: number; now: Date }): NoticeFields {

@@ -408,6 +408,7 @@ describe("the Stripe webhook route", () => {
     expect(response.status).toBe(403);
     expect(handled.process).not.toHaveBeenCalled();
     expect(handled.alert).toHaveBeenCalledTimes(1);
+    expect(handled.alert.mock.calls[0]![0][0]).toMatchObject({ key: "system.club-payments.stripe-webhook-rejected", group: "site-health" });
     expect(JSON.stringify(await response.json())).not.toContain(WEBHOOK_SECRET);
   });
 
