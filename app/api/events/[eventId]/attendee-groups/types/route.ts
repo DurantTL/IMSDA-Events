@@ -10,7 +10,7 @@ async function postHandler(request: Request, context: { params: Promise<{ eventI
   try {
     const { eventId } = await context.params;
     const access = await requireAttendeeGroupsAccess(eventId);
-    return jsonNoStore(await createGroupType(eventId, groupTypeInputSchema.parse(await request.json()), access.user.id), 201);
+    return jsonNoStore(await createGroupType(eventId, groupTypeInputSchema.parse(await request.json()), access.user.id, access.canConfigure), 201);
   } catch (error) {
     return attendeeGroupsApiError(error);
   }
