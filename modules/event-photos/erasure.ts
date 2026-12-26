@@ -121,7 +121,7 @@ export async function removeMarkedEventPhotos() {
         if (photo.storageKey) await deleteAsset(photo.storageKey);
         if (photo.thumbStorageKey) await deleteAsset(photo.thumbStorageKey);
         await prisma.$transaction(async (tx) => {
-          await retirePhotoPost(tx, photo.id, { author: false });
+          await retirePhotoPost(tx, photo.id, "REMOVAL");
           const removed = await tx.eventPhoto.deleteMany({ where: { id: photo.id } });
           if (removed.count === 0) return;
           await writeAuditLog({

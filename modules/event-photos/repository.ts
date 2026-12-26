@@ -221,7 +221,7 @@ export async function deleteOwnEventPhoto(account: PhotoAccount, eventId: string
       select: { id: true, storageKey: true, thumbStorageKey: true },
     });
     if (!photo) throw eventPhotoNotFound();
-    await retirePhotoPost(tx, photo.id, { author: true });
+    await retirePhotoPost(tx, photo.id, "AUTHOR");
     await tx.eventPhoto.delete({ where: { id: photo.id } });
     await writeAuditLog({
       eventId,
@@ -453,7 +453,7 @@ export async function removeEventPhoto(eventId: string, actorUserId: string, pho
       select: { id: true, storageKey: true, thumbStorageKey: true, takedowns: { where: { status: "OPEN" }, select: { id: true } } },
     });
     if (!photo) throw eventPhotoNotFound();
-    await retirePhotoPost(tx, photo.id, { author: false, actorUserId });
+    await retirePhotoPost(tx, photo.id, "REMOVAL", actorUserId);
     await tx.eventPhoto.delete({ where: { id: photo.id } });
     await writeAuditLog({
       eventId,
@@ -513,7 +513,7 @@ export async function deleteExpiredEventPhotos(now = new Date()) {
       if (photo.storageKey) await deleteAsset(photo.storageKey);
       if (photo.thumbStorageKey) await deleteAsset(photo.thumbStorageKey);
       await getPrisma().$transaction(async (tx) => {
-        await retirePhotoPost(tx, photo.id, { author: false });
+        await retirePhotoPost(tx, photo.id, "EXPIRY");
         const removed = await tx.eventPhoto.deleteMany({ where: { id: photo.id } });
         if (removed.count === 0) return;
         await writeAuditLog({

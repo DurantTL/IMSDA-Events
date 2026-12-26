@@ -37,9 +37,11 @@ hidden, without Amen or replies. It takes its place in the feed, and sends
 "all new activity" notifications, at the photo's first approval. It cannot be
 edited. Its author's "Delete photo and post" deletes the photo. On that and any
 other deletion of an approved photo (staff removal, anonymization, the photos'
-90-day clean-up) the post is left as a deleted post is, with its replies, and
-without its text (`modules/community/photo-posts.ts`). A post whose photo was
-never approved is deleted outright. Hiding or removing the post in moderation
+90-day clean-up) the post loses its text and, if it has replies or reports, is
+left as a deleted post is, keeping them; after the clean-up it says the photo is
+no longer available (`modules/community/photo-posts.ts`). A post with neither,
+or whose photo was never approved, is deleted outright. Others can ask for a
+post's photo to be removed from the post, with the photos page's own request. Hiding or removing the post in moderation
 also takes the photo out of the strip; the photos page is unchanged. The
 staff preview says a post has a photo but does not show it.
 

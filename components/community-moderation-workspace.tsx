@@ -86,7 +86,7 @@ const staffPhotoLabels: Record<EventPhotoState, string> = {
 
 function PhotoNote({ photo }: { photo: StaffPostPhoto }) {
   if (!photo) return null;
-  return <p><small>Has an event photo: {staffPhotoLabels[photo.state]}{photo.photosOn ? "" : " (event photos are off, so attendees do not see this post)"}.</small></p>;
+  return <p><small>Has an event photo: {staffPhotoLabels[photo.state]}{photo.photosOn ? "" : " (event photos are off, so attendees do not see this post)"}. Hiding this post does not remove the photo. Remove it under Event photos.</small></p>;
 }
 
 function when(value: string) {

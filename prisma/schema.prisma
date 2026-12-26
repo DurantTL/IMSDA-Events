@@ -6238,6 +6238,8 @@ model CommunityPost {
   parentId          String?
   /// The event photo a top-level post carries (#314). Its text is the photo's description, cleared when the photo is deleted.
   photoId           String?             @unique
+  /// Set when the photo reached the end of its keeping period and its post was emptied.
+  photoExpiredAt    DateTime?
   body              String
   status            CommunityPostStatus @default(PUBLISHED)
   /// Meaningful on top-level posts only; replies keep the default.

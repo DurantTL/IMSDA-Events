@@ -3,15 +3,17 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 
 /**
- * Called just before a photo row is deleted, for any reason. Its post is deleted the way community posts are: it stays
- * as a marker with its replies and reports, but its text (the photo's description) goes with the photo. The uploader
- * deleting it reads as deleted by its author, anything else as removed; a post already hidden or deleted keeps that.
- * A post whose photo was never approved was never seen by anyone else, so it goes altogether.
+ * Called just before a photo row is deleted, for any reason. Its post goes with its text (the photo's description).
+ * With no reply and no report there is nothing to keep, so the post is deleted outright; so is a post whose photo was
+ * never approved, which nobody else ever saw. Otherwise it stays as a marker with them: deleted by its author when the
+ * uploader deleted the photo, "no longer available" at the end of the photo's keeping period, and removed for anything
+ * else. A post already hidden or deleted keeps that.
  */
 export async function retirePhotoPost(
   tx: Prisma.TransactionClient,
   photoId: string,
-  by: { author: true } | { author: false; actorUserId?: string },
+  by: "AUTHOR" | "EXPIRY" | "REMOVAL",
+  actorUserId?: string,
 ) {
   const post = await tx.communityPost.findUnique({
     where: { photoId },
@@ -22,11 +24,15 @@ export async function retirePhotoPost(
     await tx.communityPost.delete({ where: { id: post.id } });
     return;
   }
+  const empty = await tx.communityPost.deleteMany({ where: { id: post.id, replies: { none: {} }, reports: { none: {} } } });
+  if (empty.count > 0) return;
   const now = new Date();
   const marker = post.status !== "PUBLISHED" || post.authorDeletedAt
     ? {}
-    : by.author
+    : by === "AUTHOR"
       ? { authorDeletedAt: now }
-      : { status: "REMOVED" as const, moderatedAt: now, moderatedByUserId: by.actorUserId ?? null };
+      : by === "EXPIRY"
+        ? { status: "REMOVED" as const, photoExpiredAt: now }
+        : { status: "REMOVED" as const, moderatedAt: now, moderatedByUserId: actorUserId ?? null };
   await tx.communityPost.update({ where: { id: post.id }, data: { body: "", pinnedAt: null, ...marker } });
 }

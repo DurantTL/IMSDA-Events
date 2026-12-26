@@ -9,6 +9,7 @@ import { initialsFor, InitialsAvatar } from "@/components/initials-avatar";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { eventPhotoStateLabels } from "@/components/attendee-event-photos";
+import { EventPhotoTakedownRequest, eventPhotoTakedownSentText } from "@/components/event-photo-takedown";
 import { useDebouncedCallback, useSearchTicket } from "@/components/search-as-you-type";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { communityTopicLabels, communityTopics, parseCommunityTopic, type CommunityTopic } from "@/modules/community/domain";
@@ -135,6 +136,8 @@ export function AttendeeCommunityBoard({
   const hasUnsentDraft = Object.values(drafts).some((body) => body.trim() !== "");
   // A chosen photo or typed description is not kept on the device, so the reload after an action asks about it.
   const [photoDirty, setPhotoDirty] = useState(false);
+  // Posts with a removal request typed but not sent.
+  const [takedownDrafts, setTakedownDrafts] = useState<string[]>([]);
   // Changes after an in-place save, so the post cards start fresh as they would after a reload.
   const [feedVersion, setFeedVersion] = useState(0);
   // Read after a save returns, so a photo chosen while it was saving also counts.
@@ -145,7 +148,7 @@ export function AttendeeCommunityBoard({
     setPhotoDirty(dirty);
   };
   const allowNavigation = useUnsavedChangesGuard(
-    hasUnsentDraft || photoDirty,
+    hasUnsentDraft || photoDirty || takedownDrafts.some((id) => posts.some((post) => post.id === id)),
     photoDirty ? "You have a photo that is not sent. Leave this page and discard it?" : "You have a post or reply that is not sent. Leave this page and discard it?",
   );
   const endpoint = `/api/attendee/events/${encodeURIComponent(community.eventId)}/community`;
@@ -303,6 +306,19 @@ export function AttendeeCommunityBoard({
     }))) return;
     const url = `/api/attendee/events/${encodeURIComponent(community.eventId)}/photos/${encodeURIComponent(photoId)}`;
     void action(`delete:${post.id}`, {}, undefined, url, "DELETE");
+  }
+
+  /** The photos page's own removal request, so the photo and its post are hidden at once. */
+  function askToRemovePhoto(post: AttendeeCommunityPost, photoId: string, request: { reason: string; detail: string }) {
+    const url = `/api/attendee/events/${encodeURIComponent(community.eventId)}/photos/${encodeURIComponent(photoId)}/takedown`;
+    void action(`takedown:${post.id}`, request, () => {
+      setTakedownDrafts((current) => current.filter((id) => id !== post.id));
+      try {
+        window.sessionStorage.setItem(noticeKey, eventPhotoTakedownSentText);
+      } catch {
+        // The post leaving the board is the confirmation.
+      }
+    }, url);
   }
 
   async function deleteOwn(id: string, kind: "post" | "reply") {
@@ -566,6 +582,16 @@ export function AttendeeCommunityBoard({
                   <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">{working === `report:${post.id}` ? "Sending…" : "Send private report"}</button>
                 </form>
               </details>
+            )}
+            {!post.isOwn && photo && open && (
+              <EventPhotoTakedownRequest
+                busy={busy}
+                className={styles.disclosure}
+                formClassName={styles.form}
+                summaryClassName={styles.pill}
+                onChange={() => setTakedownDrafts((current) => (current.includes(post.id) ? current : [...current, post.id]))}
+                onSubmit={(request) => askToRemovePhoto(post, photo.id, request)}
+              />
             )}
             {post.isReported && <span className={styles.note}><Flag size={14} aria-hidden="true" /> Report sent privately</span>}
           </div>

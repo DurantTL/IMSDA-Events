@@ -175,6 +175,7 @@ function viewerPostSelect(accountId: string) {
     topic: true,
     pinnedAt: true,
     authorDeletedAt: true,
+    photoExpiredAt: true,
     lastEditedAt: true,
     createdAt: true,
     authorAccountId: true,
@@ -211,7 +212,7 @@ function postRecord(post: ViewerPost, accountId: string): CommunityPostRecord {
     ? post.body
     : post.status === "HIDDEN"
       ? "This post was hidden by the event team."
-      : "This post was removed.";
+      : post.photoExpiredAt ? "This photo is no longer available." : "This post was removed.";
   return {
     id: post.id,
     parentId: post.parentId,
@@ -335,7 +336,8 @@ export async function getAttendeeCommunity(
       actorName: notification.actor.displayName,
       postId: notification.post.id,
       excerpt: notification.post.status === "PUBLISHED" && !notification.post.authorDeletedAt
-        ? notification.post.body.slice(0, 120)
+        // Only a photo post can have no text.
+        ? notification.post.body.slice(0, 120) || "Shared a photo"
         : "This community post is no longer visible.",
     })),
   };
@@ -1083,8 +1085,12 @@ export async function moderateCommunityPost(
     throw new CommunityError("COMMUNITY_POST_NOT_EDITABLE", "The photo for this post was deleted, so it cannot be shown again.", 409);
   }
   return getPrisma().$transaction(async (tx) => {
-    const updated = await tx.communityPost.update({
-      where: { id: post.id },
+    // The same condition is part of the write, so a photo deleted a moment ago does not leave an empty post shown.
+    const written = await tx.communityPost.updateMany({
+      where: {
+        id: post.id,
+        ...(input.status === "PUBLISHED" ? { OR: [{ parentId: { not: null } }, { body: { not: "" } }, { photoId: { not: null } }] } : {}),
+      },
       data: {
         status: input.status,
         moderatedAt: new Date(),
@@ -1093,6 +1099,9 @@ export async function moderateCommunityPost(
         ...(input.status === "PUBLISHED" ? {} : { pinnedAt: null }),
       },
     });
+    if (written.count === 0) {
+      throw new CommunityError("COMMUNITY_POST_NOT_EDITABLE", "That post changed while you were reviewing it. Reload the page.", 409);
+    }
     await tx.auditLog.create({
       data: {
         eventId,
@@ -1105,7 +1114,6 @@ export async function moderateCommunityPost(
         metadata: { note: input.note || null },
       },
     });
-    return updated;
   });
 }
 

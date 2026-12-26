@@ -16,7 +16,7 @@ import { logError } from "@/lib/logger";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { parseCommunityTopic } from "@/modules/community/domain";
 import { getAttendeeCommunity, getStaffCommunityPreview, moderatedPhotoIds } from "@/modules/community/repository";
-import { recentEventPhotos } from "@/modules/event-photos/domain";
+import { EVENT_PHOTO_RETENTION_DAYS, recentEventPhotos } from "@/modules/event-photos/domain";
 import { getAttendeePhotoPage } from "@/modules/event-photos/repository";
 import { loadNetworking } from "@/modules/networking/account-repository";
 import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
@@ -174,7 +174,7 @@ export default async function AttendeeCommunityPage({
               <section className={styles.sideCard}>
                 <h2>Community rules</h2>
                 <p className={styles.rules}>{community.settings.conductText}</p>
-                <p className={styles.fine}>{`The community closes ${formatInConferenceTime(community.closesAt, { dateStyle: "long" })}. Posts are deleted ${community.settings.retentionDays === 365 ? "one year" : `${community.settings.retentionDays} days`} after the event ends.`}</p>
+                <p className={styles.fine}>{`The community closes ${formatInConferenceTime(community.closesAt, { dateStyle: "long" })}. Posts are kept ${community.settings.retentionDays === 365 ? "one year" : `${community.settings.retentionDays} days`} after the event ends.${photos ? ` Photos are removed ${EVENT_PHOTO_RETENTION_DAYS} days after the event.` : ""}`}</p>
               </section>
             )}
             {photos && (

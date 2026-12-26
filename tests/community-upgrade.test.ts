@@ -183,7 +183,7 @@ describe("topics and pinned posts", () => {
   it("unpins a post that staff hide", async () => {
     db.communityPost.findFirst.mockResolvedValue({ id: "post-1" });
     await moderateCommunityPost("event-1", "staff-1", { postId: "post-1", status: "HIDDEN" });
-    expect(db.communityPost.update.mock.calls[0]![0].data).toMatchObject({ pinnedAt: null });
+    expect(db.communityPost.updateMany.mock.calls[0]![0].data).toMatchObject({ pinnedAt: null });
   });
 });
 
