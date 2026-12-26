@@ -3558,6 +3558,7 @@ model Person {
   lodgingRulesAsA            EventLodgingRule[] @relation("LodgingRulePersonA")
   lodgingRulesAsB            EventLodgingRule[] @relation("LodgingRulePersonB")
   eventStaffingAssignments   EventStaffingAssignment[]
+  trainingCourseCompletions TrainingCourseCompletion[]
 
   @@index([lastName, firstName])
   youthAccounts YouthAccount[]
@@ -3837,6 +3838,7 @@ model Organization {
   clubUnitScores       ClubUnitScore[]
   clubDocuments        ClubDocument[]
   clubQuizzes          ClubQuiz[]
+  clubQuizShares          ClubQuizShare[]
   id                   String           @id @default(cuid())
   scholarshipContributions ScholarshipContribution[]
   scholarshipAwards    ScholarshipAward[]
@@ -3935,6 +3937,8 @@ model Organization {
   clubMadeFormLinks   ClubMadeFormLink[]
   clubMadeFormReplies ClubMadeFormReply[]
   clubMadeFormHelpGrants ClubMadeFormHelpGrant[]
+  trainingCourseLinks       TrainingCourseLink[]
+  trainingCourseCompletions TrainingCourseCompletion[]
 
   @@index([type, isActive, name])
   @@index([parentOrganizationId, isActive])
@@ -8127,6 +8131,7 @@ model HonorOfferingHonor {
 /// stored in plain text (ADR 0005 Addendum A).
 model ClubRosterMember {
   id                   String                 @id @default(cuid())
+  quizShares          ClubQuizShare[]
   /// A photo a club director added for an adult member with no account (#1640).
   memberProfilePhoto   MemberProfilePhoto?    @relation("MemberProfilePhotoRosterMember")
   eventTeacherRows     ClubEventTeacher[]
@@ -8209,6 +8214,7 @@ model ClubRosterMember {
   /// Dues payments recorded for this member (#1693, piece 2) and the member's own dues amount.
   ledgerDuesPayments  ClubLedgerEntry[]    @relation("ClubLedgerDuesMember")
   duesAmount          ClubDuesMemberAmount? @relation("ClubDuesMemberAmount")
+  trainingCourseLinks TrainingCourseLink[]
 
   @@unique([organizationId, clubYear, personId])
   @@index([organizationId, clubYear, status])
@@ -8243,6 +8249,7 @@ model ClubUnit {
   scribe       ClubRosterMember?  @relation("ClubUnitScribe", fields: [scribeMemberId], references: [id], onDelete: SetNull)
   members      ClubRosterMember[] @relation("ClubUnitMembers")
   scores       ClubUnitScore[]
+  quizShares   ClubQuizShare[]
 
   @@unique([organizationId, clubYear, name])
   @@index([organizationId, clubYear])
@@ -15972,8 +15979,11 @@ model ClubDocument {
 /// minutes. Exactly one creator column is set: the attendee account of a director or deputy, or the staff user acting as the
 /// club's director (#442). Practice runs are scored and shown, never stored: nothing here records a taker, a score or an answer.
 model ClubQuiz {
-  id                 String   @id @default(cuid())
-  organizationId     String
+  id                 String    @id @default(cuid())
+  /// Null for a conference-written quiz (#1702): staff write it, and every club with quizzes on sees it once published.
+  organizationId     String?
+  /// Conference quizzes only: set while clubs can see it. A club's own quiz never uses it.
+  publishedAt        DateTime?
   title              String
   timeLimitMinutes   Int?
   createdByAccountId String?
@@ -15981,8 +15991,9 @@ model ClubQuiz {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
-  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization?       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   questions    ClubQuizQuestion[]
+  shares       ClubQuizShare[]
 
   @@index([organizationId])
 }
@@ -15999,6 +16010,39 @@ model ClubQuizQuestion {
   quiz ClubQuiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
 
   @@index([quizId, position])
+}
+
+/// A private link a club's director or deputy made for one roster member or one unit to take a quiz without signing in
+/// (#1702). Only the SHA-256 hash of the token is kept. One counted attempt: once submitted, the row is that attempt's
+/// result. A row whose member or unit is gone and was never submitted no longer opens.
+model ClubQuizShare {
+  id                 String    @id @default(cuid())
+  organizationId     String
+  quizId             String
+  tokenHash          String    @unique @db.VarChar(64)
+  rosterMemberId     String?
+  unitId             String?
+  /// The unit's name when the link was made, so a result still reads after the unit is deleted. Never a person's name.
+  unitName           String?
+  createdByAccountId String?
+  createdAt          DateTime  @default(now())
+  startedAt          DateTime?
+  /// The quiz's last-changed time when the attempt started, so answers are never scored against changed questions.
+  quizVersion        DateTime?
+  submittedAt        DateTime?
+  /// Null with `submittedAt` set means the time ran out and nothing was scored.
+  correct            Int?
+  total              Int?
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  quiz         ClubQuiz          @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember? @relation(fields: [rosterMemberId], references: [id], onDelete: Cascade)
+  unit         ClubUnit?         @relation(fields: [unitId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, quizId])
+  @@index([quizId])
+  @@index([rosterMemberId])
+  @@index([unitId])
 }
 
 /// A one-time code a director or deputy makes so one Pathfinder or TLT aged 13 to 17 can make their own account. Only the hash is kept.
@@ -16544,4 +16588,94 @@ enum ClubChatRequestStatus {
 enum ClubChatMemberRole {
   MEMBER
   ADMIN
+}
+
+/// Volunteer training courses the conference writes (#493). Clubs see one only while it is published.
+model TrainingCourse {
+  id              String    @id @default(cuid())
+  title           String
+  /// The share of quiz questions (percent) needed to pass.
+  passPercent     Int
+  /// A completion expires this many months after it was passed; null never expires.
+  validMonths     Int?
+  publishedAt     DateTime?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  lessons     TrainingCourseLesson[]
+  questions   TrainingCourseQuestion[]
+  links       TrainingCourseLink[]
+  completions TrainingCourseCompletion[]
+}
+
+model TrainingCourseLesson {
+  id       String @id @default(cuid())
+  courseId String
+  position Int
+  title    String
+  /// Constrained Markdown (`modules/events/content-markdown.ts`); never HTML.
+  body     String
+
+  course TrainingCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([courseId, position])
+}
+
+model TrainingCourseQuestion {
+  id           String @id @default(cuid())
+  courseId     String
+  position     Int
+  prompt       String
+  choices      Json
+  correctIndex Int
+
+  course TrainingCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([courseId, position])
+}
+
+/// A private link that gives one course to one adult or staff roster member (#493). Only the token's SHA-256 is stored.
+model TrainingCourseLink {
+  id                 String    @id @default(cuid())
+  organizationId     String
+  courseId           String
+  rosterMemberId     String
+  tokenHash          String    @unique @db.VarChar(64)
+  createdByAccountId String?
+  createdAt          DateTime  @default(now())
+  /// Lesson positions opened, for the course version in `progressVersion`.
+  openedLessons      Int[]     @default([])
+  progressVersion    DateTime?
+  passedAt           DateTime?
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  course       TrainingCourse   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember @relation(fields: [rosterMemberId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, rosterMemberId])
+  @@index([organizationId, courseId])
+  @@index([rosterMemberId])
+}
+
+/// A passed course (#493). Kept if the course is deleted (`courseTitle` is a snapshot); removed with the person.
+model TrainingCourseCompletion {
+  id             String    @id @default(cuid())
+  organizationId String
+  personId       String
+  courseId       String?
+  courseTitle    String
+  completedOn    DateTime  @db.Date
+  expiresOn      DateTime? @db.Date
+  correct        Int
+  total          Int
+  createdAt      DateTime  @default(now())
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  person       Person          @relation(fields: [personId], references: [id], onDelete: Cascade)
+  course       TrainingCourse? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, personId])
+  @@index([personId])
+  @@index([courseId])
 }

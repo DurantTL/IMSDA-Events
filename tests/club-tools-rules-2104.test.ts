@@ -17,6 +17,7 @@ import { clubEquipmentAvailable } from "@/modules/club-equipment/repository";
 import { clubUnitScoringAvailable } from "@/modules/club-unit-scoring/repository";
 import { clubQuizzesAvailable } from "@/modules/club-quizzes/repository";
 import { clubLedgerAvailable } from "@/modules/club-ledger/repository";
+import { canManageClubCourses } from "@/modules/training-courses/domain";
 import { canManageMasterGuide } from "@/modules/master-guide/domain";
 import { canSendClubMessages } from "@/modules/club-messages/domain";
 import { clubCapabilities } from "@/modules/organizations/director-grants-domain";
@@ -50,5 +51,6 @@ describe("Club tools rules match each feature's own rule", () => {
     expect(clubToolRoleAllows("club-unit-scoring", caps)).toBe(await clubUnitScoringAvailable("club-1", caps));
     expect(clubToolRoleAllows("club-documents", caps)).toBe(await clubDocumentsAvailable("club-1", caps));
     expect(clubToolRoleAllows("club-quizzes", caps)).toBe(await clubQuizzesAvailable("club-1", caps));
+    expect(clubToolRoleAllows("club-courses", caps)).toBe(canManageClubCourses(caps));
   });
 });

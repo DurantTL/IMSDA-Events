@@ -9,13 +9,15 @@
 .actions > :is(button, a) { min-height: 44px; }
 .form { display: grid; gap: 14px; }
 .lock { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
 .field { display: grid; gap: 4px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
 .field label { font-weight: 600; }
 .field input:not([type="checkbox"]):not([type="radio"]), .field textarea { width: 100%; box-sizing: border-box; padding: 0 10px; min-height: 44px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
 .field textarea { padding: 8px 10px; min-height: 88px; }
 .field :is(input, textarea)[aria-invalid="true"] { border-color: var(--danger); }
-.grow { flex: 1 1 14rem; }
+.grow { flex: 1 1 14rem; grid-template-columns: minmax(0, 1fr); }
+.field select { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
+.field select[aria-invalid="true"] { border-color: var(--danger); }
 .timeLimit { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .check { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
 .minutes { width: 8rem; }
@@ -39,8 +41,22 @@
 .reviewLine { margin: 0; }
 .prompt { white-space: pre-line; }
 
+/* Training courses (#493): the editor's wider fields and a lesson's text. */
+.months { width: 14rem; max-width: 100%; }
+.field textarea.lessonInput { min-height: 200px; }
+.lessonBody { display: grid; gap: 8px; min-width: 0; max-width: 70ch; overflow-wrap: anywhere; font-size: max(var(--type-staff-floor, 0px), 1rem); }
+.lessonBody :is(h3, h4, p, ul, ol) { margin: 0; }
+.lessonBody h3 { font-size: max(var(--type-staff-floor, 0px), 1.05rem); color: var(--imsda-navy); }
+.lessonBody h4 { font-size: max(var(--type-staff-floor, 0px), 1rem); color: var(--imsda-navy); }
+.lessonList { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.lessonButton { justify-content: flex-start; min-height: 44px; max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+
 @media print {
   .noPrint { display: none !important; }
   .list { display: block; }
   .card, .reviewItem { margin-bottom: 12px; border-color: var(--ink); break-inside: avoid; }
+}
+
+.nowrap {
+  white-space: nowrap;
 }

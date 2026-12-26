@@ -214,6 +214,24 @@ const nextConfig: NextConfig = {
         headers: privateRegistrationHeaders,
       },
       {
+        // A club quiz link (#1702): never cached, never indexed, no referrer.
+        source: "/quiz/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
+        source: "/api/public/quiz/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
+        // A training course link (#493): never cached, never indexed, no referrer.
+        source: "/course/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
+        source: "/api/public/course/:path*",
+        headers: privateRegistrationHeaders,
+      },
+      {
         // A club form's public open application (#1229): a shared page, but its answers are private, so never cached or sent in a referrer.
         source: "/api/public/club-form-applications/:path*",
         headers: privateRegistrationHeaders,

@@ -88,6 +88,8 @@ const menuRoutes: readonly Menu[] = [
   ["/admin/information-forms", "System", "System management", "Forms", "Information forms"],
   ["/admin/honors", "System", "System management", "Catalogs and settings", "Honor catalog"],
   ["/admin/club-supplies", "System", "System management", "Catalogs and settings", "Club supply catalog"],
+  ["/admin/club-quizzes", "System", "System management", "Catalogs and settings", "Club quizzes"],
+  ["/admin/club-courses", "System", "System management", "Catalogs and settings", "Training courses"],
   ["/admin/master-award-rules", "System", "System management", "Catalogs and settings", "Master Award rules"],
   ["/admin/organizations/background-checks", "System", "System management", "Catalogs and settings", "Sterling Volunteers"],
   ["/admin/email", "System", "System management", "Catalogs and settings", "Email"],
@@ -191,6 +193,8 @@ const reachedRoutes: readonly (readonly [route: string, parent: string, linkedIn
   ["/admin/organizations/map-locations", "/admin/organizations/directory", "app/(workspace)/admin/organizations/directory/page.tsx"],
   ["/admin/clubs/reports/year-end", "/admin/clubs/reports", "app/(workspace)/admin/clubs/reports/page.tsx"],
   ["/admin/club-supplies/conference-orders", "/admin/club-supplies", "components/club-supply-catalog-workspace.tsx"],
+  ["/admin/club-courses/new", "/admin/club-courses", "app/(workspace)/admin/club-courses/page.tsx"],
+  ["/admin/club-quizzes/new", "/admin/club-quizzes", "app/(workspace)/admin/club-quizzes/page.tsx"],
   ["/check-in/assets", "/check-in", "components/check-in-workspace.tsx"],
   ["/check-in/badges", "/check-in", "components/check-in-workspace.tsx"],
   ["/check-in/name-label", "/check-in", "components/name-label-link.tsx"],
@@ -291,6 +295,8 @@ export function buildRouteMapping(): RouteMappingRow[] {
 
 /** Dynamic detail pages: each is opened from a list or parent page, so none is a row above. A new dynamic page fails the page test until it is listed here with its reason. */
 export const unmappedDynamicPages: Readonly<Record<string, string>> = {
+  "/admin/club-courses/[courseId]": "Edit one training course, opened from Training courses.",
+  "/admin/club-quizzes/[quizId]": "Edit one conference quiz, opened from Club quizzes.",
   "/admin/club-forms/[templateKey]": "Club form builder, opened from Club forms.",
   "/admin/club-forms/made-form-samples/[sampleId]": "Edit one sample form for clubs, opened from Sample forms for clubs.",
   "/admin/honors/[honorId]": "One honor's requirements, opened from the Honor catalog.",

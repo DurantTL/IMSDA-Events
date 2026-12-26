@@ -77,6 +77,10 @@ const statusReaders: Partial<Record<ClubOptionalFeatureKey, StatusReader>> = {
     const { quizzes } = await clubQuizzesStatus(organizationId);
     return plural(quizzes, "quiz", "quizzes");
   },
+  "club-courses": async () => {
+    const published = await getPrisma().trainingCourse.count({ where: { publishedAt: { not: null } } });
+    return `${plural(published, "course")} available`;
+  },
   "completion-certificates": async (organizationId) => {
     // Counts what was printed; "ready to print" would read every honor and class completion, which is not cheap.
     const printed = await getPrisma().clubCertificate.count({ where: { organizationId, kind: { in: ["HONOR", "CLASS"] }, voidedAt: null } });

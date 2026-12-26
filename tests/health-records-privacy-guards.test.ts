@@ -180,6 +180,9 @@ describe("removing a roster member erases their Health Record", () => {
       clubMeetingAttendance: { deleteMany: vi.fn(async () => { calls.push("attendance"); }) },
       clubParentInvitation: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       clubParentSubmission: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      clubQuizShare: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      trainingCourseLink: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      trainingCourseCompletion: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       healthRecord: { deleteMany: vi.fn(async () => { calls.push("healthRecord"); }) },
       healthRecordLink: { updateMany: vi.fn(async () => { calls.push("healthRecordLink"); }) },
       clubUnit: { updateMany: vi.fn(async () => ({ count: 0 })) },
@@ -188,6 +191,8 @@ describe("removing a roster member erases their Health Record", () => {
     vi.doMock("@/lib/prisma", () => ({ getPrisma: () => ({}) }));
     const { eraseRosterRow } = await import("@/modules/club-rosters/repository");
     await eraseRosterRow(tx as never, "member-1", new Date("2026-10-05T15:00:00Z"));
+    // Quiz links and results about them are deleted with the row (#1702).
+    expect(tx.clubQuizShare.deleteMany).toHaveBeenCalled();
     return { tx, calls };
   }
 

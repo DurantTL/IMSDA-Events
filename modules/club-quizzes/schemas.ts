@@ -28,7 +28,8 @@ const choice = z.string()
   .transform(normalizeQuizText)
   .pipe(z.string().min(1, "Enter the choice.").max(QUIZ_CHOICE_MAX, `A choice can be at most ${QUIZ_CHOICE_MAX} characters.`).refine(noControl, "A choice can't hold control characters."));
 
-const question = z.object({
+/** One multiple-choice question, also the final quiz of a training course (#493). */
+export const quizQuestionSchema = z.object({
   prompt,
   choices: z.array(choice).min(QUIZ_CHOICES_MIN, `Give at least ${QUIZ_CHOICES_MIN} choices.`).max(QUIZ_CHOICES_MAX, `Give at most ${QUIZ_CHOICES_MAX} choices.`),
   correctIndex: z.number({ error: "Mark the right answer." }).int("Mark the right answer.").min(0, "Mark the right answer."),
@@ -38,7 +39,7 @@ const quizShape = {
   title,
   timeLimitMinutes: z.number({ error: "Enter a whole number of minutes." }).int("Enter a whole number of minutes.")
     .min(QUIZ_TIME_LIMIT_MIN, `Enter at least ${QUIZ_TIME_LIMIT_MIN} minute.`).max(QUIZ_TIME_LIMIT_MAX, `Enter at most ${QUIZ_TIME_LIMIT_MAX} minutes.`).nullable(),
-  questions: z.array(question).min(QUIZ_QUESTIONS_MIN, "Add at least one question.").max(QUIZ_QUESTIONS_MAX, `A quiz can have at most ${QUIZ_QUESTIONS_MAX} questions.`),
+  questions: z.array(quizQuestionSchema).min(QUIZ_QUESTIONS_MIN, "Add at least one question.").max(QUIZ_QUESTIONS_MAX, `A quiz can have at most ${QUIZ_QUESTIONS_MAX} questions.`),
 };
 
 /** The version a page was loaded at (the quiz's last-changed time), so a stale save or practice run is caught. */
@@ -55,6 +56,20 @@ export const clubQuizPracticeSchema = z.object({
   answers: z.array(z.number().int().min(0).max(QUIZ_CHOICES_MAX - 1).nullable()).min(QUIZ_QUESTIONS_MIN).max(QUIZ_QUESTIONS_MAX),
   version,
 }).strict();
+
+/** A share link is for exactly one roster member or one unit. */
+export const clubQuizShareSchema = z.union([
+  z.object({ rosterMemberId: z.string().min(1).max(64) }).strict(),
+  z.object({ unitId: z.string().min(1).max(64) }).strict(),
+], { error: "Choose who the link is for." });
+
+export const clubQuizPublishSchema = z.object({ published: z.boolean() }).strict();
+
+/** A request from the public link: start the attempt, or send its answers. */
+export const publicQuizSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("start") }).strict(),
+  z.object({ action: z.literal("submit"), answers: z.array(z.number().int().min(0).max(QUIZ_CHOICES_MAX - 1).nullable()).min(QUIZ_QUESTIONS_MIN).max(QUIZ_QUESTIONS_MAX) }).strict(),
+]);
 
 export type ClubQuizSaveInput = z.infer<typeof clubQuizSaveSchema>;
 export type ClubQuizReplaceInput = z.infer<typeof clubQuizReplaceSchema>;

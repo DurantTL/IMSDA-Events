@@ -54,12 +54,15 @@ const networkingMeeting = { updateMany: vi.fn() };
 const networkingReport = { updateMany: vi.fn() };
 // No youth account in these fixtures.
 const youthAccount = { updateMany: async () => ({ count: 0 }) };
+const clubQuizShare = { deleteMany: vi.fn(async () => ({ count: 0 })) };
+const trainingCourseLink = { deleteMany: vi.fn(async () => ({ count: 0 })) };
+const trainingCourseCompletion = { deleteMany: vi.fn(async () => ({ count: 0 })) };
 const clubChatPushSubscription = { deleteMany: vi.fn() };
 // No club records in these fixtures.
 const clubRosterMember = { findMany: vi.fn(async () => []) };
 const healthSnapshotHold = { findMany: vi.fn(async () => []) };
 const clubParentSubmission = { findMany: vi.fn(async () => []) };
-const tx = { youthAccount, $executeRaw: vi.fn(), person, user, personMatchCandidate, personAnonymization, exhibitorContact, exhibitorLead, attendeeAccount, networkingProfile, networkingMeeting, networkingReport, personMerge, clubChatPushSubscription, clubRosterMember, healthSnapshotHold, clubParentSubmission };
+const tx = { youthAccount, clubQuizShare, trainingCourseLink, trainingCourseCompletion, $executeRaw: vi.fn(), person, user, personMatchCandidate, personAnonymization, exhibitorContact, exhibitorLead, attendeeAccount, networkingProfile, networkingMeeting, networkingReport, personMerge, clubChatPushSubscription, clubRosterMember, healthSnapshotHold, clubParentSubmission };
 
 const none = { parentSignups: 0, parentInvitations: 0, contacts: 0, healthRecords: 0 };
 const post = (body: unknown, personId = "person-1") =>
@@ -136,6 +139,11 @@ describe("POST anonymize a person (#1519)", () => {
   it("anonymizes with one audit entry and a record that keeps the reason, without the reason or any personal value in the audit log", async () => {
     const response = await post({ reason: "  Request 2026-14  ", confirmation: "ANONYMIZE" });
     expect(response.status).toBe(200);
+    // Their quiz links and results go too (#1702).
+    expect(clubQuizShare.deleteMany).toHaveBeenCalledWith({ where: { rosterMember: { personId: "person-1" } } });
+    // And their training course links and completions (#493).
+    expect(trainingCourseLink.deleteMany).toHaveBeenCalledWith({ where: { rosterMember: { personId: "person-1" } } });
+    expect(trainingCourseCompletion.deleteMany).toHaveBeenCalledWith({ where: { personId: "person-1" } });
     expect(clubChatPushSubscription.deleteMany).toHaveBeenCalledTimes(1);
     expect(await response.json()).toEqual({
       personId: "person-1", alreadyAnonymized: false, formFiles: { deleted: 2, keptOnHold: 1, failed: 0, onSharedRegistrations: 4 },
@@ -149,7 +157,7 @@ describe("POST anonymize a person (#1519)", () => {
       data: expect.objectContaining(PERSON_ANONYMIZED_REPLACEMENTS),
     });
     // Only the Person row and the youth account are written: nothing about registrations, payments, consent or audit rows is touched.
-    expect(Object.keys(tx).filter((key) => key !== "$executeRaw")).toEqual(["youthAccount", "person", "user", "personMatchCandidate", "personAnonymization", "exhibitorContact", "exhibitorLead", "attendeeAccount", "networkingProfile", "networkingMeeting", "networkingReport", "personMerge", "clubChatPushSubscription", "clubRosterMember", "healthSnapshotHold", "clubParentSubmission"]);
+    expect(Object.keys(tx).filter((key) => key !== "$executeRaw")).toEqual(["youthAccount", "clubQuizShare", "trainingCourseLink", "trainingCourseCompletion", "person", "user", "personMatchCandidate", "personAnonymization", "exhibitorContact", "exhibitorLead", "attendeeAccount", "networkingProfile", "networkingMeeting", "networkingReport", "personMerge", "clubChatPushSubscription", "clubRosterMember", "healthSnapshotHold", "clubParentSubmission"]);
     expect(personAnonymization.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ personId: "person-1", approvedByUserId: "usr-admin", approvalReference: "Request 2026-14" }),
     });
