@@ -3190,6 +3190,8 @@ export async function retryMessage(
   input: MessageRetryInput,
   actorUserId: string,
   dependencies?: ExternalEmailDeliveryDependencies,
+  /** An extra rule of the caller's, checked on the source inside the same transaction; it throws to refuse. */
+  guard?: (tx: Prisma.TransactionClient, source: RetryCopySource) => Promise<void>,
 ): Promise<MessageRetryOperation> {
   await ensureEventMessagingDefaults(eventId);
   const prisma = getPrisma();
@@ -3236,6 +3238,7 @@ export async function retryMessage(
           "Resend this invoice from Finance → Invoices.",
         );
       }
+      await guard?.(tx, source);
       const expectedFingerprint = messageRetryRequestFingerprint({
         eventId,
         sourceMessageId: source.id,

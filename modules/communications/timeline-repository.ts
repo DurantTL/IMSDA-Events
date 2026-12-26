@@ -14,7 +14,9 @@ import {
   recipientRoleLabel,
   type MessageContentClass,
   type TimelineRecipientRole,
+  sendAgainRefusal,
 } from "@/modules/communications/timeline-domain";
+import { findTimelineLinks, timelineLinkSelect, type TimelineLink } from "@/modules/communications/timeline-links";
 
 /**
  * One row of a registration's communication timeline (#179). Read only: nothing here edits or deletes a message, and
@@ -51,6 +53,10 @@ export type RegistrationTimelineRow = {
   deliveredAt: string | null;
   failedAt: string | null;
   lastError: string | null;
+  /** The announcement, scheduled email or invoice delivery behind this message that the viewer may open. */
+  links: TimelineLink[];
+  /** True when this viewer may send this failed message again. The server checks again when asked. */
+  canSendAgain: boolean;
   /** The exact file versions this message sent; empty when its content is withheld. */
   documents: { filename: string; versionNumber: number; sentAs: "attachment" | "private link"; linkExpiresAt: string | null }[];
 };
@@ -63,6 +69,13 @@ export type RegistrationTimeline = {
   /** The message types in this registration's whole history, for the type filter. */
   types: { key: string; label: string }[];
 };
+
+/** The registration's contact email as a new message would be addressed. */
+export function registrationContactEmail(registration: { contactSnapshot?: unknown; accountHolderPerson?: { normalizedEmail: string | null } | null }) {
+  const snapshot = registration.contactSnapshot;
+  const email = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) ? (snapshot as Record<string, unknown>).email : null;
+  return (typeof email === "string" && email.trim() ? email : registration.accountHolderPerson?.normalizedEmail ?? "").trim().toLowerCase();
+}
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
 
@@ -86,8 +99,10 @@ export async function loadRegistrationTimeline(input: {
   limit?: number;
 }): Promise<RegistrationTimeline | null> {
   const prisma = getPrisma();
-  const registration = await prisma.registration.findFirst({ where: { id: input.registrationId, eventId: input.eventId }, select: { id: true } });
+  const registration = await prisma.registration.findFirst({ where: { id: input.registrationId, eventId: input.eventId }, select: { id: true, contactSnapshot: true, accountHolderPerson: { select: { normalizedEmail: true } } } });
   if (!registration) return null;
+  const contactEmail = registrationContactEmail(registration);
+  const maySend = input.permissions.includes("MANAGE_COMMUNICATIONS");
   const limit = input.limit ?? REGISTRATION_TIMELINE_LIMIT;
   const scope = {
     eventId: input.eventId,
@@ -101,6 +116,7 @@ export async function loadRegistrationTimeline(input: {
     take: limit + 1,
     select: {
       id: true,
+      eventId: true,
       templateKey: true,
       recipientKind: true,
       recipientEmail: true,
@@ -121,7 +137,7 @@ export async function loadRegistrationTimeline(input: {
       createdAt: true,
       templateVersion: { select: { versionNumber: true } },
       retries: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true } },
-      scheduledEmailRecipient: { select: { batch: { select: { id: true, name: true } } } },
+      ...timelineLinkSelect,
       files: {
         where: { disposition: { in: ["ATTACHMENT", "LINK"] } },
         orderBy: { position: "asc" },
@@ -132,6 +148,7 @@ export async function loadRegistrationTimeline(input: {
   const types = await prisma.messageOutbox.findMany({ where: scope, distinct: ["templateKey"], select: { templateKey: true } });
 
   const shown = rows.slice(0, limit);
+  const links = await findTimelineLinks(shown, input.permissions);
   return {
     rows: shown.map((row) => {
       const visibility = contentVisibility(row.templateKey, input.permissions);
@@ -163,6 +180,8 @@ export async function loadRegistrationTimeline(input: {
         sentAt: iso(row.sentAt),
         deliveredAt: iso(row.deliveredAt),
         failedAt: iso(row.failedAt),
+        links: links.get(row.id) ?? [],
+        canSendAgain: maySend && sendAgainRefusal({ ...row, currentContactEmail: contactEmail, hasResend: row.retries.length > 0 }) === null,
         // A delivery error can quote the message, so a withheld row keeps only its status.
         lastError: withheld ? null : row.lastError,
         documents: withheld ? [] : (row.files ?? []).map((link) => ({

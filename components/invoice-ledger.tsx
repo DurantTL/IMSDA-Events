@@ -60,7 +60,7 @@ export function InvoiceDeliveryPanel({
       ) : (
         <div className="finance-list">
           {history.map((entry) => (
-            <div className="invoice-line" key={entry.id}>
+            <div className="invoice-line" id={`invoice-delivery-${entry.id}`} key={entry.id}>
               <span>
                 <strong>{entry.sequence === 1 ? "Sent" : "Resent"} {entry.versionNumber}</strong>
                 <small>{invoiceWhen(entry.sentAt)} by {entry.sentByName} · “{entry.subject}”</small>

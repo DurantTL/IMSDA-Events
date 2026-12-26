@@ -1,6 +1,7 @@
 import type { EventPermission } from "@/modules/access/permissions";
 import { isCalendarDate, addDays } from "@/modules/calendar/domain";
 import { zonedLocalToDate } from "@/modules/events/content-countdown";
+import { isScheduledEmailMetadata } from "@/modules/communications/retry-failed-domain";
 
 /**
  * Communication timeline policy (#179): which parts of a recorded message a viewer may be shown. Pure, so the same
@@ -60,6 +61,58 @@ export const NO_TEMPLATE_VERSION_LABEL = "Written for this send";
 
 export const REGISTRATION_TIMELINE_LIMIT = 50;
 export const PERSON_COMMUNICATIONS_LIMIT = 100;
+
+/**
+ * The message types a failed message of can be sent again from the timeline. A list of what is allowed, so a new type
+ * is left out until someone decides. Left out on purpose: anything that carries a one-time or security link (access
+ * recovery, account, sign-in, invitations) or is about health; balance reminders (the amount may be out of date);
+ * invoices (resent from Finance) and lodging notices (sent again by their own staff actions); transfer notices; staff
+ * copies. Confirmations have their own "Resend confirmation" action.
+ */
+export const TIMELINE_SEND_AGAIN_TEMPLATE_KEYS: ReadonlySet<string> = new Set([
+  "REGISTRATION_CONFIRMATION_ORGANIZATION_BILLED",
+  "REGISTRATION_UPDATED",
+  "REGISTRATION_CONTACT_UPDATED",
+  "REGISTRATION_CANCELLED",
+  "REGISTRATION_REACTIVATED",
+  "WAITLIST_JOINED",
+  "WAITLIST_PROMOTED",
+  "WAITLIST_REMOVED",
+  "ATTENDEE_SUBSTITUTED",
+  "PAYMENT_RECEIPT",
+  "MERCHANDISE_RECEIPT",
+  "REFUND_NOTICE",
+  "CANCELLATION_REQUEST_RECEIVED",
+  "CANCELLATION_REQUEST_UPDATED",
+  "EVENT_ANNOUNCEMENT",
+  "CUSTOM_MESSAGE",
+]);
+
+/** Why this message may not be sent again, or `null` when it may. */
+export function sendAgainRefusal(message: {
+  templateKey: string;
+  recipientKind: string;
+  recipientEmail: string;
+  /** The registration's contact email now. A private link must not go to a former contact. */
+  currentContactEmail: string;
+  status: string;
+  providerDeliveryStatus: string | null;
+  metadata: unknown;
+  hasResend: boolean;
+}): string | null {
+  if (!TIMELINE_SEND_AGAIN_TEMPLATE_KEYS.has(message.templateKey) || message.recipientKind !== "REGISTRANT") {
+    return "This kind of email cannot be sent again from here.";
+  }
+  if (isScheduledEmailMetadata(message.metadata)) return "A scheduled email is retried only by its schedule.";
+  if (message.status !== "FAILED" || ["DELIVERED", "BOUNCED", "COMPLAINED", "SUPPRESSED"].includes(message.providerDeliveryStatus ?? "")) {
+    return "Only an email that failed to send can be sent again.";
+  }
+  if (message.hasResend) return "This email already has a newer copy. Use that one.";
+  if (message.recipientEmail.trim().toLowerCase() !== message.currentContactEmail.trim().toLowerCase()) {
+    return "The registration's contact email has changed since this email. Send a new email instead.";
+  }
+  return null;
+}
 
 /** Newest first, with the id as the tie-break so the order is stable. */
 export function newestFirst<T extends { createdAt: Date | string; id: string }>(rows: readonly T[]): T[] {

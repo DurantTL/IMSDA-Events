@@ -40,12 +40,15 @@ export function PersonCommunicationsSection({
       <h2 id="person-communications-heading">Communication history</h2>
       {communications === null ? (
         <>
-          <p className={styles.note}>Emails sent to this person, or about registrations they hold, across all events. Opening it is recorded in the audit log. Message text is never shown here.</p>
+          <p className={styles.note}>Emails sent to this person, or about registrations they hold, across all events. Opening it is recorded in the audit log; reloading the same list within 15 minutes is not recorded again. Message text is never shown here.</p>
           <a className={styles.open} href={openHref}>Show communication history</a>
         </>
       ) : (
         <>
-          <p className={styles.note}>Across all events. This view was recorded in the audit log. Only details are shown, never message text.</p>
+          <p className={styles.note}>
+            Across all events. This view is recorded in the audit log. Only details are shown, never message text.
+            {communications.mergedRecordCount > 0 ? ` It includes messages from ${communications.mergedRecordCount === 1 ? "1 merged record" : `${communications.mergedRecordCount} merged records`}.` : ""}
+          </p>
           {communications.types.length > 0 || query !== "" ? (
             <GetFilterForm action={`${path}#person-communications-heading`} className={styles.filters}>
               <input type="hidden" name="communications" value="1" />
@@ -66,6 +69,9 @@ export function PersonCommunicationsSection({
                   <span>{row.eventName} · {row.messageType}</span>
                   <span translate="no">{row.recipientEmail} ({row.recipientRole})</span>
                   <span>{row.deliveryLabel} · {shortDate(row.deliveryDate)} · {row.attemptCount} {row.attemptCount === 1 ? "attempt" : "attempts"}</span>
+                  {row.links.length > 0 ? (
+                    <span className={styles.links}>{row.links.map((link) => <a className={styles.open} href={link.href} key={link.href}>{`Open ${link.label.toLowerCase()}`}</a>)}</span>
+                  ) : null}
                 </li>
               ))}
             </ul>

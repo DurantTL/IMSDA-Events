@@ -448,7 +448,7 @@ export function ScheduledEmailsWorkspace({
             const canPause = !managed && schedule.status === "ACTIVE" && !schedule.claimed;
             const canCancel = schedule.status === "SCHEDULED" || schedule.status === "PAUSED" || schedule.status === "ACTIVE";
             return (
-              <li className="panel scheduled-email-card" key={schedule.id}>
+              <li className="panel scheduled-email-card" key={schedule.id} id={`scheduled-email-${schedule.id}`}>
                 <div className="scheduled-email-head">
                   <h3>{schedule.name}</h3>
                   <span className={`status-chip ${STATUS_TONE[schedule.status]}`}>{schedule.statusLabel}</span>
