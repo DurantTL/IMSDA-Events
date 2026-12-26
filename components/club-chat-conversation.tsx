@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { InitialsAvatar } from "@/components/initials-avatar";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { submitJson } from "@/lib/submit-json";
@@ -197,7 +198,7 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
         {messages.length === 0 && <p className={styles.fine}>No messages yet.</p>}
         {messages.map((message) => (
           <article key={message.id} className={`${styles.message} ${message.isOwn ? styles.own : ""}`}>
-            <span className={styles.avatar} aria-hidden="true">{initials(message.authorName)}</span>
+            <InitialsAvatar initials={initials(message.authorName)} name={message.authorName} />
             <div className={styles.bubble}>
               <p className={styles.who}><strong>{message.isOwn ? "You" : message.authorName}</strong><time dateTime={message.createdAt}>{when(message.createdAt)}</time></p>
               {message.replyTo && <p className={styles.quote}><strong>{message.replyTo.authorName}</strong>{message.replyTo.snippet}</p>}
@@ -236,7 +237,7 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
           </label>
           <div className={styles.send}>
             <p className={styles.fine}>{group.hasMinors ? "Everyone in this group, and parents of members under 18, can read what you write." : "Adults only. Everyone in this group can read what you write."}</p>
-            <button className={`primary-button ${styles.primary}`} type="submit" disabled={busy || !draft.trim()}>Send</button>
+            <button className={`primary-button ${styles.primary} ${styles.sendButton}`} type="submit" disabled={busy || !draft.trim()}>Send</button>
           </div>
         </form>
       ) : (

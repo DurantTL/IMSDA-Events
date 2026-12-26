@@ -3,9 +3,11 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import { InitialsAvatar } from "@/components/initials-avatar";
 import { PublicSiteBar } from "@/components/public-site-bar";
 import styles from "@/components/youth-account.module.css";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
+import { initials } from "@/modules/club-chat/domain";
 import { readParentGroup } from "@/modules/club-chat/parent-access";
 import { checkYouthApprovalRateLimit } from "@/modules/rate-limit/service";
 import { YouthAccountError } from "@/modules/youth-accounts/errors";
@@ -51,10 +53,13 @@ export default async function ParentClubGroupPage({ params, searchParams }: Prop
             <ul className={styles.messages}>
               {group.messages.map((message) => (
                 <li key={message.id}>
+                  <InitialsAvatar initials={initials(message.authorName)} name={message.authorName} small />
+                  <div className={styles.bubble}>
                   <p><strong translate="no">{message.authorName}</strong> <time dateTime={message.createdAt}>{formatInConferenceTime(message.createdAt, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time></p>
                   {message.state === "shown" && <p className={styles.words} translate="no">{message.body}</p>}
                   {message.state === "deleted" && <p><em>Message deleted</em></p>}
                   {message.state === "hidden" && <p><em>Removed by the conference</em></p>}
+                  </div>
                 </li>
               ))}
             </ul>
