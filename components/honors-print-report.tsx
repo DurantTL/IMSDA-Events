@@ -21,7 +21,7 @@ export function HonorsPrintReport(props: HonorsPrintReportProps) {
             <thead><tr><th>Honor</th><th>Members completed</th></tr></thead>
             <tbody>
               {props.honors.map((honor) => (
-                <tr key={honor.honorName}><td>{honor.honorName}</td><td>{honor.count}</td></tr>
+                <tr key={honor.honorName}><td translate="no">{honor.honorName}</td><td>{honor.count}</td></tr>
               ))}
             </tbody>
           </table>
@@ -39,7 +39,7 @@ export function HonorsPrintReport(props: HonorsPrintReportProps) {
           <thead><tr><th>Honor</th><th>Completed</th></tr></thead>
           <tbody>
             {props.honors.map((honor) => (
-              <tr key={honor.honorName}><td>{honor.honorName}</td><td>{honor.completionDate || "No date"}</td></tr>
+              <tr key={honor.honorName}><td translate="no">{honor.honorName}</td><td>{honor.completionDate || "No date"}</td></tr>
             ))}
           </tbody>
         </table>

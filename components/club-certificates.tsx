@@ -57,7 +57,7 @@ export function ClubCertificatePicker({ organizationId, candidates, filtered = f
                   onChange={(event) => setPicked((current) => (event.target.checked ? [...current.filter((key) => key !== item.key), item.key] : current.filter((key) => key !== item.key)))}
                   type="checkbox"
                 />
-                <span>{`${formatPersonName(item)}: ${item.title}`}<span className={styles.meta}>{` · ${certificateKindLabels[item.kind]} · ${formatCompletionDate(item.completedOn)}`}</span></span>
+                <span><ExactValue>{formatPersonName(item)}</ExactValue>{": "}<ExactValue>{item.title}</ExactValue><span className={styles.meta}>{` · ${certificateKindLabels[item.kind]} · ${formatCompletionDate(item.completedOn)}`}</span></span>
               </label>
             </li>
           );
@@ -107,7 +107,7 @@ function VoidButton({ organizationId, row }: { organizationId: string; row: Issu
   return (
     <>
       <button className="secondary-button" onClick={() => { setError(""); setConfirming(true); }} type="button">
-        <Ban aria-hidden="true" size={16} /> Void<span className="sr-only">{` ${formatCertificateCode(row.code)}, ${name}: ${row.title}`}</span>
+        <Ban aria-hidden="true" size={16} /> Void<span className="sr-only">{` ${formatCertificateCode(row.code)}, ${name}: `}<ExactValue>{row.title}</ExactValue></span>
       </button>
       <ConfirmDialog
         busy={busy}
@@ -120,7 +120,7 @@ function VoidButton({ organizationId, row }: { organizationId: string; row: Issu
         open={confirming}
         title={`Void certificate ${formatCertificateCode(row.code)}?`}
       >
-        <p>{`This withdraws the certificate for ${name}: ${row.title}. Anyone who checks its number will be told it is no longer valid. The record is kept. If you print this completion again, it gets a new number.`}</p>
+        <p>{`This withdraws the certificate for ${name}: `}<ExactValue>{row.title}</ExactValue>{`. Anyone who checks its number will be told it is no longer valid. The record is kept. If you print this completion again, it gets a new number.`}</p>
       </ConfirmDialog>
     </>
   );

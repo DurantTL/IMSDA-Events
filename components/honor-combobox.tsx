@@ -266,6 +266,7 @@ export function HonorCombobox({
     const unavailable = isUnavailable(choice);
     const note = choice.unavailableReason ?? choice.detail;
     const tagged = Boolean(choice.id) && (approvalGroup(choice.approvalAuthority) !== "NONE" || hasPatch(choice.catalogNumber) === false || honorKindLabel(choice.kind) !== null);
+    const plain = !(note || choice.similar || choice.snippet || tagged);
     return (
       <li
         aria-disabled={unavailable ? "true" : undefined}
@@ -276,11 +277,13 @@ export function HonorCombobox({
         // mousedown, not click: the input's blur would otherwise close the list first. An unavailable choice only keeps focus in the input.
         onMouseDown={(event) => { event.preventDefault(); choose(choice); }}
         role="option"
+        // A plain name is the item's only child, so the item carries the mark. The "All" choice (no id) still translates.
+        translate={plain && choice.id ? "no" : undefined}
       >
         {/* One wrapper keeps the name and its note together on the phone flex row; plain names stay unwrapped. */}
-        {note || choice.similar || choice.snippet || tagged ? (
+        {!plain ? (
           <span className={styles.label}>
-            {choice.name}
+            <span translate={choice.id ? "no" : undefined}>{choice.name}</span>
             {note && <span className={styles.detail}>{" "}({note})</span>}
             {tagged && <>{" "}<HonorLabels approvalAuthority={choice.approvalAuthority} catalogNumber={choice.catalogNumber} kind={choice.kind} /></>}
             {choice.similar && <><span className="sr-only">, similar name</span><span aria-hidden="true" className={styles.detail}>{" "}Similar name</span></>}

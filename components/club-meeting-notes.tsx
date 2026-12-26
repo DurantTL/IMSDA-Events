@@ -1,5 +1,6 @@
 "use client";
 
+import { ExactNames } from "@/components/exact-value";
 import { ExportLink } from "@/components/export-link";
 import { ClubSetupHelp } from "@/components/role-setup-help";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -337,7 +338,7 @@ export function ClubMeetingNotes({
                 <small>
                   {clubMemberNounPlural(clubKind)} {note.pathfinderCount ?? "—"} · TLTs {note.tltCount ?? "—"} · Staff {note.staffCount ?? "—"}
                   {note.attendance.length > 0 ? ` · Attendance taken (${note.attendance.filter((entry) => entry.present).length} of ${note.attendance.length} present)` : ""}
-                  {note.honors.length > 0 ? ` · ${note.honors.map((honor) => honor.name).filter(Boolean).join(", ")}` : ""}
+                  {note.honors.length > 0 ? <ExactNames names={note.honors.map((honor) => honor.name)} text={` · ${note.honors.map((honor) => honor.name).filter(Boolean).join(", ")}`} /> : ""}
                 </small>
                 {note.notes.trim() !== "" && (
                   <MeetingNoteText

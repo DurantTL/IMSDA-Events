@@ -1,5 +1,6 @@
 "use client";
 
+import { ExactNames } from "@/components/exact-value";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ListPager } from "@/components/list-pager";
@@ -133,7 +134,7 @@ function Entry({ item, props }: { item: ReviewItem; props: Props }) {
       {item.differences.length > 0 && (
         <ul aria-label="What would change" className={styles.facts}>
           {item.differences.map((difference) => (
-            <li key={difference.label}><strong>{difference.label}:</strong> {difference.current || "Nothing"} → {difference.proposed || "Nothing"}</li>
+            <li key={difference.label}><strong>{difference.label}:</strong> {difference.label === "Classes" ? <ExactNames names={[difference.current, difference.proposed].flatMap((value) => value.split(", ")).filter((name) => name !== "Not on file")} text={`${difference.current || "Nothing"} → ${difference.proposed || "Nothing"}`} /> : <>{difference.current || "Nothing"} → {difference.proposed || "Nothing"}</>}</li>
           ))}
         </ul>
       )}
@@ -142,7 +143,7 @@ function Entry({ item, props }: { item: ReviewItem; props: Props }) {
           <summary>What the parent sent</summary>
           <ul className={styles.facts}>
             {item.answers.map((answer) => <li key={answer.label}><strong>{answer.label}:</strong> {answer.value}</li>)}
-            {item.classes.map((name) => <li key={name}><strong>Class:</strong> {name}</li>)}
+            {item.classes.map((name) => <li key={name}><strong>Class:</strong> <span translate="no">{name}</span></li>)}
           </ul>
         </details>
       )}

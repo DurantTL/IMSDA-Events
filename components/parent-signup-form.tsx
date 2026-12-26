@@ -287,7 +287,7 @@ export function ParentSignupForm(props: Props) {
                 <select value={chosen} onChange={(event) => set("classOfferingIds", [...values.classOfferingIds.filter((id) => !options.some((option) => option.id === id)), ...(event.target.value ? [event.target.value] : [])])}>
                   <option value="">No class</option>
                   {options.map((option) => (
-                    <option disabled={option.full && option.id !== chosen} key={option.id} value={option.id}>{option.label}{option.rule ? ` (needs ${option.rule})` : ""}{option.full ? " (full)" : ""}</option>
+                    <option disabled={option.full && option.id !== chosen} key={option.id} translate="no" value={option.id}>{option.label}{option.rule ? ` (needs ${option.rule})` : ""}{option.full ? " (full)" : ""}</option>
                   ))}
                 </select>
                 {options.find((option) => option.id === chosen)?.rule ? <span className={`field-help ${styles.help}`}>This class needs {options.find((option) => option.id === chosen)!.rule}. The director checks this.</span> : null}

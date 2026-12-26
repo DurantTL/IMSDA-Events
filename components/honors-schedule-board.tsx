@@ -1,5 +1,6 @@
 "use client";
 
+import { ExactNames } from "@/components/exact-value";
 import { useConfirm } from "@/components/use-confirm";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import Link from "next/link";
@@ -216,10 +217,10 @@ export function HonorsScheduleBoard({ eventId, initialBoard }: { eventId: string
       </ul>
 
       <div aria-live="polite" role="status">
-        {notice && <div className="inline-notice success">{notice}</div>}
+        {notice && <div className="inline-notice success"><ExactNames names={[...cardById.values()].map((card) => card.title)} text={notice} /></div>}
         {selected && (
           <div className="inline-notice schedule-picking">
-            Choose where to move <strong>{selected.title}</strong>. A place that can&apos;t take it says why.
+            Choose where to move <strong translate="no">{selected.title}</strong>. A place that can&apos;t take it says why.
             <button className="secondary-button" onClick={() => { setSelectedId(null); focusMove(selected.id); }} type="button">
               <X aria-hidden="true" size={14} /> Cancel move
             </button>
@@ -388,7 +389,7 @@ function RowCells({ row, section, columns, clashes, selected, dragId, overKey, b
                   onDragEnd={onDragEnd}
                   onDragStart={(event) => { event.dataTransfer.setData("text/plain", card.id); event.dataTransfer.effectAllowed = "move"; onDragStart(card); }}
                 >
-                  <h3><GripVertical aria-hidden="true" className="schedule-grip" size={14} /> {card.title}</h3>
+                  <h3><GripVertical aria-hidden="true" className="schedule-grip" size={14} /> <span translate="no">{card.title}</span></h3>
                   <p className="schedule-seats">
                     <Users aria-hidden="true" size={13} />
                     <span>{card.seatsTaken} / {card.capacity} seats</span>

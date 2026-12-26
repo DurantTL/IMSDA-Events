@@ -55,7 +55,7 @@ export function HonorPillList({
               title={`${honor.honorName}: ${statusLabel}${honor.completionDate ? ` ${honor.completionDate}` : ""}`}
             >
               {withIcon && <Award aria-hidden="true" size={12} />}
-              <span className="honor-pill-text">{honor.honorName}</span>
+              <span className="honor-pill-text" translate="no">{honor.honorName}</span>
               {/* Its own span, so a long name is what gets cut with an ellipsis, never the status. */}
               {showStatus && <span className="honor-pill-status">{statusLabel}</span>}
             </span>
