@@ -25,10 +25,12 @@ export default async function ClubGroupsPage() {
         <p>{home.teen ? "Conversations for club members and leaders." : "Conversations for adult club leaders and staff."}</p>
       </AccountPageBanner>
       <div className="account-page-body">
-        <div className={styles.layout}>
+        <div className={`${styles.layout} ${styles.home}`}>
           {home.groups.length > 0 && <ClubChatGroupList groups={home.groups} />}
-          {publicKey && <ClubChatAlerts publicKey={publicKey} groups={choices} />}
-          <ClubChatJoin key={home.agreement?.version ?? 0} home={home} />
+          <div className={styles.extras}>
+            {publicKey && <ClubChatAlerts publicKey={publicKey} groups={choices} />}
+            <ClubChatJoin key={home.agreement?.version ?? 0} home={home} />
+          </div>
         </div>
       </div>
     </>

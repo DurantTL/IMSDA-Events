@@ -1,0 +1,4 @@
+/* The community's card on the event page: a colored icon tile, as in the app. */
+.tile { display: inline-grid; flex: none; place-items: center; width: 44px; height: 44px; margin-bottom: 6px; border-radius: var(--radius-info); background: var(--imsda-purple); color: var(--imsda-gold); }
+/* The shared card heading colors its icon purple; the tile keeps gold on purple. */
+.tile.tile svg { color: var(--imsda-gold); }

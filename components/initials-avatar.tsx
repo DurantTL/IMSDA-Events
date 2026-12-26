@@ -1,0 +1,16 @@
+import styles from "./initials-avatar.module.css";
+
+const tints = [styles.navy, styles.purple, styles.green, styles.coral, styles.gold];
+
+/** The same name always gets the same color. Decoration only: the name is always written beside it. */
+function tintFor(name: string) {
+  let sum = 0;
+  for (const letter of name) sum = (sum * 31 + (letter.codePointAt(0) ?? 0)) % 100_000;
+  return tints[sum % tints.length];
+}
+
+/** The colored initials the community and club groups share. `tile` is the rounded square used for groups. */
+export function InitialsAvatar({ name, initials, small = false, tile = false }: { name: string; initials: string; small?: boolean; tile?: boolean }) {
+  const classes = [styles.avatar, tintFor(name), small ? styles.small : "", tile ? styles.tile : ""].filter(Boolean).join(" ");
+  return <span aria-hidden="true" className={classes} translate="no">{initials}</span>;
+}

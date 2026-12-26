@@ -18,6 +18,8 @@
 .chat p { margin: 0; }
 .back { margin: 0 0 16px; }
 .messages { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.messages li { display: flex; gap: 8px; align-items: flex-start; }
+.bubble { display: grid; flex: 1; gap: 4px; min-width: 0; border-radius: var(--radius-overlay); background: var(--paper); padding: 10px 14px; }
 .messages p { margin: 0; }
 .words { white-space: pre-wrap; overflow-wrap: anywhere; }
 

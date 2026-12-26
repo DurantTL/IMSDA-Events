@@ -44,6 +44,7 @@ import { formatInTimeZone } from "@/modules/calendar/conference-format";
 import { registrationStatusWordOrRaw } from "@/modules/registrations/status-words";
 import { compactEventDateRange } from "@/modules/calendar/domain";
 import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
+import entryStyles from "./community-entry.module.css";
 
 export const dynamic = "force-dynamic";
 
@@ -320,7 +321,7 @@ export default async function AttendeeEventHubPage({
           {attendeeCommunity && (
             <section className="public-manage-card">
               <div className="public-manage-card-heading">
-                <MessagesSquare size={20} aria-hidden="true" />
+                <span className={entryStyles.tile}><MessagesSquare size={22} aria-hidden="true" /></span>
                 <div>
                   <p className="public-registration-eyebrow">Community</p>
                   <h2>{`${hub.event.name} Community`}</h2>

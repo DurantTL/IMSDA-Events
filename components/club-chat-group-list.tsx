@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { InitialsAvatar } from "@/components/initials-avatar";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { initials } from "@/modules/club-chat/domain";
 import type { ChatGroupSummary } from "@/modules/club-chat/repository";
@@ -40,7 +41,7 @@ export function ClubChatGroupList({ groups: initial, currentId }: { groups: Chat
       {groups.map((group) => (
         <li key={group.id} className={`${styles.card} ${group.id === currentId ? styles.current : ""}`}>
           <Link className={styles.groupLink} href={`/account/groups/${encodeURIComponent(group.id)}`} aria-current={group.id === currentId ? "page" : undefined}>
-            <span className={styles.avatar} aria-hidden="true">{initials(group.name)}</span>
+            <InitialsAvatar initials={initials(group.name)} name={group.name} tile />
             <span className={styles.groupText}>
               <strong>{group.name}</strong>
               <span className={styles.preview}>{group.preview}</span>
