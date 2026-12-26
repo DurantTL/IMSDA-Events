@@ -7,9 +7,10 @@ import { logError } from "@/lib/logger";
 import { withRequestContext } from "@/lib/request-context";
 import { supportReplyInputSchema } from "@/modules/support/problem-report-domain";
 import { addTeamReply } from "@/modules/support/problem-reports";
+import { supportScopeFor } from "@/modules/support/support-access";
 import { sendSupportReplyEmail } from "@/modules/support/support-reply-email";
 
-/** Reply to a support request and email the sender. System administrators only; authorized before anything is read. */
+/** Reply to a support request and email the sender. A system administrator, or the team it is for; authorized before anything is read. */
 type RouteContext = { params: Promise<{ reportId: string }> };
 
 async function postHandler(request: Request, context: RouteContext) {
@@ -18,12 +19,11 @@ async function postHandler(request: Request, context: RouteContext) {
   try {
     const { user } = await getCurrentSession();
     if (!user) throw new AccessDeniedError("Authentication is required.", 401, "AUTHENTICATION_REQUIRED");
-    if (user.globalRole !== "SYSTEM_ADMIN") {
-      throw new AccessDeniedError("Only a system administrator can reply to a support request.", 403, "PERMISSION_DENIED");
-    }
+    const scope = await supportScopeFor(user);
+    if (!scope) throw new AccessDeniedError("You do not have access to support requests.", 403, "PERMISSION_DENIED");
     const { reportId } = await context.params;
     const input = supportReplyInputSchema.parse(await readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES).catch(() => ({})));
-    const saved = await addTeamReply({ reportId, actorUserId: user.id, message: input.message, complete: input.complete ?? false });
+    const saved = await addTeamReply({ reportId, actorUserId: user.id, scope, message: input.message, complete: input.complete ?? false });
     if (!saved) return Response.json({ error: "NOT_FOUND", message: "That request was not found." }, { status: 404 });
     const email = await sendSupportReplyEmail({
       reportId,

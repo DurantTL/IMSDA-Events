@@ -210,7 +210,7 @@ function environment(ctx: ReportContext) {
   return ctx.once("environment", async () => buildEnvironmentStatus(process.env));
 }
 function openProblemReportCount(ctx: ReportContext) {
-  return ctx.once("open-problem-report-count", () => countOpenProblemReports());
+  return ctx.once("open-problem-report-count", () => countOpenProblemReports("all"));
 }
 function unresolvedAlertCount(ctx: ReportContext) {
   return ctx.once("alert-count", () => getPrisma().alertNotification.count({ where: OPEN_ALERT_WHERE }));

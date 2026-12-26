@@ -10,7 +10,7 @@ import { supportReplyEmailContent } from "@/modules/support/problem-report-copy-
 import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
- * Email one reply to the one person who sent the request. A system administrator wrote it, so there is no public rate
+ * Email one reply to the one person who sent the request. Signed-in staff wrote it, so there is no public rate
  * limit. Best-effort: the reply is already saved, and the result says what happened to the email.
  */
 export async function sendSupportReplyEmail(input: {

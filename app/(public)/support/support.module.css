@@ -54,7 +54,8 @@
 }
 
 .page textarea,
-.page input[type="email"] {
+.page input[type="email"],
+.page select {
   padding: 8px 10px;
   border: 1px solid var(--muted);
   border-radius: var(--radius-sm);

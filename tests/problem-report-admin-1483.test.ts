@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
   count: vi.fn(),
   refresh: vi.fn(),
 }));
-vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
   redirect: (path: string) => { throw new Error(`redirect:${path}`); },
   usePathname: () => "/admin/problem-reports",
@@ -21,6 +20,7 @@ vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.ge
 vi.mock("@/modules/support/problem-reports", () => ({ listProblemReports: mocks.list, countOpenProblemReports: mocks.count }));
 vi.mock("@/components/admin-section-header", () => ({ AdminSectionHeaderFor: () => null }));
 
+vi.mock("@/modules/support/support-access", () => ({ supportScopeFor: async (user: { globalRole?: string | null }) => (user.globalRole === "SYSTEM_ADMIN" ? "all" : null) }));
 import ProblemReportsPage from "@/app/(workspace)/admin/problem-reports/page";
 import { ProblemReportResolveButton } from "@/components/problem-report-resolve-button";
 import { ProblemReportsStatusProvider } from "@/components/problem-reports-status";
@@ -33,7 +33,7 @@ beforeEach(() => {
   mocks.count.mockResolvedValue(0);
 });
 
-const row = { id: "pr-1", reference: "P-1", kind: "PROBLEM", replies: [], signedIn: false, message: "It froze.", email: null, status: "OPEN", createdAt: new Date("2026-11-08T15:00:00Z"), resolvedAt: null, details: null, appVersion: undefined };
+const row = { id: "pr-1", reference: "P-1", kind: "PROBLEM", team: "SYSTEM", replies: [], signedIn: false, message: "It froze.", email: null, status: "OPEN", createdAt: new Date("2026-11-08T15:00:00Z"), resolvedAt: null, details: null, appVersion: undefined };
 
 describe("the Problem reports page", () => {
   it("says why the list is empty and offers the next step", async () => {

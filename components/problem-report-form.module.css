@@ -19,7 +19,8 @@
 }
 
 .label textarea,
-.label input {
+.label input,
+.label select {
   width: 100%;
   min-height: 44px;
   font: inherit;
