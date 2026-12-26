@@ -398,8 +398,8 @@ export function PeopleWorkspace({
   // Nothing matches only when something narrowed a list that has rows; an empty event with a stray filter is just empty.
   const nothingYet = !filtersActive || (!serverFiltered && registrations.length === 0);
   const clearFilters = () => { search.setValue(""); setFilter("ALL"); };
-  // In server mode the link reloads the page and the key remounts this component, so only the client mode runs the setters.
-  const clearAction = clearHref ? { href: clearHref } : { onClick: clearFilters };
+  // The link reloads the server's list but can leave this mounted (a location does), so the box and status clear here too.
+  const clearAction = { href: clearHref, onClick: clearFilters };
 
   const visible = useMemo(() => registrations.filter((registration) => {
     const matchesQuery = registrationMatchesSearch(registration, query);
