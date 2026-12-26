@@ -3,6 +3,8 @@
 import { Accessibility, Ban, Lock, Star, TriangleAlert, Users } from "lucide-react";
 import styles from "@/components/lodging-map-glance.module.css";
 import type { UnitCard } from "@/modules/lodging/assignment-view";
+import { guestTotals, roomFill, roomGuests } from "@/modules/lodging/map-room-summary";
+import type { PersonCard } from "@/modules/lodging/assignment-view";
 import { glance, glanceText, roomMarkLabels, roomMarks, type RoomMarkKind } from "@/modules/lodging/map-find";
 
 const icons = { PEOPLE: Users, GROUND: Accessibility, HELD: Lock, UNAVAILABLE: Ban, OVER: TriangleAlert, SPECIAL: Star } satisfies Record<RoomMarkKind, typeof Users>;
@@ -15,13 +17,14 @@ export function RoomMarks({ unit }: { unit: UnitCard }) {
     <span className={styles.marks}>
       {marks.map((mark) => {
         const Icon = icons[mark];
-        const words = mark === "PEOPLE" ? `${people} placed` : roomMarkLabels[mark];
+        const fill = unit.capacity === null ? `${people} placed` : `${people} of ${unit.capacity} placed`;
+        const words = mark === "PEOPLE" ? fill : roomMarkLabels[mark];
         // Held, unavailable and over capacity are already the room's status word, so those icons add nothing to read out.
         const spoken = mark === "PEOPLE" || mark === "GROUND" || mark === "SPECIAL";
         return (
           <span key={mark} className={styles.mark} title={words}>
             <Icon aria-hidden="true" size={16} />
-            {mark === "PEOPLE" ? <span aria-hidden="true">{people}</span> : null}
+            {mark === "PEOPLE" ? <span aria-hidden="true">{roomFill(unit).text}</span> : null}
             {spoken ? <span className="sr-only">{`, ${words}`}</span> : null}
           </span>
         );
@@ -63,5 +66,46 @@ export function PinPreview({ id, name, units }: { id: string; name: string; unit
       <strong>{name}</strong>
       <RoomsBar units={units} />
     </span>
+  );
+}
+
+/** The colour stripe down a room card: one band for each household in the room. The names beside it say who they are. */
+export function HouseholdStripe({ unit }: { unit: UnitCard }) {
+  const colors = [...new Set(roomGuests(unit).map((guest) => guest.colorIndex))];
+  if (colors.length === 0) return null;
+  return (
+    <span className={styles.stripe} aria-hidden="true">
+      {colors.map((color) => <span key={color} style={{ background: `var(--la-h${color})` }} />)}
+    </span>
+  );
+}
+
+/** The first two guests in a room, how many more there are, and whether any of their households is split. */
+export function RoomGuestNames({ unit, split }: { unit: UnitCard; split: ReadonlySet<string> }) {
+  const guests = roomGuests(unit);
+  if (guests.length === 0) return null;
+  const more = guests.length - 2;
+  return (
+    <span className={styles.guests}>
+      {guests.slice(0, 2).map((guest) => (
+        <span key={guest.occupantKey} className={styles.guest} style={{ ["--household" as string]: `var(--la-h${guest.colorIndex})` }} translate="no">
+          <span className="sr-only">, </span>{guest.name}
+        </span>
+      ))}
+      {more > 0 ? <span className={styles.more}>+{more} more</span> : null}
+      {guests.some((guest) => split.has(guest.occupantKey)) ? <span className={styles.split}><span className="sr-only">, </span>Household split</span> : null}
+    </span>
+  );
+}
+
+/** Guests, placed and still waiting, above either map. */
+export function GuestTotals({ people }: { people: PersonCard[] }) {
+  const totals = guestTotals(people);
+  return (
+    <dl className={styles.totals} aria-label="Guests who need lodging">
+      <div><dt>Total guests</dt><dd>{totals.guests}</dd></div>
+      <div><dt>Placed</dt><dd>{totals.placed}</dd></div>
+      <div><dt>Still need a room</dt><dd>{totals.waiting}</dd></div>
+    </dl>
   );
 }

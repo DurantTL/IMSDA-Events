@@ -4,9 +4,10 @@ import Image from "next/image";
 import { useRef, useState } from "react";
 import styles from "@/components/lodging-campus-map.module.css";
 import { LodgingMapFind } from "@/components/lodging-map-find";
-import { RoomsBar } from "@/components/lodging-map-glance";
+import { GuestTotals, RoomsBar } from "@/components/lodging-map-glance";
 import { MapPin } from "@/components/lodging-map-pin";
 import { Room, RoomMessage, useRoomTools } from "@/components/lodging-map-room-panel";
+import { splitHouseholdKeys } from "@/modules/lodging/map-room-summary";
 import { buildFindEntries, foundLine, stillThere, type FindEntry, type FindPlace } from "@/modules/lodging/map-find";
 import { buildCampusMapView, buildingStatusLabels, buildingStatusMarks, type BuildingMapStatus, type CampusMapView, type MapBuilding } from "@/modules/lodging/map-model";
 
@@ -48,8 +49,9 @@ export function LodgingCampusMap({ map: initialMap, eventId }: { map: CampusMapV
   };
 
   return (
-    <div className={styles.wrap}>
+    <div className={`${styles.wrap} lodging-household-colors`}>
       {confirmDialog}
+      <GuestTotals people={map.people} />
       <p className={styles.summary}>
         <strong>{map.availableRooms} available</strong>
         <span>of {map.totalRooms} {map.totalRooms === 1 ? "room" : "rooms"} with no one placed</span>
@@ -95,7 +97,7 @@ export function LodgingCampusMap({ map: initialMap, eventId }: { map: CampusMapV
             <>
               <h2>{selected.name}</h2>
               <p className={styles.panelStatus}>{buildingSummary(selected)}</p>
-              <ul className={styles.rooms}>{selected.units.map((unit) => <Room key={unit.eventUnitId} unit={unit} eventId={eventId} tools={tools} foundKey={found?.unitId === unit.eventUnitId ? found.occupantKey : null} />)}</ul>
+              <ul className={styles.rooms}>{selected.units.map((unit) => <Room key={unit.eventUnitId} split={splitHouseholdKeys(map.people)} unit={unit} eventId={eventId} tools={tools} foundKey={found?.unitId === unit.eventUnitId ? found.occupantKey : null} />)}</ul>
             </>
           ) : (
             <p className={styles.noOne}>Choose a building to see its rooms, beds, holds and who is placed. Then place a guest in a room or move someone to another room.</p>
