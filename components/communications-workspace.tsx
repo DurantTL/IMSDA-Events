@@ -1,5 +1,6 @@
 "use client";
 
+import { isRemovedMessage, MESSAGE_RETENTION_NOTE } from "@/modules/communications/message-retention-domain";
 import { useBranding } from "@/components/branding-provider";
 import { Money } from "@/components/exact-value";
 import { EventSetupHelp } from "@/components/event-setup-help";
@@ -322,6 +323,7 @@ function canResendConfirmation(message: MessageOutboxRecord | null) {
     && message.registration
     && message.retryOfMessageId === null
     && confirmationTemplateKeys.has(message.templateKey)
+    && !isRemovedMessage(message)
     && message.status !== "PENDING"
     && message.status !== "PROCESSING",
   );
@@ -2285,7 +2287,7 @@ export function CommunicationsWorkspace({
           </section>
           <section className="panel message-delivery-panel">
             <div className="message-delivery-toolbar">
-              <div><h2>Delivery log</h2><p>Local preview, provider acceptance, and final delivery events are kept as separate facts.</p></div>
+              <div><h2>Delivery log</h2><p>Local preview, provider acceptance, and final delivery events are kept as separate facts. {MESSAGE_RETENTION_NOTE}</p></div>
               <div className="message-delivery-actions">
                 <button className="secondary-button" type="button" onClick={refreshDeliveries} disabled={refreshingDeliveries}>
                   <RefreshCw className={refreshingDeliveries ? "spin" : ""} size={16} aria-hidden="true" /> Refresh

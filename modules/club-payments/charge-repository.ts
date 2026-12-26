@@ -162,7 +162,12 @@ export async function loadClubChargesPage(
   const messages = messageIds.length === 0 ? [] : await prisma.messageOutbox.findMany({ where: { id: { in: messageIds } }, select: { id: true, status: true, providerDeliveryStatus: true } });
   const messageById = new Map(messages.map((message) => [message.id, message]));
   const autopays = await loadPlanAutopays(organizationId, planRows.filter((plan) => plan.autopayOffered).map((plan) => plan.id));
-  const emailStatus = (messageId: string | null, at: Date | null) => planEmailStatus(messageId ? messageById.get(messageId) ?? null : null, at);
+  const emailStatus = (messageId: string | null, at: Date | null) => {
+    const message = messageId ? messageById.get(messageId) : null;
+    // A message recorded here that is no longer stored was removed with old message history (#179): it was sent.
+    if (messageId && !message && at) return { state: "SENT" as const, at: at.toISOString() };
+    return planEmailStatus(message ?? null, at);
+  };
   return {
     state: cardStateFor(connection?.status ?? null),
     provider: connection?.provider ?? null,
