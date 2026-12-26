@@ -134,7 +134,7 @@ describe("POST /api/support/problem-reports", () => {
 describe("GET /api/support/problem-reports", () => {
   it("gives the site key, the signed-in email and the office contact, nothing else", async () => {
     mocks.getCurrentSession.mockResolvedValue({ user: { id: "user-1", email: "staff@example.test" } });
-    expect(await (await GET(new Request("https://events.imsda.test/api/support/problem-reports"))).json()).toEqual({ siteKey: "site-key-test", email: "staff@example.test", contact: { email: "help@example.test", phone: null } });
+    expect(await (await GET(new Request("https://events.imsda.test/api/support/problem-reports"))).json()).toEqual({ siteKey: "site-key-test", email: "staff@example.test", signedIn: true, contact: { email: "help@example.test", phone: null } });
   });
   it("prefills a signed-in attendee's email", async () => {
     mocks.getCurrentAttendee.mockResolvedValue({ account: { id: "a1", verifiedEmail: "attendee@example.test", displayName: "Alex Example" } });

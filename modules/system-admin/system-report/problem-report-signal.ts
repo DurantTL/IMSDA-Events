@@ -12,6 +12,6 @@ export function openProblemReportFields(input: { openCount: number; now: Date })
     state: openCount === 0 ? "ok" : "watch",
     checkedAt: now.toISOString(),
     whenLabel: "Checked",
-    resultText: openCount === 0 ? "No problem reports are open." : `${openCount} problem ${openCount === 1 ? "report is" : "reports are"} open.`,
+    resultText: openCount === 0 ? "No support requests are open." : `${openCount} support ${openCount === 1 ? "request is" : "requests are"} open.`,
   };
 }

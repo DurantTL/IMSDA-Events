@@ -36,6 +36,7 @@ export default async function HelpPage({ searchParams }: { searchParams: Promise
         <StaffInstallCardRestore />
         <div className={styles.glossaryLinkRow}>
           <Link className="secondary-button" href={withCurrentEvent("/help/glossary", viewer.selectedEventId)}>Open the glossary</Link>
+          <Link className="secondary-button" href="/support">Ask, report or suggest</Link>
         </div>
       </div>
     </section>

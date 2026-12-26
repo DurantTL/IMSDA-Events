@@ -168,8 +168,8 @@ describe("the System report row", () => {
     expect(openProblemReportFields({ openCount: 0, now })).toMatchObject({ key: "open-problem-reports", state: "ok" });
     const some = openProblemReportFields({ openCount: 2, now });
     expect(some.state).toBe("watch");
-    expect(some.resultText).toBe("2 problem reports are open.");
-    expect(openProblemReportFields({ openCount: 1, now }).resultText).toBe("1 problem report is open.");
+    expect(some.resultText).toBe("2 support requests are open.");
+    expect(openProblemReportFields({ openCount: 1, now }).resultText).toBe("1 support request is open.");
   });
 });
 

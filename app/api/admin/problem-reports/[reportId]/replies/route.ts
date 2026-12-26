@@ -1,0 +1,46 @@
+import { z } from "zod";
+import { AccessDeniedError } from "@/modules/access/authorization";
+import { getCurrentSession } from "@/modules/access/current-session";
+import { DEFAULT_JSON_BODY_MAX_BYTES, readJsonWithLimit } from "@/modules/access/request-body-limits";
+import { rejectCrossOriginRequest } from "@/modules/access/request-security";
+import { logError } from "@/lib/logger";
+import { withRequestContext } from "@/lib/request-context";
+import { supportReplyInputSchema } from "@/modules/support/problem-report-domain";
+import { addTeamReply } from "@/modules/support/problem-reports";
+import { sendSupportReplyEmail } from "@/modules/support/support-reply-email";
+
+/** Reply to a support request and email the sender. System administrators only; authorized before anything is read. */
+type RouteContext = { params: Promise<{ reportId: string }> };
+
+async function postHandler(request: Request, context: RouteContext) {
+  const originError = rejectCrossOriginRequest(request);
+  if (originError) return originError;
+  try {
+    const { user } = await getCurrentSession();
+    if (!user) throw new AccessDeniedError("Authentication is required.", 401, "AUTHENTICATION_REQUIRED");
+    if (user.globalRole !== "SYSTEM_ADMIN") {
+      throw new AccessDeniedError("Only a system administrator can reply to a support request.", 403, "PERMISSION_DENIED");
+    }
+    const { reportId } = await context.params;
+    const input = supportReplyInputSchema.parse(await readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES).catch(() => ({})));
+    const saved = await addTeamReply({ reportId, actorUserId: user.id, message: input.message, complete: input.complete ?? false });
+    if (!saved) return Response.json({ error: "NOT_FOUND", message: "That request was not found." }, { status: 404 });
+    const email = await sendSupportReplyEmail({
+      reportId,
+      replyId: saved.replyId,
+      reference: saved.reference,
+      reply: input.message,
+      completed: saved.completed,
+      recipient: saved.recipient,
+      canReadOnline: saved.canReadOnline,
+    });
+    return Response.json({ id: saved.replyId, email, completed: saved.completed }, { status: 201 });
+  } catch (error) {
+    if (error instanceof AccessDeniedError) return Response.json({ error: error.code, message: error.message }, { status: error.status });
+    if (error instanceof z.ZodError) return Response.json({ error: "INVALID_REPLY", message: error.issues[0]?.message ?? "Check your reply." }, { status: 400 });
+    logError("A support reply failed", error);
+    return Response.json({ error: "SUPPORT_REPLY_FAILED", message: "The reply could not be sent. Try again." }, { status: 500 });
+  }
+}
+
+export const POST = withRequestContext(postHandler);
