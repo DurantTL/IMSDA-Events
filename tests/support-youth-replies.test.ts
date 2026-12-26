@@ -186,6 +186,27 @@ describe("youth director replies to someone under 18", () => {
     await expect(signedOut("kid+x@example.test")).resolves.toEqual({ email: "sent", copiedTo: "parent" });
   });
 
+  it("still copies an adult for a roster youth who holds a club role", async () => {
+    prisma.attendeeAccount.findUnique.mockResolvedValue(account(null));
+    prisma.attendeeAccount.findFirst.mockResolvedValue(null);
+    matched.mockResolvedValue([rosterRow({ parents: [{ email: "mum@example.test" }] })]);
+    await expect(signedIn()).resolves.toEqual({ email: "sent", copiedTo: "parent" });
+  });
+
+  it("never takes a signed-out youth account's own address for a parent's", async () => {
+    prisma.attendeeAccount.findMany.mockResolvedValue([{ id: "a1", email: "kid@example.test" }]);
+    prisma.attendeeAccount.findUnique.mockResolvedValue(account({ ...youthRow, parentEmail: null }));
+    prisma.clubRosterMember.findMany.mockResolvedValue([rosterRow({ parents: [{ email: "kid@example.test" }] })]);
+    directors("director@example.test");
+    await expect(signedOut()).resolves.toEqual({ email: "sent", copiedTo: "director" });
+  });
+
+  it("checks youth accounts before staff sign-ins", async () => {
+    prisma.user.findFirst.mockResolvedValue({ id: "u1" });
+    prisma.attendeeAccount.findMany.mockResolvedValue([{ id: "a1", email: "kid@example.test" }]);
+    await expect(signedOut()).resolves.toEqual({ email: "sent", copiedTo: "parent" });
+  });
+
   it("does not check requests for other teams", async () => {
     await expect(reply(null)).resolves.toEqual({ email: "sent", copiedTo: null });
     expect(prisma.attendeeAccount.findUnique).not.toHaveBeenCalled();

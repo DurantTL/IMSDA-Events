@@ -20,7 +20,7 @@ const MAX_ADULTS = 2;
 
 type Contact = { email: string };
 type Row = { clubYear: string; personId: string | null; organizationId: string; parents: Contact[]; guardians: Contact[] };
-type Found = { name: string | null; parentEmail: string | null; personIds: string[]; rows: Row[]; organizationId: string | null };
+type Found = { name: string | null; ownEmail: string | null; parentEmail: string | null; personIds: string[]; rows: Row[]; organizationId: string | null };
 
 /** This club year's rows; last year's only for someone not yet on this year's. */
 function current<T extends { clubYear: string }>(rows: T[], now: Date) {
@@ -29,7 +29,7 @@ function current<T extends { clubYear: string }>(rows: T[], now: Date) {
 }
 
 const found = (name: string | null, rows: Row[], extra: Partial<Found> = {}): Found => ({
-  name, rows, parentEmail: null, organizationId: null,
+  name, rows, ownEmail: null, parentEmail: null, organizationId: null,
   personIds: [...new Set(rows.flatMap((row) => (row.personId ? [row.personId] : [])))],
   ...extra,
 });
@@ -51,13 +51,16 @@ async function fromAccount(accountId: string, now: Date): Promise<{ youth: Found
     if (!isMinorYouth(own, now)) return { youth: null, settled: true, email: account.email };
     // The youth typed this address at sign-up, so it counts only once that parent has approved.
     const parentEmail = own.approvedAt && !own.declinedAt ? own.parentEmail : null;
-    return { youth: found(account.displayName, [], { parentEmail, personIds: own.personId ? [own.personId] : [], organizationId: own.organizationId }), settled: true, email: account.email };
+    return { youth: found(account.displayName, [], { ownEmail: account.email, parentEmail, personIds: own.personId ? [own.personId] : [], organizationId: own.organizationId }), settled: true, email: account.email };
   }
-  // Staff, anyone with a current club, coordinator or instructor role, and accounts staff said are not the roster child are adults.
-  const matchable = await prisma.attendeeAccount.findFirst({ where: { id: account.id, ...matchableWhere(now) }, select: { id: true } });
-  if (!matchable) return { youth: null, settled: true, email: account.email };
+  // Staff, and accounts staff said are not the roster child, are adults.
+  if (account.linkedUser || account.youthMatchClearedAt) return { youth: null, settled: true, email: account.email };
+  // Before any role: a young person who holds a club role is still a young person.
   const rows = await matchedMinorRows(prisma, account, now);
-  return { youth: rows.length === 0 ? null : found(account.displayName, rows), settled: false, email: account.email };
+  if (rows.length > 0) return { youth: found(account.displayName, rows, { ownEmail: account.email }), settled: false, email: account.email };
+  // Otherwise a current club, coordinator or instructor role marks an adult, such as a parent listed as their child's contact.
+  const matchable = await prisma.attendeeAccount.findFirst({ where: { id: account.id, ...matchableWhere(now) }, select: { id: true } });
+  return { youth: null, settled: !matchable, email: account.email };
 }
 
 /** An address that is a youth account's, or a youth's own roster address and no parent's. */
@@ -67,7 +70,6 @@ async function fromAddress(email: string, now: Date): Promise<Found | null> {
   const address = canonicalEmail(email);
   const domain = address.slice(address.lastIndexOf("@"));
   const domains = domain === "@gmail.com" ? [domain, "@googlemail.com"] : [domain];
-  if (await prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, select: { id: true } })) return null;
   const holders = await prisma.attendeeAccount.findMany({
     where: { OR: domains.map((end) => ({ email: { endsWith: end, mode: "insensitive" as const } })) },
     select: { id: true, email: true },
@@ -77,6 +79,8 @@ async function fromAddress(email: string, now: Date): Promise<Found | null> {
     if (account?.youth) return account.youth;
     if (account?.settled) return null;
   }
+  // After the youth accounts: a staff sign-in's address is an adult's.
+  if (await prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, select: { id: true } })) return null;
   const rows = await prisma.clubRosterMember.findMany({
     where: { ...rosterWhere(now), contact: { is: { OR: domains.map((end) => ({ email: { endsWith: end, mode: "insensitive" as const } })) } } },
     select: {
@@ -150,7 +154,8 @@ export async function findSupportYouth(sender: { accountId: string | null; email
   if (!youth) return null;
   // An address counts as the child's unless it is the parent who approved the account.
   const parent = youth.parentEmail ? canonicalEmail(youth.parentEmail) : null;
-  // The account's own address is never taken for a parent's.
-  const replyTo = sender.email && !(account && canonicalEmail(sender.email) === canonicalEmail(account.email)) ? sender.email : null;
-  return { name: youth.name, adults: await adultsFor(youth, childEmails.filter((email) => canonicalEmail(email) !== parent), replyTo, now) };
+  // The youth's own account address is never taken for a parent's, signed in or out.
+  const own = [account?.email, youth.ownEmail].flatMap((email) => (email ? [canonicalEmail(email)] : []));
+  const replyTo = sender.email && !own.includes(canonicalEmail(sender.email)) ? sender.email : null;
+  return { name: youth.name, adults: await adultsFor(youth, [...childEmails, ...(youth.ownEmail ? [youth.ownEmail] : [])].filter((email) => canonicalEmail(email) !== parent), replyTo, now) };
 }
