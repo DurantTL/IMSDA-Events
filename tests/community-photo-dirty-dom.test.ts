@@ -11,7 +11,7 @@ import { mount, typeInto, type Mounted } from "./helpers/dom-render";
 /** Posting while a photo is chosen but not sent must not reload the page and drop it. Synthetic data. */
 
 const community: AttendeeCommunityBoardData = {
-  eventId: "event-1", eventName: "Synthetic Retreat", closed: false, closesAt: "2027-06-10T17:00:00.000Z",
+  eventId: "event-1", eventName: "Synthetic Retreat", closed: false, closesAt: "2027-06-10T17:00:00.000Z", expired: false, deletesAt: "2028-06-10T17:00:00.000Z",
   settings: { isEnabled: true, allowNewPosts: true, allowReplies: true, conductVersion: 1, conductText: "Be kind.", retentionDays: 90 },
   participation: { conductAccepted: true, notificationPreference: "REPLIES" },
   posts: [], nextPostCursor: null, notifications: [],

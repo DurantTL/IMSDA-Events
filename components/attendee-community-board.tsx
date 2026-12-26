@@ -38,8 +38,11 @@ export type AttendeeCommunityPost = {
 export type AttendeeCommunityBoardData = {
   eventId: string;
   eventName: string;
+  /** Past its closing date: read-only, and after `expired` not readable either. */
   closed: boolean;
+  expired: boolean;
   closesAt: string;
+  deletesAt: string;
   settings: {
     isEnabled: boolean;
     allowNewPosts: boolean;
@@ -168,7 +171,10 @@ export function AttendeeCommunityBoard({
   const draftPrefix = `imsda-community-draft:${community.eventId}:`;
   const noticeKey = `imsda-community-notice:${community.eventId}`;
   const unread = community.notifications.filter((notification) => !notification.read);
-  const readable = community.settings.isEnabled && !community.closed && community.participation.conductAccepted;
+  const readable = community.settings.isEnabled && !community.expired && community.participation.conductAccepted;
+  // Reading, reporting and removing your own go on after closing; nothing new is added.
+  const readOnly = community.closed;
+  const closedOn = formatInConferenceTime(community.closesAt, { dateStyle: "long" });
 
   function draftKey(parentId?: string) {
     return parentId ?? "new-post";
@@ -532,7 +538,8 @@ export function AttendeeCommunityBoard({
           <p className={styles.note}>{`${post.amenCount} Amen`}</p>
         ) : (
           <div className={styles.actions}>
-            {parentVisible && open && (
+            {readOnly && open && post.amenCount > 0 && <span className={styles.note}>{`${post.amenCount} Amen`}</span>}
+            {parentVisible && open && !readOnly && (
               <button
                 aria-pressed={post.hasAmen}
                 className={`secondary-button ${styles.pill} ${post.hasAmen ? styles.pillOn : ""}`}
@@ -543,7 +550,7 @@ export function AttendeeCommunityBoard({
                 <Heart size={16} aria-hidden="true" /> Amen <span className={styles.count}>{post.amenCount}</span>
               </button>
             )}
-            {!parent && open && community.settings.allowReplies && (
+            {!parent && open && !readOnly && community.settings.allowReplies && (
               <details className={styles.disclosure}>
                 <summary className={styles.pill}><MessageCircle size={16} aria-hidden="true" /> Reply</summary>
                 <form className={styles.form} onSubmit={(event) => submitPost(event, post.id)}>
@@ -568,13 +575,15 @@ export function AttendeeCommunityBoard({
             )}
             {post.isOwn && !photo && (
               <>
-                <details className={styles.disclosure}>
-                  <summary className={styles.pill}><Pencil size={16} aria-hidden="true" /> Edit</summary>
-                  <form className={styles.form} onSubmit={(event) => submitEdit(event, post.id)}>
-                    <textarea aria-label={`Edit your ${kind}`} defaultValue={post.body} maxLength={1500} name="body" required rows={3} />
-                    <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">{working === `edit:${post.id}` ? "Saving…" : "Save changes"}</button>
-                  </form>
-                </details>
+                {!readOnly && (
+                  <details className={styles.disclosure}>
+                    <summary className={styles.pill}><Pencil size={16} aria-hidden="true" /> Edit</summary>
+                    <form className={styles.form} onSubmit={(event) => submitEdit(event, post.id)}>
+                      <textarea aria-label={`Edit your ${kind}`} defaultValue={post.body} maxLength={1500} name="body" required rows={3} />
+                      <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">{working === `edit:${post.id}` ? "Saving…" : "Save changes"}</button>
+                    </form>
+                  </details>
+                )}
                 <button className={`secondary-button ${styles.pill}`} disabled={busy} onClick={() => void deleteOwn(post.id, kind)} type="button">
                   <Trash2 size={16} aria-hidden="true" /> {working === `delete:${post.id}` ? "Deleting…" : "Delete"}
                 </button>
@@ -659,11 +668,21 @@ export function AttendeeCommunityBoard({
         {error && <p className="inline-notice error" role="alert">{error}</p>}
         {notice && <p className="inline-notice success" role="status">{notice}</p>}
 
-        {community.closed ? (
+        {readOnly && readable && (
+          <section className={`${styles.card} ${styles.state}`}>
+            <Lock size={28} aria-hidden="true" />
+            <h2>This community is read-only</h2>
+            <p>{`It closed on ${closedOn}. You can read it until ${formatInConferenceTime(community.deletesAt, { dateStyle: "long" })}, when its posts are deleted. No new posts, replies or Amen. You can still report a post or remove your own.`}</p>
+          </section>
+        )}
+
+        {community.expired || (community.closed && !community.participation.conductAccepted) ? (
           <section className={`${styles.card} ${styles.state}`}>
             <Lock size={28} aria-hidden="true" />
             <h2>This community has closed</h2>
-            <p>{`It closed on ${formatInConferenceTime(community.closesAt, { dateStyle: "long" })}. Thank you for being part of it. Your event page still has the official updates.`}</p>
+            <p>{community.expired
+              ? `It closed on ${closedOn}. Thank you for being part of it. Your event page still has the official updates.`
+              : `It closed on ${closedOn}. Only people who had accepted the community agreement can still read it. Your event page still has the official updates.`}</p>
           </section>
         ) : !community.settings.isEnabled ? (
           <section className={`${styles.card} ${styles.state}`}>
@@ -727,7 +746,7 @@ export function AttendeeCommunityBoard({
               </section>
             )}
 
-            {!preview && community.settings.allowNewPosts && (
+            {!preview && !readOnly && community.settings.allowNewPosts && (
               <form className={`${styles.card} ${styles.form} ${styles.compose}`} onSubmit={submitPost}>
                 <label htmlFor="community-post-body">Start a conversation</label>
                 <textarea
@@ -756,7 +775,7 @@ export function AttendeeCommunityBoard({
               </form>
             )}
 
-            {!preview && photos?.canUpload && community.settings.allowNewPosts && (
+            {!preview && !readOnly && photos?.canUpload && community.settings.allowNewPosts && (
               <CommunitySharePhoto eventId={photos.eventId} onDirtyChange={changePhotoDirty} onShared={() => void loadFeed(topic)} />
             )}
 
@@ -774,7 +793,7 @@ export function AttendeeCommunityBoard({
               {posts.length === 0 && !loadingFeed && !feedFailed && (
                 <p className={`${styles.card} ${styles.empty}`}>
                   {topic ? `No ${communityTopicLabels[topic]} conversations yet.` : "No conversations yet."}
-                  {!preview && community.settings.allowNewPosts ? " Start one above." : " Check back soon."}
+                  {readOnly ? "" : !preview && community.settings.allowNewPosts ? " Start one above." : " Check back soon."}
                 </p>
               )}
             </section>
@@ -793,7 +812,7 @@ export function AttendeeCommunityBoard({
         {readable && !preview && (
           <section className={`${styles.card} ${styles.sideCard}`}>
             <h2 className={styles.sideHeading}><Bell size={16} aria-hidden="true" /> Notifications</h2>
-            <label className={styles.form}>
+            {!readOnly && <label className={styles.form}>
               <span className={styles.note}>In-app notifications</span>
               <select
                 disabled={busy}
@@ -804,7 +823,7 @@ export function AttendeeCommunityBoard({
                 <option value="REPLIES">Replies to my posts</option>
                 <option value="ALL">All new activity</option>
               </select>
-            </label>
+            </label>}
             {unread.length > 0 ? (
               <>
                 <details className={styles.disclosure}>

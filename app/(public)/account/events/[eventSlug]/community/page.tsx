@@ -31,9 +31,9 @@ export const metadata: Metadata = {
 
 /**
  * What the photos page would show this account (#314), or nothing when it would show no page. While the viewer cannot
- * use the feed, only the link to that page is passed on.
+ * read the feed, only the link to that page is passed on; a closed community takes no new shares.
  */
-async function loadPhotos(account: Parameters<typeof getAttendeePhotoPage>[0], eventSlug: string, feedUsable: boolean): Promise<CommunityPhotos | undefined> {
+async function loadPhotos(account: Parameters<typeof getAttendeePhotoPage>[0], eventSlug: string, feedReadable: boolean, closed: boolean): Promise<CommunityPhotos | undefined> {
   try {
     const view = await getAttendeePhotoPage(account, eventSlug);
     if (!view) return undefined;
@@ -41,9 +41,9 @@ async function loadPhotos(account: Parameters<typeof getAttendeePhotoPage>[0], e
       eventId: view.event.id,
       href: `/account/events/${encodeURIComponent(eventSlug)}/photos`,
       helpEmail: view.helpEmail,
-      canUpload: feedUsable && view.canUpload,
+      canUpload: feedReadable && !closed && view.canUpload,
       // A photo whose post the event team hid or removed stays off the community, though not off the photos page.
-      recent: feedUsable ? recentEventPhotos(view, await moderatedPhotoIds(view.event.id)) : [],
+      recent: feedReadable ? recentEventPhotos(view, await moderatedPhotoIds(view.event.id)) : [],
     };
   } catch (error) {
     logError("Could not load event photos for the community", error);
@@ -110,13 +110,15 @@ export default async function AttendeeCommunityPage({
     // Extras: a failure in either leaves it out and keeps the community up.
     [photos, who] = await Promise.all([
       attendeeSession.via === "attendee"
-        ? loadPhotos(account, hub.event.slug, community.settings.isEnabled && !community.closed && community.participation.conductAccepted)
+        ? loadPhotos(account, hub.event.slug, community.settings.isEnabled && !community.expired && community.participation.conductAccepted, community.closed)
         : undefined,
       loadWhoIsComing(account, community.eventId),
     ]);
   }
 
-  const rulesShown = community.settings.isEnabled && !community.closed;
+  const rulesShown = community.settings.isEnabled && !community.expired;
+  const longDate = (value: string) => formatInConferenceTime(value, { dateStyle: "long" });
+  const kept = community.settings.retentionDays === 365 ? "one year" : `${community.settings.retentionDays} days`;
   // On phones the side column sits under the feed, so what staff marked as pressing also goes above it.
   const published = hub.announcements.filter((announcement) => announcement.publishedAt);
   const pressing = published.filter((announcement) => announcement.pinnedAt || announcement.priority === "URGENT");
@@ -174,7 +176,7 @@ export default async function AttendeeCommunityPage({
               <section className={styles.sideCard}>
                 <h2>Community rules</h2>
                 <p className={styles.rules}>{community.settings.conductText}</p>
-                <p className={styles.fine}>{`The community closes ${formatInConferenceTime(community.closesAt, { dateStyle: "long" })}. Posts are kept ${community.settings.retentionDays === 365 ? "one year" : `${community.settings.retentionDays} days`} after the event ends.${photos ? ` Photos are removed ${EVENT_PHOTO_RETENTION_DAYS} days after the event.` : ""}`}</p>
+                <p className={styles.fine}>{`${community.closed ? `The community closed ${longDate(community.closesAt)} and is read-only.` : `The community closes ${longDate(community.closesAt)} and is then read-only.`} Posts are kept ${kept} after the event ends, until ${longDate(community.deletesAt)}.${photos ? ` Photos are removed ${EVENT_PHOTO_RETENTION_DAYS} days after the event.` : ""}`}</p>
               </section>
             )}
             {photos && (

@@ -14,6 +14,7 @@ type StaffCommunity = {
   eventId: string;
   eventSlug: string;
   eventName: string;
+  eventEndsAt: string;
   settings: {
     isEnabled: boolean;
     allowNewPosts: boolean;
@@ -174,6 +175,10 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
     }
   }
 
+  const day = (afterDays: number) => formatInConferenceTime(
+    new Date(new Date(community.eventEndsAt).getTime() + afterDays * 24 * 60 * 60 * 1_000).toISOString(),
+    { dateStyle: "long" },
+  );
   const closesAfterDeletion = settings.isEnabled && Number(settings.closeAfterDays) > Number(settings.retentionDays);
 
   function saveSettings(event: React.FormEvent<HTMLFormElement>) {
@@ -245,7 +250,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
           <label>
             <span>Conduct agreement · version {community.settings.conductVersion}</span>
             <textarea value={settings.conductText} onChange={(event) => setSettings((current) => ({ ...current, conductText: event.target.value }))} maxLength={4000} minLength={40} name="conductText" required rows={5} />
-            <small>Changing this text requires every participant to accept the new version before posting again.</small>
+            <small>Changing this text requires every participant to accept the new version before posting again. Once the community has closed nobody can accept it, so a change then hides the posts from attendees.</small>
           </label>
           <label>
             <span>Close the community after the event</span>
@@ -258,7 +263,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
               <option value="180">180 days after</option>
               <option value="365">1 year after</option>
             </select>
-            <small>After this, attendees can no longer read, post or react. Staff moderation here is unchanged.</small>
+            <small>{`It closes ${day(Number(settings.closeAfterDays))} and is then read-only until ${day(Number(settings.retentionDays))}, when posts are deleted. Attendees who joined can still read, report, ask for a photo to be removed and delete their own posts; nobody can post, reply or react. To hide it sooner, turn the community off.`}</small>
             {closesAfterDeletion && <small className={styles.problem} role="alert">{closeAfterRetentionMessage(Number(settings.retentionDays))}</small>}
           </label>
           <label>

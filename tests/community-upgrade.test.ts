@@ -32,10 +32,12 @@ import {
   editCommunityPost,
   getAttendeeCommunity,
   getAttendeeCommunityPostPage,
+  getAttendeeCommunitySummary,
   markCommunityNotificationsRead,
   moderateCommunityPost,
   pinCommunityPost,
   reportCommunityPost,
+  requirePhotoPosting,
   searchAttendeeCommunityPosts,
   setCommunityAmen,
   updateCommunityNotifications,
@@ -82,32 +84,85 @@ describe("closing period", () => {
     expect(isCommunityClosed(end, 30, new Date("2026-11-10T17:00:00Z"))).toBe(true);
   });
 
-  it("gives attendees nothing to read once closed", async () => {
-    vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
-    const view = await getAttendeeCommunity(account, "retreat");
-    expect(view).toMatchObject({ closed: true, posts: [], notifications: [], nextPostCursor: null });
+  // The event ends October 11: closed from November 10, posts deleted January 9 (90 days).
+  const closedDay = new Date("2026-12-01T00:00:00Z");
+  const deletedDay = new Date("2027-02-01T00:00:00Z");
+
+  it("still reads the feed, pages, search and unread count once closed", async () => {
+    vi.setSystemTime(closedDay);
+    db.communityPost.findMany.mockResolvedValue([row("post-1")]);
+    db.communityNotification.count.mockResolvedValue(2);
+    const view = await getAttendeeCommunity(account, "retreat", "RIDES");
+    expect(view).toMatchObject({ closed: true, expired: false, deletesAt: "2027-01-09T17:00:00.000Z" });
+    expect(view!.posts.map((post) => post.id)).toContain("post-1");
+    expect(db.communityNotification.findMany).toHaveBeenCalled();
+    expect((await getAttendeeCommunityPostPage(account, "event-1")).posts.length).toBeGreaterThan(0);
+    expect(await searchAttendeeCommunityPosts(account, "event-1", "ride")).toHaveLength(1);
+    expect(await getAttendeeCommunitySummary(account, "retreat")).toEqual({ closed: true, unreadCount: 2, readableUntil: "2027-01-09T17:00:00.000Z" });
+  });
+
+  it("reads nothing once closed for someone who had not accepted the agreement, or with the community off", async () => {
+    vi.setSystemTime(closedDay);
+    db.communityParticipation.findUnique.mockResolvedValue(null);
+    expect(await getAttendeeCommunity(account, "retreat")).toMatchObject({ closed: true, posts: [], notifications: [] });
     expect(await getAttendeeCommunityPostPage(account, "event-1")).toEqual({ posts: [], nextPostCursor: null });
     expect(await searchAttendeeCommunityPosts(account, "event-1", "ride")).toEqual([]);
+    expect(await getAttendeeCommunitySummary(account, "retreat")).toEqual({ closed: true, unreadCount: 0, readableUntil: null });
+    db.event.findFirst.mockResolvedValue({ ...event, communitySettings: { ...settings, isEnabled: false } });
+    db.communityParticipation.findUnique.mockResolvedValue({ acceptedConductVersion: 1 });
+    expect(await searchAttendeeCommunityPosts(account, "event-1", "ride")).toEqual([]);
+    expect(db.communityPost.findMany).not.toHaveBeenCalled();
+  });
+
+  it("gives attendees nothing to read once the posts are due for deletion", async () => {
+    vi.setSystemTime(deletedDay);
+    expect(await getAttendeeCommunity(account, "retreat")).toMatchObject({ closed: true, expired: true, posts: [], notifications: [], nextPostCursor: null });
+    expect(await getAttendeeCommunityPostPage(account, "event-1")).toEqual({ posts: [], nextPostCursor: null });
+    expect(await searchAttendeeCommunityPosts(account, "event-1", "ride")).toEqual([]);
+    expect(await getAttendeeCommunitySummary(account, "retreat")).toEqual({ closed: true, unreadCount: 0, readableUntil: null });
     expect(db.communityPost.findMany).not.toHaveBeenCalled();
     expect(db.communityNotification.findMany).not.toHaveBeenCalled();
   });
 
-  it.each([
+  const adding = [
     ["accept conduct", () => acceptCommunityConduct(account, "event-1")],
     ["notification choice", () => updateCommunityNotifications(account, "event-1", "ALL")],
     ["post", () => createCommunityPost(account, "event-1", { body: "Hello" })],
     ["reply", () => createCommunityPost(account, "event-1", { body: "Hello", parentId: "post-1" })],
     ["edit", () => editCommunityPost(account, "event-1", { postId: "post-1", body: "Hello" })],
+    ["amen", () => setCommunityAmen(account, "event-1", { postId: "post-1", amen: true })],
+    ["share a photo", () => requirePhotoPosting(account, "event-1")],
+  ] as const;
+  const kept = [
     ["delete", () => deleteCommunityPost(account, "event-1", { postId: "post-1" })],
     ["report", () => reportCommunityPost(account, "event-1", { postId: "post-1", reason: "SPAM" })],
-    ["amen", () => setCommunityAmen(account, "event-1", { postId: "post-1", amen: true })],
     ["mark read", () => markCommunityNotificationsRead(account, "event-1")],
-  ])("refuses to %s once closed", async (_name, run) => {
-    vi.setSystemTime(new Date("2026-12-01T00:00:00Z"));
+  ] as const;
+
+  async function expectRefused(run: () => Promise<unknown>) {
     await expect(run()).rejects.toMatchObject({ code: "COMMUNITY_CLOSED" });
     expect(db.$transaction).not.toHaveBeenCalled();
     expect(db.communityParticipation.upsert).not.toHaveBeenCalled();
     expect(db.communityNotification.updateMany).not.toHaveBeenCalled();
+  }
+
+  it.each(adding)("refuses to %s once closed", async (_name, run) => {
+    vi.setSystemTime(closedDay);
+    await expectRefused(run);
+  });
+
+  it.each(kept)("still lets someone %s once closed", async (_name, run) => {
+    vi.setSystemTime(closedDay);
+    db.communityPost.findFirst.mockResolvedValue({ id: "post-1", parentId: null });
+    db.communityPost.update.mockResolvedValue({ id: "post-1" });
+    db.communityReport.create.mockResolvedValue({ id: "report-1" });
+    db.communityNotification.updateMany.mockResolvedValue({ count: 1 });
+    await expect(run()).resolves.not.toThrow();
+  });
+
+  it.each([...adding, ...kept])("refuses to %s once the posts are due for deletion", async (_name, run) => {
+    vi.setSystemTime(deletedDay);
+    await expectRefused(run);
   });
 
   it("needs a closing period of at least a day", () => {

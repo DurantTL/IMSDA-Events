@@ -19,6 +19,7 @@ import { AttendeePassGrid } from "@/components/attendee-pass-grid";
 import { BrandLink } from "@/components/brand-link";
 import { EventAnnouncements } from "@/components/event-announcements";
 import { PhotoPermissionPanel } from "@/components/photo-permission-panel";
+import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { eventPhotosEventId } from "@/modules/event-photos/access";
 import { OnlineSessionsCard } from "@/components/online-sessions-card";
 import { loadAttendeeOnlineViewSafely } from "@/modules/online-sessions/attendee-view";
@@ -329,7 +330,9 @@ export default async function AttendeeEventHubPage({
               </div>
               <p>
                 {attendeeCommunity.closed
-                  ? "This community has closed."
+                  ? attendeeCommunity.readableUntil
+                    ? `This community is closed to new posts. You can read it until ${formatInConferenceTime(attendeeCommunity.readableUntil, { dateStyle: "long" })}.`
+                    : "This community has closed."
                   : attendeeCommunity.unreadCount > 0
                     ? `${attendeeCommunity.unreadCount} new ${attendeeCommunity.unreadCount === 1 ? "notification" : "notifications"} for you.`
                     : "Questions, rides, prayer and conversation with others registered for this event."}
@@ -351,7 +354,9 @@ export default async function AttendeeEventHubPage({
                 {!staffCommunity.isEnabled
                   ? "Attendee discussion is currently disabled."
                   : staffCommunity.closed
-                    ? "This community has closed to attendees."
+                    ? staffCommunity.readableUntil
+                      ? `This community is read-only for attendees until ${formatInConferenceTime(staffCommunity.readableUntil, { dateStyle: "long" })}.`
+                      : "This community has closed to attendees."
                     : "Attendee discussion is enabled. The preview shows shared posts without impersonating a registrant."}
               </p>
               <Link className="secondary-button" href={`${communityPath}?preview=staff`}>Preview community page</Link>{" "}

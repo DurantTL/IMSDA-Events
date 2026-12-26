@@ -23,9 +23,18 @@ export const defaultCommunityRetentionDays = 365;
 /** The default before one year; a copied event does not carry it over. */
 export const formerCommunityRetentionDays = 30;
 
-/** The community closes this many days after the event ends; from then on attendees read and change nothing. */
+/** The community closes this many days after the event ends; from then on it is read-only until its posts are deleted. */
 export function communityClosesAt(eventEndsAt: Date, closeAfterDays: number) {
   return new Date(eventEndsAt.getTime() + closeAfterDays * 24 * 60 * 60 * 1_000);
+}
+
+/** When the event's posts are deleted, and attendees stop being able to read them. */
+export function communityDeletesAt(eventEndsAt: Date, retentionDays: number) {
+  return new Date(eventEndsAt.getTime() + retentionDays * 24 * 60 * 60 * 1_000);
+}
+
+export function isCommunityExpired(eventEndsAt: Date, retentionDays: number, now = new Date()) {
+  return communityDeletesAt(eventEndsAt, retentionDays) <= now;
 }
 
 export function closeAfterRetentionMessage(retentionDays: number) {

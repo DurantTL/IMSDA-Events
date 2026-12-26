@@ -45,11 +45,22 @@ post's photo to be removed from the post, with the photos page's own request. Hi
 also takes the photo out of the strip; the photos page is unchanged. The
 staff preview says a post has a photo but does not show it.
 
-The community closes `closeAfterDays` (default 30) after the event ends. From
-then on attendees get no posts, replies, notifications or search results and
-every write, including deleting their own post, is refused. Staff moderation is
-unchanged, and so is retention pruning. A save cannot set the community to stay
-open longer than posts are kept.
+The community closes `closeAfterDays` (default 30) after the event ends. It is
+then read-only until `retentionDays` after the event, when its posts are
+deleted. The same people read it under the same checks (community on, event
+not archived, active registration, current conduct version accepted, photo
+visibility): feed, topics, search, replies, photo posts, notifications and
+"Recent photos". Posts, replies, edits, Amen, photo sharing, the notification
+choice, accepting the conduct agreement and new notifications are refused, so
+nobody new gets in. Reporting a post, asking for a photo to be removed,
+deleting your own post or photo and marking notifications read still work.
+From the deletion date attendees get nothing and those are refused too.
+Turning the community off still hides it at once; pausing new posts or replies
+changes nothing once it is closed. Changing the conduct text after closing
+hides the posts from attendees, who can no longer accept it. "Who is coming"
+keeps the networking rules. Staff moderation is unchanged, and so is retention
+pruning. A save cannot set the community to stay open longer than posts are
+kept.
 
 Posting requires acceptance of the current conduct version. Changing the
 conduct text increments that version, so every participant must accept the

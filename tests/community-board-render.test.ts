@@ -7,7 +7,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn(), push: 
 import { AttendeeCommunityBoard, type AttendeeCommunityBoardData } from "@/components/attendee-community-board";
 
 const community: AttendeeCommunityBoardData = {
-  eventId: "event-1", eventName: "Synthetic Retreat", closed: false, closesAt: "2026-11-10T17:00:00.000Z",
+  eventId: "event-1", eventName: "Synthetic Retreat", closed: false, closesAt: "2026-11-10T17:00:00.000Z", expired: false, deletesAt: "2027-10-11T17:00:00.000Z",
   settings: { isEnabled: true, allowNewPosts: true, allowReplies: true, conductVersion: 1, conductText: "Be kind.", retentionDays: 90 },
   participation: { conductAccepted: true, notificationPreference: "REPLIES" },
   posts: [{
@@ -30,11 +30,21 @@ describe("community page body", () => {
     expect(html).toMatch(/aria-pressed="true"[^>]*>.*?Amen/);
   });
 
-  it("shows only the closed state once closed", () => {
-    const html = render({ closed: true, posts: [] });
+  it("is read-only once closed: posts, report and own delete, nothing to add", () => {
+    const own = { ...community.posts[0]!, id: "post-2", body: "My own note", isOwn: true };
+    const html = render({ closed: true, posts: [community.posts[0]!, own] });
+    for (const text of ["This community is read-only", "until October 11, 2027", "Who is driving from Ames?", "2 Amen", "Report", "Delete", "Search attendee posts", "All topics"]) expect(html).toContain(text);
+    for (const text of ["Start a conversation", "Reply", "Edit", "lucide-heart", "All new activity", "Post reply"]) expect(html).not.toContain(text);
+  });
+
+  it.each([
+    ["the posts are due for deletion", { expired: true }, "Thank you for being part of it"],
+    ["the agreement was never accepted", { participation: { conductAccepted: false, notificationPreference: "REPLIES" as const } }, "Only people who had accepted"],
+  ])("shows only the closed state once closed and %s", (_label, over, text) => {
+    const html = render({ closed: true, posts: [], ...over });
     expect(html).toContain("This community has closed");
-    expect(html).not.toContain("Start a conversation");
-    expect(html).not.toContain("Search attendee posts");
+    expect(html).toContain(text);
+    for (const hidden of ["Start a conversation", "Search attendee posts", "Accept and join", "read-only"]) expect(html).not.toContain(hidden);
   });
 
   it("gives the staff preview nothing to post or react with", () => {
