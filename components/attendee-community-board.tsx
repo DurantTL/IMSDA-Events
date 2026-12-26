@@ -177,6 +177,9 @@ export function AttendeeCommunityBoard({
   const readable = community.settings.isEnabled && !community.expired && community.participation.conductAccepted;
   // Reading, reporting and removing your own go on after closing; nothing new is added.
   const readOnly = community.closed;
+  // Photos go sooner than posts; once that day has passed there is nothing more to say about them.
+  const [openedAt] = useState(() => Date.now());
+  const photosGoAt = new Date(community.deletesAt).getTime() - (community.settings.retentionDays - EVENT_PHOTO_RETENTION_DAYS) * 86_400_000;
   const closedOn = formatInConferenceTime(community.closesAt, { dateStyle: "long" });
 
   function draftKey(parentId?: string) {
@@ -676,7 +679,7 @@ export function AttendeeCommunityBoard({
             <Lock size={28} aria-hidden="true" />
             <h2>This community is read-only</h2>
             <p>{`It closed on ${closedOn}. ${preview ? "Attendees" : "You"} can read it until ${formatInConferenceTime(community.deletesAt, { dateStyle: "long" })}, when its posts are deleted. No new posts, replies or Amen.${preview ? "" : " You can still report a post or remove your own."}`}</p>
-            {community.photosOn && (
+            {community.photosOn && openedAt < photosGoAt && (
               <p>{`${community.settings.retentionDays > EVENT_PHOTO_RETENTION_DAYS ? `Photo posts are removed sooner, ${EVENT_PHOTO_RETENTION_DAYS} days after the event. ` : ""}Photos shared before it closed may still appear once staff approve them.`}</p>
             )}
           </section>

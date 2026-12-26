@@ -269,7 +269,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
               <option value="180">180 days after</option>
               <option value="365">1 year after</option>
             </select>
-            <small>{`${deletes.getTime() <= now ? `It closed ${day(closes)}, and posts were due for deletion ${day(deletes)}.` : closed ? `It closed ${day(closes)} and is read-only until ${day(deletes)}, when posts are deleted.` : `It closes ${day(closes)} and is then read-only until ${day(deletes)}, when posts are deleted.`} Attendees who joined can still read, report, ask for a photo to be removed and delete their own posts; nobody can post, reply or react. To hide it sooner, turn the community off.`}</small>
+            <small>{`${deletes.getTime() <= now ? `It closed ${day(closes)}, and posts were due for deletion ${day(deletes)}.` : closed ? `It closed ${day(closes)} and is read-only until ${day(deletes)}, when posts are deleted.` : `It closes ${day(closes)} and is then read-only until ${day(deletes)}, when posts are deleted.`}${deletes.getTime() <= now ? " Attendees can no longer see it." : " Attendees who joined can still read, report, ask for a photo to be removed and delete their own posts; nobody can post, reply or react. To hide it sooner, turn the community off."}`}</small>
             {closesAfterDeletion && <small className={styles.problem} role="alert">{closeAfterRetentionMessage(Number(settings.retentionDays))}</small>}
           </label>
           <label>
