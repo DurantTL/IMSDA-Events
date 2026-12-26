@@ -67,7 +67,7 @@ export function ClassPickFields({
   const option = (offering: Offering) => {
     const reason = unavailableReason(offering, false, attendee, { canConfirm: noun === "club" });
     return (
-      <option disabled={Boolean(reason)} key={offering.id} value={offering.id}>
+      <option disabled={Boolean(reason)} key={offering.id} translate="no" value={offering.id}>
         {offering.honorName} ({reason ?? seatsNote(offering, false, attendee, noun)})
       </option>
     );

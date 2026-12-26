@@ -1,5 +1,6 @@
 "use client";
 
+import { ExactNames } from "@/components/exact-value";
 import { ExportLink } from "@/components/export-link";
 import { ClubSetupHelp } from "@/components/role-setup-help";
 import { SubmitButton } from "@/components/submit-button";
@@ -119,6 +120,7 @@ export function ClubHonorsWorkspace({
   const [confirmingBulk, setConfirmingBulk] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [removeNoticeName, setRemoveNoticeName] = useState("");
   // The "View" dialog (#1012) lists the person's honors, read from the rows already on the page.
   const [viewing, setViewing] = useState<string | null>(null);
   const viewingRow = viewing ? rows.find((row) => row.memberId === viewing) ?? null : null;
@@ -333,6 +335,7 @@ export function ClubHonorsWorkspace({
       const refreshedBody = await refreshed.json().catch(() => ({})) as { rows?: ClubHonorsRow[] };
       if (refreshedBody.rows) setRows(refreshedBody.rows);
       const withdrawn = result.withdrawnRequests ?? 0;
+      setRemoveNoticeName(target.honorName);
       setNotice(`Removed ${target.honorName}.${withdrawn > 0 ? " Its patch request was taken off the club's order list." : ""}`);
     } catch (caught) {
       setRemoveError(caught instanceof Error ? caught.message : "That entry could not be removed.");
@@ -383,7 +386,7 @@ export function ClubHonorsWorkspace({
 
   return (
     <div className="club-roster-stack">
-      {notice && <div className="inline-notice success" role="status">{notice}</div>}
+      {notice && <div className="inline-notice success" role="status"><ExactNames names={[removeNoticeName]} text={notice} /></div>}
       {error && <div className="inline-notice error" role="alert">{error}</div>}
 
       <section className="public-manage-card" aria-labelledby="club-honors-heading">
@@ -591,12 +594,12 @@ export function ClubHonorsWorkspace({
       <ConfirmDialog
         busy={saving}
         busyLabel="Recording…"
-        confirmLabel={`Record ${bulkHonorName || "honor"}`}
+        confirmLabel={<>Record {bulkHonorName ? <span translate="no">{bulkHonorName}</span> : "honor"}</>}
         error={confirmingBulk ? error : ""}
         onCancel={() => setConfirmingBulk(false)}
         onConfirm={() => void applyBulk()}
         open={confirmingBulk}
-        title={`Record ${bulkHonorName || "this honor"} for ${bulkScopeSummary({ count: selected.size, singular: "person", plural: "people" })}?`}
+        title={<>Record {bulkHonorName ? <span translate="no">{bulkHonorName}</span> : "this honor"} for {bulkScopeSummary({ count: selected.size, singular: "person", plural: "people" })}?</>}
       >
         <p className="confirm-scope">
           <strong>{bulkScopeSummary({ count: selected.size, singular: "person", plural: "people", scope: `the ${clubYear} roster` })}</strong>
@@ -629,7 +632,7 @@ export function ClubHonorsWorkspace({
                 {visibleHonorHistory(history.history).map((entry) => (
                   <li key={entry.id}>
                     <span>
-                      <strong>{honorPageBase ? <Link href={`${honorPageBase}/${encodeURIComponent(entry.honorId)}`}>{entry.honorName}</Link> : entry.honorName}</strong>
+                      <strong translate="no">{honorPageBase ? <Link href={`${honorPageBase}/${encodeURIComponent(entry.honorId)}`}>{entry.honorName}</Link> : entry.honorName}</strong>
                       <small>
                         {memberHonorStatusLabels[entry.status]}{entry.completionDate ? ` · ${entry.completionDate}` : ""}
                         {" · "}{entry.recordedByName}, {entry.recordedAtOrganizationName}
@@ -726,16 +729,16 @@ export function ClubHonorsWorkspace({
       <ConfirmDialog
         busy={removing}
         busyLabel="Removing…"
-        confirmLabel={`Remove ${removeTarget?.honorName ?? "honor"}`}
+        confirmLabel={<>Remove {removeTarget ? <span translate="no">{removeTarget.honorName}</span> : "honor"}</>}
         destructive
         error={removeError}
         onCancel={() => setRemoveTarget(null)}
         onConfirm={() => void confirmRemove()}
         open={Boolean(removeTarget) && Boolean(historyFor)}
-        title={`Remove ${removeTarget?.honorName ?? "this honor"} from ${historyFor ? formatPersonName(historyFor) : ""}'s honors?`}
+        title={<>Remove {removeTarget ? <span translate="no">{removeTarget.honorName}</span> : "this honor"} from <span translate="no">{historyFor ? formatPersonName(historyFor) : ""}</span>&apos;s honors?</>}
       >
         <p>
-          The {removeTarget?.honorName} entry is taken out of this person&apos;s record and kept only in the staff audit log, with who
+          The <span translate="no">{removeTarget?.honorName}</span> entry is taken out of this person&apos;s record and kept only in the staff audit log, with who
           removed it and when.
           {removeTarget?.status === "COMPLETED" && " If no other completion remains, a patch request for it that is not yet ordered is withdrawn from the club's order list."}
           {" "}Use Void instead to keep the entry on record.
@@ -748,7 +751,7 @@ export function ClubHonorsWorkspace({
             <div className="modal-head">
               <div>
                 <p className="public-registration-eyebrow">Void honor entry</p>
-                <h2 id="honor-void-title">{voidTarget.honorName} · {memberHonorStatusLabels[voidTarget.status]}</h2>
+                <h2 id="honor-void-title"><span translate="no">{voidTarget.honorName}</span> · {memberHonorStatusLabels[voidTarget.status]}</h2>
               </div>
               <button aria-label="Close" className="icon-button modal-close-button" onClick={closeVoid} type="button"><X aria-hidden="true" size={18} /></button>
             </div>

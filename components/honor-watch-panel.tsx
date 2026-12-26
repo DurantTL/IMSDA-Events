@@ -78,7 +78,7 @@ function WatchHonorSearch({ catalog, focused, honorIds, onAdd, onFocus }: {
           {matches.map((honor) => (
             <li key={honor.id}>
               <button className="text-button" onClick={() => { onAdd(honor.id); search.setValue(""); }} style={{ minHeight: 44 }} type="button">
-                <Plus aria-hidden="true" size={14} /> {honor.name} ({honor.code})
+                <Plus aria-hidden="true" size={14} /> <span><span translate="no">{honor.name}</span> ({honor.code})</span>
               </button>
             </li>
           ))}
@@ -192,7 +192,7 @@ export function HonorWatchPanel({ eventId, catalog, initial }: { eventId: string
                       return (
                         <li key={id}>
                           <button className="secondary-button" onClick={() => update(draft.localKey, { honorIds: draft.honorIds.filter((candidate) => candidate !== id) })} style={{ minHeight: 44 }} type="button">
-                            {honor ? honor.name : "Honor no longer in the catalog"} <X aria-hidden="true" size={14} /><span className="sr-only"> Remove from this watch</span>
+                            {honor ? <span translate="no">{honor.name}</span> : "Honor no longer in the catalog"} <X aria-hidden="true" size={14} /><span className="sr-only"> Remove from this watch</span>
                           </button>
                         </li>
                       );
@@ -215,7 +215,7 @@ export function HonorWatchPanel({ eventId, catalog, initial }: { eventId: string
                           style={{ width: "auto" }}
                           type="checkbox"
                         />
-                        <span>{entry.label} ({entry.session}){entry.isActive ? "" : " (not offered)"}</span>
+                        <span><span translate="no">{entry.label}</span> ({entry.session}){entry.isActive ? "" : " (not offered)"}</span>
                       </label>
                     ))}
                   </div>

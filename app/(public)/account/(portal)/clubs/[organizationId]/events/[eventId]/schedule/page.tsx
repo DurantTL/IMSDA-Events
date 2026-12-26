@@ -84,7 +84,7 @@ export default async function ClubSchedulePage({
                     const offering = row.bySession[session.id];
                     return (
                       <td data-label={session.name} key={session.id}>
-                        {offering ? <>{offering.honorName}{offering.location ? <small>{offering.location}</small> : null}</> : "—"}
+                        {offering ? <><span translate="no">{offering.honorName}</span>{offering.location ? <small>{offering.location}</small> : null}</> : "—"}
                       </td>
                     );
                   })}

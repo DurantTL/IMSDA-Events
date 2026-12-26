@@ -172,7 +172,7 @@ export default async function HonorRostersPage({
                       {data.hasLocations && <><span translate="no">{roster.siteName ?? allSitesLabel}</span>{" · "}</>}
                       {roster.session}{roster.offering.isActive ? "" : " · no longer offered"}
                     </p>
-                    <h2>{roster.offering.honorName} <small>{roster.offering.honorCode}</small></h2>
+                    <h2><span translate="no">{roster.offering.honorName}</span> <small>{roster.offering.honorCode}</small></h2>
                     <p>
                       {[roster.offering.location && `Room: ${roster.offering.location}`, roster.offering.teacherName && `Teacher: ${roster.offering.teacherName}`]
                         .filter(Boolean).join(" · ") || "Room and teacher not set"}
@@ -193,7 +193,7 @@ export default async function HonorRostersPage({
                 <div className="report-table-wrap">
                   {classSorting.order.key && <SortOrderNote>{sortLine(classSorting.order)}</SortOrderNote>}
                   <table className="report-table">
-                    <caption className="sr-only">People in {roster.offering.honorName}</caption>
+                    <caption className="sr-only">People in <span translate="no">{roster.offering.honorName}</span></caption>
                     <thead><tr><ColumnHeader column="name" label="Name" sorting={classSorting} /><ColumnHeader column="club" label="Club" sorting={classSorting} /><ColumnHeader column="age" label="Age" sorting={classSorting} /><ColumnHeader column="type" label="Type" sorting={classSorting} /><th scope="col">Present</th>{canOverrideSeats && <th scope="col" className="honor-seat-override">Pick</th>}</tr></thead>
                     <tbody>
                       {sortRows(roster.people, classSorting.order.key, classSorting.order.dir, {
@@ -336,7 +336,7 @@ export default async function HonorRostersPage({
                             const offering = row.bySession[session.id];
                             return (
                               <td key={session.id}>
-                                {offering ? <>{offering.honorName}{offering.location ? <><br /><small>{offering.location}</small></> : null}</> : "—"}
+                                {offering ? <><span translate="no">{offering.honorName}</span>{offering.location ? <><br /><small>{offering.location}</small></> : null}</> : "—"}
                               </td>
                             );
                           })}

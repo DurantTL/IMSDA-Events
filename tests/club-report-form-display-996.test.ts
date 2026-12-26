@@ -71,7 +71,7 @@ describe("a submitted Monthly Record (#996)", () => {
     for (const item of pointItems) {
       expect(html).toContain(`<dt>${item.label}</dt><dd>${points[item.key]}</dd>`);
     }
-    expect(html).toContain("Camping Skills I (6 participating)");
+    expect(html).toContain('<span translate="no">Camping Skills I</span> (6 participating)');
     expect(html).toContain("Fellowship hall");
     expect(html).toContain("Dana Synthetic");
   });

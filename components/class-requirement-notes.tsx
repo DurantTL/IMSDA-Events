@@ -1,5 +1,6 @@
 "use client";
 
+import { ExactNames } from "@/components/exact-value";
 import { classRequirementGaps } from "@/modules/honors/class-picker-view";
 import type { ClubClassLevel } from "@/modules/club-rosters/domain";
 import { formatPersonName } from "@/lib/person-name";
@@ -62,7 +63,7 @@ export function ClassRequirementNotes({
         const checkboxId = `confirm-${offering.id}-${name.replace(/\W+/g, "-")}`;
         return (
           <div className="field-help" key={offering.id}>
-            <p><strong translate="no">{offering.honorName}</strong> asks for {gaps.map((gap) => gap.requirement).join(" and ")}.</p>
+            <p><strong translate="no">{offering.honorName}</strong> asks for <ExactNames names={(offering.prerequisiteHonors ?? []).map((honor) => honor.name)} text={gaps.map((gap) => gap.requirement).join(" and ")} />.</p>
             {confirmable.length > 0 && canConfirm && hard.length === 0 && (
               <label className="checkbox-row" htmlFor={checkboxId}>
                 <input
@@ -72,7 +73,7 @@ export function ClassRequirementNotes({
                   type="checkbox"
                 />
                 <span>
-                  I confirm <span translate="no">{name}</span> meets this ({confirmable.map((gap) => gap.requirement).join("; ")}).
+                  I confirm <span translate="no">{name}</span> meets this (<ExactNames names={(offering.prerequisiteHonors ?? []).map((honor) => honor.name)} text={confirmable.map((gap) => gap.requirement).join("; ")} />).
                   {" "}
                   {confirmable.some((gap) => gap.kind === "LEVEL_MISSING") ? "Their class level isn't on the roster. " : ""}
                   {confirmable.some((gap) => gap.kind === "HONORS_MISSING") ? "No completed honor record was found. " : ""}

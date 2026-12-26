@@ -1,5 +1,6 @@
 "use client";
 
+import { ExactNames } from "@/components/exact-value";
 import { ExportLink } from "@/components/export-link";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { HonorCombobox } from "@/components/honor-combobox";
@@ -201,6 +202,8 @@ export function ClubOrderWorkspace({
   const [busy, setBusy] = useState(false);
   const focusHonorId = useRef<string | null>(null);
   const [notice, setNotice] = useState("");
+  // Honor names a notice may mention; marked so browser translation leaves them alone (#2055).
+  const [noticeHonor, setNoticeHonor] = useState("");
   const [error, setError] = useState("");
   // The line just taken off the list and the quantity to put back, for Undo (B9, #1448, #1455); cleared by the next action.
   type UndoRemove = { key: string; quantity: number | null; name: string };
@@ -354,18 +357,20 @@ export function ClubOrderWorkspace({
   async function addHonorLine(honor: { honorId: string; name: string; members: number }) {
     // The button is replaced by "On the list" once saved, so focus moves there instead of falling to the page.
     focusHonorId.current = honor.honorId;
+    setNoticeHonor(honor.name);
     if (!await setQuantity(`${HONOR_PICK_PREFIX}${honor.honorId}`, honor.members, `Added ${honor.name} to the list, quantity ${honor.members}.`)) focusHonorId.current = null;
   }
 
   async function removeLine(line: HelperLine) {
     const label = `${line.name}${line.size ? `, ${line.size}` : ""}`;
     if (!(await askConfirm({
-      title: `Remove ${label} from the list?`,
+      title: <ExactNames names={[line.name]} text={`Remove ${label} from the list?`} />,
       body: <p>It comes off your order list. You can put it back with Undo right after, or add it again from the picker.</p>,
       confirmLabel: "Remove from the list",
       destructive: true,
     }))) return;
     const key = lineKey(line);
+    setNoticeHonor(line.name);
     // Undo puts the line back the way it was: the director's own quantity, or the computed count when nobody had edited it.
     const previous = line.edited ? line.needed : null;
     // A line nothing calls for was added by hand: forget it. Otherwise keep a 0 so it stays off the list.
@@ -376,6 +381,7 @@ export function ClubOrderWorkspace({
   function undoRemoveLine() {
     if (!undoRemove) return;
     const { key, quantity, name } = undoRemove;
+    setNoticeHonor(name);
     // A failed Undo stays on offer beside its error; either way the message takes focus.
     return setQuantity(key, quantity, `Put ${name} back on the list.`, { onError: undoRemove, focus: true });
   }
@@ -503,7 +509,7 @@ export function ClubOrderWorkspace({
       <div id="club-order-message-slot" ref={messageSlot} tabIndex={-1}>
         {error
           ? <FormMessage message={error} tone="error" undo={undoRemove ? { busy, onUndo: () => void undoRemoveLine() } : undefined} />
-          : <FormMessage message={notice} tone="success" undo={undoRemove ? { busy, onUndo: () => void undoRemoveLine() } : undefined} />}
+          : <FormMessage message={notice ? <ExactNames names={[noticeHonor]} text={notice} /> : ""} tone="success" undo={undoRemove ? { busy, onUndo: () => void undoRemoveLine() } : undefined} />}
       </div>
 
       {showPrompt && (

@@ -135,7 +135,7 @@ describe("the certificates page", () => {
     expect(html).toContain("0 completions shown");
     const all = renderToStaticMarkup((await CertificatesPage(pageProps({ from: "2026-10-01", to: "2026-10-31" }))) as ReactElement);
     expect(all).toContain("1 completion shown");
-    expect(all).toContain("Ann Example: Archery");
+    expect(all).toContain('<span translate="no">Ann Example</span>: <span translate="no">Archery</span>');
     expect(all).toContain("Select all");
     expect(all).toContain("Clear filters");
     const none = renderToStaticMarkup((await CertificatesPage(pageProps())) as ReactElement);

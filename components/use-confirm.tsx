@@ -24,9 +24,9 @@ export type ConfirmInput = {
 };
 
 export type ConfirmRequest = {
-  title: string;
+  title: React.ReactNode;
   body: ReactNode;
-  confirmLabel: string;
+  confirmLabel: React.ReactNode;
   cancelLabel?: string;
   /** Deletes, removals, withdrawals and anything that can't be undone. */
   destructive?: boolean;

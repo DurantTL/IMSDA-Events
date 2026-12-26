@@ -54,7 +54,7 @@ export function AreaCustomHonorForm() {
           <textarea maxLength={2000} name="description" rows={2} />
         </label>
         {error ? <div className="inline-notice error" role="alert">{error}</div> : null}
-        {added ? <div className="inline-notice success" role="status">Added {added}.</div> : null}
+        {added ? <div className="inline-notice success" role="status">Added <span translate="no">{added}</span>.</div> : null}
         <div className="form-actions">
           <button className="primary-button" disabled={saving} type="submit">{saving ? "Adding…" : "Add custom honor"}</button>
         </div>

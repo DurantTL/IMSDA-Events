@@ -1,5 +1,6 @@
 "use client";
 
+import { ExactNames } from "@/components/exact-value";
 import { useRouter } from "next/navigation";
 import { useBranding } from "@/components/branding-provider";
 import { SubmitButton } from "@/components/submit-button";
@@ -349,7 +350,7 @@ export function ClubReportForm({
           <div><dt>Class levels worked on</dt><dd>{classLevels.length > 0 ? classLevels.map((level) => clubClassLevelLabels[level]).join(", ") : "None"}</dd></div>
           <div>
             <dt>Honors worked on</dt>
-            <dd>{savedHonors.length > 0 ? savedHonors.map((honor) => `${honor.name || "Unnamed honor"}${honor.participants === null ? "" : ` (${honor.participants} participating)`}`).join("; ") : "None listed"}</dd>
+            <dd>{savedHonors.length > 0 ? <ExactNames names={savedHonors.map((honor) => honor.name)} text={savedHonors.map((honor) => `${honor.name || "Unnamed honor"}${honor.participants === null ? "" : ` (${honor.participants} participating)`}`).join("; ")} /> : "None listed"}</dd>
           </div>
         </dl>
       </section>

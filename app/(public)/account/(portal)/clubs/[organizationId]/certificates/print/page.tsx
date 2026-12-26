@@ -106,7 +106,7 @@ export default async function ClubCertificatePrintPage({
                         <p className={styles.lead}>This certifies that</p>
                         <p className={styles.name}>{formatPersonName(sheet)}</p>
                         <p className={styles.lead}>has completed</p>
-                        <p className={styles.what}>{sheet.title}</p>
+                        <p className={styles.what} translate="no">{sheet.title}</p>
                         <p className={styles.when}>{formatCompletionDate(sheet.completedOn)}</p>
                         <p className={styles.club}>{result.clubName}</p>
                       </div>

@@ -26,7 +26,7 @@ export default async function ClubHonorRequirementsPage({ params }: { params: Pr
     <>
       <BackLink href={`/account/clubs/${organizationId}/honors`}>Back to Honors</BackLink>
       <section className="public-manage-card page-stack">
-        <h2>{honor.name}</h2>
+        <h2 translate="no">{honor.name}</h2>
         {honor.description && <p className="field-help">{honor.description}</p>}
         <HonorRequirementPanels
           emptyHint="The conference adds requirement text to the honor catalog. Ask the conference youth office if you need it sooner."

@@ -282,7 +282,7 @@ export function RecognitionsWorkspace({ eventId, initial, canDefine, canEditDefi
                         <select aria-busy={working || undefined} aria-describedby={rowError ? errorId : undefined} aria-invalid={rowError ? true : undefined} disabled={busyKey !== null && !working} id={`recognition-honor-${definition.id}`} onChange={(event) => { if (working) return; updateRecognition(definition, { honorId: event.target.value || null }, event.target.value ? "Saved. Marks made from now on also record the honor." : "Saved. Marks no longer record an honor.") }} value={definition.honorId ?? ""}>
                           <option value="">None</option>
                           {definition.honorId && !choices.honors.some((choice) => choice.id === definition.honorId) && <option value={definition.honorId}>Saved honor (no longer in the list)</option>}
-                          {choices.honors.map((choice) => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
+                          {choices.honors.map((choice) => <option key={choice.id} translate="no" value={choice.id}>{choice.name}</option>)}
                         </select>
                       </label>
                       <label className={styles.field} htmlFor={`recognition-award-${definition.id}`}>Also record this earned award

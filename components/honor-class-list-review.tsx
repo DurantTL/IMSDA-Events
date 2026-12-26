@@ -50,7 +50,7 @@ export function HonorClassListReview({ honors, onChange }: { honors: HonorRecord
         <>
           <p>Each entry below is removed, and any member records, certificates, classes or patch orders on it move to the honor after the arrow. This can&apos;t be undone here.</p>
           <ul className={styles.pairs}>
-            {sending.map((pair) => <li key={pair.fromId}>{named(pair.fromId)} → {named(pair.intoId)}</li>)}
+            {sending.map((pair) => <li key={pair.fromId} translate="no">{named(pair.fromId)} → {named(pair.intoId)}</li>)}
           </ul>
         </>
       ),
@@ -117,15 +117,15 @@ export function HonorClassListReview({ honors, onChange }: { honors: HonorRecord
                   <label className={styles.tick}>
                     <input checked={ticked.has(entry.id) && intoId !== ""} disabled={intoId === ""} onChange={(event) => tick([entry.id], event.target.checked)} type="checkbox" />
                     <span>
-                      <strong>{entry.name}</strong> <code>{entry.code}</code>
+                      <strong translate="no">{entry.name}</strong> <code>{entry.code}</code>
                       {entry.description && <small className={styles.detail}>{entry.description}</small>}
                     </span>
                   </label>
                   <label className={styles.target}>
-                    <span className="sr-only">Combine {entry.name} ({entry.code}) into</span>
+                    <span className="sr-only">Combine <span translate="no">{entry.name}</span> ({entry.code}) into</span>
                     <select onChange={(event) => setChosen({ ...chosen, [entry.id]: event.target.value })} value={intoId}>
                       <option value="">No match: leave it</option>
-                      {targets.map((honor) => <option key={honor.id} value={honor.id}>{honor.name} ({honor.code}){honor.kind === "STANDARD" ? "" : ", no patch order"}{honor.isActive ? "" : ", inactive"}</option>)}
+                      {targets.map((honor) => <option key={honor.id} translate="no" value={honor.id}>{honor.name} ({honor.code}){honor.kind === "STANDARD" ? "" : ", no patch order"}{honor.isActive ? "" : ", inactive"}</option>)}
                     </select>
                   </label>
                   {refused[entry.id] && <p className={styles.refused}>{refused[entry.id]}</p>}

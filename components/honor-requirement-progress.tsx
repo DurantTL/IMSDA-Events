@@ -277,7 +277,7 @@ export function HonorRequirementProgress({
         onCancel={() => setCompleting(false)}
         onConfirm={() => void confirmComplete()}
         open={completing}
-        title={`Mark ${honorName} complete for ${memberName}?`}
+        title={<>Mark <span translate="no">{honorName}</span> complete for <span translate="no">{memberName}</span>?</>}
       >
         <p>It is recorded as <strong>Completed</strong>{completionDate ? ` on ${completionDate}` : ""} in the member&apos;s honor history, and the in-progress entry is replaced (kept in the audit record). A wrong entry can be voided afterwards.</p>
       </ConfirmDialog>

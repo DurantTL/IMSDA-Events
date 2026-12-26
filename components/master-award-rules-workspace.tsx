@@ -166,7 +166,7 @@ function RuleEditor({
             ))}
           </ul>
           {group.unmatchedHonorNames.length > 0 && (
-            <p className={ruleStyles.unmatched}>No match in the honor list: {group.unmatchedHonorNames.join(", ")}</p>
+            <p className={ruleStyles.unmatched}>No match in the honor list: <span translate="no">{group.unmatchedHonorNames.join(", ")}</span></p>
           )}
           <div className={ruleStyles.addRow}>
             <label className={ruleStyles.field}>

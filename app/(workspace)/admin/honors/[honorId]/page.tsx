@@ -31,6 +31,7 @@ export default async function HonorRequirementsPage({ params }: { params: Promis
       <DetailPage
         header={{
           title: honor.name,
+          exactName: true,
           back: { href: "/admin/honors", label: "Back to Honor catalog" },
           description: honor.description || undefined,
         }}

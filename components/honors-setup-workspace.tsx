@@ -1,5 +1,6 @@
 "use client";
 
+import { ExactNames } from "@/components/exact-value";
 import { StaffPageHeader } from "@/components/staff-page-header";
 import { useConfirm } from "@/components/use-confirm";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -224,11 +225,12 @@ export function HonorsSetupWorkspace({
    * with that number as the confirmation. The server removes the picks only
    * when the number still matches.
    */
-  async function confirmedDelete(url: string, label: string, success: string) {
+  async function confirmedDelete(url: string, label: string, success: string, honorName?: string) {
+    const labelText = <ExactNames names={[honorName]} text={label} />;
     if (!(await askConfirm({
-      title: `Delete ${label}`,
+      title: <>Delete {labelText}</>,
       body: <p>It is removed from the schedule. This can&apos;t be undone.</p>,
-      confirmLabel: `Delete ${label}`,
+      confirmLabel: <>Delete {labelText}</>,
       destructive: true,
     }))) return;
     const pending: { picks: number | null } = { picks: null };
@@ -257,9 +259,9 @@ export function HonorsSetupWorkspace({
       }
       const picks: number = pending.picks;
       if (!(await askConfirm({
-        title: `Delete ${label} and ${picks} class pick${picks === 1 ? "" : "s"}`,
+        title: <>Delete {labelText} and {picks} class pick{picks === 1 ? "" : "s"}</>,
         body: <p>{`${picks} class pick${picks === 1 ? "" : "s"} by clubs will be removed from their registrations.`}</p>,
-        confirmLabel: `Delete ${label} and ${picks} pick${picks === 1 ? "" : "s"}`,
+        confirmLabel: <>Delete {labelText} and {picks} pick{picks === 1 ? "" : "s"}</>,
         destructive: true,
       }))) return null;
       confirmed = picks;
@@ -273,7 +275,7 @@ export function HonorsSetupWorkspace({
   }
 
   async function removeOffering(offering: Offering) {
-    const result = await confirmedDelete(`${base}/offerings/${encodeURIComponent(offering.id)}`, `the ${offering.honorName} class`, "Class deleted.");
+    const result = await confirmedDelete(`${base}/offerings/${encodeURIComponent(offering.id)}`, `the ${offering.honorName} class`, "Class deleted.", offering.honorName);
     if (result && editing?.id === offering.id) setEditing(null);
   }
 
@@ -343,8 +345,8 @@ export function HonorsSetupWorkspace({
     const url = `${base}/offerings/${encodeURIComponent(offering.id)}`;
     const names = editHonorIds.map((id) => honorOptions(offering).find((honor) => honor.id === id)?.name ?? id);
     const ask = (enrolled: number) => askConfirm({
-      title: `Change the honors for ${offering.honorName}`,
-      body: <p>{honorsNeedConfirmationMessage(enrolled, names)}</p>,
+      title: <>Change the honors for <span translate="no">{offering.honorName}</span></>,
+      body: <p><ExactNames names={names} text={honorsNeedConfirmationMessage(enrolled, names)} /></p>,
       confirmLabel: `Save honors for ${enrolled} enrolled`,
     });
     const changed = honorSetChange(offering.honorIds, editHonorIds).changed;
@@ -538,7 +540,7 @@ export function HonorsSetupWorkspace({
         <div className="section-heading">
           <div>
             <p className="eyebrow">Step 2</p>
-            <h2>{editing ? (editing.honors.length > 1 ? `Edit class with ${editing.honors.length} honors` : `Edit ${editing.honorName}`) : "Add a class"}</h2>
+            <h2>{editing ? (editing.honors.length > 1 ? `Edit class with ${editing.honors.length} honors` : <>Edit <span translate="no">{editing.honorName}</span></>) : "Add a class"}</h2>
           </div>
           {editing && (
             <button className="secondary-button" onClick={() => setEditing(null)} type="button">
@@ -722,7 +724,7 @@ export function HonorsSetupWorkspace({
                     <th className="roster-card-name" role="rowheader" scope="row">
                       {/* One line per honor the class teaches (#812). */}
                       {offering.honors.map((honor) => (
-                        <div key={honor.id}><strong>{honor.name}</strong> <small><code>{honor.code}</code></small></div>
+                        <div key={honor.id}><strong translate="no">{honor.name}</strong> <small><code>{honor.code}</code></small></div>
                       ))}
                     </th>
                     <td {...cardCell("Youth seats taken")}>
@@ -850,7 +852,7 @@ export function HonorsSetupWorkspace({
                   <tbody>
                     {plan.offerings.map((row) => (
                       <tr key={row.sourceOfferingId}>
-                        <td>{row.honorName} <small><code>{row.honorCode}</code></small></td>
+                        <td><span translate="no">{row.honorName}</span> <small><code>{row.honorCode}</code></small></td>
                         <td>{row.sessionName ?? honorOfferingSpanLabels.ALL_SESSIONS}</td>
                         <td>{row.capacity}</td>
                         <td>
