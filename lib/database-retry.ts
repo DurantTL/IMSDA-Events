@@ -24,18 +24,18 @@ const connectionMessage =
 
 /**
  * Pauses between attempts, about twenty seconds in all. The wait is this long because after the database restarts,
- * Prisma keeps handing out its old, dead connections until they have been unused for about fifteen seconds.
+ * Prisma keeps handing out its old, dead connections until they for up to about fifteen seconds.
  */
 const delaysMs = [250, 500, 1000, ...Array<number>(9).fill(2000)];
 /** No new attempt starts after this long, however slowly the attempts themselves fail. */
 const budgetMs = 20_000;
-/** After a full wait ran out with the database unreachable it is down, not paused: fail at once for this long. */
+/** After a full wait ran out for any other reason than an old connection, the database is down, not paused: fail at once for this long. */
 const giveUpMs = 30_000;
 
-/** Whether the server itself could not be reached, as opposed to an old connection to a running server being closed. */
-function isUnreachable(error: unknown): boolean {
+/** Whether only an old connection to a running server was closed, which clears by itself. */
+function isClosedConnection(error: unknown): boolean {
   const { code, errorCode, message } = error as Error & { code?: unknown; errorCode?: unknown };
-  return code === "P1001" || errorCode === "P1001" || /Can't reach database server/i.test(message);
+  return code === "P1017" || errorCode === "P1017" || /terminating connection|Server has closed the connection/i.test(message);
 }
 
 export function isConnectionError(error: unknown): boolean {
@@ -70,7 +70,7 @@ export function createReadRetry(options: ReadRetryOptions = {}) {
         if (!isConnectionError(error) || now() < gaveUpUntil) throw error;
         const delay = delaysMs[attempt];
         if (delay === undefined || now() - startedAt + delay > budgetMs) {
-          if (isUnreachable(error)) gaveUpUntil = now() + giveUpMs;
+          if (!isClosedConnection(error)) gaveUpUntil = now() + giveUpMs;
           throw error;
         }
         await sleep(delay);
