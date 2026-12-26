@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { EmailInput } from "@/components/email-input";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import styles from "@/components/problem-report-form.module.css";
@@ -28,6 +28,14 @@ export function SupportCopyPicker({ id, value, onChange, stored }: { id: string;
   const [open, setOpen] = useState(false);
   const selectId = `support-copy-${id}`;
   const otherId = `support-copy-other-${id}`;
+  const panel = useRef<HTMLDetailsElement>(null);
+
+  // Every failed send opens the panel and puts focus on the field that needs fixing, even if it was closed again.
+  useEffect(() => {
+    if (!value.error || !panel.current) return;
+    panel.current.open = true;
+    document.getElementById(value.choice === OTHER_ADULT ? otherId : selectId)?.focus();
+  }, [value, otherId, selectId]);
 
   async function load() {
     if (list) return;
@@ -48,9 +56,9 @@ export function SupportCopyPicker({ id, value, onChange, stored }: { id: string;
   return (
     <details
       className={styles.copyPicker}
-      // An error keeps it open, so it is never hidden.
       onToggle={(event) => { setOpen(event.currentTarget.open); if (event.currentTarget.open) void load(); }}
-      open={open || Boolean(value.error)}
+      open={open}
+      ref={panel}
     >
       <summary>{`Copy goes to: ${current}. Change`}</summary>
       <div className={styles.label}>

@@ -104,7 +104,7 @@ export async function listProblemReports(scope: SupportScope) {
     reference: problemReportReference(row.number),
     kind: row.kind,
     team: row.team,
-    copyTo: row.supportCopyTo,
+    copyTo: row.team === "YOUTH" ? row.supportCopyTo : null,
     message: row.message,
     email: row.email,
     signedIn: Boolean(row.userId || row.attendeeAccountId),

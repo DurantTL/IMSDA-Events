@@ -21,6 +21,7 @@ vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: () => ge
 const scopeFor = vi.fn();
 vi.mock("@/modules/support/support-access", () => ({ supportScopeFor: () => scopeFor() }));
 
+const { POST } = await import("@/app/api/admin/problem-reports/[reportId]/replies/route");
 const { addTeamReply, listSupportCopyAdults } = await import("@/modules/support/problem-reports");
 const { GET } = await import("@/app/api/admin/problem-reports/[reportId]/copy-adults/route");
 
@@ -78,5 +79,15 @@ describe("the list of adults", () => {
     expect(prisma.problemReport.findFirst.mock.calls[0][0].where).toEqual({ id: "r1", team: { in: ["YOUTH"] } });
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     await expect(response.json()).resolves.toEqual({ under18: true, adults: [{ email: "mum@example.test", relation: "parent" }] });
+  });
+});
+
+describe("a refused adult", () => {
+  it("is reported on its field and nothing is saved", async () => {
+    youth.supportCopyRefusal.mockResolvedValue("That address is listed for a young person. Enter an adult's.");
+    const response = await POST(new Request("https://example.test/x", { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://example.test" }, body: JSON.stringify({ message: "Hello", copyTo: "kid@example.test" }) }), { params: Promise.resolve({ reportId: "r1" }) });
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({ field: "copyTo" });
+    expect(prisma.problemReportReply.create).not.toHaveBeenCalled();
   });
 });

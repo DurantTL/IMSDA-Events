@@ -51,7 +51,6 @@ export function SupportReplyForm({ id, reference, team, open, youth = false, cop
     if (copy.choice === OTHER_ADULT && (!copyTo || inlineFieldProblem("Adult's email", "email", copyTo, null, true).blocking)) {
       setError("");
       setCopy({ ...copy, error: "Enter a full email address for the adult." });
-      document.getElementById(`support-copy-other-${id}`)?.focus();
       return;
     }
     setBusy(true);
