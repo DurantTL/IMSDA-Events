@@ -37,7 +37,8 @@
 .body > .cells, .hallBox > .cells { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 
 .cell {
-  box-sizing: border-box; width: 100%; min-width: 44px; min-height: 44px; padding: 4px 8px;
+  position: relative;
+  box-sizing: border-box; width: 100%; min-width: 44px; min-height: 44px; padding: 4px 8px 4px 12px;
   display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
   border: 2px solid var(--line); border-radius: var(--radius-sm); background: var(--surface, #fff); color: var(--ink);
   font: inherit; font-size: max(var(--type-staff-floor, 0px), 0.875rem); line-height: 1.15; text-align: left; cursor: pointer; overflow-wrap: anywhere;
@@ -68,3 +69,12 @@
 .swatch[data-status="HELD"] { background: var(--imsda-purple-soft); border-color: var(--imsda-purple); border-style: dashed; }
 .swatch[data-status="UNAVAILABLE"] { background: transparent; border-color: var(--muted); border-style: dotted; }
 .swatch[data-status="NOT_ASSIGNABLE"] { background: transparent; border-color: var(--line); }
+
+.cellFacts { color: var(--muted); overflow-wrap: anywhere; }
+.compactToggle { justify-self: start; }
+.rooms { display: grid; gap: 16px; min-width: 0; }
+/* Compact: name, status and fill only, packed close so a whole floor is seen at once. Each card stays a 44px target. */
+.rooms[data-compact] .body, .rooms[data-compact] .hallBox { gap: 4px; }
+.rooms[data-compact] .hallBox { padding: 8px; }
+.rooms[data-compact] .cells { gap: 2px; }
+.rooms[data-compact] .cell { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; column-gap: 8px; row-gap: 0; }

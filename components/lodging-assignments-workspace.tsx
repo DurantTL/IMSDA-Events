@@ -22,6 +22,7 @@ import { useEditedForms } from "@/components/use-edited-forms";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { lodgingCategoryLabels } from "@/modules/lodging/domain";
 import { lodgingNightsLine } from "@/modules/lodging/lodging-views-model";
+import { splitHouseholdKeys } from "@/modules/lodging/map-room-summary";
 import { defaultAssignReason, defaultMoveReason, householdMoveReason, householdPlacements, isUnplacedActive, offersHousehold, placementFor as buildPlacement } from "@/modules/lodging/placement-request";
 import type { AssignmentWorkspaceView, OccupantCard, PersonCard, UnitCard, UnitStatusWord } from "@/modules/lodging/assignment-view";
 
@@ -130,21 +131,12 @@ export function LodgingAssignmentsWorkspace({ initialView, canConfigure, canExpo
     return true;
   };
   const shownPeople = view.people.filter(matches);
+  const splitKeys = splitHouseholdKeys(view.people);
 
   // --- actions -------------------------------------------------------------
 
   const placementFor = (person: PersonCard, place: { kind: "UNIT"; eventUnitId: string } | { kind: "BUCKET"; bucketId: string }, mode: "ASSIGN" | "MOVE", confirmSpecialUse: boolean, override?: { first: string; last: string }) =>
     buildPlacement(person, nights, place, mode, confirmSpecialUse, override);
-
-  /** A keep-together member placed somewhere other than where this person is (or not placed at all). */
-  function householdIsSplit(person: PersonCard) {
-    const first = person.placements[0];
-    if (!first) return false;
-    return person.householdKeys.some((key) => {
-      const member = peopleByKey.get(key);
-      return Boolean(member && member.active && member.asksForLodging && (member.placements.length === 0 || member.placements[0]!.label !== first.label));
-    });
-  }
 
   function householdOf(person: PersonCard) {
     return [person, ...person.householdKeys.map((key) => peopleByKey.get(key)).filter((member): member is PersonCard => Boolean(member && member.active && member.asksForLodging && member.placements.length === 0))];
@@ -489,7 +481,7 @@ export function LodgingAssignmentsWorkspace({ initialView, canConfigure, canExpo
                 {person.waitlistStatus ? ", on the lodging waitlist" : ""}
                 {person.groundFloorNeeded || person.accessibleRoomNeeded ? ", needs ground floor" : ""}
                 {person.uncoveredNights > 0 && person.placements.length > 0 ? `; ${person.uncoveredNights} night(s) not placed` : ""}
-                {householdIsSplit(person) ? "; warning: household split across rooms" : ""}
+                {splitKeys.has(person.occupantKey) ? "; warning: household split across rooms" : ""}
               </span>
             </button>
           </li>)}
