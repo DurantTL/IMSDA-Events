@@ -347,15 +347,15 @@ describe("warnings, conflicts and reports", () => {
 
   it("warns about a household split across rooms, and about keep-apart people sharing one", () => {
     const warnings = assignmentWarnings({
-      nights, together, occupantKeyByPerson: keys,
+      nights, together, occupantKeyByPerson: keys, bookedByOccupantKey: new Map(),
       segments: [segment("s1", "ka", "a"), segment("s2", "kb", "b"), segment("s3", "kc", "b")],
     });
     expect(warnings.map((warning) => warning.kind).sort()).toEqual(["KEEP_APART", "SPLIT_HOUSEHOLD"]);
     // A household that is together, and nobody placed yet, give no warning.
-    expect(assignmentWarnings({ nights, together, occupantKeyByPerson: keys, segments: [segment("s1", "ka", "a"), segment("s2", "kb", "a"), segment("s3", "kc", "c")] })).toEqual([]);
-    expect(assignmentWarnings({ nights, together, occupantKeyByPerson: keys, segments: [] })).toEqual([]);
+    expect(assignmentWarnings({ nights, together, occupantKeyByPerson: keys, bookedByOccupantKey: new Map(), segments: [segment("s1", "ka", "a"), segment("s2", "kb", "a"), segment("s3", "kc", "c")] })).toEqual([]);
+    expect(assignmentWarnings({ nights, together, occupantKeyByPerson: keys, bookedByOccupantKey: new Map(), segments: [] })).toEqual([]);
     // Half of a household placed and half not is a split.
-    expect(assignmentWarnings({ nights, together, occupantKeyByPerson: keys, segments: [segment("s1", "ka", "a")] }).map((warning) => warning.kind)).toEqual(["SPLIT_HOUSEHOLD"]);
+    expect(assignmentWarnings({ nights, together, occupantKeyByPerson: keys, bookedByOccupantKey: new Map(), segments: [segment("s1", "ka", "a")] }).map((warning) => warning.kind)).toEqual(["SPLIT_HOUSEHOLD"]);
   });
 
   it("does not warn when a family is spread over the rooms it booked", () => {
@@ -366,6 +366,14 @@ describe("warnings, conflicts and reports", () => {
     }).map((warning) => warning.kind);
     expect(kinds(2)).toEqual([]);
     expect(kinds(1)).toEqual(["SPLIT_HOUSEHOLD"]);
+  });
+
+  it("still warns when the people apart are on different registrations, whatever either one booked", () => {
+    const warnings = assignmentWarnings({
+      nights, together, occupantKeyByPerson: keys, segments: [segment("s1", "ka", "a"), segment("s2", "kb", "b")],
+      bookedByOccupantKey: new Map([["ka", { registrationId: "r1", roomCount: 2 }], ["kb", { registrationId: "r2", roomCount: 1 }]]),
+    });
+    expect(warnings.map((warning) => warning.kind)).toEqual(["SPLIT_HOUSEHOLD"]);
   });
 
   it("reports a room closed or held after people were placed, and a room over capacity, night by night", () => {

@@ -59,6 +59,8 @@ describe("what the lodging map says about rooms and guests", () => {
       person("b", { registrationId: "r2", householdKeys: ["a"], placements: [at("u2")] }),
     ];
     expect(splitHouseholdKeys(joined).size).toBe(2);
+    // Nor does one registration's two rooms excuse someone on another registration.
+    expect(splitHouseholdKeys(joined.map((member) => member.occupantKey === "a" ? { ...member, roomCount: 2 } : member)).size).toBe(2);
   });
 
   it("totals people, counting an expected group by its size and leaving out the inactive and those not staying", () => {

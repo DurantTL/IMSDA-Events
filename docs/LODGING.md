@@ -839,9 +839,10 @@ Modelled on the old housing dashboard, for staff who can already open the Map. A
 need a room, counted in people who are on an active registration (someone missing even one night counts as still
 needing a room). Each room has a colour stripe for every household in it
 (the Assignments colours) beside the names, and says "Household split" when, on some night, a member is in another room,
-or when a member has no room at all. A family that booked more than one room is not called split while every member is
-in a room and they use no more rooms than they booked (Caleb, December 26, 2026). The Assignments page, its warnings
-list included, uses the same rule. A
+or when a member has no room at all. People all on one registration that booked more than one room are not called split
+while they use rooms only, and no more of them than it booked (Caleb, December 26, 2026); a group reaching across
+registrations is never excused. The Assignments page and its warnings list excuse the same families; the list also
+still reports a night on which only part of a group is placed. A
 floor plan room card names the first two guests ("+2 more" after that), shows the busiest night's fill ("2 of 4"), the
 beds and a private bath; **Compact view** keeps name, status, fill and a "Split" warning so a whole floor fits on a screen; guest names are still
 read out to screen readers. On the picture
