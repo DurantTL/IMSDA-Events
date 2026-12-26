@@ -5,7 +5,7 @@ import { checkRecipientDeliverable, loadEventEmailSettings } from "@/modules/com
 import { messageRetryRequestFingerprint } from "@/modules/communications/message-retry-domain";
 import { MessagingError } from "@/modules/communications/messaging-error";
 import { retryMessage } from "@/modules/communications/messaging-repository";
-import { sendAgainRefusal, SUPERSEDING_STATUSES } from "@/modules/communications/timeline-domain";
+import { resendHistoryFacts, resendHistorySelect, sendAgainRefusal } from "@/modules/communications/timeline-domain";
 import { registrationContactEmail } from "@/modules/communications/timeline-repository";
 
 /**
@@ -46,29 +46,19 @@ export async function resendTimelineMessage(input: {
   });
 
   return retryMessage(eventId, messageId, { clientRequestId: input.clientRequestId, requestFingerprint }, input.actorUserId, undefined, async (tx, current) => {
-    const [registration, resend, later] = await Promise.all([
+    const [registration, resend, history] = await Promise.all([
       tx.registration.findFirst({
         where: { id: registrationId, eventId },
         select: { status: true, contactSnapshot: true, accountHolderPerson: { select: { normalizedEmail: true } } },
       }),
       tx.messageOutbox.findFirst({ where: { retryOfMessageId: current.id }, select: { id: true } }),
-      tx.messageOutbox.findFirst({
-        where: {
-          eventId,
-          registrationId,
-          templateKey: current.templateKey,
-          recipientEmail: { equals: current.recipientEmail, mode: "insensitive" },
-          status: { in: [...SUPERSEDING_STATUSES] },
-          createdAt: { gt: current.createdAt },
-        },
-        select: { id: true },
-      }),
+      tx.messageOutbox.findMany({ where: { eventId, registrationId }, select: resendHistorySelect }),
     ]);
     const refusal = current.registrationId !== registrationId || !registration
       ? "That message is no longer available."
       : sendAgainRefusal({ ...current, currentContactEmail: registrationContactEmail(registration), hasResend: resend !== null,
         registrationStatus: registration.status,
-        hasLaterSameType: later !== null,
+        ...resendHistoryFacts(current, history),
       });
     if (refusal) throw new MessagingError("MESSAGE_NOT_RETRYABLE", refusal);
     if (!(await checkRecipientDeliverable(tx, current.recipientEmail)).deliverable) {

@@ -99,7 +99,8 @@ const SEND_AGAIN_STATUSES: Readonly<Record<string, readonly string[]>> = {
   WAITLIST_JOINED: ["WAITLISTED"],
   WAITLIST_PROMOTED: ACTIVE_STATUSES,
   REGISTRATION_REACTIVATED: ACTIVE_STATUSES,
-  REGISTRATION_UPDATED: ACTIVE_STATUSES,
+  // Answer updates are sent to waitlisted registrations too.
+  REGISTRATION_UPDATED: [...ACTIVE_STATUSES, "WAITLISTED"],
   REGISTRATION_CONFIRMATION_ORGANIZATION_BILLED: ACTIVE_STATUSES,
   REGISTRATION_CONTACT_UPDATED: [...ACTIVE_STATUSES, "WAITLISTED"],
   ATTENDEE_SUBSTITUTED: [...ACTIVE_STATUSES, "WAITLISTED"],
@@ -118,20 +119,73 @@ const REPLACED_BY_LATER_KEYS: ReadonlySet<string> = new Set([
   "WAITLIST_JOINED",
   "WAITLIST_PROMOTED",
   "WAITLIST_REMOVED",
-  "ATTENDEE_SUBSTITUTED",
   "CANCELLATION_REQUEST_RECEIVED",
   "CANCELLATION_REQUEST_UPDATED",
 ]);
 
 /** A later email in one of these states counts as having replaced an earlier one. */
-export const SUPERSEDING_STATUSES = ["PENDING", "PROCESSING", "SENT", "CAPTURED"] as const;
+const SUPERSEDING_STATUSES = ["PENDING", "PROCESSING", "SENT", "CAPTURED"] as const;
 
-/** A staff invitation email carries a private link, whatever template it was recorded under. */
-function isStaffInvitationMetadata(metadata: unknown) {
+/**
+ * Staff invitation and general link emails, whatever template they were recorded under: some carry a private link, the
+ * rest are status notices with their own workflow.
+ */
+function isInvitationOrGeneralLinkMetadata(metadata: unknown) {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return false;
   const value = metadata as Record<string, unknown>;
-  return value.trigger === "STAFF_INVITATION_SENT" || Boolean(value.staffInvitationId);
+  return Boolean(value.staffInvitationId) || (typeof value.trigger === "string" && /^(STAFF_INVITATION|GENERAL_LINK)_/.test(value.trigger));
 }
+
+type ResendHistory = {
+  id: string;
+  retryOfMessageId: string | null;
+  templateKey: string;
+  recipientEmail: string;
+  status: string;
+  createdAt: Date;
+  metadata: unknown;
+};
+
+/** The original a retry copy descends from (itself when it is not a copy). */
+function rootOf<T extends { id: string; retryOfMessageId: string | null }>(message: T, byId: ReadonlyMap<string, T>): T {
+  const seen = new Set<string>();
+  let current = message;
+  while (current.retryOfMessageId && !seen.has(current.id)) {
+    seen.add(current.id);
+    const parent = byId.get(current.retryOfMessageId);
+    if (!parent) break;
+    current = parent;
+  }
+  return current;
+}
+
+/**
+ * What the registration's whole history says about one message. A retry copy is dated by its original, so sending an old
+ * email again never makes it look newer than what was written after it. `history` is every message of the registration.
+ */
+export function resendHistoryFacts(source: ResendHistory, history: readonly ResendHistory[]) {
+  const byId = new Map([...history, source].map((message) => [message.id, message]));
+  const root = rootOf(source, byId);
+  const email = source.recipientEmail.toLowerCase();
+  const hasLaterSameType = history.some((other) => {
+    if (other.templateKey !== source.templateKey || other.recipientEmail.toLowerCase() !== email) return false;
+    // A newer original that failed still replaces this one: it is the one to send.
+    const counts = (SUPERSEDING_STATUSES as readonly string[]).includes(other.status) || (other.status === "FAILED" && !other.retryOfMessageId);
+    return counts && rootOf(other, byId).createdAt > root.createdAt;
+  });
+  return { rootMetadata: root.metadata, hasLaterSameType };
+}
+
+/** The columns `resendHistoryFacts` reads. */
+export const resendHistorySelect = {
+  id: true,
+  retryOfMessageId: true,
+  templateKey: true,
+  recipientEmail: true,
+  status: true,
+  createdAt: true,
+  metadata: true,
+} as const;
 
 /** Why this message may not be sent again, or `null` when it may. */
 export function sendAgainRefusal(message: {
@@ -143,6 +197,8 @@ export function sendAgainRefusal(message: {
   status: string;
   providerDeliveryStatus: string | null;
   metadata: unknown;
+  /** The original's, for a retry copy, which does not keep the marker. */
+  rootMetadata?: unknown;
   hasResend: boolean;
   registrationStatus: string;
   /** A newer email of the same type to the same address for this registration was sent, captured or queued. */
@@ -151,7 +207,9 @@ export function sendAgainRefusal(message: {
   if (!TIMELINE_SEND_AGAIN_TEMPLATE_KEYS.has(message.templateKey) || message.recipientKind !== "REGISTRANT") {
     return "This kind of email cannot be sent again from here.";
   }
-  if (isStaffInvitationMetadata(message.metadata)) return "An invitation is sent again from Staff invitations.";
+  if (isInvitationOrGeneralLinkMetadata(message.metadata) || isInvitationOrGeneralLinkMetadata(message.rootMetadata)) {
+    return "Invitation and general link emails cannot be sent again from here.";
+  }
   if (isScheduledEmailMetadata(message.metadata)) return "A scheduled email is retried only by its schedule.";
   if (message.status !== "FAILED" || ["DELIVERED", "BOUNCED", "COMPLAINED", "SUPPRESSED"].includes(message.providerDeliveryStatus ?? "")) {
     return "Only an email that failed to send can be sent again.";

@@ -15,7 +15,8 @@ import {
   type MessageContentClass,
   type TimelineRecipientRole,
   sendAgainRefusal,
-  SUPERSEDING_STATUSES,
+  resendHistoryFacts,
+  resendHistorySelect,
 } from "@/modules/communications/timeline-domain";
 import { findTimelineLinks, timelineLinkSelect, type TimelineLink } from "@/modules/communications/timeline-links";
 
@@ -150,18 +151,10 @@ export async function loadRegistrationTimeline(input: {
 
   const shown = rows.slice(0, limit);
   const links = await findTimelineLinks(shown, input.permissions);
-  // Read apart from the rows: a filter or the limit must not hide the newer email that makes one out of date.
-  const later = maySend && shown.some((row) => row.status === "FAILED")
-    ? await prisma.messageOutbox.findMany({
-        where: { eventId: input.eventId, registrationId: input.registrationId, status: { in: [...SUPERSEDING_STATUSES] } },
-        select: { templateKey: true, recipientEmail: true, createdAt: true },
-      })
+  // Read apart from the rows: a filter or the limit must not hide the messages that make one out of date.
+  const history = maySend && shown.some((row) => row.status === "FAILED")
+    ? await prisma.messageOutbox.findMany({ where: { eventId: input.eventId, registrationId: input.registrationId }, select: resendHistorySelect })
     : [];
-  const hasLaterSameType = (row: { templateKey: string; recipientEmail: string; createdAt: Date }) => later.some((other) => (
-    other.templateKey === row.templateKey
-    && other.recipientEmail.toLowerCase() === row.recipientEmail.toLowerCase()
-    && other.createdAt > row.createdAt
-  ));
   return {
     rows: shown.map((row) => {
       const visibility = contentVisibility(row.templateKey, input.permissions);
@@ -194,7 +187,7 @@ export async function loadRegistrationTimeline(input: {
         deliveredAt: iso(row.deliveredAt),
         failedAt: iso(row.failedAt),
         links: links.get(row.id) ?? [],
-        canSendAgain: maySend && sendAgainRefusal({ ...row, currentContactEmail: contactEmail, hasResend: row.retries.length > 0, registrationStatus: registration.status, hasLaterSameType: hasLaterSameType(row) }) === null,
+        canSendAgain: maySend && sendAgainRefusal({ ...row, currentContactEmail: contactEmail, hasResend: row.retries.length > 0, registrationStatus: registration.status, ...resendHistoryFacts(row, history) }) === null,
         // A delivery error can quote the message, so a withheld row keeps only its status.
         lastError: withheld ? null : row.lastError,
         documents: withheld ? [] : (row.files ?? []).map((link) => ({

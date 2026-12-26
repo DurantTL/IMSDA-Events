@@ -18,7 +18,7 @@ vi.mock("@/modules/communications/email-delivery", () => ({
   processExternalEmailQueue: vi.fn(),
 }));
 
-import { sendAgainRefusal, TIMELINE_SEND_AGAIN_TEMPLATE_KEYS } from "@/modules/communications/timeline-domain";
+import { resendHistoryFacts, sendAgainRefusal, TIMELINE_SEND_AGAIN_TEMPLATE_KEYS } from "@/modules/communications/timeline-domain";
 import { findTimelineLinks } from "@/modules/communications/timeline-links";
 import { loadRegistrationTimeline } from "@/modules/communications/timeline-repository";
 import { resendTimelineMessage } from "@/modules/communications/timeline-resend";
@@ -69,7 +69,7 @@ function message(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function fixture(source = message(), options: { contact?: string; suppressed?: boolean; child?: boolean; later?: boolean; status?: string; deliveryMode?: string } = {}) {
+function fixture(source = message(), options: { contact?: string; suppressed?: boolean; child?: boolean; later?: boolean; history?: Record<string, unknown>[]; status?: string; deliveryMode?: string } = {}) {
   const settings = { deliveryMode: options.deliveryMode ?? "LOCAL_CAPTURE", senderName: "IMSDA Events", senderEmail: "events@example.test", replyToEmail: null, internalNotificationEmails: [] };
   const create = vi.fn(async () => ({ id: "msg_copy", status: "PENDING" }));
   const update = vi.fn();
@@ -95,11 +95,14 @@ function fixture(source = message(), options: { contact?: string; suppressed?: b
     },
     messageOutbox: {
       findUnique: vi.fn().mockResolvedValue(null),
-      findFirst: vi.fn(async (args: { where: { id?: string; retryOfMessageId?: string; createdAt?: unknown } }) => {
-        if (args.where.createdAt) return options.later ? { id: "msg_later" } : null;
-        return args.where.retryOfMessageId ? (options.child ? { id: "msg_child" } : null) : source;
-      }),
-      findMany: vi.fn().mockResolvedValue([source]),
+      findFirst: vi.fn(async (args: { where: { id?: string; retryOfMessageId?: string } }) => (
+        args.where.retryOfMessageId ? (options.child ? { id: "msg_child" } : null) : source
+      )),
+      findMany: vi.fn().mockResolvedValue([
+        source,
+        ...(options.later ? [message({ id: "msg_later", status: "SENT", createdAt: new Date("2026-06-02T00:00:00.000Z") })] : []),
+        ...(options.history ?? []),
+      ]),
       create,
       update,
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -148,7 +151,7 @@ describe("out-of-date emails (#179)", () => {
     for (const key of ["WAITLIST_PROMOTED", "REGISTRATION_REACTIVATED", "REGISTRATION_UPDATED"]) {
       expect(allowed(key, "CONFIRMED"), key).toBe(true);
       expect(allowed(key, "CANCELLED"), key).toBe(false);
-      expect(allowed(key, "WAITLISTED"), key).toBe(false);
+      expect(allowed(key, "WAITLISTED"), key).toBe(key === "REGISTRATION_UPDATED");
     }
     expect(allowed("WAITLIST_JOINED", "WAITLISTED")).toBe(true);
     expect(allowed("WAITLIST_JOINED", "CONFIRMED")).toBe(false);
@@ -157,20 +160,28 @@ describe("out-of-date emails (#179)", () => {
       const registrationStatus = key === "WAITLIST_JOINED" ? "WAITLISTED" : "CONFIRMED";
       expect(sendAgainRefusal({ ...eligible, templateKey: key, registrationStatus, hasLaterSameType: true }), key).not.toBeNull();
     }
-    for (const key of ["PAYMENT_RECEIPT", "MERCHANDISE_RECEIPT", "REFUND_NOTICE", "EVENT_ANNOUNCEMENT", "CUSTOM_MESSAGE"]) {
+    for (const key of ["PAYMENT_RECEIPT", "MERCHANDISE_RECEIPT", "REFUND_NOTICE", "EVENT_ANNOUNCEMENT", "CUSTOM_MESSAGE", "ATTENDEE_SUBSTITUTED"]) {
       expect(sendAgainRefusal({ ...eligible, templateKey: key, hasLaterSameType: true }), key).toBeNull();
     }
   });
 
   it("does not offer send again when a later email of the type went to the address", async () => {
-    const { client } = fixture();
-    const failed = message();
-    const newer = { templateKey: failed.templateKey, recipientEmail: "SAM@example.test", createdAt: new Date("2026-06-02T00:00:00.000Z") };
-    client.messageOutbox.findMany.mockImplementation((async (args: { where: { status?: unknown }; distinct?: unknown }) => (
-      args.where.status && !args.distinct ? [newer] : [failed]
-    )) as never);
+    fixture(message(), { history: [message({ id: "msg_newer", status: "SENT", recipientEmail: "SAM@example.test", createdAt: new Date("2026-06-02T00:00:00.000Z") })] });
     const timeline = await loadRegistrationTimeline({ eventId: "evt_1", registrationId: "reg_1", permissions: ["VIEW_SENSITIVE_DATA", "MANAGE_COMMUNICATIONS"] });
     expect(timeline!.rows[0]!.canSendAgain).toBe(false);
+  });
+
+  it("dates a retry copy by its original, so an older update sent again does not block a newer failed one", () => {
+    const at = (day: number) => new Date(`2026-06-0${day}T00:00:00.000Z`);
+    const first = message({ id: "u1", createdAt: at(1) });
+    const second = message({ id: "u2", createdAt: at(2) });
+    const copyOfFirst = message({ id: "u1_copy", retryOfMessageId: "u1", status: "SENT", createdAt: at(3), metadata: null });
+    const history = [first, second, copyOfFirst];
+    expect(resendHistoryFacts(second, history).hasLaterSameType).toBe(false);
+    // The newer original, though failed, is the one to send: neither the old one nor its copy.
+    expect(resendHistoryFacts(first, history).hasLaterSameType).toBe(true);
+    expect(resendHistoryFacts({ ...copyOfFirst, status: "FAILED" }, history).hasLaterSameType).toBe(true);
+    expect(resendHistoryFacts(first, [first, message({ id: "x", status: "SUPPRESSED", createdAt: at(2) })]).hasLaterSameType).toBe(false);
   });
 });
 
@@ -196,8 +207,12 @@ describe("sending again (#179)", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it("creates nothing for a staff invitation email", async () => {
-    for (const metadata of [{ trigger: "STAFF_INVITATION_SENT" }, { staffInvitationId: "inv_1" }]) {
+  it("creates nothing for a staff invitation or general link email, or a copy of one", async () => {
+    const original = message({ id: "msg_original", templateKey: "CUSTOM_MESSAGE", metadata: { trigger: "GENERAL_LINK_PENDING" } });
+    const copy = fixture(message({ templateKey: "CUSTOM_MESSAGE", retryOfMessageId: "msg_original", metadata: { trigger: "STAFF_MESSAGE_RETRY" } }), { history: [original] });
+    await expect(resendTimelineMessage(input)).rejects.toMatchObject({ code: "MESSAGE_NOT_RETRYABLE" });
+    expect(copy.create).not.toHaveBeenCalled();
+    for (const metadata of [{ trigger: "STAFF_INVITATION_SENT" }, { trigger: "STAFF_INVITATION_APPROVED" }, { trigger: "GENERAL_LINK_REJECTED" }, { staffInvitationId: "inv_1" }]) {
       const { create } = fixture(message({ templateKey: "CUSTOM_MESSAGE", metadata }));
       await expect(resendTimelineMessage(input)).rejects.toMatchObject({ code: "MESSAGE_NOT_RETRYABLE" });
       expect(create).not.toHaveBeenCalled();
