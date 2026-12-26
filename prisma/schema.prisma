@@ -755,6 +755,7 @@ enum MessageTemplateKey {
   /// The copy of a problem report (#1715) sent to the address the reporter gave, with or without an account: the reference and their own words. Not an event template.
   PROBLEM_REPORT_COPY
   SUPPORT_REQUEST_REPLY
+  SUPPORT_REQUEST_ASSIGNED
   /// One staff member's test of a saved block-builder draft, sent to their own address only (#2190).
   BLOCK_EMAIL_TEST
   /// A reminder to a club director (and the volunteer, when an email is on file) that a Sterling Volunteers check is expiring or not current (#1844). Sent only when staff press Send after a preview. No event.
@@ -14592,6 +14593,13 @@ enum ProblemReportStatus {
   RESOLVED
 }
 
+/// Who a support request is for. SYSTEM requests are seen by system administrators only.
+enum SupportTeam {
+  SYSTEM
+  YOUTH
+  CLUBS
+}
+
 enum SupportRequestKind {
   PROBLEM
   QUESTION
@@ -14611,6 +14619,7 @@ model ProblemReport {
   /// The website account that sent it, so it can read its own requests. A plain id, like userId.
   attendeeAccountId String?
   kind             SupportRequestKind  @default(PROBLEM)
+  team             SupportTeam         @default(SYSTEM)
   status           ProblemReportStatus @default(OPEN)
   details          Json?
   resolvedByUserId String?
@@ -14623,6 +14632,7 @@ model ProblemReport {
   @@index([status, createdAt])
   @@index([userId])
   @@index([attendeeAccountId])
+  @@index([team, status])
 }
 
 /// One message on a support request: the team's answer, or the sender's follow-up. Kept out of logs and audit metadata.

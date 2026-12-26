@@ -10,10 +10,13 @@ import {
   supportKindText,
   type ProblemReportDetails,
   type SupportKind,
+  type SupportTeam,
 } from "@/modules/support/problem-report-domain";
+import type { SupportScope } from "@/modules/support/support-access";
+import { notifySupportTeam } from "@/modules/support/support-team-email";
 
 /**
- * Support requests: problems (#1483), questions and feature ideas, with replies. Stored in the database, listed for system administrators, and announced to the IT team through
+ * Support requests: problems (#1483), questions and feature ideas, with replies. Stored in the database, listed for system administrators (and the team each is for), and announced to the IT team through
  * the existing alert webhook (Teams). The announcement carries the reference, the page path and device facts only. The
  * person's own words and email stay in the database and are never put in a log line or the webhook.
  */
@@ -52,9 +55,11 @@ export async function createProblemReport(input: {
   userId?: string | null;
   attendeeAccountId?: string | null;
   kind?: SupportKind;
+  team?: SupportTeam;
   details: ProblemReportDetails | null;
 }): Promise<CreatedProblemReport> {
   const kind = input.kind ?? "PROBLEM";
+  const team = input.team ?? "SYSTEM";
   const row = await getPrisma().problemReport.create({
     data: {
       message: input.message,
@@ -62,6 +67,7 @@ export async function createProblemReport(input: {
       userId: input.userId ?? null,
       attendeeAccountId: input.attendeeAccountId ?? null,
       kind,
+      team,
       details: input.details ?? undefined,
     },
     select: { id: true, number: true },
@@ -78,11 +84,16 @@ export async function createProblemReport(input: {
     // The report is saved; a webhook that is down must not turn it into a failure.
     logError("A problem report could not be announced to the IT team", error, { reference });
   }
+  await notifySupportTeam({ team, reportId: row.id, reference });
   return { id: row.id, number: row.number, reference };
 }
 
-export async function listProblemReports() {
+/** The filter for what a viewer may see. A system administrator sees all; others only their own teams. */
+const inScope = (scope: SupportScope) => (scope === "all" ? {} : { team: { in: scope } });
+
+export async function listProblemReports(scope: SupportScope) {
   const rows = await getPrisma().problemReport.findMany({
+    where: inScope(scope),
     orderBy: [{ status: "asc" }, { lastActivityAt: "desc" }],
     take: LIST_LIMIT,
     include: { replies: { orderBy: { createdAt: "asc" } } },
@@ -91,6 +102,7 @@ export async function listProblemReports() {
     id: row.id,
     reference: problemReportReference(row.number),
     kind: row.kind,
+    team: row.team,
     message: row.message,
     email: row.email,
     signedIn: Boolean(row.userId || row.attendeeAccountId),
@@ -98,20 +110,21 @@ export async function listProblemReports() {
     status: row.status,
     createdAt: row.createdAt,
     resolvedAt: row.resolvedAt,
-    details: storedProblemReportDetails(row.details, null) as ProblemReportDetails | null,
-    appVersion: ((row.details ?? {}) as { appVersion?: unknown }).appVersion,
+    // Device and page details are for the system administrators who fix the site.
+    details: scope === "all" ? storedProblemReportDetails(row.details, null) as ProblemReportDetails | null : null,
+    appVersion: scope === "all" ? ((row.details ?? {}) as { appVersion?: unknown }).appVersion : undefined,
   }));
 }
 
-export async function countOpenProblemReports() {
-  return getPrisma().problemReport.count({ where: { status: "OPEN" } });
+export async function countOpenProblemReports(scope: SupportScope) {
+  return getPrisma().problemReport.count({ where: { status: "OPEN", ...inScope(scope) } });
 }
 
 /** True when a report was open and is now resolved; false when it does not exist or was already resolved. */
-export async function resolveProblemReport(id: string, actorUserId: string, now = new Date()) {
+export async function resolveProblemReport(id: string, actorUserId: string, scope: SupportScope, now = new Date()) {
   return getPrisma().$transaction(async (tx) => {
     const result = await tx.problemReport.updateMany({
-      where: { id, status: "OPEN" },
+      where: { id, status: "OPEN", ...inScope(scope) },
       data: { status: "RESOLVED", resolvedAt: now, resolvedByUserId: actorUserId },
     });
     if (result.count !== 1) return false;
@@ -159,11 +172,11 @@ export async function listOwnSupportRequests(owner: SupportOwner) {
  * The team's answer, and optionally "completed". Returns null when there is no such request. `recipient` is where the
  * emailed reply goes: the address given with the request, else the sender's own sign-in address.
  */
-export async function addTeamReply(input: { reportId: string; actorUserId: string; message: string; complete: boolean; now?: Date }) {
+export async function addTeamReply(input: { reportId: string; actorUserId: string; scope: SupportScope; message: string; complete: boolean; now?: Date }) {
   const now = input.now ?? new Date();
   return getPrisma().$transaction(async (tx) => {
-    const report = await tx.problemReport.findUnique({
-      where: { id: input.reportId },
+    const report = await tx.problemReport.findFirst({
+      where: { id: input.reportId, ...inScope(input.scope) },
       select: { number: true, email: true, userId: true, attendeeAccountId: true, status: true },
     });
     if (!report) return null;
@@ -206,7 +219,7 @@ export async function addSenderFollowUp(input: { reportId: string; owner: Suppor
   const own = ownedBy(input.owner);
   if (own.length === 0) return false;
   const report = await getPrisma().$transaction(async (tx) => {
-    const found = await tx.problemReport.findFirst({ where: { id: input.reportId, OR: own }, select: { number: true, status: true } });
+    const found = await tx.problemReport.findFirst({ where: { id: input.reportId, OR: own }, select: { number: true, status: true, team: true } });
     if (!found) return null;
     await tx.problemReportReply.create({ data: { reportId: input.reportId, fromTeam: false, message: input.message } });
     await tx.problemReport.update({ where: { id: input.reportId }, data: { status: "OPEN", resolvedAt: null, resolvedByUserId: null, lastActivityAt: new Date() } });
@@ -234,5 +247,28 @@ export async function addSenderFollowUp(input: { reportId: string; owner: Suppor
   } catch (error) {
     logError("A support follow-up could not be announced to the IT team", error, { reference });
   }
+  await notifySupportTeam({ team: report.team, reportId: input.reportId, reference });
+  return true;
+}
+
+/** A system administrator passes a request to another team. False when there is no such request. */
+export async function passSupportRequest(input: { reportId: string; actorUserId: string; team: SupportTeam }) {
+  const moved = await getPrisma().$transaction(async (tx) => {
+    const report = await tx.problemReport.findUnique({ where: { id: input.reportId }, select: { number: true, team: true } });
+    if (!report) return null;
+    if (report.team === input.team) return { number: report.number, changed: false };
+    await tx.problemReport.update({ where: { id: input.reportId }, data: { team: input.team, lastActivityAt: new Date() } });
+    await writeAuditLog({
+      actorUserId: input.actorUserId,
+      action: "SUPPORT_REQUEST_PASSED",
+      entityType: "ProblemReport",
+      entityId: input.reportId,
+      summary: "Passed a support request to another team.",
+      metadata: { reportId: input.reportId, from: report.team, to: input.team },
+    }, tx);
+    return { number: report.number, changed: true };
+  });
+  if (!moved) return false;
+  if (moved.changed) await notifySupportTeam({ team: input.team, passed: true, reportId: input.reportId, reference: problemReportReference(moved.number) });
   return true;
 }

@@ -101,8 +101,9 @@ describe("the links added for #1731 are gated like the page they open", () => {
   const clubsAdmin: HubViewer = { isSystemAdmin: false, clubsAdmin: true, siteContentEditor: false };
   const hrefs = (hub: Parameters<typeof buildHubView>[0], viewer: HubViewer) => buildHubView(hub, viewer, {}).groups.flatMap((group) => group.cards.map((card) => card.href));
 
-  it("Problem reports: a card for system administrators only, as the page sends everyone else away", () => {
-    expect(read("app/(workspace)/admin/problem-reports/page.tsx")).toContain('user.globalRole !== "SYSTEM_ADMIN"');
+  it("Support requests: a hub card for system administrators only; the page also admits the youth director and Clubs Administrator", () => {
+    expect(read("app/(workspace)/admin/problem-reports/page.tsx")).toContain("supportScopeFor(user)");
+    expect(read("app/(workspace)/admin/problem-reports/page.tsx")).toContain('if (!scope) redirect("/no-access?from=system");');
     expect(hrefs("events", system)).toContain("/admin/problem-reports");
     expect(hrefs("events", clubsAdmin)).not.toContain("/admin/problem-reports");
   });

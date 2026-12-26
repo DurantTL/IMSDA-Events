@@ -15,6 +15,8 @@ import {
   buildProblemReportDetails,
   SUPPORT_KINDS,
   supportKindText,
+  SUPPORT_TEAMS,
+  supportTeamText,
   PROBLEM_REPORT_EMAIL_MAX,
   PROBLEM_REPORT_FAILED_TEXT,
   PROBLEM_REPORT_MESSAGE_MAX,
@@ -23,6 +25,7 @@ import {
   type BrowserFacts,
   type ProblemReportDetails,
   type SupportKind,
+  type SupportTeam,
 } from "@/modules/support/problem-report-domain";
 
 /**
@@ -54,6 +57,7 @@ type Config = { siteKey: string | null; email: string | null; signedIn?: boolean
 function ProblemReportForm({ config, emailDefault, idPrefix, onSent }: { config: Config | null; emailDefault: string; idPrefix: string; onSent?: () => void }) {
   const check = useRef<SecurityCheckHandle>(null);
   const [kind, setKind] = useState<SupportKind>("PROBLEM");
+  const [team, setTeam] = useState<SupportTeam>("SYSTEM");
   const [message, setMessage] = useState("");
   const [typedEmail, setEmail] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
@@ -111,7 +115,7 @@ function ProblemReportForm({ config, emailDefault, idPrefix, onSent }: { config:
       const response = await fetch(ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...check.current?.headers() },
-        body: JSON.stringify({ kind, message, email, details, website }),
+        body: JSON.stringify({ kind, team, message, email, details, website }),
       });
       const body = await response.json().catch(() => ({})) as { reference?: string; message?: string; field?: string; copy?: string };
       check.current?.settle(body);
@@ -141,7 +145,7 @@ function ProblemReportForm({ config, emailDefault, idPrefix, onSent }: { config:
     return (
 
           <p className={styles.thanks} role="status">
-            Thanks — reference <span className={styles.reference} translate="no">{reference}</span>. The IT team has it.
+            Thanks — reference <span className={styles.reference} translate="no">{reference}</span>. Our team has it.
             {" "}<button className="text-button" onClick={() => setReference("")} type="button">Send another</button>
             {copySent ? " We emailed a copy to the email you gave. If we need more, we will write there." : email ? " If we need more, we will write to the email you gave." : ""}
           </p>
@@ -159,6 +163,12 @@ function ProblemReportForm({ config, emailDefault, idPrefix, onSent }: { config:
                 </label>
               ))}
             </fieldset>
+            <div className={styles.label}>
+              <label htmlFor={`${idPrefix}-team`}>Who is it for?</label>
+              <select id={`${idPrefix}-team`} name="team" onChange={(event) => setTeam(event.target.value as SupportTeam)} value={team}>
+                {SUPPORT_TEAMS.map((value) => <option key={value} value={value}>{supportTeamText[value].choice}</option>)}
+              </select>
+            </div>
             <div className={styles.label}>
               <label htmlFor={`${idPrefix}-message`}>{supportKindText[kind].prompt}</label>
               <textarea

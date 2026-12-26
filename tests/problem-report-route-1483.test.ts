@@ -28,6 +28,7 @@ vi.mock("@/modules/security/turnstile", async () => {
 });
 vi.mock("@/modules/support/problem-report-copy", () => ({ sendProblemReportCopy: mocks.sendCopy }));
 vi.mock("@/modules/operations/alerting", () => ({ dispatchUnsuppressedAlert: mocks.dispatchUnsuppressedAlert }));
+vi.mock("@/modules/access/admin-roles", () => ({ isActiveYouthAdministrator: async () => false, isActiveClubsAdministrator: async () => false }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/system-admin/platform-settings", () => ({ getFormsHelpContact: async () => ({ email: "help@example.test", phone: null }) }));
 vi.mock("@/lib/prisma", () => {
