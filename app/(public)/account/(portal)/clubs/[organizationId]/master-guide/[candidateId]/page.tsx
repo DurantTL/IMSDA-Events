@@ -3,9 +3,11 @@ import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
 import { MasterGuideChecklist } from "@/components/master-guide-checklist";
+import { MasterGuideRecords } from "@/components/master-guide-records";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 import { calendarDateOf } from "@/modules/club-rosters/domain";
 import { canManageMasterGuide, isChecklistEditable, masterGuideStatusLabels } from "@/modules/master-guide/domain";
+import { loadCandidateRelatedRecords } from "@/modules/master-guide/related-records";
 import { loadCandidateChecklist } from "@/modules/master-guide/repository";
 
 export const metadata: Metadata = { title: "Master Guide checklist" };
@@ -23,6 +25,7 @@ export default async function MasterGuideChecklistPage({ params }: { params: Pro
   if (!canManageMasterGuide(access.capabilities)) notFound();
   const candidate = await loadCandidateChecklist(organizationId, candidateId);
   if (!candidate) notFound();
+  const records = await loadCandidateRelatedRecords(organizationId, candidateId, access.capabilities);
   const editable = isChecklistEditable(candidate.status);
   return (
     <>
@@ -33,6 +36,7 @@ export default async function MasterGuideChecklistPage({ params }: { params: Pro
           <h2 id="master-guide-checklist-heading" translate="no">{candidate.name}</h2>
         </div>
         <p className="quiet-copy">{masterGuideStatusLabels[candidate.status]}</p>
+        {records && <MasterGuideRecords organizationId={organizationId} records={records} />}
         <MasterGuideChecklist
           candidateId={candidate.id}
           checklist={candidate.checklist}
