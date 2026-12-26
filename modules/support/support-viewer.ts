@@ -24,15 +24,18 @@ export async function loadSupportViewer(): Promise<{ userId: string | null; acco
     logError("Support could not read the staff session", error);
   }
   try {
-    const { account, via, sessionId } = await getCurrentAttendee();
-    if (account) {
+    const { account, via, sessionId, youthHeld } = await getCurrentAttendee();
+    // Whether the two sign-ins are one person comes first, so an unfinished or held one never leaves the other in use.
+    const otherPerson = userId !== null && email !== null && (youthHeld === true
+      || (account !== null && via === "attendee" && (await findSwitchableAttendeeAccountForStaff(email, userId))?.id !== account.id));
+    if (otherPerson) {
+      // Two different people on one browser (a shared computer): own nothing, so neither reads or writes as the other.
+      mixed = true;
+      userId = null;
+      email = null;
+    } else if (account) {
       if (via === "attendee" && (await accountNeedsSignInStep(account.id, sessionId)) !== "OK") stepPending = true;
-      else if (userId && email && via === "attendee" && (await findSwitchableAttendeeAccountForStaff(email, userId))?.id !== account.id) {
-        // Two different people on one browser (a shared computer): own nothing, so neither reads or writes as the other.
-        mixed = true;
-        userId = null;
-        email = null;
-      } else {
+      else {
         accountId = account.id;
         email ??= account.verifiedEmail;
       }

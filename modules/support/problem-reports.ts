@@ -218,7 +218,7 @@ export async function addSenderFollowUp(input: { reportId: string; owner: Suppor
         entityType: "ProblemReport",
         entityId: input.reportId,
         summary: "A follow-up from the sender reopened a support request.",
-        metadata: { reportId: input.reportId },
+        metadata: { reportId: input.reportId, accountId: input.owner.accountId },
       }, tx);
     }
     return found;

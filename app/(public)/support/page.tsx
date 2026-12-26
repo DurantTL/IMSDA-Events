@@ -43,7 +43,7 @@ export default async function SupportPage() {
         <section className={`panel ${styles.panel}`} aria-labelledby="support-mine-heading">
           <h2 id="support-mine-heading">What you have sent</h2>
           {viewer.mixed ? (
-            <p>This browser is signed in as two different people. Sign out of one, then reload to see your requests.</p>
+            <p>This browser is signed in as two different people. Sign out, then sign in as yourself to see your requests.</p>
           ) : !signedIn ? (
             <p>
               <Link href={viewer.stepPending ? "/account/two-step" : "/account/sign-in"}>{viewer.stepPending ? "Finish signing in" : "Sign in"}</Link> to see what you have sent and our replies. You can send a message without signing in; give an email and we will reply there.

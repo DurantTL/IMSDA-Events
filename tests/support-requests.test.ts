@@ -94,6 +94,17 @@ describe("two sign-ins on one browser", () => {
     expect(await loadSupportViewer()).toMatchObject({ userId: null, accountId: null, email: null, mixed: true });
   });
 
+  it("owns nothing while the other person still owes the second step", async () => {
+    mocks.switchable.mockResolvedValue({ id: "acc-other" });
+    mocks.accountNeedsSignInStep.mockResolvedValue("EMAIL_CODE");
+    expect(await loadSupportViewer()).toMatchObject({ userId: null, email: null, mixed: true });
+  });
+
+  it("owns nothing when the website sign-in is a held youth account", async () => {
+    mocks.getCurrentAttendee.mockResolvedValue({ account: null, via: null, sessionId: null, youthHeld: true });
+    expect(await loadSupportViewer()).toMatchObject({ userId: null, email: null, mixed: true });
+  });
+
   it("uses both when they are one person", async () => {
     mocks.switchable.mockResolvedValue({ id: "acc-1" });
     expect(await loadSupportViewer()).toMatchObject({ userId: "staff-a", accountId: "acc-1", mixed: false });

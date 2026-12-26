@@ -56,7 +56,10 @@ export async function sendSupportReplyEmail(input: {
     try {
       const result = await processAccountEmailQueue({ messageIds: [message.id], limit: 1 });
       if (result.sentIds.includes(message.id)) return "sent";
-      return result.failedIds.includes(message.id) ? "failed" : "queued";
+      if (result.failedIds.includes(message.id)) return "failed";
+      // A suppressed address (an earlier bounce or complaint) is in neither list, and will never be sent.
+      const row = await getPrisma().messageOutbox.findUnique({ where: { id: message.id }, select: { status: true } });
+      return row?.status === "SUPPRESSED" ? "failed" : "queued";
     } catch (error) {
       // Saved in the outbox; the sweep tries again.
       logError("A support reply could not be delivered now.", error, { reference: input.reference });
