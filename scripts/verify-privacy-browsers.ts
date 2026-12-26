@@ -305,6 +305,13 @@ async function registerAndCheckServerNumbers(page: Page, email: string) {
   return page.getByRole("link", { name: "Continue to secure card payment" });
 }
 
+/**
+ * How long the unblocked card step may take to show the card form or its fallback. This check talks to Square's real
+ * sandbox: when a request there gets no answer, Square's own script tries three times, ten seconds each, before it gives
+ * up and the page shows the fallback (about 35 seconds in all). A shorter wait fails while the page is still waiting.
+ */
+const UNBLOCKED_CARD_TIMEOUT = 60_000;
+
 async function paymentStep(page: Page, link: any, mode: BlockMode) {
   await link.click();
   // The charge is the server's: the balance plus the card fee from the form's own rate.
@@ -313,7 +320,7 @@ async function paymentStep(page: Page, link: any, mode: BlockMode) {
   const cardFrame = page.locator(".public-square-card-frame iframe");
   if (mode === "control") {
     // Unblocked, the card form loads; with no route to Square (or fictitious ids) it must show the fallback instead of nothing.
-    await Promise.race([failure.waitFor({ timeout: 25_000 }), cardFrame.first().waitFor({ timeout: 25_000 })]);
+    await Promise.race([failure.waitFor({ timeout: UNBLOCKED_CARD_TIMEOUT }), cardFrame.first().waitFor({ timeout: UNBLOCKED_CARD_TIMEOUT })]);
     return;
   }
   try {

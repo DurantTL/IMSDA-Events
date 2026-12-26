@@ -97,6 +97,14 @@ async function translated(page: J.Page) {
   await page.waitForFunction(() => ((window as unknown as { __translationSim?: { wrapped: number } }).__translationSim?.wrapped ?? 0) > 0, undefined, { timeout: 30_000 });
 }
 
+/**
+ * A step change ends with the page moving focus to the step heading (and scrolling to it) on the next frame. A click sent
+ * before that can be lost while the page moves, so wait for it before the next Continue.
+ */
+async function stepSettled(page: J.Page) {
+  await page.waitForFunction(() => document.activeElement?.id === "public_registration_step_heading", undefined, { timeout: 10_000 });
+}
+
 /* ---------------------------------------------------------------- journeys */
 
 async function publicRegistration(context: J.BrowserContext) {
@@ -153,11 +161,13 @@ async function publicRegistration(context: J.BrowserContext) {
     await page.getByLabel(/Last name/).first().fill("Sample");
     await page.getByRole("button", { name: /Back/ }).click();
     await expectText(page, /STEP 1 OF 3|Step 1 of 3/, `${label}: back to step 1`);
+    await stepSettled(page);
     await page.getByRole("button", { name: /Continue/ }).click();
-    // Wait for step 2 to be on screen before the next Continue. Without this, WebKit sometimes never reached the
-    // review step: the second click went in while the page was still moving to step 2.
+    // Wait for step 2 to be on screen and settled before the next Continue. Without this, WebKit sometimes never
+    // reached the review step: a click went in while the page was still moving.
     await expectText(page, /Step 2 of 3/i, `${label}: forward to step 2`);
     await expectText(page, /Attendee roster/, `${label}: attendee step again`);
+    await stepSettled(page);
     await page.getByRole("button", { name: /Continue/ }).click();
   });
   await step(`${label}: review`, page, async () => {
