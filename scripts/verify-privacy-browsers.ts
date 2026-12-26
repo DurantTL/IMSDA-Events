@@ -312,7 +312,45 @@ async function registerAndCheckServerNumbers(page: Page, email: string) {
  */
 const UNBLOCKED_CARD_TIMEOUT = 60_000;
 
+/**
+ * Notes what the card step asks other sites for, so a failed wait can say what the page was showing and what it was still
+ * waiting on. Call before the step; the returned function prints it. Addresses are printed without their query strings.
+ */
+function watchCardStep(page: Page) {
+  const started = Date.now();
+  const requests = new Map<any, { url: string; at: number; end?: string }>();
+  const errors: string[] = [];
+  const ended = (request: any, how: string) => {
+    const entry = requests.get(request);
+    if (entry) entry.end = `${how} after ${Date.now() - started - entry.at}ms`;
+  };
+  page.on("request", (request: any) => {
+    const url = String(request.url()).split(/[?#]/)[0]!;
+    if (url.startsWith("http") && hostOf(url) !== hostOf(baseUrl)) requests.set(request, { url, at: Date.now() - started });
+  });
+  page.on("response", (response: any) => ended(response.request(), `answered ${response.status()}`));
+  page.on("requestfailed", (request: any) => ended(request, `failed (${request.failure()?.errorText})`));
+  page.on("pageerror", (error: Error) => errors.push(error.message.slice(0, 200)));
+
+  return async () => {
+    const state = await page.evaluate(() => {
+      const checkout = document.querySelector<HTMLElement>(".public-square-checkout");
+      return {
+        squareScript: typeof (window as unknown as { Square?: unknown }).Square,
+        payButtonDisabled: document.querySelector<HTMLButtonElement>(".public-square-pay-button")?.disabled ?? null,
+        // No named functions in here: tsx would wrap them in a helper the page does not have.
+        frames: Array.from(document.querySelectorAll("iframe"), (frame) => `${frame.closest(".public-square-card-frame") ? "card " : ""}${frame.offsetWidth}x${frame.offsetHeight} ${getComputedStyle(frame).visibility}`),
+        text: (checkout ?? document.body).innerText.replace(/\s+/g, " ").slice(0, 1200),
+      };
+    }).catch((error: Error) => ({ unreadable: error.message }));
+    console.log(`  Card step after ${Date.now() - started}ms: ${JSON.stringify(state)}`);
+    for (const { url, at, end } of requests.values()) console.log(`    +${at}ms ${url} ${end ?? "NO ANSWER YET"}`);
+    console.log(`    page errors: ${JSON.stringify(errors)}`);
+  };
+}
+
 async function paymentStep(page: Page, link: any, mode: BlockMode) {
+  const describeCardStep = watchCardStep(page);
   await link.click();
   // The charge is the server's: the balance plus the card fee from the form's own rate.
   await page.getByText(`Pay ${SERVER_CARD_CHARGE} securely with Square`).waitFor();
@@ -320,7 +358,12 @@ async function paymentStep(page: Page, link: any, mode: BlockMode) {
   const cardFrame = page.locator(".public-square-card-frame iframe");
   if (mode === "control") {
     // Unblocked, the card form loads; with no route to Square (or fictitious ids) it must show the fallback instead of nothing.
-    await Promise.race([failure.waitFor({ timeout: UNBLOCKED_CARD_TIMEOUT }), cardFrame.first().waitFor({ timeout: UNBLOCKED_CARD_TIMEOUT })]);
+    try {
+      await Promise.race([failure.waitFor({ timeout: UNBLOCKED_CARD_TIMEOUT }), cardFrame.first().waitFor({ timeout: UNBLOCKED_CARD_TIMEOUT })]);
+    } catch (error) {
+      await describeCardStep();
+      throw error;
+    }
     return;
   }
   try {
