@@ -45,15 +45,13 @@
 .layout .pill:focus-visible, .layout .primary:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .layout .actions > .pill, .layout .actions summary { width: auto; }
 /* Reporting stays in reach but quiet, at the end of the row. */
-.report { margin-left: auto; }
-.report[open] { margin-left: 0; }
 .layout .report summary { background: transparent; border-color: transparent; color: var(--muted); }
 /* Topics: a plain side list on wide screens, round chips on narrow ones; the current one is filled. */
 .layout .topics .pill { border-color: transparent; border-radius: var(--radius-info); background: transparent; }
 .layout .topics .pill:hover { background: var(--imsda-navy-soft); }
-.layout .topics .pillOn, .layout .topics .pillOn:hover { background: var(--imsda-purple); color: var(--card); }
+.layout .topics .pillOn, .layout .topics .pillOn:hover:not(:disabled) { border-color: transparent; background: var(--imsda-purple); color: var(--card); }
 .layout .composeTopics .pill { border-color: var(--line); background: var(--card); }
-.layout .composeTopics .pillOn { border-color: var(--imsda-navy); background: var(--imsda-navy-soft); }
+.layout .composeTopics .pillOn, .layout .composeTopics .pillOn:hover:not(:disabled) { border-color: var(--imsda-navy); background: var(--imsda-navy-soft); }
 .composeTopics input { accent-color: var(--imsda-navy); }
 .count { min-width: 1ch; }
 .disclosure summary { list-style: none; }
@@ -88,12 +86,18 @@
   to { opacity: 1; transform: none; }
 }
 
+/* On wide screens Report sits at the right, closed or open. */
+@media (min-width: 1024px) {
+  .report { margin-left: auto; }
+  .layout .report[open] summary { display: flex; width: max-content; margin-left: auto; }
+}
+
 @media (max-width: 1023px) {
   .layout, .layoutNoTopics { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .topics ul { display: flex; flex-wrap: wrap; }
   .lead { display: block; min-width: 0; }
   .layout .topics .pill { width: auto; border-color: var(--line); border-radius: var(--radius-pill); background: var(--card); }
-  .layout .topics .pillOn, .layout .topics .pillOn:hover { border-color: var(--imsda-navy); background: var(--imsda-navy); }
+  .layout .topics .pillOn, .layout .topics .pillOn:hover:not(:disabled) { border-color: var(--imsda-purple); background: var(--imsda-purple); }
 }
 
 @media (prefers-reduced-motion: reduce) {

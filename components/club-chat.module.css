@@ -7,6 +7,7 @@
 .current { background: var(--imsda-purple); }
 .current .groupLink, .current .preview, .current .fine { color: var(--card); }
 .current .groupLink:focus-visible { outline-color: var(--focus-ring-on-dark); }
+.current .groupLink > [aria-hidden="true"] { box-shadow: 0 0 0 2px var(--card); }
 .card:has(> .groupLink) { transition: transform 120ms ease-out; }
 .card:has(> .groupLink):hover { transform: translateY(-2px); }
 /* The list and the rest of the Groups page sit side by side when there is room. */
@@ -26,12 +27,12 @@
 .pinned { display: grid; gap: 8px; border: 1px solid transparent; border-radius: var(--radius-container); background: var(--imsda-gold-soft); padding: 12px; }
 .pinned p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--type-public-label); line-height: 1.5; }
 
-.scroll { display: grid; gap: 10px; align-content: start; max-height: 62vh; min-height: 200px; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--radius-overlay); background: var(--paper); padding: 12px 10px; }
+.scroll { position: relative; display: grid; gap: 10px; align-content: start; max-height: 62vh; min-height: 200px; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--radius-overlay); background: var(--paper); padding: 12px 10px; }
 .scroll:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .message { display: flex; gap: 8px; align-items: flex-start; animation: rise 220ms ease-out both; }
 .own { flex-direction: row-reverse; }
 .bubble { display: grid; gap: 6px; max-width: min(560px, 85%); min-width: 0; border: 1px solid transparent; border-radius: var(--radius-overlay); background: var(--card); box-shadow: var(--shadow); padding: 10px 14px; }
-.own .bubble { background: var(--imsda-navy-soft); box-shadow: none; }
+.own .bubble { border-bottom-right-radius: var(--radius-sm); background: var(--imsda-navy); color: var(--card); box-shadow: none; }
 .who { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; font-size: var(--type-public-label); }
 .who time { color: var(--muted); }
 .body { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--type-public-body); line-height: 1.5; }
@@ -40,6 +41,12 @@
 .reactions { display: flex; flex-wrap: wrap; gap: 6px; }
 .menu summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--imsda-navy); font-size: var(--type-public-label); font-weight: 700; }
 .menu > div { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Light text and focus rings on your own navy bubble. */
+.own .who time, .own .quote, .own .gone, .own .menu .fine { color: var(--imsda-navy-soft); }
+.own .quote { border-left-color: var(--imsda-gold); }
+.own .menu summary { color: var(--card); }
+.own .menu summary:focus-visible { outline: 3px solid var(--focus-ring-on-dark); outline-offset: 2px; }
+.chat .own .pill:focus-visible { outline-color: var(--focus-ring-on-dark); }
 
 .chat .pill, .chat .primary { width: auto; display: inline-flex; gap: 6px; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: 1px solid var(--line); border-radius: var(--radius-pill); cursor: pointer; background: var(--card); color: var(--imsda-navy); padding: 8px 14px; font-family: inherit; font-size: var(--type-button); font-weight: 700; transition: transform 90ms ease-out, background-color 120ms; }
 .chat .on { border-color: var(--imsda-gold); background: var(--imsda-gold-soft); color: var(--imsda-navy-deep); }
