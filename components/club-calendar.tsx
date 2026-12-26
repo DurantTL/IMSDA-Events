@@ -70,7 +70,7 @@ function ScopeChoice({ idBase, legend, noun, scope, onChange }: { idBase: string
   );
 }
 
-function ItemForm({ organizationId, entry, defaultDate, onDone }: { organizationId: string; entry?: AgendaEntry; defaultDate: string; onDone?: () => void }) {
+function ItemForm({ organizationId, entry, defaultDate, onDone, meetingsArePublic = false }: { organizationId: string; entry?: AgendaEntry; defaultDate: string; onDone?: () => void; meetingsArePublic?: boolean }) {
   const router = useRouter();
   const idBase = `club-calendar-${entry?.itemId ?? "new"}`;
   const fieldId = (key: FieldKey) => `${idBase}-${key}`;
@@ -142,7 +142,8 @@ function ItemForm({ organizationId, entry, defaultDate, onDone }: { organization
     }
   }
 
-  const props = (key: FieldKey) => ({ id: fieldId(key), ...fieldErrorProps(`${fieldId(key)}-error`, errors[key]) });
+  const props = (key: FieldKey, helpId?: string) => ({ id: fieldId(key), ...fieldErrorProps(`${fieldId(key)}-error`, errors[key], helpId) });
+  const publicHintId = meetingsArePublic && values.kind === "MEETING" ? `${idBase}-title-public` : undefined;
   const error = (key: FieldKey) => <FieldError id={`${fieldId(key)}-error`}>{errors[key]}</FieldError>;
 
   return (
@@ -164,7 +165,8 @@ function ItemForm({ organizationId, entry, defaultDate, onDone }: { organization
       </div>
       <div className={styles.field}>
         <label htmlFor={fieldId("title")}>Title</label>
-        <input {...props("title")} maxLength={CLUB_CALENDAR_TITLE_MAX} onChange={(event) => set("title", event.target.value)} value={values.title} />
+        <input {...props("title", publicHintId)} maxLength={CLUB_CALENDAR_TITLE_MAX} onChange={(event) => set("title", event.target.value)} value={values.title} />
+        {publicHintId ? <small id={publicHintId}>Shown on the public club finder</small> : null}
         {error("title")}
       </div>
       <div className={styles.row}>
@@ -229,7 +231,7 @@ function timesFrom(entry: AgendaEntry) {
   return { startTime: entry.startTime ?? "", endTime: entry.endTime ?? "" };
 }
 
-function ClubEntryActions({ organizationId, entry }: { organizationId: string; entry: AgendaEntry }) {
+function ClubEntryActions({ organizationId, entry, meetingsArePublic }: { organizationId: string; entry: AgendaEntry; meetingsArePublic: boolean }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -260,7 +262,7 @@ function ClubEntryActions({ organizationId, entry }: { organizationId: string; e
           <Trash2 aria-hidden="true" size={16} /> Delete<span className="sr-only">{` ${entry.title}`}</span>
         </button>
       </div>
-      {editing ? <ItemForm defaultDate={entry.startsOn} entry={entry} onDone={() => setEditing(false)} organizationId={organizationId} /> : null}
+      {editing ? <ItemForm defaultDate={entry.startsOn} entry={entry} meetingsArePublic={meetingsArePublic} onDone={() => setEditing(false)} organizationId={organizationId} /> : null}
       <ConfirmDialog
         busy={busy}
         busyLabel="Deleting…"
@@ -401,14 +403,15 @@ function PublicListingPanel({ organizationId, initial }: { organizationId: strin
         <small id="club-calendar-public-help">
           Off unless you turn it on. Anyone on the internet can see it, so don&apos;t put children&apos;s names or private details in
           meeting titles, including meetings already on the calendar. It shows the title, date and time of up to 6 meetings in the
-          next 60 days. It never shows places, notes, outings, deadlines or people.
+          next 60 days. It never shows places, notes, outings, deadlines or people. Your choice is remembered if the calendar is
+          turned off and on again, so meetings show again then.
         </small>
       </div>
       {initial.listedOnFinder ? null : (
-        <p className={styles.meta}>
-          Your club is not listed on the finder, so nothing shows yet. To list it, choose &ldquo;List this club publicly&rdquo; in{" "}
-          <Link className={styles.entryLink} href={`/account/clubs/${organizationId}/club-info`}>Club settings</Link>.
-        </p>
+        <div>
+          <p className={styles.meta}>Your club is not listed on the finder, so nothing shows yet. To list it, turn on &ldquo;List this club publicly&rdquo; in Club settings.</p>
+          <Link className={`${styles.entryLink} ${styles.textLink}`} href={`/account/clubs/${organizationId}/club-info`}>Go to Club settings</Link>
+        </div>
       )}
       <div>
         <SubmitButton label="Save finder setting" submitting={busy} submittingLabel="Saving…" />
@@ -522,7 +525,7 @@ function dateText(entry: AgendaEntry) {
   return entry.startsOn === entry.endsOn ? dayLabel(entry.startsOn) : `${dayLabel(entry.startsOn)} to ${dayLabel(entry.endsOn)}`;
 }
 
-function EntryRow({ organizationId, entry, canManage }: { organizationId: string; entry: AgendaEntry; canManage: boolean }) {
+function EntryRow({ organizationId, entry, canManage, meetingsArePublic }: { organizationId: string; entry: AgendaEntry; canManage: boolean; meetingsArePublic: boolean }) {
   const club = entry.source === "CLUB";
   const registered = entry.source === "REGISTERED";
   const when = [dateText(entry), entry.timeLabel].filter(Boolean).join(", ");
@@ -539,7 +542,7 @@ function EntryRow({ organizationId, entry, canManage }: { organizationId: string
       {entry.location ? <p className={styles.meta}>{entry.location}</p> : null}
       {entry.notes ? <p className={styles.notes}>{entry.notes}</p> : null}
       {link}
-      {club && canManage ? <ClubEntryActions entry={entry} organizationId={organizationId} /> : null}
+      {club && canManage ? <ClubEntryActions entry={entry} meetingsArePublic={meetingsArePublic} organizationId={organizationId} /> : null}
     </li>
   );
 }
@@ -547,6 +550,8 @@ function EntryRow({ organizationId, entry, canManage }: { organizationId: string
 export function ClubCalendar({ organizationId, view, feed = null, publicListing = null }: { organizationId: string; view: ClubCalendarView; feed?: { active: boolean } | null; publicListing?: PublicListingView | null }) {
   const base = `/account/clubs/${organizationId}/calendar`;
   const defaultDate = view.monthKey === view.todayMonthKey ? "" : `${view.monthKey}-01`;
+  // True only when the public can really see them: the switch is on and the club is listed (#1999).
+  const meetingsArePublic = Boolean(publicListing?.enabled && publicListing.listedOnFinder);
   return (
     <>
       <nav aria-label="Calendar months" className={styles.nav}>
@@ -563,13 +568,13 @@ export function ClubCalendar({ organizationId, view, feed = null, publicListing 
         ? <p className="inline-notice">{`Nothing on the calendar for ${monthLabel(view.monthKey)}.`}{view.canManage ? " Add a meeting, outing or deadline below." : ""}</p>
         : (
           <ul aria-label={`Calendar for ${monthLabel(view.monthKey)}`} className={styles.agenda}>
-            {view.agenda.map((entry) => <EntryRow canManage={view.canManage} entry={entry} key={entry.key} organizationId={organizationId} />)}
+            {view.agenda.map((entry) => <EntryRow canManage={view.canManage} entry={entry} key={entry.key} meetingsArePublic={meetingsArePublic} organizationId={organizationId} />)}
           </ul>
         )}
       {view.canManage ? (
         <details className={`${styles.panel} ${styles.add}`}>
           <summary><Plus aria-hidden="true" size={16} /> Add a meeting, outing or deadline</summary>
-          <ItemForm defaultDate={defaultDate} organizationId={organizationId} />
+          <ItemForm defaultDate={defaultDate} meetingsArePublic={meetingsArePublic} organizationId={organizationId} />
         </details>
       ) : null}
       {view.canManage && view.reminder ? <ReminderSettings initial={view.reminder} organizationId={organizationId} /> : null}

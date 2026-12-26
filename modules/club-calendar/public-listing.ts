@@ -4,6 +4,7 @@ import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { addDays } from "@/modules/calendar/domain";
 import { CLUB_CALENDAR_FEATURE_KEY, conferenceToday, timeRangeLabel } from "@/modules/club-calendar/domain";
+import { conferenceLocalToUtc } from "@/modules/club-calendar/local-time";
 import { guardWrite, type ClubCalendarActor } from "@/modules/club-calendar/repository";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
@@ -21,7 +22,11 @@ export const PUBLIC_MEETING_MAX = 6;
 /** One meeting as the public sees it. Dates and times are conference-local, like the rest of the club calendar. */
 export type PublicClubMeeting = { title: string; date: string; timeLabel: string };
 
-/** Upcoming meetings for each of these clubs that shows them, soonest first. A club with none has no entry. */
+/**
+ * Upcoming meetings for each of these clubs that shows them, soonest first. A club with none has no entry. Today's meeting
+ * drops off once its end time (its start time when it has no end) has passed in conference time; one with no time stays
+ * all day.
+ */
 export async function listPublicClubMeetings(organizationIds: readonly string[], now = new Date()): Promise<Map<string, PublicClubMeeting[]>> {
   const result = new Map<string, PublicClubMeeting[]>();
   if (organizationIds.length === 0) return result;
@@ -50,6 +55,8 @@ export async function listPublicClubMeetings(organizationIds: readonly string[],
   // Times are HH:MM text, so they sort as text; a meeting with no time comes first on its day.
   rows.sort((a, b) => a.date.localeCompare(b.date) || (a.startTime ?? "").localeCompare(b.startTime ?? "") || a.title.localeCompare(b.title));
   for (const row of rows) {
+    const over = row.endTime ?? row.startTime;
+    if (row.date === today && over && conferenceLocalToUtc(row.date, over) <= now) continue;
     const meetings = result.get(row.organizationId) ?? [];
     if (meetings.length >= PUBLIC_MEETING_MAX) continue;
     meetings.push({ title: row.title, date: row.date, timeLabel: timeRangeLabel(row.startTime, row.endTime) });

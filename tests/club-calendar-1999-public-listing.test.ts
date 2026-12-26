@@ -70,11 +70,31 @@ describe("public meetings on the club finder (#1999)", () => {
       ...["2027-01-30", "2027-01-23", "2027-01-16", "2027-01-09", "2027-02-13", "2027-02-20"].map((date) => meeting(date)),
       meeting("2027-01-09", { title: "No time", startTime: null, endTime: null }),
     ]);
-    const meetings = (await listPublicClubMeetings(["club-1"], now)).get("club-1")!;
+    // Noon on Jan 9 in Central time, so neither of that day's meetings is over yet.
+    const meetings = (await listPublicClubMeetings(["club-1"], new Date("2027-01-09T18:00:00.000Z"))).get("club-1")!;
     expect(meetings.map((entry) => entry.date)).toEqual(["2027-01-09", "2027-01-09", "2027-01-16", "2027-01-23", "2027-01-30", "2027-02-06"]);
     expect(meetings[0]).toEqual({ title: "No time", date: "2027-01-09", timeLabel: "" });
     expect(meetings[1]).toEqual({ title: "Meeting 2027-01-09", date: "2027-01-09", timeLabel: "6:30 PM to 8:00 PM" });
     expect(JSON.stringify(meetings)).not.toMatch(/Secret hall|Private|location|notes/);
+  });
+});
+
+describe("today's meetings (#1999)", () => {
+  // 7:00 PM on Jan 9 in Central time.
+  const evening = new Date("2027-01-10T01:00:00.000Z");
+
+  it("drops one whose end, or start when it has no end, has passed, before counting to 6", async () => {
+    mocks.prisma.clubCalendarItem.findMany.mockResolvedValue([
+      meeting("2027-01-09", { title: "Ended", startTime: "17:00", endTime: "18:00" }),
+      meeting("2027-01-09", { title: "Ends now", startTime: "18:00", endTime: "19:00" }),
+      meeting("2027-01-09", { title: "Started, no end", startTime: "18:00", endTime: null }),
+      meeting("2027-01-09", { title: "Still going", startTime: "18:00", endTime: "20:00" }),
+      meeting("2027-01-09", { title: "Later", startTime: "19:30", endTime: null }),
+      meeting("2027-01-09", { title: "All day", startTime: null, endTime: null }),
+      ...["2027-01-16", "2027-01-23", "2027-01-30", "2027-02-06"].map((date) => meeting(date, { startTime: "08:00", endTime: "09:00" })),
+    ]);
+    const meetings = (await listPublicClubMeetings(["club-1"], evening)).get("club-1")!;
+    expect(meetings.map((entry) => entry.title)).toEqual(["All day", "Still going", "Later", "Meeting 2027-01-16", "Meeting 2027-01-23", "Meeting 2027-01-30"]);
   });
 });
 
