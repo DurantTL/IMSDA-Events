@@ -139,7 +139,7 @@ export function LodgingRequestsWorkspace({ initialView, canConfigure, canExport 
       <div className="table-wrap"><table className="report-table report-table-auto table-cards table-cards-tablet" role="table">
         <caption>Lodging types offered</caption>
         <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Type</th><th role="columnheader" scope="col">Units in service</th><th role="columnheader" scope="col">Asking (rooms or people)</th><th role="columnheader" scope="col">Rate</th></tr></thead>
-        <tbody role="rowgroup">{view.offered.map((row) => <tr key={row.category} role="row"><th role="rowheader" scope="row">{row.label}</th><td {...cardCell("Units in service")}>{row.unitsInService}</td><td {...cardCell("Asking")}>{row.requested} {row.inRooms ? (row.requested === 1 ? "room" : "rooms") : (row.requested === 1 ? "person" : "people")}</td><td {...cardCell("Rate")}>{row.rate ? formatRate(row.rate) : "Included or free"}</td></tr>)}</tbody>
+        <tbody role="rowgroup">{view.offered.map((row) => <tr key={row.category} role="row"><th role="rowheader" scope="row">{row.label}{row.fill ? <> <span className={labels.state}>({row.fill})</span></> : null}</th><td {...cardCell("Units in service")}>{row.unitsInService}</td><td {...cardCell("Asking")}>{row.requested} {row.inRooms ? (row.requested === 1 ? "room" : "rooms") : (row.requested === 1 ? "person" : "people")}</td><td {...cardCell("Rate")}>{row.rate ? formatRate(row.rate) : "Included or free"}</td></tr>)}</tbody>
       </table></div>
     </section>
 

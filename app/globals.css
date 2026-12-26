@@ -10820,21 +10820,24 @@ p.field-help.earned-help > a { display: inline !important; min-height: 0 !import
 .roster-card-name .roster-class-history-link:hover, .roster-card-name .roster-class-history-link:focus-visible { color: var(--imsda-purple); }
 
 /* Lodging assignments (#200). Household colours come with a name in the text: colour is never the only cue. */
-.lodging-assign {
+.lodging-assign,
+.lodging-household-colors {
   --la-h0: #1d5f9c; --la-h1: #a95549; --la-h2: #267357; --la-h3: #7b4fa6; --la-h4: #b45309; --la-h5: #0f766e;
   --la-h6: #9a3a74; --la-h7: #5b6b00; --la-h8: #3b4cc0; --la-h9: #8a5a00; --la-h10: #a1261e; --la-h11: #4d5b64;
   --la-ok: #e5f3ed; --la-ok-edge: #267357; --la-warn: #fff1e0; --la-warn-edge: #b45309;
   --la-bad: #fdeceb; --la-bad-edge: #b3261e; --la-off: #e8eaed; --la-off-edge: #5b6b73;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .lodging-assign {
+  :root:not([data-theme="light"]) .lodging-assign,
+  :root:not([data-theme="light"]) .lodging-household-colors {
     --la-h0: #8ec1f0; --la-h1: #f0a094; --la-h2: #86d4ad; --la-h3: #cdb0ef; --la-h4: #f2b36b; --la-h5: #7fd6cc;
     --la-h6: #eaa0cb; --la-h7: #c8d86b; --la-h8: #a7b2f2; --la-h9: #e6c36a; --la-h10: #ff9f98; --la-h11: #b8c6cf;
     --la-ok: #12301f; --la-ok-edge: #86d4ad; --la-warn: #36230d; --la-warn-edge: #f2b36b;
     --la-bad: #3a1917; --la-bad-edge: #ff9f98; --la-off: #232d33; --la-off-edge: #9fb0b8;
   }
 }
-:root[data-theme="dark"] .lodging-assign {
+:root[data-theme="dark"] .lodging-assign,
+:root[data-theme="dark"] .lodging-household-colors {
   --la-h0: #8ec1f0; --la-h1: #f0a094; --la-h2: #86d4ad; --la-h3: #cdb0ef; --la-h4: #f2b36b; --la-h5: #7fd6cc;
   --la-h6: #eaa0cb; --la-h7: #c8d86b; --la-h8: #a7b2f2; --la-h9: #e6c36a; --la-h10: #ff9f98; --la-h11: #b8c6cf;
   --la-ok: #12301f; --la-ok-edge: #86d4ad; --la-warn: #36230d; --la-warn-edge: #f2b36b;

@@ -105,3 +105,6 @@
 .notice, .error { margin: 0; padding: 8px 12px; border-radius: var(--radius-container); font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; color: var(--ink); }
 .notice { background: var(--green-soft); border: 1px solid var(--green); }
 .error { background: var(--coral-soft); border: 1px solid var(--coral); }
+
+.room { position: relative; padding-left: 14px; }
+.householdPerson { padding-left: 8px; border-left: 4px solid var(--household, var(--line)); }

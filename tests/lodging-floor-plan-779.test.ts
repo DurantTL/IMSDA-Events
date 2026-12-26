@@ -125,6 +125,7 @@ describe("LodgingFloorPlan (#779)", () => {
     mounted = await mount(createElement(LodgingFloorPlan, { plan: buildFloorPlanView(view(), sunnydaleFloorPlanLayout), eventId: "evt_1" }));
     return mounted.container;
   };
+  const room = (container: HTMLElement, unit: string) => container.querySelector<HTMLButtonElement>(`button[data-unit="id-${unit}"]`)!;
   const byText = (container: HTMLElement, text: string) => [...container.querySelectorAll("button")].find((button) => button.textContent?.trim() === text) as HTMLButtonElement;
 
   it("starts on the Boys Dorm 1st floor with a button per room, each with its name and a status word, on both sides of the hallway", async () => {
@@ -134,9 +135,11 @@ describe("LodgingFloorPlan (#779)", () => {
     expect([...left.querySelectorAll("button")].map((button) => button.querySelector("span")!.textContent)).toEqual(["101", "103", "105", "106", "120"]);
     expect([...right.querySelectorAll("button")].map((button) => button.querySelector("span")!.textContent)).toEqual(["102", "104", "107", "121", "122", "123"]);
     const cell101 = left.querySelector("button")!;
-    expect(cell101.textContent).toBe("101Partly filled");
+    expect(cell101.textContent).toMatch(/^101Partly filled/);
+    // The card names who is in the room and how full it is.
+    expect(cell101.textContent).toContain("Pat Sample");
     expect(cell101.getAttribute("data-status")).toBe("PARTIAL");
-    expect(right.querySelector("button")!.textContent).toBe("102Held");
+    expect(right.querySelector("button")!.textContent).toMatch(/^102Held/);
     expect(container.textContent).toContain("Hallway");
     expect(container.querySelector("strong")!.textContent).toMatch(/^\d+ available$/);
     expect(container.querySelector('ul[aria-label="Room status key"]')!.textContent).toContain("Not assignable: 0");
@@ -182,12 +185,12 @@ describe("LodgingFloorPlan (#779)", () => {
 
   it("opens a room in the panel with place and move controls, and none to place in a held room", async () => {
     const container = await open();
-    await click(byText(container, "101Partly filled"));
+    await click(room(container, "boys-101"));
     const panel = container.querySelector('section[aria-label="Selected room"]')!;
     expect(panel.querySelector("h3")!.textContent).toBe("Boys Dorm 101");
     expect(byText(container, "Place a guest in Boys Dorm 101")).toBeTruthy();
     expect(byText(container, "Move Pat Sample to another room")).toBeTruthy();
-    await click(byText(container, "102Held"));
+    await click(room(container, "boys-102"));
     expect(byText(container, "Place a guest in Boys Dorm 102")).toBeUndefined();
     expect(panel.textContent).toContain("Held");
   });
@@ -209,7 +212,7 @@ describe("LodgingFloorPlan (#779)", () => {
     expect(container.querySelector('[role="search"]')!.textContent).toContain("Pat Sample is in Boys Dorm, 101");
     expect(cell.textContent).toContain("the guest you searched for is here");
     // Choosing another room by hand drops the mark.
-    await click(byText(container, "102Held"));
+    await click(room(container, "boys-102"));
     expect(container.querySelector("[data-found]")).toBeNull();
   });
 
@@ -231,7 +234,7 @@ describe("LodgingFloorPlan (#779)", () => {
     const after = templateView({ "boys-101": "PARTIAL", "boys-102": "HELD", "boys-103": "FULL" }, [placedPat], {});
     const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ result: {}, workspace: after }) }));
     const container = await open(fetchMock);
-    await click(byText(container, "103Available"));
+    await click(room(container, "boys-103"));
     await click(byText(container, "Place a guest in Boys Dorm 103"));
     const select = container.querySelector<HTMLSelectElement>("#place-id-boys-103")!;
     await choose(select, "p2");
@@ -241,7 +244,7 @@ describe("LodgingFloorPlan (#779)", () => {
     expect(url).toBe("/api/events/evt_1/lodging/assignments");
     expect(JSON.parse(init.body).placements[0]).toMatchObject({ occupant: { kind: "ATTENDEE", id: "id-p2" }, place: { kind: "UNIT", eventUnitId: "id-boys-103" }, mode: "ASSIGN" });
     expect(container.querySelector('section [role="status"]')!.textContent).toBe("Sam Sample placed in Boys Dorm 103.");
-    expect(byText(container, "103Full")).toBeTruthy();
+    expect(room(container, "boys-103").textContent).toMatch(/^103Full/);
   });
 });
 
