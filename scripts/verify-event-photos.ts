@@ -239,6 +239,21 @@ async function main() {
     await repo.deleteOwnEventPhoto(author.account, ids.event, lone.id);
     assert((await prisma.communityPost.count({ where: { id: lonePost } })) === 0, "a post with no reply or report goes altogether");
 
+    // A reply still being written when the photo is deleted is waited for and kept, not cascaded away with the post.
+    const raced = await repo.uploadEventPhoto(author.account, ids.event, shared, withGps);
+    await repo.approveEventPhoto(ids.event, ids.staff, { photoId: raced.id, childrenConfirmed: false, withdrawalsSeen: await seen() });
+    const racedPost = (await prisma.communityPost.findUniqueOrThrow({ where: { photoId: raced.id } })).id;
+    let written = () => {};
+    const replyWritten = new Promise<void>((resolve) => { written = resolve; });
+    const replying = prisma.$transaction(async (tx) => {
+      await tx.communityPost.create({ data: { eventId: ids.event, authorAccountId: reader.account.id, parentId: racedPost, body: "A raced reply" } });
+      written();
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }, { timeout: 10_000 });
+    await replyWritten;
+    await Promise.all([replying, repo.deleteOwnEventPhoto(author.account, ids.event, raced.id)]);
+    assert((await retired(racedPost, "raced reply")).replies.length === 1, "the reply written during the delete is kept");
+
     const waiting = await repo.uploadEventPhoto(author.account, ids.event, shared, withGps);
     await repo.deleteOwnEventPhoto(author.account, ids.event, waiting.id);
     assert((await prisma.communityPost.count({ where: { eventId: ids.event, body: shared.caption } })) === 0, "a never-approved post goes altogether");

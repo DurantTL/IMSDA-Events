@@ -9,7 +9,7 @@ import { initialsFor, InitialsAvatar } from "@/components/initials-avatar";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { eventPhotoStateLabels } from "@/components/attendee-event-photos";
-import { EventPhotoTakedownRequest, eventPhotoTakedownSentText } from "@/components/event-photo-takedown";
+import { EventPhotoTakedownRequest, eventPhotoTakedownSentText, type EventPhotoTakedownDraft } from "@/components/event-photo-takedown";
 import { useDebouncedCallback, useSearchTicket } from "@/components/search-as-you-type";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { communityTopicLabels, communityTopics, parseCommunityTopic, type CommunityTopic } from "@/modules/community/domain";
@@ -136,8 +136,9 @@ export function AttendeeCommunityBoard({
   const hasUnsentDraft = Object.values(drafts).some((body) => body.trim() !== "");
   // A chosen photo or typed description is not kept on the device, so the reload after an action asks about it.
   const [photoDirty, setPhotoDirty] = useState(false);
-  // Posts with a removal request typed but not sent.
-  const [takedownDrafts, setTakedownDrafts] = useState<string[]>([]);
+  // Removal requests typed but not sent, by post. Like a chosen photo, they are not kept on the device.
+  const [takedownDrafts, setTakedownDrafts] = useState<Record<string, EventPhotoTakedownDraft>>({});
+  const takedownDraftsNow = useRef(takedownDrafts);
   // Changes after an in-place save, so the post cards start fresh as they would after a reload.
   const [feedVersion, setFeedVersion] = useState(0);
   // Read after a save returns, so a photo chosen while it was saving also counts.
@@ -147,9 +148,21 @@ export function AttendeeCommunityBoard({
     photoDirtyNow.current = dirty;
     setPhotoDirty(dirty);
   };
+  const changeTakedownDraft = (postId: string, draft: EventPhotoTakedownDraft | null) => {
+    const next = { ...takedownDraftsNow.current };
+    if (draft) next[postId] = draft;
+    else delete next[postId];
+    takedownDraftsNow.current = next;
+    setTakedownDrafts(next);
+  };
+  const takedownDirty = Object.keys(takedownDrafts).length > 0;
   const allowNavigation = useUnsavedChangesGuard(
-    hasUnsentDraft || photoDirty || takedownDrafts.some((id) => posts.some((post) => post.id === id)),
-    photoDirty ? "You have a photo that is not sent. Leave this page and discard it?" : "You have a post or reply that is not sent. Leave this page and discard it?",
+    hasUnsentDraft || photoDirty || takedownDirty,
+    photoDirty
+      ? "You have a photo that is not sent. Leave this page and discard it?"
+      : takedownDirty
+        ? "You have a removal request that is not sent. Leave this page and discard it?"
+        : "You have a post or reply that is not sent. Leave this page and discard it?",
   );
   const endpoint = `/api/attendee/events/${encodeURIComponent(community.eventId)}/community`;
   const draftPrefix = `imsda-community-draft:${community.eventId}:`;
@@ -238,7 +251,7 @@ export function AttendeeCommunityBoard({
     try {
       await send(body, url, method);
       onSuccess?.();
-      if (photoDirtyNow.current) {
+      if (photoDirtyNow.current || Object.keys(takedownDraftsNow.current).length > 0) {
         await refreshInPlace();
         return;
       }
@@ -312,7 +325,7 @@ export function AttendeeCommunityBoard({
   function askToRemovePhoto(post: AttendeeCommunityPost, photoId: string, request: { reason: string; detail: string }) {
     const url = `/api/attendee/events/${encodeURIComponent(community.eventId)}/photos/${encodeURIComponent(photoId)}/takedown`;
     void action(`takedown:${post.id}`, request, () => {
-      setTakedownDrafts((current) => current.filter((id) => id !== post.id));
+      changeTakedownDraft(post.id, null);
       try {
         window.sessionStorage.setItem(noticeKey, eventPhotoTakedownSentText);
       } catch {
@@ -589,7 +602,8 @@ export function AttendeeCommunityBoard({
                 className={styles.disclosure}
                 formClassName={styles.form}
                 summaryClassName={styles.pill}
-                onChange={() => setTakedownDrafts((current) => (current.includes(post.id) ? current : [...current, post.id]))}
+                draft={takedownDrafts[post.id]}
+                onChange={(draft) => changeTakedownDraft(post.id, draft)}
                 onSubmit={(request) => askToRemovePhoto(post, photo.id, request)}
               />
             )}

@@ -20,6 +20,8 @@ export function parseCommunityTopic(value: string | null | undefined): Community
 export const defaultCommunityCloseAfterDays = 30;
 /** How long after the event its community posts, replies, reports and notifications are kept. */
 export const defaultCommunityRetentionDays = 365;
+/** The default before one year; a copied event does not carry it over. */
+export const formerCommunityRetentionDays = 30;
 
 /** The community closes this many days after the event ends; from then on attendees read and change nothing. */
 export function communityClosesAt(eventEndsAt: Date, closeAfterDays: number) {
@@ -27,7 +29,7 @@ export function communityClosesAt(eventEndsAt: Date, closeAfterDays: number) {
 }
 
 export function closeAfterRetentionMessage(retentionDays: number) {
-  return `Posts are deleted ${retentionDays} days after the event, so the community cannot stay open longer than that. Choose an earlier closing time, or keep discussion longer.`;
+  return `Posts are kept ${retentionDays} days after the event, so the community cannot stay open longer than that. Choose an earlier closing time, or keep discussion longer.`;
 }
 
 export function isCommunityClosed(eventEndsAt: Date, closeAfterDays: number, now = new Date()) {

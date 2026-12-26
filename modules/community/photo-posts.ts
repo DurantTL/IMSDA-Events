@@ -15,6 +15,9 @@ export async function retirePhotoPost(
   by: "AUTHOR" | "EXPIRY" | "REMOVAL",
   actorUserId?: string,
 ) {
+  // The row is held until the photo is gone: a reply or report being written finishes first and is then counted, and
+  // moderation waits and sees the emptied post.
+  await tx.$queryRaw`SELECT "id" FROM "CommunityPost" WHERE "photoId" = ${photoId} FOR UPDATE`;
   const post = await tx.communityPost.findUnique({
     where: { photoId },
     select: { id: true, status: true, authorDeletedAt: true, photo: { select: { status: true } } },
