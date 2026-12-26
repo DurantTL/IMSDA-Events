@@ -262,7 +262,9 @@ async function dispatchOne(
   if (alert.group) {
     // A retry of an alert that Discord already got (because another destination failed) is not posted there again.
     const marker = await getPrisma().alertNotification.findUnique({ where: { key: pendingKey }, select: { lastSentAt: true } });
-    alreadyPosted = marker !== null && marker !== undefined && !isAlertDue(marker.lastSentAt, now, repeatMinutes);
+    // A retry never posts the same occurrence twice, however long the other destination stays down. A marker left
+    // from before the row was last closed belongs to an earlier occurrence, so it does not count for a new one.
+    alreadyPosted = Boolean(marker && open) && (retry || !isAlertDue(marker!.lastSentAt, now, repeatMinutes));
     if (!alreadyPosted) {
       discord = await postToDiscord(
         alert.group,

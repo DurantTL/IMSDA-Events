@@ -263,6 +263,27 @@ describe("retries are not new occurrences", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it("posts to Discord once while the other webhook stays down", async () => {
+    database();
+    mocks.getServerEnv.mockReturnValue({
+      SECRET_ENCRYPTION_KEY: "a-synthetic-sign-in-key-of-adequate-length",
+      ALERT_WEBHOOK_URL: "https://alerts.example.test/hook",
+      ALERT_REPEAT_MINUTES: 60,
+    });
+    const posts: string[] = [];
+    const fetchImpl = vi.fn(async (url: string | URL) => {
+      posts.push(String(url));
+      return new Response(null, { status: String(url) === ADDRESS || String(url).startsWith("https://discord.com") ? 204 : 500 });
+    }) as unknown as typeof fetch;
+    vi.stubGlobal("fetch", fetchImpl);
+    await alertClubRefundNeedsReview("re_synthetic");
+    for (let minutes = 5; minutes <= 48 * 60; minutes += 5) {
+      await runAlertScan({ now: new Date(Date.now() + minutes * 60_000), fetchImpl });
+    }
+    expect(posts.filter((url) => url.startsWith("https://discord.com"))).toHaveLength(1);
+    vi.unstubAllGlobals();
+  });
+
   it("does not log a failing retry again", async () => {
     database();
     const fetchImpl = vi.fn(async () => new Response(null, { status: 500 }));
