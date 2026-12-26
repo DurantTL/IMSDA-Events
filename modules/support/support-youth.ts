@@ -5,7 +5,7 @@ import { clubYearFor } from "@/modules/club-rosters/domain";
 import type { CopiedAdult } from "@/modules/support/problem-report-copy-content";
 import { canonicalEmail } from "@/modules/youth-accounts/domain";
 import { isMinorYouth } from "@/modules/youth-accounts/gate";
-import { matchedMinorRows, memberIsMinor, rosterWhere } from "@/modules/youth-accounts/roster-match";
+import { matchableWhere, matchedMinorRows, memberIsMinor, rosterWhere } from "@/modules/youth-accounts/roster-match";
 
 /**
  * Whether a support request came from someone under 18, and who else gets the reply. It reads the youth account and the
@@ -22,7 +22,7 @@ type Contact = { email: string };
 type Row = { clubYear: string; personId: string | null; organizationId: string; parents: Contact[]; guardians: Contact[] };
 type Found = { name: string | null; parentEmail: string | null; personIds: string[]; rows: Row[]; organizationId: string | null };
 
-/** This club year's rows; last year's only when there is none, so an old parent or club is never used. */
+/** This club year's rows; last year's only for someone not yet on this year's. */
 function current<T extends { clubYear: string }>(rows: T[], now: Date) {
   const thisYear = rows.filter((row) => row.clubYear === clubYearFor(now));
   return thisYear.length > 0 ? thisYear : rows;
@@ -53,8 +53,9 @@ async function fromAccount(accountId: string, now: Date): Promise<{ youth: Found
     const parentEmail = own.approvedAt && !own.declinedAt ? own.parentEmail : null;
     return { youth: found(account.displayName, [], { parentEmail, personIds: own.personId ? [own.personId] : [], organizationId: own.organizationId }), settled: true, email: account.email };
   }
-  // Staff, and accounts staff said are not the roster child, are adults.
-  if (account.linkedUser || account.youthMatchClearedAt) return { youth: null, settled: true, email: account.email };
+  // Staff, anyone with a current club, coordinator or instructor role, and accounts staff said are not the roster child are adults.
+  const matchable = await prisma.attendeeAccount.findFirst({ where: { id: account.id, ...matchableWhere(now) }, select: { id: true } });
+  if (!matchable) return { youth: null, settled: true, email: account.email };
   const rows = await matchedMinorRows(prisma, account, now);
   return { youth: rows.length === 0 ? null : found(account.displayName, rows), settled: false, email: account.email };
 }
@@ -62,16 +63,20 @@ async function fromAccount(accountId: string, now: Date): Promise<{ youth: Found
 /** An address that is a youth account's, or a youth's own roster address and no parent's. */
 async function fromAddress(email: string, now: Date): Promise<Found | null> {
   const prisma = getPrisma();
-  const holder = await prisma.attendeeAccount.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, select: { id: true } });
-  if (holder) {
+  // By domain, then compared here: a "+tag" or Gmail dots differ from the address as written.
+  const address = canonicalEmail(email);
+  const domain = address.slice(address.lastIndexOf("@"));
+  const domains = domain === "@gmail.com" ? [domain, "@googlemail.com"] : [domain];
+  if (await prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, select: { id: true } })) return null;
+  const holders = await prisma.attendeeAccount.findMany({
+    where: { OR: domains.map((end) => ({ email: { endsWith: end, mode: "insensitive" as const } })) },
+    select: { id: true, email: true },
+  });
+  for (const holder of holders.filter((row) => canonicalEmail(row.email) === address)) {
     const account = await fromAccount(holder.id, now);
     if (account?.youth) return account.youth;
     if (account?.settled) return null;
   }
-  // By domain, then compared here: a "+tag" or Gmail dots differ from the roster address as written.
-  const address = canonicalEmail(email);
-  const domain = address.slice(address.lastIndexOf("@"));
-  const domains = domain === "@gmail.com" ? [domain, "@googlemail.com"] : [domain];
   const rows = await prisma.clubRosterMember.findMany({
     where: { ...rosterWhere(now), contact: { is: { OR: domains.map((end) => ({ email: { endsWith: end, mode: "insensitive" as const } })) } } },
     select: {
@@ -86,7 +91,7 @@ async function fromAddress(email: string, now: Date): Promise<Found | null> {
 }
 
 /** An approved parent from the youth account, else one on the roster, else the club's director. */
-async function adultsFor(youth: Found, childEmails: string[], now: Date): Promise<SupportYouth["adults"]> {
+async function adultsFor(youth: Found, childEmails: string[], replyTo: string | null, now: Date): Promise<SupportYouth["adults"]> {
   const prisma = getPrisma();
   const taken = new Set(childEmails.map(canonicalEmail));
   const pick = (emails: (string | null | undefined)[], relation: CopiedAdult) => {
@@ -103,6 +108,10 @@ async function adultsFor(youth: Found, childEmails: string[], now: Date): Promis
     }), now)
     : [];
   const rows = linked.length > 0 ? linked : current(youth.rows, now);
+  // A reply already addressed to a parent on the roster needs no one else.
+  if (replyTo && rows.some((row) => [...row.parents, ...row.guardians].some((contact) => contact.email && canonicalEmail(contact.email) === canonicalEmail(replyTo)))) {
+    return [{ email: replyTo.trim().toLowerCase(), relation: "parent" }];
+  }
   for (const contacts of [rows.flatMap((row) => row.parents), rows.flatMap((row) => row.guardians)]) {
     const parents = pick(contacts.map((contact) => contact.email), "parent");
     if (parents.length > 0) return parents;
@@ -141,5 +150,7 @@ export async function findSupportYouth(sender: { accountId: string | null; email
   if (!youth) return null;
   // An address counts as the child's unless it is the parent who approved the account.
   const parent = youth.parentEmail ? canonicalEmail(youth.parentEmail) : null;
-  return { name: youth.name, adults: await adultsFor(youth, childEmails.filter((email) => canonicalEmail(email) !== parent), now) };
+  // The account's own address is never taken for a parent's.
+  const replyTo = sender.email && !(account && canonicalEmail(sender.email) === canonicalEmail(account.email)) ? sender.email : null;
+  return { name: youth.name, adults: await adultsFor(youth, childEmails.filter((email) => canonicalEmail(email) !== parent), replyTo, now) };
 }

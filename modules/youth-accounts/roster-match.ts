@@ -97,7 +97,7 @@ function latestRows(members: Member[], now: Date) {
 }
 
 /** Accounts a current role, a youth record or a staff decision already settles; the rest can be matched. */
-function matchableWhere(now: Date) {
+export function matchableWhere(now: Date) {
   return {
     youthAccount: { is: null },
     youthMatchClearedAt: null,
