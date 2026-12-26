@@ -10,6 +10,7 @@
     "lint": "eslint . --max-warnings=0",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
+    "test:database-retry": "tsx --env-file-if-exists=.env scripts/verify-database-retry.ts",
     "test:public-capacity": "tsx scripts/verify-public-registration-capacity.ts",
     "test:public-access": "tsx scripts/verify-public-registration-access.ts",
     "test:public-messaging": "tsx scripts/verify-public-registration-messaging.ts",
