@@ -83,8 +83,9 @@ export const RECENT_EVENT_PHOTOS = 12;
 export function recentEventPhotos<
   Shared extends { id: string; createdAt: string },
   Own extends { id: string; createdAt: string; state: string },
->(view: { shared: readonly Shared[]; mine: readonly Own[] }): Array<Shared | Own> {
+>(view: { shared: readonly Shared[]; mine: readonly Own[] }, leftOut: ReadonlySet<string> = new Set()): Array<Shared | Own> {
   return [...view.shared, ...view.mine.filter((photo) => photo.state !== "NOT_APPROVED")]
+    .filter((photo) => !leftOut.has(photo.id))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
     .slice(0, RECENT_EVENT_PHOTOS);
 }

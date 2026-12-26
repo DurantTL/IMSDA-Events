@@ -210,20 +210,54 @@ async function main() {
     assert((await found(reader)) === 0 && (await unread(author)) === 0, "module off hides search and counts");
     await prisma.eventModule.create({ data: { eventId: ids.event, moduleKey: "event-photos" } });
 
+    // Moderation hiding the post takes the photo out of the community's recent photos, not the photos page.
+    const inStrip = async () => recentEventPhotos((await repo.getAttendeePhotoPage(reader.account, P))!, await community.moderatedPhotoIds(ids.event)).some((item) => item.id === photo.id);
+    assert(await inStrip(), "an approved photo is in the strip");
+    for (const status of ["HIDDEN", "REMOVED"] as const) {
+      await community.moderateCommunityPost(ids.event, ids.staff, { postId: post.id, status });
+      assert(!(await inStrip()), `${status}: the photo leaves the strip`);
+      assert((await repo.getAttendeePhotoPage(reader.account, P))!.shared.some((item) => item.id === photo.id), `${status}: still on the photos page`);
+    }
+    await community.moderateCommunityPost(ids.event, ids.staff, { postId: post.id, status: "PUBLISHED" });
+    await community.reportCommunityPost(reader.account, ids.event, { postId: post.id, reason: "OTHER" });
+
+    const retired = async (id: string, label: string) => {
+      const row = await prisma.communityPost.findUniqueOrThrow({ where: { id }, include: { replies: true, reports: true } });
+      assert(row.body === "" && row.photoId === null, `${label}: the post keeps no photo or text`);
+      return row;
+    };
     await repo.deleteOwnEventPhoto(author.account, ids.event, photo.id);
-    assert((await prisma.communityPost.count({ where: { OR: [{ id: post.id }, { parentId: post.id }] } })) === 0, "deleting the photo removes post and replies");
+    const gone = await retired(post.id, "uploader delete");
+    assert(gone.authorDeletedAt && gone.replies.length === 1 && gone.reports.length === 1, "it reads as deleted by its author and keeps replies and reports");
+    assert((await feed(reader)).find((item) => item.id === post.id)?.replies.length === 1, "others still see the reply");
+    await refused(() => community.moderateCommunityPost(ids.event, ids.staff, { postId: post.id, status: "PUBLISHED" }), "COMMUNITY_POST_NOT_EDITABLE", "nothing to show again");
+
+    const waiting = await repo.uploadEventPhoto(author.account, ids.event, shared, withGps);
+    await repo.deleteOwnEventPhoto(author.account, ids.event, waiting.id);
+    assert((await prisma.communityPost.count({ where: { eventId: ids.event, body: shared.caption } })) === 0, "a never-approved post goes altogether");
 
     const second = await repo.uploadEventPhoto(author.account, ids.event, shared, withGps);
     await repo.rejectEventPhoto(ids.event, ids.staff, second.id);
     assert((await prisma.communityPost.count({ where: { photoId: second.id } })) === 0, "a photo not approved takes its post");
     const third = await repo.uploadEventPhoto(author.account, ids.event, shared, withGps);
     await repo.approveEventPhoto(ids.event, ids.staff, { photoId: third.id, childrenConfirmed: false, withdrawalsSeen: await seen() });
+    const thirdPost = (await prisma.communityPost.findUniqueOrThrow({ where: { photoId: third.id } })).id;
     await repo.removeEventPhoto(ids.event, ids.staff, third.id);
-    assert((await prisma.communityPost.count({ where: { photoId: third.id } })) === 0, "a removed photo takes its post");
+    assert((await retired(thirdPost, "staff removal")).status === "REMOVED", "a removed photo leaves a removed post");
+    const aged = await repo.uploadEventPhoto(reader.account, ids.event, shared, withGps);
+    await repo.approveEventPhoto(ids.event, ids.staff, { photoId: aged.id, childrenConfirmed: false, withdrawalsSeen: await seen() });
+    const agedPost = (await prisma.communityPost.findUniqueOrThrow({ where: { photoId: aged.id } })).id;
+    const ends = await prisma.event.findUniqueOrThrow({ where: { id: ids.event }, select: { startsAt: true, endsAt: true } });
+    await prisma.event.update({ where: { id: ids.event }, data: { startsAt: new Date(Date.now() - 102 * DAY), endsAt: new Date(Date.now() - 100 * DAY) } });
+    await repo.deleteExpiredEventPhotos();
+    await prisma.event.update({ where: { id: ids.event }, data: ends });
+    assert((await retired(agedPost, "photo clean-up")).status === "REMOVED", "the 90-day photo clean-up leaves a removed post");
     const fourth = await repo.uploadEventPhoto(author.account, ids.event, shared, withGps);
     await repo.approveEventPhoto(ids.event, ids.staff, { photoId: fourth.id, childrenConfirmed: false, withdrawalsSeen: await seen() });
+    const fourthPost = (await prisma.communityPost.findUniqueOrThrow({ where: { photoId: fourth.id } })).id;
+    await community.createCommunityPost(reader.account, ids.event, { body: "A reply that stays", parentId: fourthPost });
     await anonymizePerson({ personId: author.personId, approvedByUserId: ids.admin, approvalReference: "synthetic request 9" });
-    assert((await prisma.communityPost.count({ where: { photoId: { not: null } } })) === 0, "anonymizing the uploader removes the photo post");
+    assert((await retired(fourthPost, "anonymization")).replies.length === 1, "anonymizing the uploader keeps others' replies");
     await prisma.communityPost.deleteMany({ where: { eventId: ids.event } });
   }
 

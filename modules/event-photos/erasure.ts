@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { getPrisma } from "@/lib/prisma";
+import { retirePhotoPost } from "@/modules/community/photo-posts";
 import { logError } from "@/lib/logger";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { deleteAsset, storageRoot } from "@/modules/events/asset-storage";
@@ -120,6 +121,7 @@ export async function removeMarkedEventPhotos() {
         if (photo.storageKey) await deleteAsset(photo.storageKey);
         if (photo.thumbStorageKey) await deleteAsset(photo.thumbStorageKey);
         await prisma.$transaction(async (tx) => {
+          await retirePhotoPost(tx, photo.id, { author: false });
           const removed = await tx.eventPhoto.deleteMany({ where: { id: photo.id } });
           if (removed.count === 0) return;
           await writeAuditLog({

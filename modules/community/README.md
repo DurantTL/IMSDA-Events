@@ -35,10 +35,12 @@ the photo (`modules/event-photos/visibility.ts`); every attendee read and write
 of posts goes through that. Its author sees it marked while it waits or is
 hidden, without Amen or replies. It takes its place in the feed, and sends
 "all new activity" notifications, at the photo's first approval. It cannot be
-edited. Its author's "Delete photo and post" deletes the photo, and the post
-goes with it; so it does on any other deletion of the photo, and when staff do
-not approve it. Hiding or removing the
-post in moderation leaves the photo on the photos page and in the strip. The
+edited. Its author's "Delete photo and post" deletes the photo. On that and any
+other deletion of an approved photo (staff removal, anonymization, the photos'
+90-day clean-up) the post is left as a deleted post is, with its replies, and
+without its text (`modules/community/photo-posts.ts`). A post whose photo was
+never approved is deleted outright. Hiding or removing the post in moderation
+also takes the photo out of the strip; the photos page is unchanged. The
 staff preview says a post has a photo but does not show it.
 
 The community closes `closeAfterDays` (default 30) after the event ends. From
@@ -57,6 +59,7 @@ post preserves its audit trail while replacing its body in attendee views.
 Notifications are in-app only: `NONE`, replies to the participant's posts, or
 all new activity. No email is sent by changing this preference.
 
-Retention is measured from the event end. The authenticated outbox sweep also
-deletes community posts after the configured number of days; database cascades
+Retention is measured from the event end, and each event's community is its own.
+The authenticated outbox sweep also deletes community posts after the configured
+number of days (one year unless event staff chose another); database cascades
 remove their replies, reports, and notifications.

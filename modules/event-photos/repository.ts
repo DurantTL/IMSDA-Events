@@ -24,6 +24,7 @@ import {
   type eventPhotoTakedownReasons,
 } from "@/modules/event-photos/domain";
 import { createPhotoPost, publishPhotoPost, removePhotoPost, requirePhotoPosting } from "@/modules/community/repository";
+import { retirePhotoPost } from "@/modules/community/photo-posts";
 import { eventPhotoState, visibleToAttendees, type EventPhotoState } from "@/modules/event-photos/visibility";
 import { eventPhotoNotFound, EventPhotoRequestError } from "@/modules/event-photos/errors";
 import { processEventPhoto } from "@/modules/event-photos/processing";
@@ -220,6 +221,7 @@ export async function deleteOwnEventPhoto(account: PhotoAccount, eventId: string
       select: { id: true, storageKey: true, thumbStorageKey: true },
     });
     if (!photo) throw eventPhotoNotFound();
+    await retirePhotoPost(tx, photo.id, { author: true });
     await tx.eventPhoto.delete({ where: { id: photo.id } });
     await writeAuditLog({
       eventId,
@@ -451,6 +453,7 @@ export async function removeEventPhoto(eventId: string, actorUserId: string, pho
       select: { id: true, storageKey: true, thumbStorageKey: true, takedowns: { where: { status: "OPEN" }, select: { id: true } } },
     });
     if (!photo) throw eventPhotoNotFound();
+    await retirePhotoPost(tx, photo.id, { author: false, actorUserId });
     await tx.eventPhoto.delete({ where: { id: photo.id } });
     await writeAuditLog({
       eventId,
@@ -510,6 +513,7 @@ export async function deleteExpiredEventPhotos(now = new Date()) {
       if (photo.storageKey) await deleteAsset(photo.storageKey);
       if (photo.thumbStorageKey) await deleteAsset(photo.thumbStorageKey);
       await getPrisma().$transaction(async (tx) => {
+        await retirePhotoPost(tx, photo.id, { author: false });
         const removed = await tx.eventPhoto.deleteMany({ where: { id: photo.id } });
         if (removed.count === 0) return;
         await writeAuditLog({

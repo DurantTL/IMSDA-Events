@@ -24,6 +24,7 @@ import {
   communityClosesAt,
   defaultCommunityCloseAfterDays,
   defaultCommunityConduct,
+  defaultCommunityRetentionDays,
   isCommunityClosed,
   type CommunityTopic,
 } from "@/modules/community/domain";
@@ -62,7 +63,7 @@ const defaultSettings = {
   allowReplies: true,
   conductVersion: 1,
   conductText: defaultCommunityConduct,
-  retentionDays: 30,
+  retentionDays: defaultCommunityRetentionDays,
   closeAfterDays: defaultCommunityCloseAfterDays,
 };
 
@@ -804,9 +805,18 @@ export async function publishPhotoPost(tx: Prisma.TransactionClient, eventId: st
   });
 }
 
-/** A photo that is not approved takes its post with it. A deleted photo does so through the database. */
+/** A photo that is not approved takes its post, which nobody else ever saw, with it. */
 export async function removePhotoPost(tx: Prisma.TransactionClient, photoId: string) {
   await tx.communityPost.deleteMany({ where: { photoId } });
+}
+
+/** Photos whose post the event team hid or removed; the community's recent photos leave them out. */
+export async function moderatedPhotoIds(eventId: string) {
+  const posts = await getPrisma().communityPost.findMany({
+    where: { eventId, photoId: { not: null }, status: { not: "PUBLISHED" } },
+    select: { photoId: true },
+  });
+  return new Set(posts.map((post) => post.photoId!));
 }
 
 /** Edit only an active post the signed-in attendee authored. */
@@ -1065,9 +1075,13 @@ export async function moderateCommunityPost(
 ) {
   const post = await getPrisma().communityPost.findFirst({
     where: { id: input.postId, eventId },
-    select: { id: true },
+    select: { id: true, parentId: true, body: true, photoId: true },
   });
   if (!post) throw new CommunityError("COMMUNITY_POST_NOT_FOUND", "That post does not exist.", 404);
+  // A top-level post with neither text nor photo is what a deleted photo leaves; there is nothing to show again.
+  if (input.status === "PUBLISHED" && post.parentId === null && post.body === "" && post.photoId === null) {
+    throw new CommunityError("COMMUNITY_POST_NOT_EDITABLE", "The photo for this post was deleted, so it cannot be shown again.", 409);
+  }
   return getPrisma().$transaction(async (tx) => {
     const updated = await tx.communityPost.update({
       where: { id: post.id },
@@ -1171,7 +1185,8 @@ export async function resolveCommunityReport(
 /**
  * Retention is measured from the event end, not from each post. The existing
  * authenticated sweep invokes this routinely, so no second scheduler or secret
- * is introduced. Cascades remove replies, reports, and notifications together.
+ * is introduced. Cascades remove replies, reports, and notifications together. Each event has its own period, one year
+ * unless its staff chose another.
  */
 export async function pruneExpiredCommunityContent(now = new Date()) {
   const settings = await getPrisma().eventCommunitySettings.findMany({

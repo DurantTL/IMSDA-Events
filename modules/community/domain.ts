@@ -18,6 +18,8 @@ export function parseCommunityTopic(value: string | null | undefined): Community
 }
 
 export const defaultCommunityCloseAfterDays = 30;
+/** How long after the event its community posts, replies, reports and notifications are kept. */
+export const defaultCommunityRetentionDays = 365;
 
 /** The community closes this many days after the event ends; from then on attendees read and change nothing. */
 export function communityClosesAt(eventEndsAt: Date, closeAfterDays: number) {

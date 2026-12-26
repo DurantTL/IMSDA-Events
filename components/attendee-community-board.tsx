@@ -293,11 +293,11 @@ export function AttendeeCommunityBoard({
     }
   }
 
-  /** A photo post goes with its photo: the photo's own delete removes both, and the post's replies, in one step. */
+  /** A photo post is deleted with its photo, through the photo's own delete, in one step. */
   async function deletePhotoPost(post: AttendeeCommunityPost, photoId: string) {
     if (!(await confirm({
       title: "Delete your photo and post?",
-      body: <p>The photo, your post and any replies to it are deleted for good.</p>,
+      body: <p>The photo and your post’s text are deleted for good. Replies from others stay, as with any deleted post.</p>,
       confirmLabel: "Delete photo and post",
       destructive: true,
     }))) return;

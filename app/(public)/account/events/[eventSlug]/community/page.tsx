@@ -15,7 +15,7 @@ import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-r
 import { logError } from "@/lib/logger";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { parseCommunityTopic } from "@/modules/community/domain";
-import { getAttendeeCommunity, getStaffCommunityPreview } from "@/modules/community/repository";
+import { getAttendeeCommunity, getStaffCommunityPreview, moderatedPhotoIds } from "@/modules/community/repository";
 import { recentEventPhotos } from "@/modules/event-photos/domain";
 import { getAttendeePhotoPage } from "@/modules/event-photos/repository";
 import { loadNetworking } from "@/modules/networking/account-repository";
@@ -42,7 +42,8 @@ async function loadPhotos(account: Parameters<typeof getAttendeePhotoPage>[0], e
       href: `/account/events/${encodeURIComponent(eventSlug)}/photos`,
       helpEmail: view.helpEmail,
       canUpload: feedUsable && view.canUpload,
-      recent: feedUsable ? recentEventPhotos(view) : [],
+      // A photo whose post the event team hid or removed stays off the community, though not off the photos page.
+      recent: feedUsable ? recentEventPhotos(view, await moderatedPhotoIds(view.event.id)) : [],
     };
   } catch (error) {
     logError("Could not load event photos for the community", error);
@@ -173,7 +174,7 @@ export default async function AttendeeCommunityPage({
               <section className={styles.sideCard}>
                 <h2>Community rules</h2>
                 <p className={styles.rules}>{community.settings.conductText}</p>
-                <p className={styles.fine}>{`The community closes ${formatInConferenceTime(community.closesAt, { dateStyle: "long" })}. Posts are deleted ${community.settings.retentionDays} days after the event ends.`}</p>
+                <p className={styles.fine}>{`The community closes ${formatInConferenceTime(community.closesAt, { dateStyle: "long" })}. Posts are deleted ${community.settings.retentionDays === 365 ? "one year" : `${community.settings.retentionDays} days`} after the event ends.`}</p>
               </section>
             )}
             {photos && (

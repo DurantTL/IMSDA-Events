@@ -293,7 +293,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
         ) : community.reports.map((report) => (
           <article className="community-report-card" key={report.id}>
             <header><strong>{report.reason.toLowerCase()}</strong><time>{when(report.createdAt)}</time></header>
-            <p className={styles.wrap}>“{report.postBody}”</p>
+            <p className={styles.wrap}>“{report.postBody || "No text"}”</p>
             <PhotoNote photo={report.postPhoto} />
             <dl>
               <div><dt>Post author</dt><dd className={styles.wrap}>{report.authorName} · {report.authorEmail}</dd></div>
@@ -327,7 +327,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
               <div className={styles.wrap}><strong>{post.authorName}</strong><small>{post.authorEmail}</small></div>
               <span className={`status-chip ${post.status === "PUBLISHED" ? "green" : "gold"}`}>{post.status.toLowerCase()}</span>
             </header>
-            <p className={styles.wrap}>{post.body}</p>
+            <p className={styles.wrap}>{post.body || (post.photo ? "" : "The photo and its text were deleted.")}</p>
             <PhotoNote photo={post.photo} />
             <small>{when(post.createdAt)} · {communityTopicLabels[post.topic]}{post.pinnedAt ? " · pinned" : ""} · {post.amenCount} Amen · {post.openReports} open reports{post.authorDeletedAt ? ` · author deleted ${when(post.authorDeletedAt)}` : ""}{post.lastEditedAt ? ` · last edited ${when(post.lastEditedAt)}` : ""}</small>
             {post.revisions.length > 0 && (
