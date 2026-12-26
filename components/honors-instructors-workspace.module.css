@@ -3,3 +3,49 @@
   display: grid;
   gap: 6px;
 }
+
+/* Club staff search and adding an email later. */
+.full,
+.addEmail {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.full label,
+.addEmail label {
+  display: grid;
+  gap: 6px;
+  justify-self: stretch;
+}
+
+.full p {
+  margin: 0;
+}
+
+.note {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+}
+
+.results {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.results li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.results li span {
+  display: grid;
+}

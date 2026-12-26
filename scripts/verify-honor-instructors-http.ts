@@ -162,6 +162,8 @@ async function main() {
     ["classes", `${staffBase}/x`, { method: "PATCH", body: JSON.stringify({ offeringIds: [o1.id] }) }],
     ["remove", `${staffBase}/x`, { method: "DELETE" }],
     ["resend", `${staffBase}/x/resend`, { method: "POST", body: "{}" }],
+    ["club staff search", `${staffBase}/candidates?q=kid`, {}],
+    ["add email", `${staffBase}/x/email`, { method: "POST", body: JSON.stringify({ email: "x@example.test" }) }],
   ] as const) {
     for (const [who, cookie] of [["signed out", null], ["an instructor's attendee session", ina]] as const) {
       const init2 = { ...init, headers: "method" in init ? { origin, "content-type": "application/json" } : {} } as RequestInit;

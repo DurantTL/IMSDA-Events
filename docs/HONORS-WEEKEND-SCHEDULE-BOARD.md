@@ -65,10 +65,8 @@ cloning yet (the free-text room is).
 
 ## Instructors (#833)
 
-Instructor assignments are a separate branch. Until its tables exist the card
-shows the class's free-text `teacherName` and no clash is ever flagged. The one
-extension point is `loadOfferingInstructors` in `schedule-repository.ts`: return
-`{ id, name }` per class and the card and `instructorClashes` work unchanged.
+A card shows the class's assigned instructors (name only, from `loadOfferingInstructors`), and the board flags one
+person placed in two classes at once. With none assigned it shows the class's free-text `teacherName`.
 
 ## Checks
 

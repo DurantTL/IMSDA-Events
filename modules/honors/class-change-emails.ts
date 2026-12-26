@@ -256,7 +256,7 @@ export async function dispatchImmediateClassChangeEmails(now = new Date(), resul
             },
             select: { id: true, email: true, name: true, event: { select: { name: true, endsAt: true, archivedAt: true } } },
           });
-          const open = instructors.filter((instructor) => !instructor.event.archivedAt && instructorMarksOpen(instructor.event.endsAt, now));
+          const open = instructors.filter(hasEmail).filter((instructor) => !instructor.event.archivedAt && instructorMarksOpen(instructor.event.endsAt, now));
           if (open.length === 0 || !settings) return [] as string[];
           const facts = (await classFacts(tx, [change.offeringId])).get(change.offeringId);
           if (!facts) return [] as string[];
@@ -314,6 +314,9 @@ export async function kickClassChangeEmails(changeIds: readonly string[], now = 
 // ---------------------------------------------------------------------------
 // Daily summary
 // ---------------------------------------------------------------------------
+
+/** An accepted instructor always has an email (accepting needs one); this says so to the types. */
+const hasEmail = <T extends { email: string | null }>(instructor: T): instructor is T & { email: string } => instructor.email !== null;
 
 type SummaryInstructor = { id: string; email: string; name: string; eventId: string; event: { name: string }; classes: Array<{ offeringId: string }> };
 
@@ -388,7 +391,7 @@ async function sendDueSummaries(now: Date, result: ClassChangeEmailResult) {
     after = instructors[instructors.length - 1]!.id;
     for (const instructor of instructors) {
       // A closed roster gets no email, and is left alone: nothing is stamped.
-      if (!instructorMarksOpen(instructor.event.endsAt, now) || !instructor.acceptedAt) continue;
+      if (!hasEmail(instructor) || !instructorMarksOpen(instructor.event.endsAt, now) || !instructor.acceptedAt) continue;
       result.summaries.instructors += 1;
       try {
         const settings = await settingsFor(instructor.eventId);
@@ -459,7 +462,7 @@ export async function sendFinalClassChangeSummary(instructorId: string, now = ne
       where: { id: instructorId, acceptedAt: { not: null }, revokedAt: null, classes: { some: {} } },
       select: { id: true, email: true, name: true, acceptedAt: true, classChangeSummaryAt: true, eventId: true, event: { select: { name: true, endsAt: true, archivedAt: true } }, classes: { select: { offeringId: true } } },
     });
-    if (!instructor?.acceptedAt || instructor.event.archivedAt || !instructorMarksOpen(instructor.event.endsAt, now)) return { queued: false };
+    if (!instructor?.acceptedAt || !hasEmail(instructor) || instructor.event.archivedAt || !instructorMarksOpen(instructor.event.endsAt, now)) return { queued: false };
     if (instructor.classChangeSummaryAt && instructor.classChangeSummaryAt.getTime() >= now.getTime()) return { queued: false };
     const acceptedAt = instructor.acceptedAt;
     const settings = await settingsLoader()(instructor.eventId);

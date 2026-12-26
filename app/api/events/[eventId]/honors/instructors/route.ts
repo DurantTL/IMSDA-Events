@@ -22,7 +22,7 @@ async function postHandler(request: Request, context: { params: Promise<{ eventI
     const { eventId } = await context.params;
     const access = await requireHonorPermission(eventId);
     const input = instructorInviteSchema.parse(await request.json());
-    return Response.json(await inviteHonorInstructor(eventId, input, access.user.id), { status: 201 });
+    return Response.json(await inviteHonorInstructor(eventId, input, access.user.id, undefined, access.user.globalRole), { status: 201 });
   } catch (error) {
     return instructorApiError(error, "Inviting an instructor");
   }

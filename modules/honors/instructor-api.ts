@@ -43,13 +43,21 @@ export const instructorMarkSchema = z.discriminatedUnion("action", [
 const trackSelection = z.array(z.string().min(1).max(200)).max(50);
 const hasSomethingToTeach = (value: { offeringIds: string[]; tracks?: string[] }) => value.offeringIds.length + (value.tracks?.length ?? 0) > 0;
 
+const instructorEmail = z.string().trim().toLowerCase().email("Enter a valid email address.").max(254);
+
+export const instructorEmailSchema = z.object({ email: instructorEmail }).strict();
+
 export const instructorInviteSchema = z.object({
-  firstName: z.string().trim().min(1).max(100),
-  lastName: z.string().trim().min(1).max(100),
-  email: z.string().trim().toLowerCase().email().max(254),
+  rosterMemberId: z.string().min(1).max(100).optional(),
+  firstName: z.string().trim().max(100).optional(),
+  lastName: z.string().trim().max(100).optional(),
+  email: z.union([z.literal(""), instructorEmail]).optional(),
+  withoutInvite: z.boolean().optional(),
   offeringIds: z.array(z.string().min(1).max(100)).max(50),
   tracks: trackSelection.optional(),
-}).strict().refine(hasSomethingToTeach, { message: "Choose at least one class or track." });
+}).strict()
+  .refine(hasSomethingToTeach, { message: "Choose at least one class or track." })
+  .refine((value) => value.rosterMemberId || (value.firstName && value.lastName), { message: "Enter the instructor's first and last name." });
 
 export const instructorClassEmailsSchema = z.object({ classChangeEmails: z.enum(classChangeEmailChoices) }).strict();
 
