@@ -1,0 +1,9 @@
+/* Colored initials for community posts and club groups. White text passes contrast on every tint. */
+.avatar { display: inline-grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: var(--radius-pill); color: var(--card); font-size: var(--type-public-label); font-weight: 800; }
+.small { width: 34px; height: 34px; }
+.tile { border-radius: var(--radius-info); }
+.navy { background: var(--imsda-navy); }
+.purple { background: var(--imsda-purple); }
+.green { background: var(--green); }
+.coral { background: var(--coral); }
+.gold { background: var(--gold-text); }

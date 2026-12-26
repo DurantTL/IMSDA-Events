@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, CheckCircle2, Flag, Heart, Lock, MessageCircle, Pencil, Pin, Send, ShieldCheck, Trash2 } from "lucide-react";
+import { InitialsAvatar } from "@/components/initials-avatar";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { useDebouncedCallback, useSearchTicket } from "@/components/search-as-you-type";
@@ -77,7 +78,7 @@ function initials(name: string) {
 }
 
 function Avatar({ name, small = false }: { name: string; small?: boolean }) {
-  return <span aria-hidden="true" className={small ? `${styles.avatar} ${styles.avatarSmall}` : styles.avatar} translate="no">{initials(name)}</span>;
+  return <InitialsAvatar initials={initials(name)} name={name} small={small} />;
 }
 
 /** Replaces one post or reply by id. */
@@ -475,7 +476,7 @@ export function AttendeeCommunityBoard({
               </>
             )}
             {!post.isOwn && !post.isReported && (
-              <details className={styles.disclosure}>
+              <details className={`${styles.disclosure} ${styles.report}`}>
                 <summary className={styles.pill}><Flag size={16} aria-hidden="true" /> {parent ? "Report reply" : "Report"}</summary>
                 <form className={styles.form} onSubmit={(event) => submitReport(event, post.id)}>
                   <select aria-label="Report reason" defaultValue="CONDUCT" name="reason">
