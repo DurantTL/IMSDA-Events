@@ -8,7 +8,7 @@ import { recordJobRun } from "@/modules/operations/sweep-heartbeat-repository";
 import { ALERT_WEBHOOK_DELIVERY_JOB } from "@/modules/operations/sweep-heartbeat";
 import { alertSiteName } from "@/modules/operations/alert-site-name";
 import { postToDiscord } from "@/modules/operations/discord-alert-settings";
-import { DISCORD_PENDING_KEY_PREFIX } from "@/modules/operations/discord-alerts-domain";
+import { DISCORD_PENDING_KEY_PREFIX, RETRY_HOLD_KEY_PREFIX, RETRY_HOLD_MINUTES } from "@/modules/operations/discord-alerts-domain";
 import type { DiscordGroup } from "@/modules/operations/discord-alerts-domain";
 
 /**
@@ -52,7 +52,7 @@ export type Alert = {
 export type AlertDispatchResult = {
   sent: Alert[];
   suppressed: Alert[];
-  /** Delivery failed; the condition is still recorded as outstanding. */
+  /** Delivery failed; the condition is kept open and tried again later. */
   undelivered: Alert[];
   /** No destination was there to try: kept as outstanding, never marked as sent. */
   noDestination: Alert[];
@@ -166,26 +166,23 @@ export class AlertConditionError extends Error {
   }
 }
 
-/**
- * Remembers that Discord already got this alert while another destination still has to be retried. Written already
- * resolved, so it never counts as an open alert.
- */
-async function markDiscordPosted(key: string, alert: Alert, now: Date) {
+/** A dated note about an alert. Written already resolved, so it never counts as an open alert. */
+async function writeMarker(key: string, summary: string, alert: Alert, now: Date) {
   try {
     await getPrisma().alertNotification.upsert({
       where: { key },
       update: { lastSentAt: now, resolvedAt: now },
-      create: { key, severity: alert.severity, summary: "Posted to Discord, waiting on another destination", firstSeenAt: now, lastSentAt: now, resolvedAt: now },
+      create: { key, severity: alert.severity, summary, firstSeenAt: now, lastSentAt: now, resolvedAt: now },
     });
   } catch (error) {
-    logWarn("Could not remember a Discord delivery.", { error: error instanceof Error ? error.name : typeof error });
+    logWarn("Could not remember an alert delivery attempt.", { error: error instanceof Error ? error.name : typeof error });
   }
 }
 
 /**
- * Sends what is due and records it. A condition whose delivery failed is left
- * un-recorded so the next run tries again rather than treating a dropped page
- * as a delivered one.
+ * Sends what is due and records it. A condition whose delivery failed is kept
+ * open but not marked as sent, and is tried again after a short wait rather
+ * than treating a dropped page as a delivered one.
  */
 export async function dispatchAlerts(
   alerts: readonly Alert[],
@@ -232,7 +229,16 @@ async function dispatchOne(
     return;
   }
 
-  if (windowPassed) record(alert);
+  const holdKey = `${RETRY_HOLD_KEY_PREFIX}${alert.key}`;
+  const hold = open
+    ? await getPrisma().alertNotification.findUnique({ where: { key: holdKey }, select: { lastSentAt: true } })
+    : null;
+  if (hold && !isAlertDue(hold.lastSentAt, now, Math.min(RETRY_HOLD_MINUTES, repeatMinutes))) {
+    result.suppressed.push(alert);
+    return;
+  }
+
+  const sentBefore = open !== null && open.sendCount !== 0;
   const toEnvWebhook = !alert.group || alert.group === "site-health";
   const webhook: WebhookDelivery = toEnvWebhook
     ? await postToWebhook(alert, { fetchImpl: options.fetchImpl })
@@ -255,42 +261,52 @@ async function dispatchOne(
       );
     }
   }
-  // Each destination is judged on its own: the env webhook failing is retried next scan, as before. A Discord
-  // failure is retried only when nothing else delivered, so it never repeats a message the webhook already sent.
+  const tried = webhook.attempted || discord.attempted || alreadyPosted;
+  // A condition already sent once is not logged again when there is nowhere left to send it.
+  if (windowPassed && (tried || !sentBefore)) record(alert);
+
+  const save = (sent: boolean) =>
+    getPrisma().alertNotification.upsert({
+      where: { key: alert.key },
+      update: {
+        severity: alert.severity,
+        summary: alert.summary,
+        lastSentAt: now,
+        sendCount: sent ? { increment: 1 } : 0,
+        resolvedAt: null,
+      },
+      create: {
+        key: alert.key,
+        severity: alert.severity,
+        summary: alert.summary,
+        firstSeenAt: now,
+        lastSentAt: now,
+        ...(sent ? {} : { sendCount: 0 }),
+      },
+    });
+
+  // Each destination is judged on its own: the env webhook failing is retried, as before. A Discord failure is
+  // retried only when nothing else delivered, so it never repeats a message the webhook already sent.
   const webhookFailed = webhook.attempted && !webhook.delivered;
   const discordOnlyFailed = discord.attempted && !discord.delivered && !webhook.delivered;
   if (webhookFailed || discordOnlyFailed) {
-    if (discord.delivered) await markDiscordPosted(pendingKey, alert, now);
+    if (discord.delivered) await writeMarker(pendingKey, "Posted to Discord, waiting on another destination", alert, now);
+    await writeMarker(holdKey, "Delivery failed, waiting to try again", alert, now);
+    // An open row keeps what it says about earlier sends; otherwise open one that was never sent.
+    if (!open) await save(false);
     result.undelivered.push(alert);
     return;
   }
   if (alert.group) await getPrisma().alertNotification.deleteMany({ where: { key: pendingKey } });
+  if (hold) await getPrisma().alertNotification.deleteMany({ where: { key: holdKey } });
 
-  const tried = webhook.attempted || discord.attempted || alreadyPosted;
   if (!tried) {
     result.noDestination.push(alert);
-    // Already noted inside this window: leave the row, so the next log line is due on time.
-    if (!windowPassed) return;
+    // Leave a sent row as it is, and a row already noted inside this window, so the next log line is due on time.
+    if (sentBefore || !windowPassed) return;
   }
 
-  await getPrisma().alertNotification.upsert({
-    where: { key: alert.key },
-    update: {
-      severity: alert.severity,
-      summary: alert.summary,
-      lastSentAt: now,
-      sendCount: tried ? { increment: 1 } : 0,
-      resolvedAt: null,
-    },
-    create: {
-      key: alert.key,
-      severity: alert.severity,
-      summary: alert.summary,
-      firstSeenAt: now,
-      lastSentAt: now,
-      ...(tried ? {} : { sendCount: 0 }),
-    },
-  });
+  await save(tried);
   if (tried) result.sent.push(alert);
 }
 

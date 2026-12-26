@@ -31,16 +31,18 @@ import { alertClubPaymentNeedsReview, alertClubRefundNeedsReview } from "@/modul
 const ADDRESS = "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz0123456789ABCD";
 const now = new Date("2026-11-19T12:00:00.000Z");
 
-type Row = { key: string; summary: string; lastSentAt: Date; resolvedAt: Date | null; sendCount: number };
+type Row = { key: string; severity?: string; summary: string; lastSentAt: Date; resolvedAt: Date | null; sendCount: number };
 type Where = {
-  key: string | { startsWith?: string; in?: string[]; notIn?: string[] };
+  key?: string | { startsWith?: string; in?: string[]; notIn?: string[] };
+  OR?: Where[];
   resolvedAt?: null;
   lastSentAt?: { lt: Date };
 };
 
-function matches(row: Row, where: Where) {
-  const key = where.key;
+function matches(row: Row, where: Where): boolean {
+  const key = where.key ?? {};
   if (typeof key === "string") return row.key === key;
+  if (where.OR && !where.OR.some((part) => matches(row, part))) return false;
   if (key.startsWith && !row.key.startsWith(key.startsWith)) return false;
   if (key.in && !key.in.includes(row.key)) return false;
   if (key.notIn?.includes(row.key)) return false;
@@ -107,7 +109,7 @@ describe("club payment warnings reach Discord", () => {
 
     const messages = posted(fetchImpl);
     expect(messages).toHaveLength(2);
-    expect(messages[0]).toContain("A club card payment needs a human look");
+    expect(messages[0]).toContain("One or more club card payments need a human look");
     expect(messages[1]).toContain("A club card refund could not be matched");
     expect(messages.join(" ")).not.toMatch(/synthetic-1|SYNTHETIC_REASON/);
   });
@@ -176,5 +178,48 @@ describe("the scan and event-raised warnings", () => {
       ...assessBackupAlerts({ status: status({ status: "failing", rehearsalOverdue: true }), offsiteDatabase: null }),
     ];
     for (const alert of [...system, ...backups]) expect(SCAN_OWNED_ALERT_KEYS).toContain(alert.key);
+  });
+});
+
+describe("an event-raised warning that cannot be delivered", () => {
+  const refused = () => vi.fn(async () => new Response(null, { status: 429 }));
+  const minutes = (count: number) => new Date(now.getTime() + count * 60_000);
+
+  it("posts once for a burst of events one after another, and keeps an open row", async () => {
+    const db = database();
+    const fetchImpl = refused();
+
+    for (let index = 0; index < 20; index += 1) await dispatchAlerts([rejected], { now: minutes(index / 10), fetchImpl });
+
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(db.rows.get(rejected.key)).toMatchObject({ resolvedAt: null, sendCount: 0 });
+  });
+
+  it("is sent by a later scan with no new event, then left alone", async () => {
+    const db = database();
+    await dispatchAlerts([rejected], { now, fetchImpl: refused() });
+    const fetchImpl = okFetch();
+
+    const result = await runAlertScan({ now: minutes(5), fetchImpl });
+    await runAlertScan({ now: minutes(10), fetchImpl });
+
+    expect(result.sent.map((alert) => alert.key)).toEqual([rejected.key]);
+    expect(posted(fetchImpl)).toHaveLength(1);
+    expect(posted(fetchImpl)[0]).toContain(rejected.summary);
+    expect(db.rows.get(rejected.key)).toMatchObject({ resolvedAt: null, sendCount: 1 });
+    expect(db.rows.has(`retry-hold.${rejected.key}`)).toBe(false);
+  });
+
+  it("retries a failed repeat of a warning that was sent before", async () => {
+    const db = database();
+    await dispatchAlerts([rejected], { now, fetchImpl: okFetch() });
+    await dispatchAlerts([rejected], { now: minutes(61), fetchImpl: refused() });
+    expect(db.rows.get(rejected.key)).toMatchObject({ sendCount: 1, lastSentAt: now });
+    const fetchImpl = okFetch();
+
+    await runAlertScan({ now: minutes(66), fetchImpl });
+
+    expect(posted(fetchImpl)).toHaveLength(1);
+    expect(db.rows.get(rejected.key)?.sendCount).toBe(2);
   });
 });

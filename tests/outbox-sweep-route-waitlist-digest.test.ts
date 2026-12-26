@@ -94,7 +94,7 @@ beforeEach(() => {
   mocks.sweepOutbox.mockResolvedValue({ sweptEventIds: [], skipped: [], sweptAccountMessages: false, snapshotBefore: { pending: 0 } });
   mocks.recordSweepHeartbeat.mockResolvedValue(undefined);
   mocks.recordJobRun.mockResolvedValue(undefined);
-  mocks.runAlertScan.mockResolvedValue({ sent: [], suppressed: [], undelivered: [], cleared: 0 });
+  mocks.runAlertScan.mockResolvedValue({ sent: [], suppressed: [], undelivered: [], noDestination: [], cleared: 0 });
   mocks.pruneExpiredCommunityContent.mockResolvedValue({ removedPosts: 0 });
   mocks.pruneAlertFeed.mockResolvedValue(0);
   mocks.deleteExpiredFormUploads.mockResolvedValue({ deleted: 0, remaining: 0 });
@@ -358,7 +358,7 @@ describe("the sweep records every remaining step for the System report (#1377)",
 
   it("stores counts and fixed words for each step, and nothing that names anyone", async () => {
     mocks.runAlertScan.mockResolvedValueOnce({
-      sent: [{ key: "system.secret-key-name" }], suppressed: [{ key: "a" }, { key: "b" }], undelivered: [], cleared: 3,
+      sent: [{ key: "system.secret-key-name" }], suppressed: [{ key: "a" }, { key: "b" }], undelivered: [], noDestination: [{ key: "c" }], cleared: 3,
     });
     mocks.reconcileDeadlineReminders.mockResolvedValueOnce({ prepared: 2, updated: 1, withdrawn: 0 });
     mocks.sweepClassWaitlists.mockResolvedValueOnce({ classes: 5, offered: 2, lapsed: 1, failed: 0, budgetExhausted: true });
@@ -382,7 +382,7 @@ describe("the sweep records every remaining step for the System report (#1377)",
     const response = await POST(request());
     expect(response.status).toBe(200);
 
-    expect(recorded()).toContainEqual(["alert-scan", "SUCCEEDED", { sent: 1, suppressed: 2, undelivered: 0, cleared: 3 }]);
+    expect(recorded()).toContainEqual(["alert-scan", "SUCCEEDED", { sent: 1, suppressed: 2, undelivered: 0, noDestination: 1, cleared: 3 }]);
     expect(recorded()).toContainEqual(["deadline-reminder-preparation", "SUCCEEDED", { prepared: 2, updated: 1, withdrawn: 0 }]);
     expect(recorded()).toContainEqual(["location-waitlist-digest", "SUCCEEDED", { status: "QUEUED", changesCovered: 4, recipients: 2, delivered: 2 }]);
     expect(recorded()).toContainEqual(["class-waitlist-sweep", "SUCCEEDED", { classes: 5, offered: 2, lapsed: 1, failed: 0, budgetExhausted: true }]);

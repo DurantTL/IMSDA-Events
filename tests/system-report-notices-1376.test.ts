@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   getEmailAvailability: vi.fn(),
   getSquareConfiguration: vi.fn(),
   isAlertDeliveryConfigured: vi.fn(),
+  isDiscordGroupActive: vi.fn(),
   logError: vi.fn(),
 }));
 
@@ -20,6 +21,10 @@ vi.mock("@/integrations/email/provider", () => ({
   getEmailAvailability: mocks.getEmailAvailability,
 }));
 vi.mock("@/modules/operations/alerting", () => ({ isAlertDeliveryConfigured: mocks.isAlertDeliveryConfigured }));
+vi.mock("@/modules/operations/discord-alert-settings", async () => ({
+  ...(await vi.importActual<typeof import("@/modules/operations/discord-alert-settings")>("@/modules/operations/discord-alert-settings")),
+  isDiscordGroupActive: mocks.isDiscordGroupActive,
+}));
 vi.mock("@/modules/payments/square-config", () => ({ getSquareConfiguration: mocks.getSquareConfiguration }));
 
 import { SECTION_DEFINITIONS } from "@/modules/system-admin/system-report/model";
@@ -89,7 +94,7 @@ describe("rejected notices", () => {
     const row = rejectedNoticeFields("k", { ...base, squareRejectedAt: hoursAgo(5), resendRejectedAt: hoursAgo(1) });
     expect(row.state).toBe("attention");
     expect(row.checkedAt).toBe(hoursAgo(1).toISOString());
-    expect(row.resultText).toContain("not kept");
+    expect(row.resultText).toContain("is kept even when");
   });
   it("watches for a Resend rejection alone", () => {
     expect(rejectedNoticeFields("k", { ...base, squareRejectedAt: null, resendRejectedAt: hoursAgo(1) }).state).toBe("watch");
@@ -100,10 +105,10 @@ describe("rejected notices", () => {
     expect(ses.state).toBe("info");
     expect(ses.resultText).toContain("server log");
   });
-  it("is information, never OK, when an alert webhook is set up (a failed alert is not kept)", () => {
-    const row = rejectedNoticeFields("k", { ...base, alertDeliveryConfigured: true, squareRejectedAt: null, resendRejectedAt: null });
-    expect(row.state).toBe("info");
-    expect(row.resultText).toContain("could not be delivered is not kept");
+  it("says whether alert delivery is set up, and that a rejection is kept either way", () => {
+    const none = { ...base, squareRejectedAt: null, resendRejectedAt: null };
+    expect(rejectedNoticeFields("k", { ...none, alertDeliveryConfigured: true }).resultText).toContain("Alert delivery is set up.");
+    expect(rejectedNoticeFields("k", none).resultText).toContain("No alert destination is set up.");
     expect(rejectedNoticeFields("k", { ...base, alertDeliveryConfigured: true, squareRejectedAt: hoursAgo(1), resendRejectedAt: null }).state).toBe("attention");
   });
 });
@@ -129,9 +134,20 @@ describe("the notices provider", () => {
   });
   beforeEach(() => {
     mocks.isAlertDeliveryConfigured.mockReturnValue(false);
+    mocks.isDiscordGroupActive.mockResolvedValue(false);
     mocks.getSquareConfiguration.mockReturnValue({ webhookConfigured: true });
     mocks.getActiveEmailProviderName.mockReturnValue("RESEND");
     mocks.getEmailAvailability.mockReturnValue({ deliveryConfigured: true, webhookConfigured: true });
+  });
+
+  it("counts a Discord-only site as having alert delivery set up", async () => {
+    mocks.isDiscordGroupActive.mockResolvedValue(true);
+    mocks.getPrisma.mockReturnValue(prismaWith());
+
+    const row = (await rows()).find((item) => item.key === "rejected-notices");
+
+    expect(mocks.isDiscordGroupActive).toHaveBeenCalledWith("site-health");
+    expect(row?.resultText).toContain("Alert delivery is set up.");
   });
 
   it("is registered with a declared section", () => {

@@ -116,7 +116,7 @@ async function postHandler(request: Request) {
       "alert scan",
       alerts !== null,
       alerts
-        ? { sent: alerts.sent.length, suppressed: alerts.suppressed.length, undelivered: alerts.undelivered.length, cleared: alerts.cleared }
+        ? { sent: alerts.sent.length, suppressed: alerts.suppressed.length, undelivered: alerts.undelivered.length, noDestination: alerts.noDestination.length, cleared: alerts.cleared }
         : undefined,
     );
     const communityRetention = await pruneExpiredCommunityContent().catch((error) => {
@@ -608,6 +608,7 @@ async function postHandler(request: Request) {
         sent: alerts.sent.map((alert) => alert.key),
         suppressed: alerts.suppressed.map((alert) => alert.key),
         undelivered: alerts.undelivered.map((alert) => alert.key),
+        noDestination: alerts.noDestination.map((alert) => alert.key),
         cleared: alerts.cleared,
       },
       communityRetention,

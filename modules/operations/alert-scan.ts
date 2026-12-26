@@ -7,6 +7,7 @@ import {
   resolveQuietEventAlerts,
   type Alert,
   type AlertDispatchResult,
+  type AlertSeverity,
 } from "@/modules/operations/alerting";
 import {
   assessOutboxQueue,
@@ -17,7 +18,7 @@ import { PAYMENT_STUCK_AFTER_MINUTES } from "@/modules/operations/operational-he
 import { readBackupAlerts } from "@/modules/operations/backup-alerts";
 import { BACKUP_ALERT_KEY_PREFIX, backToNormalSummary, SCAN_OWNED_ALERT_KEYS } from "@/modules/operations/backup-alerts-domain";
 import { postToDiscord } from "@/modules/operations/discord-alert-settings";
-import { discordGroupForAlertKey, ONCE_ONLY_REPEAT_MINUTES } from "@/modules/operations/discord-alerts-domain";
+import { discordGroupForAlertKey, ONCE_ONLY_REPEAT_MINUTES, RETRY_HOLD_KEY_PREFIX } from "@/modules/operations/discord-alerts-domain";
 import { logWarn } from "@/lib/logger";
 
 /**
@@ -39,6 +40,37 @@ export const FAILED_MESSAGE_ALERT_THRESHOLD = 1;
 export const ALERT_KEY_PREFIX = "system.";
 /** How long an event-raised alert stays open after it was last sent. */
 export const EVENT_ALERT_OPEN_HOURS = 24;
+
+/**
+ * Event-raised alerts whose delivery has not gone through. The event may never happen again, so the scan tries them.
+ * The stored row has no detail, so a fixed line stands in. Payment alerts have no Discord group and keep none.
+ */
+export async function readUndeliveredEventAlerts(): Promise<Alert[]> {
+  const prisma = getPrisma().alertNotification;
+  const open = await prisma.findMany({
+    where: {
+      resolvedAt: null,
+      OR: [
+        { key: { startsWith: ALERT_KEY_PREFIX, notIn: [...SCAN_OWNED_ALERT_KEYS] } },
+        { key: { startsWith: "payments." } },
+        { key: { startsWith: "club-payments." } },
+      ],
+    },
+    select: { key: true, severity: true, summary: true, sendCount: true },
+  });
+  if (open.length === 0) return [];
+  const holds = await prisma.findMany({ where: { key: { startsWith: RETRY_HOLD_KEY_PREFIX } }, select: { key: true } });
+  const held = new Set(holds.map((row) => row.key));
+  return open
+    .filter((row) => row.sendCount === 0 || held.has(`${RETRY_HOLD_KEY_PREFIX}${row.key}`))
+    .map((row) => ({
+      key: row.key,
+      severity: row.severity as AlertSeverity,
+      summary: row.summary,
+      detail: "This was raised earlier and could not be sent then.",
+      ...(row.key.startsWith("payments.") ? {} : { group: "site-health" as const }),
+    }));
+}
 
 export type SystemAlertSignals = {
   outbox: OutboxQueueSnapshot;
@@ -177,7 +209,14 @@ export async function runAlertScan(
     new Date(now.getTime() - EVENT_ALERT_OPEN_HOURS * 60 * 60 * 1000),
     now,
   );
-  const dispatched = await dispatchAlerts(alerts, { now, fetchImpl: options.fetchImpl });
+  const scanned = await dispatchAlerts(alerts, { now, fetchImpl: options.fetchImpl });
+  const retried = await dispatchAlerts(await readUndeliveredEventAlerts(), { now, fetchImpl: options.fetchImpl });
+  const dispatched: AlertDispatchResult = {
+    sent: [...scanned.sent, ...retried.sent],
+    suppressed: [...scanned.suppressed, ...retried.suppressed],
+    undelivered: [...scanned.undelivered, ...retried.undelivered],
+    noDestination: [...scanned.noDestination, ...retried.noDestination],
+  };
   // One-time notices (a restore check passed) are sent once each, never repeated.
   await dispatchAlerts(backups.notices, { now, fetchImpl: options.fetchImpl, repeatMinutes: ONCE_ONLY_REPEAT_MINUTES });
   // "Back to normal" goes to Discord only, in the group the condition belonged to. It never throws.

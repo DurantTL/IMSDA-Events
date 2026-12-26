@@ -46,7 +46,7 @@ function prismaFixture(existing: Record<string, unknown> | null = null) {
   const upserts: Array<Record<string, unknown>> = [];
   const prisma = {
     alertNotification: {
-      findUnique: vi.fn(async () => existing),
+      findUnique: vi.fn(async ({ where }: { where: { key: string } }) => (where.key.startsWith("retry-hold.") ? null : existing)),
       upsert: vi.fn(async (query: Record<string, unknown>) => {
         upserts.push(query);
         return {};
@@ -133,16 +133,17 @@ describe("dispatching", () => {
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
-  it("does not record a page it failed to deliver", async () => {
-    const { prisma } = prismaFixture(null);
+  it("keeps a page it failed to deliver open, without marking it sent", async () => {
+    const { upserts } = prismaFixture(null);
     const fetchImpl = vi.fn(async () => { throw new TypeError("unreachable"); });
 
     const result = await dispatchAlerts([urgent], { now, fetchImpl });
 
-    // Recording it would let a dropped page mute the next hour.
+    // Marking it sent would let a dropped page mute the next hour.
     expect(result.undelivered).toEqual([urgent]);
     expect(result.sent).toEqual([]);
-    expect(prisma.alertNotification.upsert).not.toHaveBeenCalled();
+    expect(upserts.map((query) => (query.where as { key: string }).key)).toEqual([`retry-hold.${urgent.key}`, urgent.key]);
+    expect(upserts[1]).toMatchObject({ create: { sendCount: 0 } });
     expect(dependencies.logWarn).toHaveBeenCalled();
   });
 
@@ -187,6 +188,16 @@ describe("dispatching", () => {
     expect(result.noDestination).toEqual([urgent]);
     expect(upserts).toHaveLength(0);
     expect(dependencies.logError).not.toHaveBeenCalled();
+  });
+
+  it("leaves a sent row's count and time alone when there is nowhere to send it now", async () => {
+    dependencies.getServerEnv.mockReturnValue({ ALERT_WEBHOOK_URL: undefined, ALERT_REPEAT_MINUTES: 60 });
+    const { upserts } = prismaFixture({ id: "a", lastSentAt: new Date(now.getTime() - 2 * 60 * 60_000), resolvedAt: null, sendCount: 3 });
+
+    const result = await dispatchAlerts([urgent], { now });
+
+    expect(result.noDestination).toEqual([urgent]);
+    expect(upserts).toHaveLength(0);
   });
 
   it("posts once when the same event arrives many times at once", async () => {

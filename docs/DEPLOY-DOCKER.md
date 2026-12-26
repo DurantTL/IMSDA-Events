@@ -1634,7 +1634,10 @@ once per `ALERT_REPEAT_MINUTES` (60 by default) rather than every run. When a
 condition the sweep checks stops being true it is cleared, so a recurrence pages
 immediately. The alerts raised by a single event (the webhook and club card ones)
 have nothing to re-check: they stay open until 24 hours after they were last
-sent, then close with no "back to normal" message. With no destination set up,
+sent, then close with no "back to normal" message. The one exception is a club
+refund that could not be matched: it stays open and is sent only once. An alert
+that could not be delivered stays open, and the sweep tries it again (no sooner
+than 4 minutes after the last failure) until it goes through or closes. With no destination set up,
 an alert is still logged and listed as open, but is not marked as sent; it is
 sent once a destination exists and it is raised again.
 

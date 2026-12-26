@@ -14,8 +14,8 @@ export async function alertClubPaymentNeedsReview(review: { attemptId: string; r
     key: "system.club-payments.needs-review",
     severity: "URGENT",
     group: "site-health",
-    summary: "A club card payment needs a human look",
-    detail: "A club card payment or refund happened at the provider but could not be applied, or an automatic charge got no answer. Its attempt id is in the server log under the warning \"A club card payment needs review\". Look at it in the club's own payment account.",
+    summary: "One or more club card payments need a human look",
+    detail: "A club card payment or refund happened at the provider but could not be applied, or an automatic charge got no answer. Check the server log for every attempt id under the warning \"A club card payment needs review\", and look at each one in the club's own payment account.",
   }]).catch(() => undefined);
 }
 
