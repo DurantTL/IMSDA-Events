@@ -7,6 +7,7 @@ import type { PersonCard } from "@/modules/lodging/assignment-view";
  */
 export const defaultAssignReason = "Assigned by staff";
 export const defaultMoveReason = "Moved by staff";
+export const householdMoveReason = "Household moved together by staff";
 
 export type PlacePlace = { kind: "UNIT"; eventUnitId: string } | { kind: "BUCKET"; bucketId: string };
 
@@ -35,4 +36,35 @@ export function placementFor(
 /** The body of a single-room place or move: `action: "place"` with one placement. */
 export function singlePlaceBody(placement: ReturnType<typeof placementFor>, reason: string) {
   return { action: "place" as const, reason, placements: [placement] };
+}
+
+type Mover = Pick<PersonCard, "occupantKey" | "name" | "kind" | "occupantId" | "wantedFirstNight" | "wantedLastNight" | "active" | "asksForLodging" | "placements">;
+
+/**
+ * Bringing a whole keep-together group into one room. Members with no room are assigned for the nights they asked for.
+ * Members placed somewhere else keep the nights they already have and are moved, one placement for each stretch.
+ * Members (and stretches) already in the room are left alone. `moving` names who already has a place, so staff can be
+ * asked before anyone is moved.
+ */
+export function householdPlacements(members: readonly Mover[], nights: readonly string[], eventUnitId: string, confirmSpecialUse: boolean) {
+  const place: PlacePlace = { kind: "UNIT", eventUnitId };
+  const people: Mover[] = [];
+  const moving: Array<{ name: string; from: string }> = [];
+  const placements: Array<ReturnType<typeof placementFor>> = [];
+  for (const member of members) {
+    if (!member.active || !member.asksForLodging) continue;
+    if (member.placements.length === 0) {
+      people.push(member);
+      placements.push(placementFor(member, nights, place, "ASSIGN", confirmSpecialUse));
+      continue;
+    }
+    const elsewhere = member.placements.filter((entry) => entry.unitId !== eventUnitId);
+    if (elsewhere.length === 0) continue;
+    people.push(member);
+    moving.push({ name: member.name, from: [...new Set(elsewhere.map((entry) => entry.label))].join(" and ") });
+    for (const entry of elsewhere) {
+      placements.push(placementFor(member, nights, place, "MOVE", confirmSpecialUse, { first: entry.firstNight, last: entry.lastNight }));
+    }
+  }
+  return { people, moving, placements };
 }
