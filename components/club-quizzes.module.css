@@ -9,13 +9,15 @@
 .actions > :is(button, a) { min-height: 44px; }
 .form { display: grid; gap: 14px; }
 .lock { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
 .field { display: grid; gap: 4px; min-width: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
 .field label { font-weight: 600; }
 .field input:not([type="checkbox"]):not([type="radio"]), .field textarea { width: 100%; box-sizing: border-box; padding: 0 10px; min-height: 44px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
 .field textarea { padding: 8px 10px; min-height: 88px; }
 .field :is(input, textarea)[aria-invalid="true"] { border-color: var(--danger); }
-.grow { flex: 1 1 14rem; }
+.grow { flex: 1 1 14rem; grid-template-columns: minmax(0, 1fr); }
+.field select { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
+.field select[aria-invalid="true"] { border-color: var(--danger); }
 .timeLimit { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .check { display: inline-flex; gap: 8px; align-items: center; min-height: 44px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 600; color: var(--imsda-navy); }
 .minutes { width: 8rem; }

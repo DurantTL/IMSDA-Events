@@ -23,7 +23,7 @@ export default async function EditClubQuizPage({ params }: { params: Promise<{ o
         <div className="public-manage-card-heading">
           <h2 id="edit-quiz-heading">Edit quiz</h2>
         </div>
-        <p className="quiet-copy">Changing a quiz changes it for the next practice run. Nothing from earlier runs is kept.</p>
+        <p className="quiet-copy">Changing a quiz changes it for the next practice run or link. Results already saved keep their scores.</p>
         <ClubQuizEditor organizationId={organizationId} quiz={quiz} />
       </section>
     </>

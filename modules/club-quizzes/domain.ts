@@ -1,9 +1,9 @@
 /**
  * Optional club quizzes (#1702), pure. A club switches quizzes on in Club settings (feature `club-quizzes`, off by
- * default); the club's director and deputy then write multiple-choice quizzes with an optional time limit and take them
- * as practice from the signed-in club pages. A practice run is scored on the server and shown at the end; nothing about
- * it is saved (no score, no answers, no person), and nothing counts toward a Pathfinder Bible Experience (PBE) result or
- * any other result. The questions are the club's own words; nothing here ships any quiz text.
+ * default); the club's director and deputy then write multiple-choice quizzes with an optional time limit, practice them,
+ * and send one-try links to a roster member or unit (`share.ts`). The conference can publish quizzes too
+ * (`conference.ts`). A practice run is never saved; a link's score is. Nothing counts toward a Pathfinder Bible
+ * Experience (PBE) result or any other result. The questions are the writer's own words; nothing here ships quiz text.
  */
 
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";

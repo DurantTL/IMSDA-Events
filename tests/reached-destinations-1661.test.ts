@@ -85,6 +85,7 @@ describe("the registry", () => {
       "/more/constituency-session/submissions": `${notSearchable}: opened from the Constituency session page, which search already lists`,
       "/more/constituency-session/badges": `${notSearchable}: opened from the Constituency session page, which search already lists`,
       "/admin/club-forms/made-form-samples/new": `${notSearchable}: setup step from the sample forms list (#2099)`,
+      "/admin/club-quizzes/new": `${notSearchable}: setup step from the conference quiz list (#1702)`,
     };
     const reachedRows = buildRouteMapping().filter((row) => row.kind === "reached").map((row) => row.route);
     // Every registry route is a reached row, and none is also excluded.

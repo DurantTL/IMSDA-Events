@@ -109,7 +109,8 @@ describe("the list and what each page is given", () => {
     ]);
     const list = (await loadClubQuizzes("club-1", director))!;
     expect(list.quizzes.map((quiz) => [quiz.title, quiz.questionCount, quiz.timeLimitMinutes])).toEqual([["Apple", 1, 5], ["Zebra", 3, null]]);
-    expect(p.clubQuiz.findMany.mock.calls[0]![0].where).toEqual({ organizationId: "club-1" });
+    // The club's own, the conference's published ones and withdrawn ones it has links for, never another club's.
+    expect(p.clubQuiz.findMany.mock.calls[0]![0].where).toEqual({ OR: [{ organizationId: "club-1" }, { organizationId: null, publishedAt: { not: null } }, { organizationId: null, shares: { some: { organizationId: "club-1", OR: [{ submittedAt: { not: null } }, { rosterMemberId: { not: null } }, { unitId: { not: null } }] } } }, { organizationId: null, timeLimitMinutes: { not: null }, shares: { some: { organizationId: "club-1", startedAt: { not: null } } } }] });
   });
 
   it("gives the editor the answers and the practice page none, and only for this club's quiz", async () => {
@@ -219,7 +220,7 @@ describe("a practice run", () => {
 
   it("looks only in this club for the quiz", async () => {
     await scoreClubQuizPractice("club-1", "quiz-1", [0, 0], V, director);
-    expect(p.clubQuiz.findFirst.mock.calls[0]![0].where).toEqual({ id: "quiz-1", organizationId: "club-1" });
+    expect(p.clubQuiz.findFirst.mock.calls[0]![0].where).toEqual({ id: "quiz-1", OR: [{ organizationId: "club-1" }, { organizationId: null, publishedAt: { not: null } }] });
   });
 
   it("answers not found for another club's quiz", async () => {

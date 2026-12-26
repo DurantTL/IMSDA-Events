@@ -21,6 +21,16 @@ export async function requireClubQuizAccess(organizationId: string, now = new Da
   return { access, actor };
 }
 
+/**
+ * For share links and results (#1702): the club's own director or deputy, signed in as themselves. Staff, including
+ * someone acting as the club's director, are refused: results name roster members and are the club's own.
+ */
+export async function requireClubQuizLeaderAccess(organizationId: string, now = new Date()) {
+  const { actor } = await requireClubQuizAccess(organizationId, now);
+  if (!("accountId" in actor)) throw new RosterAccessError("NOT_FOUND", 404, "That page could not be found.");
+  return { actor };
+}
+
 /** Who a request is rate-limited as: the attendee account, or the staff user acting as director. */
 export function clubQuizRateLimitKey(actor: ClubQuizActor) {
   return "accountId" in actor ? `account:${actor.accountId}` : `user:${actor.userId}`;

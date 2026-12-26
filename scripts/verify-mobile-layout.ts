@@ -77,6 +77,7 @@
  *   DATABASE_URL            the local database the app uses (read from .env when not exported)
  */
 import { serverCookieName, serverCookieScope, serverCookieSecure } from "./support/server-session-cookie";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -122,6 +123,7 @@ const blocksEventSlug = `${P}-blocks-weekend`;
 // A new club application waiting for a decision, and a private link that opens the form (#817).
 const applicationLinkToken = `${P}-application-link-token-0123456789-abcdefghijklmnopqrstuv`;
 // A church's private constituency session link (#2047, slice 4).
+const quizLinkToken = "synthetic-quiz-link-token-0123456789-abcdef".padEnd(43, "0");
 const constituencyChurchToken = `${P}-constituency-link-token-0123456789-abcdefghijklmnopqrstu`;
 // A class that teaches several honors, on the staff class builder (#812).
 const multiHonorSessionId = `${P}_honor_session`;
@@ -252,6 +254,7 @@ const pages: PageSpec[] = [
   // #2366: the stop link for the audit club's automatic charges.
   { name: "public-club-autopay-stop", path: `/pay/club/stop/${autopayStopLinks.token({ id: `${P}_autopay`, linkVersion: 1 })}`, role: "visitor", expectText: /Automatic charges/ },
   { name: "public-manage-invalid-link", path: `/manage/${P}-invalid-link-token-0123456789-abcdefghijklmnopqrstuvwxyz`, role: "visitor", allow404: true, expectText: /no longer active/i },
+  { name: "public-club-quiz-link", path: `/quiz/${quizLinkToken}`, role: "visitor", expectText: /Start the quiz/ },
   { name: "public-unsubscribe-invalid-link", path: `/unsubscribe/${P}-invalid-link-token-0123456789-abcdefghijklmnopqrstuvwxyz`, role: "visitor", allow404: true, expectText: /unsubscribe link didn.t work/i },
   { name: "public-staff-invite-invalid-link", path: `/staff-invite/${P}-invalid-link-token-0123456789-abcdefghijklmnopqrstuvwxyz`, role: "visitor", allow404: true, expectText: /isn.t available/i },
   { name: "staff-select-event", path: "/select-event", role: "event-admin" },
@@ -365,6 +368,7 @@ const pages: PageSpec[] = [
   { ...club("quiz-new", "/quizzes/new"), expectText: /New quiz/ },
   { ...club("quiz-edit", `/quizzes/${P}_quiz`), expectText: /Edit quiz/ },
   { ...club("quiz-practice", `/quizzes/${P}_quiz/practice`), expectText: /Practice/ },
+  { ...club("quiz-results", `/quizzes/${P}_quiz/results`), expectText: /Links and results/ },
   // Club tools (#2104): the units switch above is on for this club, so the tab has a tile; a registrar sees the tab only for features that role can open.
   { ...club("tools", "/tools"), expectText: /Club tools/ },
   clubRole("registrar", "tools", "/tools", /Club tools/),
@@ -707,6 +711,8 @@ const pages: PageSpec[] = [
   staff("system-report", "/admin/system-report", "system-admin"),
   staff("club-supplies", "/admin/club-supplies", "system-admin"),
   staff("club-forms", "/admin/club-forms", "system-admin"),
+  staff("conference-quizzes", "/admin/club-quizzes", "system-admin"),
+  staff("conference-quiz-new", "/admin/club-quizzes/new", "system-admin"),
   // Submitted club forms with no event (#1573): they sit in Admin -> Forms, not in an event's shell.
   { name: "staff-club-forms-submissions-no-event", path: "/more/club-forms", role: "system-admin" },
   // The club form settings page, with the "Email these addresses when this form is submitted" box (#1017).
@@ -2516,6 +2522,17 @@ async function seedSynthetic(prisma: PrismaClient) {
         { id: `${P}_quiz_q2`, position: 1, prompt: "Synthetic question two: how many days are in a week?", choices: ["Five", "Seven", "Nine", "Eleven"], correctIndex: 1 },
       ] },
     },
+  });
+  // A quiz link for the audit club's unit-less public page: a synthetic unit's link, never submitted (removed with the quiz).
+  await prisma.clubQuizShare.deleteMany({ where: { quizId: `${P}_quiz` } });
+  const quizYear = clubYearChoices(new Date())[1]!;
+  const quizUnit = await prisma.clubUnit.upsert({
+    where: { organizationId_clubYear_name: { organizationId: clubA, clubYear: quizYear, name: "Synthetic Quiz Unit" } },
+    update: {},
+    create: { organizationId: clubA, clubYear: quizYear, name: "Synthetic Quiz Unit" },
+  });
+  await prisma.clubQuizShare.create({
+    data: { organizationId: clubA, quizId: `${P}_quiz`, unitId: quizUnit.id, unitName: quizUnit.name, tokenHash: createHash("sha256").update(quizLinkToken, "utf8").digest("hex") },
   });
   // #1693: the club ledger is switched on for the audit club (undone in cleanupSynthetic).
   await prisma.clubOptionalFeature.upsert({

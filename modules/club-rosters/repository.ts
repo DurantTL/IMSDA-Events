@@ -659,6 +659,8 @@ export async function eraseRosterRow(
   // and open link for this person in this club goes, not only this row's. This
   // runs before `personId` is cleared below.
   const { whose } = await rosterRowScope(tx, memberId);
+  // Quiz links and results about the person go with them (#1702).
+  await tx.clubQuizShare.deleteMany({ where: whose });
   await eraseHealthRecords(tx, whose);
   await revokeOpenHealthLinks(tx, whose, now);
   await eraseParentSignups(tx, whose);

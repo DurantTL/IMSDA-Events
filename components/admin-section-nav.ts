@@ -48,6 +48,7 @@ const clubsCapablePatterns: readonly RegExp[] = [
   /^\/admin\/organizations\/background-checks(\/|$)/,
   /^\/admin\/honors(\/|$)/,
   /^\/admin\/club-supplies(\/|$)/,
+  /^\/admin\/club-quizzes(\/|$)/,
   /^\/admin\/club-forms(\/|$)/,
   /^\/admin\/organizations\/[^/]+\/(club|honors|directors|profile|church-clubs)(\/|$)/,
   /^\/admin\/people(\/|$)/,

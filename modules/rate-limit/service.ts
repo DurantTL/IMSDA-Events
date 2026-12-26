@@ -1507,6 +1507,20 @@ export async function checkClubQuizRateLimit(
 }
 
 /**
+ * The public quiz link (#1702): per client (generous, since a whole unit may share one church Wi-Fi) and per link, so
+ * a link can't be hammered.
+ */
+export async function checkClubQuizLinkRateLimit(request: Request, token: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const tokenHash = hashRateLimitIdentifier("club-quiz-link-token", token, configuration);
+  return evaluate([
+    { policy: "club-quiz.link.client", limit: 600, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-quiz.link.token", limit: 120, windowSeconds: oneHour, identifierHashes: [tokenHash] },
+  ], configuration);
+}
+
+/**
  * A club leader starting or ending a card payment connection, or the conference changing one (#2093): per client, per
  * signed-in person and per club. Small on purpose: connecting is rare, and the limits only stop scripted hammering of the
  * payment provider's sign-in.

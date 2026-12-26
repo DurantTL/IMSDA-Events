@@ -163,7 +163,7 @@ describe("Admin hub model (#1569)", () => {
     expect(cardsOf("forms", clubsAdmin, allMetrics("forms", clubsAdmin, 1)).map((card) => card.href)).toEqual(["/admin/club-forms", "/admin/club-forms/public-page"]);
     expect(neededMetrics("forms", clubsAdmin)).toEqual(["clubFormsOn"]);
     const catalogs = cardsOf("catalogs", clubsAdmin, allMetrics("catalogs", clubsAdmin, 1)).map((card) => card.href);
-    expect(catalogs).toEqual(["/admin/honors", "/admin/club-supplies", "/admin/club-supplies/conference-orders", "/admin/master-award-rules"]);
+    expect(catalogs).toEqual(["/admin/honors", "/admin/club-supplies", "/admin/club-supplies/conference-orders", "/admin/club-quizzes", "/admin/master-award-rules"]);
     expect(neededMetrics("catalogs", clubsAdmin)).toEqual(["honors"]);
     // Problem reports: the page sends everyone but a system administrator away, so only they get the card (#1731).
     expect(cardsOf("events", system, allMetrics("events", system, 1)).map((card) => card.href)).toContain("/admin/problem-reports");

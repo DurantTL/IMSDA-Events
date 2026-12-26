@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Play, RotateCcw } from "lucide-react";
+import { ClubQuizQuestions } from "@/components/club-quiz-questions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormMessage, notSavedMessage, restoreFocusAfterSave } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
@@ -191,24 +192,12 @@ export function ClubQuizPracticeRun({ organizationId, quiz }: { organizationId: 
       <h3 className={styles.runHeading} ref={runHeadingRef} tabIndex={-1}>Answer each question</h3>
       {remaining !== null ? <p className={styles.timer} role="timer">{`Time left: ${formatClock(remaining)}`}</p> : null}
       <p className="sr-only" role="status">{announce}</p>
-      {quiz.questions.map((question, index) => (
-        <fieldset className={`${styles.question} ${styles.answerList}`} disabled={frozen} key={`${index}-${question.prompt}`}>
-          <legend>{`${index + 1}. ${question.prompt}`}</legend>
-          {question.choices.map((choice, choiceIndex) => (
-            <label className={styles.answer} key={choiceIndex}>
-              <input
-                checked={answers[index] === choiceIndex}
-                id={`answer-${index}-${choiceIndex}`}
-                name={`answer-${index}`}
-                onChange={() => setAnswers((current) => current.map((entry, entryIndex) => (entryIndex === index ? choiceIndex : entry)))}
-                type="radio"
-                value={choiceIndex}
-              />
-              <span>{choice}</span>
-            </label>
-          ))}
-        </fieldset>
-      ))}
+      <ClubQuizQuestions
+        answers={answers}
+        disabled={frozen}
+        onPick={(index, choiceIndex) => setAnswers((current) => current.map((entry, entryIndex) => (entryIndex === index ? choiceIndex : entry)))}
+        questions={quiz.questions}
+      />
       <p className={styles.meta}>{`${quiz.questions.length - blanks} of ${quiz.questions.length} answered. A question left blank counts as not right.`}</p>
       <div className={styles.actions}>
         {stale

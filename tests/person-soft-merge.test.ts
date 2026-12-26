@@ -76,6 +76,7 @@ function buildFake(fixture: { people?: string[]; merges?: MergeRow[]; candidates
     healthSnapshotHold: { findMany: async () => [] },
     clubParentSubmission: { findMany: async () => [] },
     youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
+    clubQuizShare: { deleteMany: async () => ({ count: 0 }) },
     $executeRaw: vi.fn(async () => 1),
     person: {
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] }; anonymizedAt?: { not: null } } }) => people.filter((p) => where.id.in.includes(p.id) && (!where.anonymizedAt || p.anonymizedAt !== null))),

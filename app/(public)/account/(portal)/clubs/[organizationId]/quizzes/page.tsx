@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 /**
  * The optional quizzes page (#1702): the club's multiple-choice quizzes, to write, change, delete and practice. Only the
  * club's director and deputy (and staff acting as the director), and only while the club has switched quizzes on in Club
- * settings; anyone else, and a club that has not, gets "not found". Practice only: nothing is saved per person.
+ * settings; anyone else, and a club that has not, gets "not found".
  */
 export default async function ClubQuizzesPage({ params }: { params: Promise<{ organizationId: string }> }) {
   const { organizationId } = await params;
@@ -29,12 +29,12 @@ export default async function ClubQuizzesPage({ params }: { params: Promise<{ or
           <h2 id="quizzes-heading">Quizzes</h2>
         </div>
         <p className="quiet-copy">
-          Write multiple-choice quizzes in your own words, with an optional time limit, and practice them here. Each practice run is
-          scored for you at the end. It is practice only: scores are not saved, nobody&apos;s name is recorded, and nothing counts toward
-          the Pathfinder Bible Experience or any result. Only your club&apos;s director and deputy can use this page. You can turn it off in{" "}
+          Write multiple-choice quizzes in your own words, with an optional time limit, and practice them here. A practice run is
+          not saved. A quiz sent by link to a person or unit saves their score for your director and deputy. Nothing counts toward
+          the Pathfinder Bible Experience. Only your club&apos;s director and deputy can use this page. You can turn it off in{" "}
           <a href={`${base}/club-info#club-optional-features`}>Club settings</a>; your quizzes are kept.
         </p>
-        <ClubQuizzes list={list} organizationId={organizationId} />
+        <ClubQuizzes canShare={access.actor.kind === "ATTENDEE"} list={list} organizationId={organizationId} />
       </section>
     </>
   );

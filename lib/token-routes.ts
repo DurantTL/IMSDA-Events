@@ -22,6 +22,9 @@ export const tokenRoutePrefixes: readonly (readonly string[])[] = [
   ["club-made-forms"],
   // A club's private calendar feed for families (#1999): `/club-calendar/<token>/feed.ics`.
   ["club-calendar"],
+  // A club quiz link for one person or unit (#1702): `/quiz/<token>` and the page's own API.
+  ["quiz"],
+  ["api", "public", "quiz"],
   ["health-records"],
   ["staff-invite"],
   ["unsubscribe"],
