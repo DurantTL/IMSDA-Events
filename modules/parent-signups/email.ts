@@ -26,7 +26,7 @@ export function parentSignupStatusPath(token: string) {
 
 type Client = Pick<Prisma.TransactionClient, "messageOutbox" | "platformSettings">;
 
-async function queue(client: Client, input: { templateKey: MessageTemplateKey; email: string; name: string; subject: string; bodyText: (productName: string) => string; submissionId: string; idempotencyKey: string }) {
+async function queue(client: Client, input: { templateKey: MessageTemplateKey; email: string; name: string; subject: string; bodyText: (productName: string) => string; submissionId: string; eventId?: string; idempotencyKey: string }) {
   const branding = await loadBranding(client);
   let from;
   try {
@@ -48,7 +48,7 @@ async function queue(client: Client, input: { templateKey: MessageTemplateKey; e
       subjectSnapshot: input.subject,
       bodyTextSnapshot: input.bodyText(branding.productName),
       // Ids only: nothing about the child.
-      metadata: { trigger: input.templateKey, submissionId: input.submissionId, accountEmail: false, realDelivery: true },
+      metadata: { trigger: input.templateKey, submissionId: input.submissionId, ...(input.eventId ? { eventId: input.eventId } : {}), accountEmail: false, realDelivery: true },
       idempotencyKey: input.idempotencyKey,
       correlationId: randomUUID(),
       status: "PENDING",
@@ -58,7 +58,7 @@ async function queue(client: Client, input: { templateKey: MessageTemplateKey; e
   return created.id;
 }
 
-export function queueParentReceivedEmail(client: Client, input: { submissionId: string; email: string; name: string; clubName: string; eventName: string; resend?: boolean }) {
+export function queueParentReceivedEmail(client: Client, input: { eventId?: string; submissionId: string; email: string; name: string; clubName: string; eventName: string; resend?: boolean }) {
   const clubName = neutralizePlaceholders(input.clubName);
   const eventName = neutralizePlaceholders(input.eventName);
   return queue(client, {
@@ -66,6 +66,7 @@ export function queueParentReceivedEmail(client: Client, input: { submissionId: 
     email: input.email,
     name: input.name,
     submissionId: input.submissionId,
+    eventId: input.eventId,
     idempotencyKey: `parent-signup-received:${input.submissionId}${input.resend ? `:${randomUUID()}` : ""}`,
     subject: `We received your sign-up for ${eventName}`,
     bodyText: (productName) => [
@@ -93,7 +94,7 @@ export const childAttendanceText: Record<ChildAttendance, string> = {
   NOT_ADDED: "This sign-up did not add your child to the event.",
 };
 
-export function queueParentDeclinedEmail(client: Client, input: { submissionId: string; revision: number; email: string; name: string; clubName: string; eventName: string; reason: string; wasApproved: boolean; attendance: ChildAttendance }) {
+export function queueParentDeclinedEmail(client: Client, input: { eventId?: string; submissionId: string; revision: number; email: string; name: string; clubName: string; eventName: string; reason: string; wasApproved: boolean; attendance: ChildAttendance }) {
   const clubName = neutralizePlaceholders(input.clubName);
   const eventName = neutralizePlaceholders(input.eventName);
   const reason = neutralizePlaceholders(input.reason);
@@ -102,6 +103,7 @@ export function queueParentDeclinedEmail(client: Client, input: { submissionId: 
     email: input.email,
     name: input.name,
     submissionId: input.submissionId,
+    eventId: input.eventId,
     idempotencyKey: `parent-signup-declined:${input.submissionId}:${input.revision}:${randomUUID()}`,
     subject: `Your sign-up for ${eventName} was not approved`,
     bodyText: (productName) => [

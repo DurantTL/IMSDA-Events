@@ -63,6 +63,7 @@ function sender(branding: Pick<Branding, "productName" | "defaultSenderName">) {
 
 export type SubmittedEmailInput = {
   requestId: string;
+  eventId?: string;
   moduleTitle: string;
   eventName: string;
   requesterName: string;
@@ -122,7 +123,7 @@ export async function queueRequestSubmittedEmail(client: OutboxAndFeed, officeEm
         "",
         productName,
       ].join("\n"),
-      metadata: { trigger: "MODULE_REQUEST_SUBMITTED", requestId: input.requestId, accountEmail: false, realDelivery: true },
+      metadata: { trigger: "MODULE_REQUEST_SUBMITTED", requestId: input.requestId, ...(input.eventId ? { eventId: input.eventId } : {}), accountEmail: false, realDelivery: true },
       idempotencyKey: `module-request:${input.requestId}:submitted`,
       correlationId: randomUUID(),
       status: "PENDING",
@@ -189,7 +190,7 @@ export async function queueRequestDecidedEmail(client: Outbox, rawInput: Decided
         "",
         productName,
       ].join("\n"),
-      metadata: { trigger: "MODULE_REQUEST_DECIDED", requestId: input.requestId, decision: input.decision, accountEmail: true, realDelivery: true },
+      metadata: { trigger: "MODULE_REQUEST_DECIDED", requestId: input.requestId, eventId: input.eventId, decision: input.decision, accountEmail: true, realDelivery: true },
       idempotencyKey: `module-request:${input.requestId}:decided`,
       correlationId: randomUUID(),
       status: "PENDING",

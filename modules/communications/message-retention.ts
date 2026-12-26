@@ -2,7 +2,10 @@ import "server-only";
 
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { effectiveEventEnd, eventEndSelect } from "@/modules/attendee-event-retention/event-end";
+import { recentlyRedated } from "@/modules/attendee-event-retention/sweep";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { localDateKey } from "@/modules/cancellation-policy/event-time";
 import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
 import {
   messageRetentionCutoffDay,
@@ -88,6 +91,7 @@ async function keptByHolds(db: Db, held: HeldRecords): Promise<Kept> {
 }
 
 const list = (values: readonly string[]) => Prisma.join([...values]);
+const textArray = (values: readonly string[]) => (values.length ? Prisma.sql`ARRAY[${list(values)}]::text[]` : Prisma.sql`ARRAY[]::text[]`);
 const sqlTrue = Prisma.sql`TRUE`;
 
 /** The column's calendar day in `zone` is before the cutoff day. Columns hold UTC. */
@@ -95,19 +99,78 @@ function before(column: Prisma.Sql, zone: Prisma.Sql | string, cutoffDay: string
   return Prisma.sql`(${column} AT TIME ZONE 'UTC' AT TIME ZONE ${zone})::date < ${cutoffDay}::date`;
 }
 
-/** No event, or one that ended more than a year ago by its own time zone. */
-function eventOver(eventId: Prisma.Sql, cutoffDay: string) {
-  return Prisma.sql`NOT EXISTS (SELECT 1 FROM "Event" e WHERE e."id" = ${eventId}
-    AND NOT ${before(Prisma.sql`e."endsAt"`, Prisma.sql`e."timezone"`, cutoffDay)})`;
+/** Events that still keep their history: not over for a year yet, or with dates staff changed just now. */
+type OpenEvents = { ids: string[]; oldestCreatedAt: Date | null };
+
+async function openEvents(db: Db, cutoffDay: string, now: Date): Promise<OpenEvents> {
+  const events = await db.event.findMany({ select: { id: true, createdAt: true, ...eventEndSelect } });
+  const over = new Set(events.filter((event) => localDateKey(effectiveEventEnd(event), event.timezone) < cutoffDay).map((event) => event.id));
+  const redated = over.size > 0 ? await recentlyRedated(db, [...over], now) : new Set<string | null>();
+  const open = events.filter((event) => !over.has(event.id) || redated.has(event.id));
+  return {
+    ids: open.map((event) => event.id),
+    oldestCreatedAt: open.reduce<Date | null>((oldest, event) => (!oldest || event.createdAt < oldest ? event.createdAt : oldest), null),
+  };
 }
 
-/** The event a message belongs to, with `r` joined as its registration. */
-const messageEventId = Prisma.sql`COALESCE(m."eventId", r."eventId", m."metadata"->>'eventId')`;
+function eventOver(eventId: Prisma.Sql, open: OpenEvents) {
+  return Prisma.sql`NOT (COALESCE(${eventId}, '') = ANY(${textArray(open.ids)}))`;
+}
+
+/**
+ * Emails that are about an event but are queued without one. Their event is found through the id in their metadata; when
+ * that record is gone (a declined sign-up is removed after 90 days, say) the event is unknown.
+ */
+export const EVENT_EMAIL_TEMPLATE_KEYS = [
+  "PARENT_SIGNUP_RECEIVED", "PARENT_SIGNUP_DECLINED", "PARENT_SIGNUPS_HELD", "VISITING_CLUB_INVITE", "VISITING_CLUB_APPROVED",
+  "VISITING_CLUB_DECLINED", "STAFF_REGISTRATION_DRAFT_LINK", "MODULE_REQUEST_SUBMITTED", "MODULE_REQUEST_DECIDED",
+  "LOCATION_WAITLIST_DIGEST", "BAPTISM_FOLLOW_UP",
+] as const;
+/** The instructor invite shares its template with club invites, so it is told apart by its trigger. */
+const EVENT_EMAIL_TRIGGERS = ["HONOR_INSTRUCTOR_INVITED"] as const;
+
+const metadataId = (table: string, key: string) =>
+  Prisma.sql`(SELECT x."eventId" FROM ${Prisma.raw(`"${table}"`)} x WHERE x."id" = m."metadata"->>${key})`;
+
+/** Every event a message belongs to, with `r` joined as its registration. */
+const messageEventIds = Prisma.sql`(array_remove(ARRAY[
+  m."eventId",
+  r."eventId",
+  m."metadata"->>'eventId',
+  CASE WHEN m."templateKey"::text = 'PARENT_SIGNUPS_HELD' THEN split_part(m."idempotencyKey", ':', 2) END,
+  ${metadataId("ClubParentSubmission", "submissionId")},
+  ${metadataId("VisitingClubInvite", "inviteId")},
+  ${metadataId("VisitingClubRequest", "requestId")},
+  ${metadataId("ModuleRequest", "requestId")},
+  ${metadataId("StaffRegistrationDraft", "staffRegistrationDraftId")},
+  ${metadataId("HonorInstructor", "honorInstructorId")},
+  (SELECT c."linkedEventId" FROM "DeadlineReminderBatch" d JOIN "CalendarEntry" c ON c."id" = d."calendarEntryId"
+    WHERE d."id" = m."metadata"->>'deadlineReminderBatchId')
+]::text[], NULL) || ARRAY(SELECT jsonb_array_elements_text(
+  CASE WHEN jsonb_typeof(m."metadata"->'eventIds') = 'array' THEN m."metadata"->'eventIds' ELSE '[]'::jsonb END)))`;
+
+const unknownEvent = Prisma.sql`(
+  (m."templateKey"::text IN (${list(EVENT_EMAIL_TEMPLATE_KEYS)}) OR COALESCE(m."metadata"->>'trigger', '') IN (${list(EVENT_EMAIL_TRIGGERS)}))
+  AND cardinality(${messageEventIds}) = 0)`;
+
+/**
+ * Every event of the message has been over for a year. For an event email whose event is unknown: no event that still
+ * keeps its history existed when it was sent, so none of them can be its event.
+ */
+function messageEventsOver(open: OpenEvents) {
+  return Prisma.sql`NOT (${messageEventIds} && ${textArray(open.ids)})
+    AND NOT (${unknownEvent} AND ${open.oldestCreatedAt ? Prisma.sql`m."createdAt" >= ${open.oldestCreatedAt}` : Prisma.sql`FALSE`})`;
+}
+
 const messageFrom = Prisma.sql`FROM "MessageOutbox" m LEFT JOIN "Registration" r ON r."id" = m."registrationId"`;
 
 function messageNotHeld(kept: Kept) {
   const parts: Prisma.Sql[] = [sqlTrue];
-  if (kept.eventIds.length) parts.push(Prisma.sql`COALESCE(${messageEventId}, '') NOT IN (${list(kept.eventIds)})`);
+  if (kept.eventIds.length) {
+    parts.push(Prisma.sql`NOT (${messageEventIds} && ${textArray(kept.eventIds)})`);
+    // It may be the held event's.
+    parts.push(Prisma.sql`NOT ${unknownEvent}`);
+  }
   if (kept.registrationIds.length) parts.push(Prisma.sql`COALESCE(m."registrationId", '') NOT IN (${list(kept.registrationIds)})`);
   if (kept.accountIds.length) parts.push(Prisma.sql`COALESCE(m."accountAttendeeId", '') NOT IN (${list(kept.accountIds)})`);
   if (kept.userIds.length) parts.push(Prisma.sql`COALESCE(m."accountUserId", '') NOT IN (${list(kept.userIds)})`);
@@ -139,14 +202,25 @@ const heldSignupNotice = Prisma.sql`(
   AND EXISTS (SELECT 1 FROM "ClubParentSubmission" p WHERE p."eventId" = split_part(m."idempotencyKey", ':', 2)
     AND p."status"::text IN ('DECLINED', 'PENDING')))`;
 
+/**
+ * The row with an address's latest delivery status, while an older bounce or complaint for it is still stored. Removing
+ * it first would make the old bounce the latest one and hold the address back, so the older row goes first.
+ */
+const hidesOlderBounce = Prisma.sql`(
+  m."providerDeliveryStatus" IS NOT NULL AND m."providerDeliveryStatus"::text NOT IN ('BOUNCED', 'COMPLAINED') AND m."providerStatusAt" IS NOT NULL
+  AND EXISTS (SELECT 1 FROM "MessageOutbox" o WHERE lower(o."recipientEmail") = lower(m."recipientEmail") AND o."id" <> m."id"
+    AND COALESCE(o."providerDeliveryStatus"::text, '') IN ('BOUNCED', 'COMPLAINED') AND o."providerStatusAt" <= m."providerStatusAt")
+  AND NOT EXISTS (SELECT 1 FROM "MessageOutbox" n WHERE lower(n."recipientEmail") = lower(m."recipientEmail")
+    AND n."providerDeliveryStatus" IS NOT NULL AND n."providerStatusAt" > m."providerStatusAt"))`;
+
 const mustStay = Prisma.sql`(${invoiceRecord} OR ${onlyBounceRecord} OR ${heldSignupNotice})`;
 
 /** A message that is past its keep time. `m` and `r` are joined by `messageFrom`. */
-function expiredMessage(cutoffDay: string, kept: Kept, now: Date) {
+function expiredMessage(cutoffDay: string, kept: Kept, open: OpenEvents, now: Date) {
   return Prisma.sql`
     m."status"::text NOT IN ('PENDING', 'PROCESSING')
     AND ${before(Prisma.sql`GREATEST(m."createdAt", m."sentAt", m."capturedAt", m."failedAt")`, CONFERENCE_TIME_ZONE, cutoffDay)}
-    AND ${eventOver(messageEventId, cutoffDay)}
+    AND ${messageEventsOver(open)}
     AND NOT EXISTS (SELECT 1 FROM "MessageOutboxFile" f WHERE f."messageOutboxId" = m."id" AND f."linkExpiresAt" > ${now})
     AND ${messageNotHeld(kept)}
     AND NOT (m."subjectSnapshot" = ${REMOVED_MESSAGE_SUBJECT} AND ${mustStay})`;
@@ -156,11 +230,13 @@ function expiredMessage(cutoffDay: string, kept: Kept, now: Date) {
  * The next batch, oldest first. A copy (a retry or resend) waits until the message it copies is gone or blanked, so a
  * failed original is never left looking unsent because its later copy went first.
  */
-async function removeMessages(db: Db, cutoffDay: string, kept: Kept, now: Date, batch: number, counts: MessageRetentionCounts) {
-  const rows = await db.$queryRaw<Array<{ id: string; invoice: boolean; bounce: boolean; notice: boolean }>>(Prisma.sql`
-    SELECT m."id", ${invoiceRecord} AS "invoice", ${onlyBounceRecord} AS "bounce", ${heldSignupNotice} AS "notice"
+async function removeMessages(db: Db, cutoffDay: string, kept: Kept, open: OpenEvents, now: Date, batch: number, counts: MessageRetentionCounts) {
+  const rows = await db.$queryRaw<Array<{ id: string; invoice: boolean; bounce: boolean; notice: boolean; eventIds: string[]; trigger: string | null }>>(Prisma.sql`
+    SELECT m."id", ${invoiceRecord} AS "invoice", ${onlyBounceRecord} AS "bounce", ${heldSignupNotice} AS "notice",
+      ${messageEventIds} AS "eventIds", m."metadata"->>'trigger' AS "trigger"
     ${messageFrom}
-    WHERE ${expiredMessage(cutoffDay, kept, now)}
+    WHERE ${expiredMessage(cutoffDay, kept, open, now)}
+      AND NOT ${hidesOlderBounce}
       AND (m."retryOfMessageId" IS NULL OR EXISTS (SELECT 1 FROM "MessageOutbox" o
         WHERE o."id" = m."retryOfMessageId" AND o."subjectSnapshot" = ${REMOVED_MESSAGE_SUBJECT}))
     ORDER BY m."createdAt", m."id"
@@ -175,58 +251,54 @@ async function removeMessages(db: Db, cutoffDay: string, kept: Kept, now: Date, 
   const blankIds = blank.map((row) => row.id);
   if (blankIds.length > 0) {
     await db.messageOutboxFile.deleteMany({ where: { messageOutboxId: { in: blankIds } } });
-    const data = {
-      subjectSnapshot: REMOVED_MESSAGE_SUBJECT,
-      bodyTextSnapshot: "",
-      bodyHtmlSnapshot: null,
-      preheaderSnapshot: null,
-      recipientName: null,
-      metadata: Prisma.DbNull,
-      lastError: null,
-    } satisfies Prisma.MessageOutboxUpdateManyMutationInput;
-    await db.messageOutbox.updateMany({ where: { id: { in: blankIds } }, data });
-    // A blanked row must never be retried.
-    await db.messageOutbox.updateMany({ where: { id: { in: blankIds }, status: "FAILED" }, data: { status: "CANCELLED" } });
-    // Only a bounce record needs the address. An invoice's own attachment is kept by its document.
-    await db.messageOutbox.updateMany({
-      where: { id: { in: blank.filter((row) => !row.bounce).map((row) => row.id) } },
-      data: { recipientEmail: REMOVED_RECIPIENT },
-    });
-    await db.messageOutbox.updateMany({
-      where: { id: { in: blank.filter((row) => !row.invoice).map((row) => row.id) } },
-      data: { attachmentId: null },
-    });
+    for (const row of blank) {
+      // Only the event and the kind of email stay, so the row keeps its event's clock and holds.
+      const metadata = JSON.stringify({ ...(row.eventIds.length ? { eventIds: [...new Set(row.eventIds)] } : {}), ...(row.trigger ? { trigger: row.trigger } : {}) });
+      // Written in SQL so `updatedAt` stays: blanking must not bring an old bounce back to the top of a problem list.
+      // A blanked row must never be retried. Only a bounce record needs the address. An invoice keeps its own attachment.
+      await db.$executeRaw`UPDATE "MessageOutbox" SET
+        "subjectSnapshot" = ${REMOVED_MESSAGE_SUBJECT}, "bodyTextSnapshot" = '', "bodyHtmlSnapshot" = NULL, "preheaderSnapshot" = NULL,
+        "recipientName" = NULL, "lastError" = NULL, "metadata" = ${metadata}::jsonb,
+        "status" = CASE WHEN "status" = 'FAILED' THEN 'CANCELLED'::"MessageOutboxStatus" ELSE "status" END,
+        "recipientEmail" = CASE WHEN ${row.bounce} THEN "recipientEmail" ELSE ${REMOVED_RECIPIENT} END,
+        "attachmentId" = CASE WHEN ${row.invoice} THEN "attachmentId" ELSE NULL END
+        WHERE "id" = ${row.id}`;
+    }
     counts.messagesBlanked += blankIds.length;
   }
   const deleteIds = rows.filter((row) => !blankIds.includes(row.id)).map((row) => row.id);
   counts.messages += (await db.messageOutbox.deleteMany({ where: { id: { in: deleteIds }, status: { notIn: ["PENDING", "PROCESSING"] } } })).count;
 }
 
-/** Provider notices that were never matched to a message. They can't be tied to anyone, so a person hold keeps them all. */
+/**
+ * Provider notices that were never matched to a message. They can't be tied to anyone or to an event, so any active hold
+ * keeps them all.
+ */
 function expiredUnmatchedEvent(cutoffDay: string) {
   return Prisma.sql`p."messageOutboxId" IS NULL AND ${before(Prisma.sql`p."receivedAt"`, CONFERENCE_TIME_ZONE, cutoffDay)}`;
 }
 
+const anyHold = (kept: Kept) => kept.anyPerson || kept.eventIds.length > 0;
+
 /**
- * Stored files of messages that no message points at any more. An invoice's PDF is part of the invoice and stays. With a
- * person under a hold, only a registration PDF of someone else can be told apart, so the rest stay.
+ * Stored files of messages that no message points at any more. An invoice's PDF and a registration's PDF are records of
+ * their own and stay. A file can't be tied to a person, so a hold on one keeps them all; with an event hold, a file with
+ * no event can't be tied either and stays.
  */
-function expiredAttachment(cutoffDay: string, kept: Kept) {
+function expiredAttachment(cutoffDay: string, kept: Kept, open: OpenEvents) {
   const parts: Prisma.Sql[] = [sqlTrue];
-  if (kept.eventIds.length) parts.push(Prisma.sql`COALESCE(a."eventId", '') NOT IN (${list(kept.eventIds)})`);
-  if (kept.anyPerson) {
-    parts.push(Prisma.sql`EXISTS (SELECT 1 FROM "RegistrationPdfDocument" d WHERE d."attachmentId" = a."id"
-      ${kept.registrationIds.length ? Prisma.sql`AND d."registrationId" NOT IN (${list(kept.registrationIds)})` : Prisma.empty})`);
-  }
+  if (kept.anyPerson) parts.push(Prisma.sql`FALSE`);
+  if (kept.eventIds.length) parts.push(Prisma.sql`a."eventId" IS NOT NULL AND a."eventId" NOT IN (${list(kept.eventIds)})`);
   return Prisma.sql`
     ${before(Prisma.sql`a."createdAt"`, CONFERENCE_TIME_ZONE, cutoffDay)}
-    AND ${eventOver(Prisma.sql`a."eventId"`, cutoffDay)}
+    AND ${eventOver(Prisma.sql`a."eventId"`, open)}
     AND NOT EXISTS (SELECT 1 FROM "InvoiceVersionDocument" i WHERE i."attachmentId" = a."id")
+    AND NOT EXISTS (SELECT 1 FROM "RegistrationPdfDocument" d WHERE d."attachmentId" = a."id")
     AND ${Prisma.join(parts, " AND ")}`;
 }
 
 /** Addresses and names on the approved list of a finished scheduled email. The row stays, for the schedule's counts. */
-function expiredScheduledRecipient(cutoffDay: string, kept: Kept) {
+function expiredScheduledRecipient(cutoffDay: string, kept: Kept, open: OpenEvents) {
   const parts: Prisma.Sql[] = [sqlTrue];
   if (kept.eventIds.length) parts.push(Prisma.sql`s."eventId" NOT IN (${list(kept.eventIds)})`);
   if (kept.registrationIds.length) parts.push(Prisma.sql`s."registrationId" NOT IN (${list(kept.registrationIds)})`);
@@ -236,7 +308,7 @@ function expiredScheduledRecipient(cutoffDay: string, kept: Kept) {
     s."recipientEmail" NOT LIKE 'removed:%' AND s."outboxMessageId" IS NULL
     AND b."status"::text IN ('COMPLETED', 'CANCELLED', 'FAILED')
     AND ${before(Prisma.sql`GREATEST(s."updatedAt", b."sendAt")`, CONFERENCE_TIME_ZONE, cutoffDay)}
-    AND ${eventOver(Prisma.sql`s."eventId"`, cutoffDay)}
+    AND ${eventOver(Prisma.sql`s."eventId"`, open)}
     AND ${Prisma.join(parts, " AND ")}`;
 }
 
@@ -249,56 +321,63 @@ function expiredClubMessage(cutoffDay: string, kept: Kept) {
     AND ${Prisma.join(parts, " AND ")}`;
 }
 
-/** The message rows removal and blanking happen in, with the hold table locked first. */
-async function runStep(cutoffDay: string, now: Date, batch: number, counts: MessageRetentionCounts, step: (db: Db, kept: Kept) => Promise<void>) {
-  await getPrisma().$transaction(async (tx) => {
+/**
+ * One removal transaction, with the hold table locked first. Its counts-only audit entry (never an address, a subject or
+ * a message id) is written in the same transaction, so nothing is removed without one.
+ */
+async function runStep(
+  cutoffDay: string,
+  now: Date,
+  totals: MessageRetentionCounts,
+  step: (db: Db, kept: Kept, open: OpenEvents, counts: MessageRetentionCounts) => Promise<void>,
+) {
+  const done = await getPrisma().$transaction(async (tx) => {
     const kept = await keptByHolds(tx, await lockHeldRecords(tx));
-    await step(tx, kept);
+    const counts = { ...EMPTY };
+    await step(tx, kept, await openEvents(tx, cutoffDay, now), counts);
+    if (Object.values(counts).some((count) => count > 0)) {
+      await writeAuditLog({
+        action: "MESSAGE_HISTORY_EXPIRED",
+        entityType: "MessageOutbox",
+        entityId: "retention",
+        summary: "Deleted message history after the retention period.",
+        metadata: { cutoffDay, ...counts },
+      }, tx);
+    }
+    return counts;
   }, { timeout: 60_000, maxWait: 10_000 });
+  for (const key of Object.keys(totals) as Array<keyof MessageRetentionCounts>) totals[key] += done[key];
 }
 
-/**
- * One bounded, idempotent run; the scheduled sweep calls it on every pass until nothing is left. Audits counts only,
- * never an address, a subject or a message id.
- */
+/** One bounded, idempotent run; the scheduled sweep calls it on every pass until nothing is left. */
 export async function deleteExpiredMessageHistory(now = new Date(), options: { batch?: number } = {}): Promise<MessageRetentionCounts> {
   const batch = options.batch ?? MESSAGE_RETENTION_BATCH;
   const cutoffDay = messageRetentionCutoffDay(now, CONFERENCE_TIME_ZONE);
-  const counts = { ...EMPTY };
+  const totals = { ...EMPTY };
 
-  await runStep(cutoffDay, now, batch, counts, async (tx, kept) => {
-    await removeMessages(tx, cutoffDay, kept, now, batch, counts);
-    if (!kept.anyPerson) {
+  await runStep(cutoffDay, now, totals, async (tx, kept, open, counts) => {
+    await removeMessages(tx, cutoffDay, kept, open, now, batch, counts);
+    if (!anyHold(kept)) {
       counts.providerEvents += await tx.$executeRaw(Prisma.sql`DELETE FROM "MessageProviderEvent" WHERE "id" IN (
         SELECT p."id" FROM "MessageProviderEvent" p WHERE ${expiredUnmatchedEvent(cutoffDay)} ORDER BY p."receivedAt" LIMIT ${batch})`);
     }
     counts.scheduledRecipients += await tx.$executeRaw(Prisma.sql`
       UPDATE "ScheduledEmailRecipient" SET "recipientEmail" = 'removed:' || "id", "recipientName" = ''
       WHERE "id" IN (SELECT s."id" FROM "ScheduledEmailRecipient" s JOIN "ScheduledEmailBatch" b ON b."id" = s."batchId"
-        WHERE ${expiredScheduledRecipient(cutoffDay, kept)} LIMIT ${batch})`);
+        WHERE ${expiredScheduledRecipient(cutoffDay, kept, open)} LIMIT ${batch})`);
     counts.clubMessages += await tx.$executeRaw(Prisma.sql`DELETE FROM "ClubMessage" WHERE "id" IN (
       SELECT c."id" FROM "ClubMessage" c WHERE ${expiredClubMessage(cutoffDay, kept)}
         AND NOT EXISTS (SELECT 1 FROM "ClubMessageDelivery" d WHERE d."messageId" = c."id") LIMIT ${batch})`);
   });
 
   // Apart from the rest: the database only allows this once its migration is in, and a refusal must not undo the above.
-  await runStep(cutoffDay, now, batch, counts, async (tx, kept) => {
+  await runStep(cutoffDay, now, totals, async (tx, kept, open, counts) => {
     await tx.$executeRaw`SELECT set_config('imsda.message_retention', 'on', true)`;
     counts.attachments += await tx.$executeRaw(Prisma.sql`DELETE FROM "MessageAttachment" WHERE "id" IN (
-      SELECT a."id" FROM "MessageAttachment" a WHERE ${expiredAttachment(cutoffDay, kept)}
+      SELECT a."id" FROM "MessageAttachment" a WHERE ${expiredAttachment(cutoffDay, kept, open)}
         AND NOT EXISTS (SELECT 1 FROM "MessageOutbox" m WHERE m."attachmentId" = a."id") LIMIT ${batch})`);
   });
-
-  if (Object.values(counts).some((count) => count > 0)) {
-    await writeAuditLog({
-      action: "MESSAGE_HISTORY_EXPIRED",
-      entityType: "MessageOutbox",
-      entityId: "retention",
-      summary: "Deleted message history after the retention period.",
-      metadata: { cutoffDay, ...counts },
-    });
-  }
-  return counts;
+  return totals;
 }
 
 /**
@@ -309,18 +388,20 @@ export async function previewExpiredMessageHistory(now = new Date()): Promise<Me
   const db = getPrisma();
   const cutoffDay = messageRetentionCutoffDay(now, CONFERENCE_TIME_ZONE);
   const kept = await keptByHolds(db, await loadHeldRecords(db));
-  const due = Prisma.sql`SELECT m."id" ${messageFrom} WHERE ${expiredMessage(cutoffDay, kept, now)}`;
+  const open = await openEvents(db, cutoffDay, now);
+  const expired = expiredMessage(cutoffDay, kept, open, now);
+  const due = Prisma.sql`SELECT m."id" ${messageFrom} WHERE ${expired}`;
   const number = async (query: Prisma.Sql) => Number((await db.$queryRaw<Array<{ count: bigint }>>(query))[0]?.count ?? 0);
   const [messages, messagesBlanked, deliveryAttempts, matchedEvents, unmatchedEvents, attachments, scheduledRecipients, clubMessages] = await Promise.all([
-    number(Prisma.sql`SELECT count(*) AS count ${messageFrom} WHERE ${expiredMessage(cutoffDay, kept, now)} AND NOT ${mustStay}`),
-    number(Prisma.sql`SELECT count(*) AS count ${messageFrom} WHERE ${expiredMessage(cutoffDay, kept, now)} AND ${mustStay}`),
+    number(Prisma.sql`SELECT count(*) AS count ${messageFrom} WHERE ${expired} AND NOT ${mustStay}`),
+    number(Prisma.sql`SELECT count(*) AS count ${messageFrom} WHERE ${expired} AND ${mustStay}`),
     number(Prisma.sql`SELECT count(*) AS count FROM "MessageDeliveryAttempt" t WHERE t."messageOutboxId" IN (${due})`),
     number(Prisma.sql`SELECT count(*) AS count FROM "MessageProviderEvent" p WHERE p."messageOutboxId" IN (${due})`),
-    kept.anyPerson ? 0 : number(Prisma.sql`SELECT count(*) AS count FROM "MessageProviderEvent" p WHERE ${expiredUnmatchedEvent(cutoffDay)}`),
-    number(Prisma.sql`SELECT count(*) AS count FROM "MessageAttachment" a WHERE ${expiredAttachment(cutoffDay, kept)}
+    anyHold(kept) ? 0 : number(Prisma.sql`SELECT count(*) AS count FROM "MessageProviderEvent" p WHERE ${expiredUnmatchedEvent(cutoffDay)}`),
+    number(Prisma.sql`SELECT count(*) AS count FROM "MessageAttachment" a WHERE ${expiredAttachment(cutoffDay, kept, open)}
       AND NOT EXISTS (SELECT 1 FROM "MessageOutbox" o WHERE o."attachmentId" = a."id" AND o."id" NOT IN (${due}))`),
     number(Prisma.sql`SELECT count(*) AS count FROM "ScheduledEmailRecipient" s JOIN "ScheduledEmailBatch" b ON b."id" = s."batchId"
-      WHERE (s."outboxMessageId" IS NULL AND ${expiredScheduledRecipient(cutoffDay, kept)})`),
+      WHERE ${expiredScheduledRecipient(cutoffDay, kept, open)}`),
     number(Prisma.sql`SELECT count(*) AS count FROM "ClubMessage" c WHERE ${expiredClubMessage(cutoffDay, kept)}
       AND NOT EXISTS (SELECT 1 FROM "ClubMessageDelivery" d WHERE d."messageId" = c."id" AND d."outboxMessageId" NOT IN (${due}))`),
   ]);

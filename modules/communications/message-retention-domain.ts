@@ -12,6 +12,8 @@ export const MESSAGE_RETENTION_NOTE = "Messages are deleted after one year, and 
  * The subject of a row whose content was removed while the row itself has to stay (an invoice's send record, or the
  * only record of a bounce or spam complaint). Such a row is never sent again.
  */
+/** A club's messages belong to no event. */
+export const CLUB_MESSAGE_RETENTION_NOTE = "Sent messages are deleted after one year.";
 export const REMOVED_MESSAGE_SUBJECT = "Removed after one year";
 export const REMOVED_RECIPIENT = "address removed";
 

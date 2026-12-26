@@ -52,7 +52,7 @@ function sender(branding: Pick<Branding, "productName" | "defaultSenderName">) {
 
 export async function queueVisitingInviteEmail(
   client: Outbox,
-  input: { inviteId: string; email: string; name: string; eventName: string; days: number },
+  input: { eventId?: string; inviteId: string; email: string; name: string; eventName: string; days: number },
 ): Promise<string | null> {
   const branding = await loadBranding(client);
   const from = sender(branding);
@@ -82,7 +82,7 @@ export async function queueVisitingInviteEmail(
       subjectSnapshot: `Bring your club to ${eventName}`,
       bodyTextSnapshot: designed.bodyText,
       bodyHtmlSnapshot: designed.bodyHtml,
-      metadata: { trigger: VISITING_CLUB_INVITE_TEMPLATE_KEY, inviteId: input.inviteId, accountEmail: false, realDelivery: true },
+      metadata: { trigger: VISITING_CLUB_INVITE_TEMPLATE_KEY, inviteId: input.inviteId, ...(input.eventId ? { eventId: input.eventId } : {}), accountEmail: false, realDelivery: true },
       idempotencyKey: `visiting-club-invite:${input.inviteId}:${randomUUID()}`,
       correlationId: randomUUID(),
       status: "PENDING",
@@ -94,7 +94,7 @@ export async function queueVisitingInviteEmail(
 
 export async function queueVisitingApprovedEmail(
   client: Outbox,
-  input: { requestId: string; email: string; directorName: string; clubName: string; eventName: string },
+  input: { eventId?: string; requestId: string; email: string; directorName: string; clubName: string; eventName: string },
 ): Promise<string[]> {
   const branding = await loadBranding(client);
   const from = sender(branding);
@@ -122,7 +122,7 @@ export async function queueVisitingApprovedEmail(
         "",
         branding.productName,
       ].join("\n"),
-      metadata: { trigger: "VISITING_CLUB_APPROVED", requestId: input.requestId, accountEmail: true, realDelivery: true },
+      metadata: { trigger: "VISITING_CLUB_APPROVED", requestId: input.requestId, ...(input.eventId ? { eventId: input.eventId } : {}), accountEmail: true, realDelivery: true },
       idempotencyKey: `visiting-club-request:${input.requestId}:approved`,
       correlationId: randomUUID(),
       status: "PENDING",
@@ -134,7 +134,7 @@ export async function queueVisitingApprovedEmail(
 
 export async function queueVisitingDeclinedEmail(
   client: Outbox,
-  input: { requestId: string; email: string; directorName: string; clubName: string; eventName: string; reason: string | null },
+  input: { eventId?: string; requestId: string; email: string; directorName: string; clubName: string; eventName: string; reason: string | null },
 ): Promise<string[]> {
   const branding = await loadBranding(client);
   const from = sender(branding);
@@ -164,7 +164,7 @@ export async function queueVisitingDeclinedEmail(
         "",
         branding.productName,
       ].join("\n"),
-      metadata: { trigger: "VISITING_CLUB_DECLINED", requestId: input.requestId, accountEmail: true, realDelivery: true },
+      metadata: { trigger: "VISITING_CLUB_DECLINED", requestId: input.requestId, ...(input.eventId ? { eventId: input.eventId } : {}), accountEmail: true, realDelivery: true },
       idempotencyKey: `visiting-club-request:${input.requestId}:declined`,
       correlationId: randomUUID(),
       status: "PENDING",

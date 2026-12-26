@@ -119,6 +119,7 @@ export async function createModuleRequest(
       }, tx);
       const queued = await queueRequestSubmittedEmail(tx, officeEmail, {
         requestId: created.id,
+        eventId,
         moduleTitle: definition.title,
         eventName: event.name,
         requesterName: user.displayName || user.email,

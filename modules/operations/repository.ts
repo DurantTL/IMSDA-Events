@@ -1,5 +1,6 @@
 import "server-only";
 
+import { REMOVED_MESSAGE_SUBJECT } from "@/modules/communications/message-retention-domain";
 import { getPrisma } from "@/lib/prisma";
 import type { OperationalHealthAccess } from "@/modules/operations/access";
 import {
@@ -92,6 +93,8 @@ async function loadMessageSource(eventId: string) {
   const messages = await getPrisma().messageOutbox.findMany({
     where: {
       eventId,
+      // Old history whose content was removed (#179) has nothing left to act on.
+      subjectSnapshot: { not: REMOVED_MESSAGE_SUBJECT },
       OR: [
         { status: { in: ["FAILED", "PENDING"] } },
         { providerDeliveryStatus: { in: ["BOUNCED", "COMPLAINED", "FAILED"] } },

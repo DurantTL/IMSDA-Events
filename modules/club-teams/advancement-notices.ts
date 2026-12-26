@@ -8,6 +8,10 @@ import { getPrisma } from "@/lib/prisma";
 import { getServerEnv } from "@/lib/env";
 import { logError } from "@/lib/logger";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { effectiveEventEnd, eventEndSelect } from "@/modules/attendee-event-retention/event-end";
+import { localDateKey } from "@/modules/cancellation-policy/event-time";
+import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/conference-format";
+import { messageRetentionCutoffDay } from "@/modules/communications/message-retention-domain";
 import { processQueuedMessageIdsAfterCommit } from "@/modules/communications/messaging-repository";
 import { ClubTeamError } from "@/modules/club-teams/errors";
 import { levelInfoFromJson, teamLevelLabels, type TeamLevel } from "@/modules/club-teams/domain";
@@ -117,11 +121,15 @@ export async function sendAdvancementNotices(eventId: string, toLevel: TeamLevel
   const from = noticeLevel(toLevel);
   const result = await getPrisma().$transaction(async (tx) => {
     const [event, settings, messageSettings] = await Promise.all([
-      tx.event.findUnique({ where: { id: eventId }, select: { name: true } }),
+      tx.event.findUnique({ where: { id: eventId }, select: { name: true, ...eventEndSelect } }),
       tx.eventTeamSettings.findUnique({ where: { eventId }, select: { levelInfo: true } }),
       loadEventEmailSettings(tx, eventId),
     ]);
     if (!event || !settings) throw new ClubTeamError("RESULT_INVALID", "This event doesn't use team rules, so it has no team levels.");
+    // The record of who already got a notice is deleted with old message history (#179), so a late press would send again.
+    if (localDateKey(effectiveEventEnd(event), event.timezone) < messageRetentionCutoffDay(new Date(), CONFERENCE_TIME_ZONE)) {
+      throw new ClubTeamError("RESULT_INVALID", "This event ended more than a year ago, so notices can't be sent for it.");
+    }
     const { productName } = await loadBranding(tx);
     const delivery = messageSettings ?? { deliveryMode: "LOCAL_CAPTURE" as const, senderName: productName, senderEmail: null, replyToEmail: null };
     const info = levelInfoFor(levelInfoFromJson(settings.levelInfo), toLevel);

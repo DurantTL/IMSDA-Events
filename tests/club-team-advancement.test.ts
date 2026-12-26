@@ -443,7 +443,7 @@ describe("team check-in for a level", () => {
   });
 });
 
-function noticeDatabase(options: { deliveryMode?: string; existingKeys?: string[]; email?: string | null } = {}) {
+function noticeDatabase(options: { deliveryMode?: string; existingKeys?: string[]; email?: string | null; endsAt?: Date } = {}) {
   const existing = new Set(options.existingKeys ?? []);
   const created: Array<Record<string, unknown>> = [];
   const teamRow = (id: string, name: string, email: string | null) => ({
@@ -451,7 +451,7 @@ function noticeDatabase(options: { deliveryMode?: string; existingKeys?: string[
     registration: { id: `reg-${id}`, confirmationCode: `PBE-${id}`, contactSnapshot: email ? { email, firstName: "Dana", lastName: "Test" } : {}, accountHolderPerson: { firstName: "Holder", lastName: "Test", normalizedEmail: null } },
   });
   const tx = {
-    event: { findUnique: vi.fn().mockResolvedValue({ name: "PBE 2027" }) },
+    event: { findUnique: vi.fn().mockResolvedValue({ name: "PBE 2027", endsAt: options.endsAt ?? new Date("2027-02-01T18:00:00Z"), timezone: "America/Chicago", locations: [] }) },
     eventTeamSettings: { findUnique: vi.fn().mockResolvedValue({ levelInfo: [{ level: "CONFERENCE", date: "2027-03-20", place: "Camp Heritage" }] }) },
     eventMessageSettings: { findUnique: vi.fn().mockResolvedValue({ deliveryMode: options.deliveryMode ?? "LOCAL_CAPTURE", senderName: "IMAdventist", senderEmail: null, replyToEmail: null }) },
     clubEventRegistration: { findMany: vi.fn().mockResolvedValue([teamRow("a", "Aces", options.email === undefined ? "director-a@example.test" : options.email), teamRow("c", "Cubs", "director-c@example.test")]) },
@@ -506,6 +506,13 @@ describe("director notices", () => {
     const { created } = noticeDatabase({ deliveryMode: "DISABLED" });
     await sendAdvancementNotices("event-1", "CONFERENCE", "staff-1");
     expect(created.every((message) => message.status === "SUPPRESSED")).toBe(true);
+    expect(mocks.processQueued).not.toHaveBeenCalled();
+  });
+
+  it("refuses for an event over a year past, whose record of sent notices may be gone (#179)", async () => {
+    const { created } = noticeDatabase({ endsAt: new Date("2020-02-01T18:00:00Z") });
+    await expect(sendAdvancementNotices("event-1", "CONFERENCE", "staff-1")).rejects.toMatchObject({ code: "RESULT_INVALID", message: expect.stringContaining("more than a year ago") });
+    expect(created).toHaveLength(0);
     expect(mocks.processQueued).not.toHaveBeenCalled();
   });
 

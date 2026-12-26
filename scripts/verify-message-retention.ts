@@ -30,7 +30,7 @@ const P = "mret";
 const now = new Date("2019-06-15T15:00:00Z");
 const OLD = new Date("2017-01-10T12:00:00Z");
 const RECENT = new Date("2018-09-01T12:00:00Z");
-const eventIds = { over: `${P}_over`, late: `${P}_late`, held: `${P}_held` };
+const eventIds = { over: `${P}_over`, late: `${P}_late`, held: `${P}_held`, extended: `${P}_extended`, redated: `${P}_redated` };
 const people = { holder: `${P}_person` };
 const club = `${P}_club`;
 const address = (label: string) => `${label}@${P}.example.test`;
@@ -40,6 +40,7 @@ function assert(condition: unknown, message: string): asserts condition {
 }
 
 async function cleanup() {
+  await prisma.auditLog.deleteMany({ where: { eventId: { in: Object.values(eventIds) } } });
   await prisma.healthSnapshotHold.deleteMany({ where: { reason: { startsWith: P } } });
   await prisma.messageProviderEvent.deleteMany({ where: { providerEventId: { startsWith: P } } });
   await prisma.messageOutbox.deleteMany({ where: { idempotencyKey: { startsWith: P } } });
@@ -94,6 +95,14 @@ async function main() {
   // Ended less than a year before the clock: its old messages stay.
   await event(eventIds.late, "2018-12-01T12:00:00Z");
   await event(eventIds.held, "2017-02-01T12:00:00Z");
+  // Its stored end is long past, but a location runs to a later day.
+  await event(eventIds.extended, "2017-02-01T12:00:00Z");
+  await prisma.eventLocation.create({ data: { eventId: eventIds.extended, name: "Later", normalizedName: "later", lastDay: "2018-12-01" } });
+  // Over by its dates, but staff changed them just now.
+  await event(eventIds.redated, "2017-02-01T12:00:00Z");
+  await prisma.auditLog.create({ data: { eventId: eventIds.redated, action: "CALENDAR_EVENT_DATES_UPDATED", entityType: "Event", correlationId: P, summary: "verify" } });
+  // The open event already existed when the old messages were sent.
+  await prisma.event.update({ where: { id: eventIds.late }, data: { createdAt: new Date("2016-01-01T00:00:00Z") } });
   await prisma.person.create({ data: { id: people.holder, firstName: "Heldfirst", lastName: "Heldlast", normalizedEmail: address("held-person") } });
   await prisma.organization.create({ data: { id: club, type: "CLUB", name: `${P} club`, normalizedName: `${P} club` } });
 
@@ -128,6 +137,25 @@ async function main() {
   await message("listed-bounce", { providerDeliveryStatus: "BOUNCED", providerStatusAt: OLD });
   await prisma.emailAddressSuppression.create({ data: { normalizedEmail: address("listed-bounce"), reason: "BOUNCE", provider: "RESEND", suppressedAt: OLD } });
 
+  // Emails about an event that are queued without one.
+  const moduleRequest = (label: string, eventId: string) => prisma.moduleRequest.create({ data: { id: `${P}_request_${label}`, eventId, moduleKey: `${P}-${label}`, reason: "verify" } });
+  const aboutEvent = (label: string, metadata: Prisma.InputJsonObject) => message(label, { eventId: null, templateKey: "MODULE_REQUEST_DECIDED", metadata });
+  for (const [label, eventId] of [["late", eventIds.late], ["held", eventIds.held], ["over", eventIds.over]] as const) {
+    await moduleRequest(label, eventId);
+    await aboutEvent(`by-id-${label}`, { requestId: `${P}_request_${label}` });
+  }
+  await message("digest-late", { eventId: null, templateKey: "LOCATION_WAITLIST_DIGEST", metadata: { eventIds: [eventIds.over, eventIds.late] } });
+  await aboutEvent("unknown-event", { requestId: `${P}_request_gone` });
+  await message("extended-event", { eventId: eventIds.extended });
+  await message("redated-event", { eventId: eventIds.redated });
+  // The later "delivered" row must outlive the older bounce it supersedes, whatever order they were made in.
+  await message("newer-delivered", { recipientEmail: address("healed"), providerDeliveryStatus: "DELIVERED", providerStatusAt: new Date("2017-03-01T00:00:00Z") });
+  await message("older-bounced", { recipientEmail: address("healed"), providerDeliveryStatus: "BOUNCED", providerStatusAt: OLD, createdAt: RECENT, sentAt: RECENT });
+  const pdfRegistration = await prisma.registration.create({ data: { eventId: eventIds.over, accountHolderPersonId: people.holder, confirmationCode: `${P}-2`, totalAmount: "0.00" } });
+  const pdf = await attachment("registration-pdf", eventIds.over);
+  await prisma.registrationPdfDocument.create({ data: { eventId: eventIds.over, registrationId: pdfRegistration.id, version: 1, attachmentId: pdf.id, sha256: pdf.sha256, contentHash: "h", generatorVersion: 1 } });
+  await attachment("no-event", null);
+
   await message("event-hold", { eventId: eventIds.held });
   await message("to-held-person", { eventId: null, recipientEmail: address("held-person").toUpperCase() });
   await message("about-held-person", { eventId: null, bodyTextSnapshot: "Please sign for HeldFirst HeldLast." });
@@ -149,6 +177,7 @@ async function main() {
   await clubNote("old", OLD);
   await clubNote("recent", RECENT);
 
+  const bouncedUpdatedAt = (await row("bounce")).updatedAt.getTime();
   const preview = await previewExpiredMessageHistory(now);
   assert(preview.messages > 0 && preview.messagesBlanked === 1 && preview.attachments === 0 && preview.scheduledRecipients === 1 && preview.clubMessages === 1, `the preview counts what is due: ${JSON.stringify(preview)}`);
   assert((await exists("old")) && (await fileExists("orphan")), "the preview changes nothing");
@@ -163,8 +192,15 @@ async function main() {
   assert((await exists("event-hold")) && (await exists("to-held-person")) && (await exists("about-held-person")) && (await exists("held-registration")), "legal holds keep their messages");
   assert((await fileExists("orphan")) && (await prisma.messageProviderEvent.count({ where: { providerEventId: `${P}:unmatched` } })) === 1, "a person hold keeps what can't be tied to anyone");
   assert(!(await exists("original")) && (await exists("copy")), "an original goes before its copy, never the other way");
+  assert(!(await exists("by-id-over")), "an email found to be about an ended event is deleted");
+  assert((await exists("by-id-late")) && (await exists("by-id-held")) && (await exists("digest-late")), "an email with no event of its own keeps its event's clock and hold");
+  assert(await exists("unknown-event"), "an event email whose event is unknown stays while any event is held");
+  assert((await exists("extended-event")) && (await exists("redated-event")), "a location's later last day and a fresh date change keep the history");
+  assert((await exists("newer-delivered")) && (await exists("older-bounced")), "the latest delivery status is not removed before an older bounce");
   const bounce = await row("bounce");
-  assert(bounce.subjectSnapshot === REMOVED_MESSAGE_SUBJECT && bounce.bodyTextSnapshot === "" && bounce.recipientName === null && bounce.metadata === null, "the only record of a bounce loses its content");
+  assert(bounce.updatedAt.getTime() === bouncedUpdatedAt, "blanking does not make an old bounce look new");
+  assert(bounce.subjectSnapshot === REMOVED_MESSAGE_SUBJECT && bounce.bodyTextSnapshot === "" && bounce.recipientName === null
+    && JSON.stringify(bounce.metadata) === JSON.stringify({ eventIds: [eventIds.over] }), "the only record of a bounce loses its content");
   assert(bounce.recipientEmail === address("bounce") && bounce.providerDeliveryStatus === "BOUNCED" && bounce.recipientEmail !== REMOVED_RECIPIENT, "and keeps the address and the bounce");
   assert(!(await exists("listed-bounce")), "a bounce the do-not-send list covers is deleted");
   assert((await prisma.emailAddressSuppression.count({ where: { normalizedEmail: address("listed-bounce") } })) === 1, "the do-not-send list stays");
@@ -176,9 +212,24 @@ async function main() {
   await prisma.healthSnapshotHold.updateMany({ where: { reason: `${P} person hold` }, data: { liftedAt: new Date() } });
   await run();
   assert(!(await exists("copy")) && !(await exists("to-held-person")) && !(await exists("about-held-person")) && !(await exists("held-registration")), "what only the lifted hold kept is deleted");
-  assert(await exists("event-hold"), "the event hold still keeps its event");
+  assert((await exists("event-hold")) && (await exists("by-id-held")) && (await exists("unknown-event")), "the event hold still keeps its event and what may be its");
   assert(!(await fileExists("orphan")) && !(await fileExists("alone")), "files nothing uses are deleted");
   assert((await fileExists("shared")) && (await fileExists("orphan-late")) && (await fileExists("orphan-recent")), "a file still used, of a recent event, or recent itself stays");
+  assert((await fileExists("registration-pdf")) && (await fileExists("no-event")), "a registration PDF stays, and with an event hold so does a file with no event");
+  assert((await prisma.messageProviderEvent.count({ where: { providerEventId: `${P}:unmatched` } })) === 1, "an event hold keeps unmatched provider notices");
+
+  // Without any hold, and once the open event is newer than the message with no known event.
+  await prisma.healthSnapshotHold.updateMany({ where: { reason: `${P} event hold` }, data: { liftedAt: new Date() } });
+  await prisma.event.update({ where: { id: eventIds.late }, data: { createdAt: OLD } });
+  await run();
+  assert(await exists("unknown-event"), "an event that existed when it was sent, and is not over, keeps it");
+  await prisma.event.update({ where: { id: eventIds.late }, data: { createdAt: RECENT } });
+  await prisma.messageOutbox.update({ where: { id: `${P}_older-bounced` }, data: { createdAt: OLD, sentAt: OLD } });
+  await run();
+  await run();
+  assert(!(await exists("unknown-event")) && !(await exists("by-id-held")) && !(await exists("event-hold")), "with no hold and no possible open event, they go");
+  assert(!(await exists("newer-delivered")), "once the older bounce is gone the later status goes too");
+  assert(!(await fileExists("no-event")) && (await fileExists("registration-pdf")), "a registration PDF is never deleted");
   assert((await prisma.messageProviderEvent.count({ where: { providerEventId: `${P}:unmatched` } })) === 0 && (await prisma.messageProviderEvent.count({ where: { providerEventId: `${P}:unmatched-recent` } })) === 1, "old unmatched provider notices are deleted");
 
   const again = await run();

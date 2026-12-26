@@ -2543,7 +2543,7 @@ export function CommunicationsWorkspace({
                         </button>
                       </form>
                     )}
-                    {!canResendConfirmation(selectedMessage) && (
+                    {!canResendConfirmation(selectedMessage) && !isRemovedMessage(selectedMessage) && (
                       <button
                         className="secondary-button"
                         type="button"

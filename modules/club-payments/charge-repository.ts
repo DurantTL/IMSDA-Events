@@ -69,7 +69,7 @@ export type ClubChargeRow = {
 };
 
 /** Where one plan email stands: still waiting to go, sent, or not deliverable. */
-export type PlanEmailStatus = { state: "QUEUED" | "SENT" | "UNDELIVERED"; at: string };
+export type PlanEmailStatus = { state: "QUEUED" | "SENT" | "UNDELIVERED" | "NOT_RECORDED"; at: string };
 
 export type ClubPaymentPlanPart = ClubChargeRow & { sequence: number; dueDate: string; dueEmail: PlanEmailStatus | null; reminderEmail: PlanEmailStatus | null };
 
@@ -162,12 +162,7 @@ export async function loadClubChargesPage(
   const messages = messageIds.length === 0 ? [] : await prisma.messageOutbox.findMany({ where: { id: { in: messageIds } }, select: { id: true, status: true, providerDeliveryStatus: true } });
   const messageById = new Map(messages.map((message) => [message.id, message]));
   const autopays = await loadPlanAutopays(organizationId, planRows.filter((plan) => plan.autopayOffered).map((plan) => plan.id));
-  const emailStatus = (messageId: string | null, at: Date | null) => {
-    const message = messageId ? messageById.get(messageId) : null;
-    // A message recorded here that is no longer stored was removed with old message history (#179): it was sent.
-    if (messageId && !message && at) return { state: "SENT" as const, at: at.toISOString() };
-    return planEmailStatus(message ?? null, at);
-  };
+  const emailStatus = (messageId: string | null, at: Date | null) => planEmailStatus(messageId, messageId ? messageById.get(messageId) ?? null : null, at);
   return {
     state: cardStateFor(connection?.status ?? null),
     provider: connection?.provider ?? null,
@@ -205,7 +200,9 @@ export async function loadClubChargesPage(
 
 const UNDELIVERED_REPORTS = new Set(["BOUNCED", "FAILED", "COMPLAINED", "SUPPRESSED"]);
 
-function planEmailStatus(message: { status: string; providerDeliveryStatus: string | null } | null, at: Date | null): PlanEmailStatus | null {
+export function planEmailStatus(messageId: string | null, message: { status: string; providerDeliveryStatus: string | null } | null, at: Date | null): PlanEmailStatus | null {
+  // Removed with old message history (#179), bounced and failed ones too: how it went is no longer known.
+  if (messageId && !message && at) return { state: "NOT_RECORDED", at: at.toISOString() };
   // A cancelled message (paid, or replaced and to be sent again) says nothing about the address.
   if (!message || !at || message.status === "CANCELLED") return null;
   const undelivered = message.status === "FAILED" || message.status === "SUPPRESSED" || UNDELIVERED_REPORTS.has(message.providerDeliveryStatus ?? "");
