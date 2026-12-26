@@ -13,6 +13,9 @@ import { StaffPasskeyManager } from "@/components/staff-passkey-manager";
 import type { ProfileData } from "@/modules/account-profile/load-profile";
 import { AccountPageBanner } from "@/components/account-page-banner";
 import { PortalSectionHeading } from "@/components/portal-section-heading";
+import { LanguageSwitch } from "@/components/i18n/language-switch";
+import { rich } from "@/components/i18n/rich";
+import { messageTemplate, translator, type Language } from "@/modules/i18n/translate";
 
 /**
  * The one shared Edit profile view (#543, #646). `/profile` renders it inside
@@ -21,7 +24,15 @@ import { PortalSectionHeading } from "@/components/portal-section-heading";
  * Sections follow the sessions that exist (staff, registration account, or
  * both); the two sessions stay separate (ADR 0003) and nothing here joins them.
  */
-export function ProfileView({ data, variant }: { data: ProfileData; variant: "shell" | "portal" }) {
+export function ProfileView({ data, variant, language = "en", languageOffered = false }: {
+  data: ProfileData;
+  variant: "shell" | "portal";
+  /** The portal page's language (#2057). The staff workspace view and the security panels stay English. */
+  language?: Language;
+  languageOffered?: boolean;
+}) {
+  const t = translator(language);
+  const english = language === "es" ? "en" : undefined;
   const { staff, attendeeAccount, secondStepPending, mfaStatus, passkeySettings, clubs } = data;
   const inShell = variant === "shell";
   const attendeePhotoCard = data.attendeePhoto && !secondStepPending
@@ -94,22 +105,22 @@ export function ProfileView({ data, variant }: { data: ProfileData; variant: "sh
 
   const backLinks = attendeeAccount
     ? (
-      <nav aria-label="Registration account links" className="profile-back-links">
-        <Link className="secondary-button" href="/account/registrations">My registrations</Link>
+      <nav aria-label={t("profile.linksLabel")} className="profile-back-links">
+        <Link className="secondary-button" href="/account/registrations">{t("profile.myRegistrations")}</Link>
         {clubs.length === 1 && (
           <Link className="secondary-button" href={`/account/clubs/${encodeURIComponent(clubs[0].organizationId)}`}>
             {clubs[0].name}
           </Link>
         )}
-        {clubs.length > 1 && <Link className="secondary-button" href="/account/clubs">My clubs</Link>}
+        {clubs.length > 1 && <Link className="secondary-button" href="/account/clubs">{t("profile.myClubs")}</Link>}
       </nav>
     )
     : null;
 
   const secondStepNotice = (
     <p className="public-manage-empty">
-      Confirm your second step to see your registration account.{" "}
-      <Link href="/account/two-step">Continue</Link>
+      {t("profile.confirmStep")}{" "}
+      <Link href="/account/two-step">{t("profile.continue")}</Link>
     </p>
   );
 
@@ -157,40 +168,42 @@ export function ProfileView({ data, variant }: { data: ProfileData; variant: "sh
 
   return (
     <>
-      <AccountPageBanner title="Edit profile">
-        <p>Your details, sign-in security and signed-in devices.</p>
+      <AccountPageBanner label={t("home.bannerLabel")} tabsLang={english} title={t("profile.title")}>
+        <p>{t("profile.intro")}</p>
       </AccountPageBanner>
 
-      {staffSections && <div className="account-page-body profile-portal-staff">{staffSections}</div>}
+      {languageOffered && <div className="account-page-body"><LanguageSwitch offered /></div>}
+
+      {staffSections && <div className="account-page-body profile-portal-staff" lang={english}>{staffSections}</div>}
 
       {attendeeAccount && (
         <section aria-labelledby="profile-registration-heading" className="profile-account-section">
           <div className="account-page-body">
             <div className="public-manage-card profile-account-card">
               <div className="profile-account-heading-row">
-                <PortalSectionHeading eyebrow="Your account" id="profile-registration-heading" title="Registration account" />
+                <PortalSectionHeading eyebrow={t("profile.yourAccount")} id="profile-registration-heading" title={t("profile.registrationAccount")} />
                 <div className="profile-account-actions">
                   {backLinks}
-                  <AttendeeSignOutButton className="secondary-button" label="Sign out of registration account" />
+                  <AttendeeSignOutButton busyLabel={t("profile.signingOut")} className="secondary-button" label={t("profile.signOut")} />
                 </div>
               </div>
-              {data.showTwoStepOn && <p className="auth-success" role="status">Two-step sign-in is on.</p>}
+              {data.showTwoStepOn && <p className="auth-success" role="status">{t("profile.twoStepOn")}</p>}
               {!secondStepPending && (
                 <p className="field-help">
-                  Signed in as <strong className="profile-account-email" translate="no">{attendeeAccount.verifiedEmail}</strong>. Saved details fill in new registration forms for you.
+                  {rich(messageTemplate(language, "profile.signedInAs"), { email: <strong className="profile-account-email" translate="no">{attendeeAccount.verifiedEmail}</strong> })}
                 </p>
               )}
-              {!secondStepPending && attendeeAccount.verifiedEmail && <VerifiedEmailExplainer email={attendeeAccount.verifiedEmail} />}
+              {!secondStepPending && attendeeAccount.verifiedEmail && <VerifiedEmailExplainer email={attendeeAccount.verifiedEmail} language={language} />}
             </div>
           </div>
-          {(attendeePhotoCard || (linkedPhotoCards && linkedPhotoCards.length > 0)) && <div className="account-page-body">{attendeePhotoCard}{linkedPhotoCards}</div>}
+          {(attendeePhotoCard || (linkedPhotoCards && linkedPhotoCards.length > 0)) && <div className="account-page-body" lang={english}>{attendeePhotoCard}{linkedPhotoCards}</div>}
           {secondStepPending
             ? (
               <div className="account-page-body">
                 <section className="public-manage-card">{secondStepNotice}</section>
               </div>
             )
-            : <AttendeeAccountSettings account={attendeeAccount} sessionId={data.sessionId} />}
+            : <AttendeeAccountSettings account={attendeeAccount} language={language} sessionId={data.sessionId} />}
         </section>
       )}
     </>

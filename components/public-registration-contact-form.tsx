@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { AlertCircle, CheckCircle2, Save } from "lucide-react";
 import { EmailInput, emailBlockingMessage } from "@/components/email-input";
-import { savedMessage } from "@/components/form-message";
+import { useTranslation } from "@/components/i18n/page-language";
+import { useSavingWords } from "@/components/i18n/saving-words";
 import { samePhoneNumber } from "@/components/form-has-edits";
 import { PhoneInput, phoneBlocks } from "@/components/phone-input";
 import { SubmitRetryNotice } from "@/components/submit-retry-notice";
@@ -24,9 +25,7 @@ type PublicRegistrationContactFormProps = {
 
 type SaveState =
   | { kind: "idle"; message: "" }
-  | { kind: "saving"; message: "Saving contact details…" }
-  | { kind: "saved"; message: string }
-  | { kind: "error"; message: string };
+  | { kind: "saving" | "saved" | "error"; message: ReactNode };
 
 /** True when the typed contact differs from the saved one; the phone ignores formatting (#1468). */
 export function contactEdited(contact: Contact, saved: Contact): boolean {
@@ -40,6 +39,9 @@ export function PublicRegistrationContactForm({
   token,
   initialContact,
 }: PublicRegistrationContactFormProps) {
+  const { language, t, serverText } = useTranslation();
+  const words = useSavingWords();
+  const spanish = language === "es";
   const [contact, setContact] = useState(initialContact);
   // The saved phone (#871): the same number is an old one left alone and never blocks the save.
   const [savedPhone, setSavedPhone] = useState(initialContact.phone);
@@ -70,18 +72,18 @@ export function PublicRegistrationContactForm({
     setAttempted(true);
     // The browser's required and email checks are off (noValidate); the app says what is missing.
     if (!contact.firstName.trim() || !contact.lastName.trim() || !contact.email.trim()) {
-      setSaveState({ kind: "error", message: "Enter the first name, last name and email address, then save again." });
+      setSaveState({ kind: "error", message: t("contact.required") });
       return;
     }
     if (emailBlockingMessage("Email", contact.email, savedEmail)) {
-      setSaveState({ kind: "error", message: "Fix the highlighted email address and save again." });
+      setSaveState({ kind: "error", message: t("contact.fixEmail") });
       return;
     }
     if (phoneBlocks("Phone", contact.phone, savedPhone)) {
-      setSaveState({ kind: "error", message: "Fix the highlighted phone number and save again." });
+      setSaveState({ kind: "error", message: t("contact.fixPhone") });
       return;
     }
-    setSaveState({ kind: "saving", message: "Saving contact details…" });
+    setSaveState({ kind: "saving", message: t("manage.contact.saving") });
 
     try {
       const response = await submitJson(
@@ -90,7 +92,7 @@ export function PublicRegistrationContactForm({
         { method: "PATCH", init: { cache: "no-store" } },
       );
       if (response.unavailable) {
-        setSiteUpdating(unavailableMessage(response));
+        setSiteUpdating(words.updating(unavailableMessage(response)));
         setSaveState({ kind: "idle", message: "" });
         return;
       }
@@ -102,7 +104,7 @@ export function PublicRegistrationContactForm({
       if (!response.ok) {
         throw new Error(
           payload?.message
-          ?? "The contact details could not be saved. Try again.",
+          ?? t("manage.contact.failed"),
         );
       }
       if (payload?.registration?.contact) {
@@ -113,13 +115,13 @@ export function PublicRegistrationContactForm({
       } else {
         setSavedContact(contact);
       }
-      setSaveState({ kind: "saved", message: savedMessage() });
+      setSaveState({ kind: "saved", message: words.saved() });
     } catch (error) {
       setSaveState({
         kind: "error",
-        message: error instanceof Error
+        message: serverText(error instanceof Error
           ? error.message
-          : "The contact details could not be saved. Try again.",
+          : t("manage.contact.failed")),
       });
     }
   }
@@ -131,18 +133,17 @@ export function PublicRegistrationContactForm({
       onSubmit={saveContact}
     >
       <div className="public-manage-card-heading">
-        <p className="public-registration-eyebrow">Registration contact</p>
-        <h2>Keep contact details current</h2>
+        <p className="public-registration-eyebrow">{t("manage.contact.eyebrow")}</p>
+        <h2>{t("manage.contact.title")}</h2>
         <p>
-          Event updates and confirmation messages use the details saved with
-          this registration.
+          {t("manage.contact.help")}
         </p>
       </div>
 
       <div className="public-manage-contact-grid">
         <label className="public-registration-field">
           <span className="public-registration-field-label">
-            First name <span aria-hidden="true">*</span>
+            {t("common.firstName")} <span aria-hidden="true">*</span>
           </span>
           <input
             autoComplete="given-name"
@@ -155,7 +156,7 @@ export function PublicRegistrationContactForm({
         </label>
         <label className="public-registration-field">
           <span className="public-registration-field-label">
-            Last name <span aria-hidden="true">*</span>
+            {t("common.lastName")} <span aria-hidden="true">*</span>
           </span>
           <input
             autoComplete="family-name"
@@ -168,11 +169,13 @@ export function PublicRegistrationContactForm({
         </label>
         <label className="public-registration-field public-manage-contact-wide">
           <span className="public-registration-field-label">
-            Email <span aria-hidden="true">*</span>
+            {t("common.emailShort")} <span aria-hidden="true">*</span>
           </span>
           <EmailInput
+            invalidMessage={spanish ? t("common.invalidEmail") : undefined}
             label="Email"
             name="email"
+            noticeMessage={spanish ? t("common.emailNeedsCorrecting") : undefined}
             onValueChange={(value) => updateField("email", value)}
             required
             showNow={attempted}
@@ -181,10 +184,12 @@ export function PublicRegistrationContactForm({
           />
         </label>
         <label className="public-registration-field public-manage-contact-wide">
-          <span className="public-registration-field-label">Phone</span>
+          <span className="public-registration-field-label">{t("common.phone")}</span>
           <PhoneInput
+            invalidMessage={spanish ? t("common.invalidPhone") : undefined}
             label="Phone"
             name="phone"
+            noticeMessage={spanish ? t("common.phoneNeedsCorrecting") : undefined}
             onValueChange={(value) => updateField("phone", value)}
             showNow={attempted}
             stored={savedPhone}
@@ -196,7 +201,7 @@ export function PublicRegistrationContactForm({
       <div className="public-manage-contact-actions">
         <button disabled={saveState.kind === "saving"} type="submit">
           <Save size={17} aria-hidden="true" />
-          {saveState.kind === "saving" ? "Saving…" : "Save contact details"}
+          {saveState.kind === "saving" ? t("common.savingShort") : t("manage.contact.save")}
         </button>
         <p
           className={saveState.kind === "error" ? "is-error" : saveState.kind === "saved" ? "is-saved" : ""}
@@ -208,7 +213,7 @@ export function PublicRegistrationContactForm({
           {saveState.message}
         </p>
       </div>
-      {siteUpdating && <SubmitRetryNotice message={siteUpdating} busy={saveState.kind === "saving"} onRetry={() => void saveContact()} />}
+      {siteUpdating && <SubmitRetryNotice retryLabel={t("common.tryAgain")} retryingLabel={t("common.tryingAgain")} message={siteUpdating} busy={saveState.kind === "saving"} onRetry={() => void saveContact()} />}
     </form>
   );
 }

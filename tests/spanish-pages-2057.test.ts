@@ -25,6 +25,18 @@ const translatedFiles = [
   "components/attendee-verify-by-address-form.tsx",
   "components/sign-in-code-form.tsx",
   "components/combined-passkey-sign-in-button.tsx",
+  "app/(public)/account/(portal)/registrations/page.tsx",
+  "app/(public)/account/(portal)/profile/page.tsx",
+  "app/(public)/manage/[token]/page.tsx",
+  "app/(public)/manage/[token]/not-found.tsx",
+  "components/account-registration-card.tsx",
+  "components/registration-action-disclosure.tsx",
+  "components/attendee-registration-contact-form.tsx",
+  "components/public-registration-contact-form.tsx",
+  "components/profile-view.tsx",
+  "components/verified-email-explainer.tsx",
+  "components/attendee-account-settings.tsx",
+  "components/attendee-profile-form.tsx",
 ];
 
 /**
@@ -34,6 +46,42 @@ const translatedFiles = [
 const allowed: Record<string, string[]> = {
   // The amount due is payment wording: left in English (marked lang="en") until it is approved for translation.
   "app/(public)/account/(portal)/page.tsx": ["still due", "(a past registration)", ", including past registrations", "See my registrations"],
+  // Payment, cancellation and refund wording stays English inside elements marked lang="en".
+  "app/(public)/account/(portal)/registrations/page.tsx": [
+    "remaining",
+    "This account reaches every registration whose contact email is your verified address, and nothing else. It is never matched on your name.",
+    "Contact details can be updated with a fresh emailed code. Changes to attendance, rooms, activities, or transfers go through the event team. A cancellation is a request the event team reviews; sending one does not cancel or refund anything.",
+  ],
+  "app/(public)/manage/[token]/page.tsx": [
+    "Estimated total", "No payment is due online. The total is an estimate from the price of each person", "( each)",
+    "Payment summary", "Saved order", "Subtotal", "Promo code", "Discounted subtotal", "Card processing",
+    "Registration total", "Successful payments, net of refunds", "Refunds recorded", "Amount due now",
+    "Keep this link private", "Anyone with this link can view this registration", "and update its contact details", ", people, locations, and classes", ". It expires",
+  ],
+  "components/verified-email-explainer.tsx": [
+    "Every registration whose contact email is this address appears under My registrations. Registrations are matched on the address, never on a name, so one made with a different address will not appear.",
+    "It does not by itself give staff, club or admin access. Those need their own grant, or an invitation you accept.",
+  ],
+  // These name a field to the shared English check; a Spanish page passes its own message instead.
+  "components/attendee-registration-contact-form.tsx": ["Email", "Phone"],
+  "components/public-registration-contact-form.tsx": ["Email", "Phone"],
+  "components/attendee-profile-form.tsx": ["Phone", "Emergency contact phone", "Dietary needs", "Accessibility needs",
+    // Who sees an address or an emergency contact: privacy wording, left in English.
+    "Only used to prefill address questions on your own registrations. Staff see an address only if you submit it on a registration. Clear every box to remove it.",
+    "Someone we can reach if you need help at an event. Used only to prefill your registrations; you can change it on each form.",
+  ],
+  // The staff workspace view and the staff section stay English.
+  "components/profile-view.tsx": [
+    "Staff account", "Sign out of staff account", "Name", "Email", "Registration account", "Linked to",
+    "Your name and email are managed by a system administrator, so they cannot be edited here.",
+    "Your account", "Edit profile", "Your details, sign-in security and signed-in devices.",
+    "Sign out of registration account", "Two-step sign-in is on.", "Signed in as", ". Saved details fill in new registration forms for you.",
+  ],
+  // Sign-in security (the signed-in devices panel and why directors need two steps) is not translated yet.
+  "components/attendee-account-settings.tsx": [
+    "Registration account", "Sign out everywhere else?", "Why club directors need this",
+    "Club rosters hold young peoples birth dates. Once per sign-in youll confirm its you with your authenticator code or a passkey before your club opens.",
+  ],
   "components/attendee-sign-up-form.tsx": [
     "Club code",
     "Parent or guardian email",
@@ -126,10 +174,14 @@ describe("translated files", () => {
   });
 
   it("covers every translated page", () => {
-    const pages = translatedFiles.filter((file) => file.startsWith("app/")).map((file) => file.replace(/^app|\/page\.tsx$/g, "").replace(/\/\([^)]+\)/g, ""));
+    const pages = translatedFiles.filter((file) => file.startsWith("app/") && file.endsWith("/page.tsx")).map((file) => file.replace(/^app|\/page\.tsx$/g, "").replace(/\/\([^)]+\)/g, ""));
     expect(pages.sort()).toEqual([...translatedPaths].sort());
     expect(isTranslatedPath("/account/")).toBe(true);
-    expect(isTranslatedPath("/account/registrations")).toBe(false);
+    expect(isTranslatedPath("/account/registrations")).toBe(true);
+    expect(isTranslatedPath("/manage/abc")).toBe(true);
+    expect(isTranslatedPath("/manage")).toBe(false);
+    expect(isTranslatedPath("/manage/abc/more")).toBe(false);
+    expect(isTranslatedPath("/account/groups")).toBe(false);
     expect(isTranslatedPath("/register/x")).toBe(false);
   });
 });
@@ -158,6 +210,8 @@ describe("the message helper", () => {
   it("translates known server words and flags the rest as English", () => {
     expect(translateServerText("es", "Too many attempts. Try again later.")).toEqual({ text: "Demasiados intentos. Intente más tarde.", translated: true });
     expect(translateServerText("es", "Something new.")).toEqual({ text: "Something new.", translated: false });
+    // The unsaved-changes dialog's untouched English messages.
+    expect(translateServerText("es", "You have unsaved changes. Leave this page and discard them?")).toEqual({ text: es["unsaved.default"], translated: true });
     expect(translateServerText("en", "Something new.")).toEqual({ text: "Something new.", translated: true });
   });
 });

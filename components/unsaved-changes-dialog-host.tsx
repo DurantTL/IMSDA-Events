@@ -5,6 +5,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { createBackGuard } from "@/components/link-guard";
 import {
   confirmLeave,
+  leaveDialogWords,
   setLeaveConfirmer,
   subscribeUnsavedChanges,
   unsavedChangesMessage,
@@ -56,17 +57,21 @@ export function UnsavedChangesDialogHost() {
     };
   }, []);
 
+  // Read when the dialog is drawn: a translated page fills these (#2057).
+  const words = message === null ? null : leaveDialogWords();
+  const shown = words && message !== null ? words.message(message) : null;
+
   return (
     <ConfirmDialog
-      cancelLabel="Keep editing"
-      confirmLabel="Leave without saving"
+      cancelLabel={words?.keep ?? "Keep editing"}
+      confirmLabel={words?.leave ?? "Leave without saving"}
       destructive
       onCancel={() => settle(false)}
       onConfirm={() => settle(true)}
       open={message !== null}
-      title="Leave without saving?"
+      title={words?.title ?? "Leave without saving?"}
     >
-      <p>{message}</p>
+      <p lang={shown && !shown.translated ? "en" : undefined}>{shown?.text ?? message}</p>
     </ConfirmDialog>
   );
 }

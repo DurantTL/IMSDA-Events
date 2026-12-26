@@ -191,9 +191,9 @@ export default async function AttendeeAccountOverviewPage() {
             ) : upcoming.length > 0 ? (
               <>
                 {dueLine}
-                <ul className="attendee-ov-cards" lang={english}>
+                <ul className="attendee-ov-cards">
                   {upcoming.map((registration) => (
-                    <AccountRegistrationCard key={registration.id} registration={registration} primary={cardPrimary && registration.id === primaryCardId} viewFallback />
+                    <AccountRegistrationCard key={registration.id} registration={registration} primary={cardPrimary && registration.id === primaryCardId} viewFallback language={language} />
                   ))}
                 </ul>
               </>

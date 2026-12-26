@@ -33,14 +33,20 @@ import { getRequestNonce } from "@/modules/security/request-nonce";
 import { AccountPageBanner } from "@/components/account-page-banner";
 import { PortalSectionHeading } from "@/components/portal-section-heading";
 import { loadBranding } from "@/modules/system-admin/branding";
+import { LanguageSwitch } from "@/components/i18n/language-switch";
+import { EnglishContent, PageLanguage } from "@/components/i18n/page-language";
+import { rich } from "@/components/i18n/rich";
+import { getPageLanguage } from "@/modules/i18n/server";
+import { messageTemplate, translator, type Language } from "@/modules/i18n/translate";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   const branding = await loadBranding();
+  const t = translator((await getPageLanguage()).language);
   return {
-    title: "My registrations",
-    description: `Every ${branding.shortName} event registration made with your email address.`,
+    title: t("regs.title"),
+    description: t("regs.description", { shortName: branding.shortName }),
     robots: { index: false, follow: false, nocache: true },
   };
 }
@@ -66,6 +72,7 @@ function CardActions({
   merchandise,
   headingLevel,
   nonce,
+  language,
 }: {
   registration: AttendeeRegistrationSummary;
   editable: boolean;
@@ -73,12 +80,16 @@ function CardActions({
   merchandise: boolean;
   headingLevel: 4 | 5;
   nonce: string | undefined;
+  language: Language;
 }) {
+  const t = translator(language);
+  // Server words and the panels not translated yet stay English (#2057).
+  const english = language === "es" ? "en" : undefined;
   const actions = registrationActions(registration, { editable, cancellation });
   const requestCount = cancellation?.requests.length ?? 0;
   const hasAny = actions.continuePayment || actions.editContact || actions.cancellation || actions.details || merchandise;
-  const noPolicyNote = actions.cancellationUnavailable ? <CancellationUnavailableNote supportContact={registration.event.supportContact} /> : null;
-  const archivedNote = registration.event.readOnly ? <p className="attendee-reg-readonly">{EVENT_ARCHIVED_SELF_SERVICE_MESSAGE}</p> : null;
+  const noPolicyNote = actions.cancellationUnavailable ? <EnglishContent language={language}><CancellationUnavailableNote supportContact={registration.event.supportContact} /></EnglishContent> : null;
+  const archivedNote = registration.event.readOnly ? <p className="attendee-reg-readonly" lang={english}>{EVENT_ARCHIVED_SELF_SERVICE_MESSAGE}</p> : null;
   if (!hasAny) {
     if (archivedNote) return archivedNote;
     if (noPolicyNote) return noPolicyNote;
@@ -86,32 +97,33 @@ function CardActions({
     return (
       <p className="attendee-reg-readonly">
         {registrationViewLink(registration)
-          ? "This record is read-only history. Open it to see its details."
-          : "This registration is kept as read-only history."}
+          ? t("regs.readOnlyOpen")
+          : t("regs.readOnly")}
       </p>
     );
   }
   return (
     <>
     {archivedNote}
-    <div className="attendee-reg-actions" role="group" aria-label={`More for ${registration.event.name}`}>
+    <div className="attendee-reg-actions" role="group" aria-label={t("regs.moreFor", { event: registration.event.name })}>
       {actions.continuePayment && (
-        <RegistrationActionDisclosure eventName={registration.event.name} label="Continue payment" hint={`${formatCents(registration.balanceCents)} remaining`}>
-          <PublicSquarePayment manageEndpoint={`/api/attendee/registrations/${encodeURIComponent(registration.id)}`} nonce={nonce} />
+        <RegistrationActionDisclosure eventName={registration.event.name} label={t("regs.continuePayment")} hint={<span lang={english}>{`${formatCents(registration.balanceCents)} remaining`}</span>}>
+          <EnglishContent language={language}><PublicSquarePayment manageEndpoint={`/api/attendee/registrations/${encodeURIComponent(registration.id)}`} nonce={nonce} /></EnglishContent>
         </RegistrationActionDisclosure>
       )}
       {merchandise && (
-        <RegistrationActionDisclosure eventName={registration.event.name} label="Merchandise">
-          <MerchandiseCardPurchase endpoint={`/api/attendee/registrations/${encodeURIComponent(registration.id)}/merchandise`} headingLevel={5} nonce={nonce} />
+        <RegistrationActionDisclosure eventName={registration.event.name} label={t("regs.merchandise")}>
+          <EnglishContent language={language}><MerchandiseCardPurchase endpoint={`/api/attendee/registrations/${encodeURIComponent(registration.id)}/merchandise`} headingLevel={5} nonce={nonce} /></EnglishContent>
         </RegistrationActionDisclosure>
       )}
       {actions.editContact && (
-        <RegistrationActionDisclosure eventName={registration.event.name} label="Update contact details">
+        <RegistrationActionDisclosure eventName={registration.event.name} label={t("regs.updateContact")}>
           <AttendeeRegistrationContactForm registrationId={registration.id} initialContact={registration.contact} />
         </RegistrationActionDisclosure>
       )}
       {actions.details && (
-        <RegistrationActionDisclosure eventName={registration.event.name} label="Registration details">
+        <RegistrationActionDisclosure eventName={registration.event.name} label={t("regs.details")}>
+          <EnglishContent language={language}>
           <AttendeeRegistrationAnswersForm
             registrationId={registration.id}
             description={registration.answerEditing.reason}
@@ -120,19 +132,22 @@ function CardActions({
             fields={registration.answerEditing.fields}
             initialAttendees={registration.answerEditing.attendees}
           />
+          </EnglishContent>
         </RegistrationActionDisclosure>
       )}
       {cancellation && actions.cancellation && (
         <RegistrationActionDisclosure
           eventName={registration.event.name}
-          label={actions.cancellation === "request" ? "Request cancellation" : "Cancellation requests"}
-          hint={requestCount > 0 ? (requestCount === 1 ? "1 request" : `${requestCount} requests`) : undefined}
+          label={actions.cancellation === "request" ? t("regs.requestCancellation") : t("regs.cancellationRequests")}
+          hint={requestCount > 0 ? t("regs.requests", { count: requestCount }) : undefined}
         >
+          <EnglishContent language={language}>
           <CancellationRequestPanel
             endpoint={`/api/attendee/registrations/${encodeURIComponent(registration.id)}/cancellation`}
             headingLevel={headingLevel}
             initialView={cancellation}
           />
+          </EnglishContent>
         </RegistrationActionDisclosure>
       )}
     </div>
@@ -141,18 +156,18 @@ function CardActions({
   );
 }
 
-const filterLabels: Record<HistoryFilter, string> = {
-  all: "All",
-  upcoming: "Upcoming",
-  past: "Past",
-  cancelled: "Cancelled",
-};
+const filterLabels = {
+  all: "regs.filter.all",
+  upcoming: "regs.filter.upcoming",
+  past: "regs.filter.past",
+  cancelled: "regs.filter.cancelled",
+} as const satisfies Record<HistoryFilter, string>;
 
-const filterEmptyTitle: Record<Exclude<HistoryFilter, "all">, string> = {
-  upcoming: "Nothing upcoming",
-  past: "No past registrations",
-  cancelled: "No cancelled registrations",
-};
+const filterEmptyTitle = {
+  upcoming: "regs.empty.upcoming",
+  past: "regs.empty.past",
+  cancelled: "regs.empty.cancelled",
+} as const satisfies Record<Exclude<HistoryFilter, "all">, string>;
 
 export default async function AttendeeRegistrationsPage({
   searchParams,
@@ -163,6 +178,9 @@ export default async function AttendeeRegistrationsPage({
   const { account, via } = await getCurrentAttendee();
   if (!account) redirect("/account/sign-in");
   const nonce = await getRequestNonce();
+  const { language, offered } = await getPageLanguage();
+  const t = translator(language);
+  const english = language === "es" ? "en" : undefined;
   const filter = parseHistoryFilter((await searchParams)?.show);
   const editable = via === "attendee";
 
@@ -213,6 +231,7 @@ export default async function AttendeeRegistrationsPage({
       primary={registration.id === firstCardId}
       headingLevel={level}
       showPeople
+      language={language}
     >
       <CardActions
         registration={registration}
@@ -221,48 +240,48 @@ export default async function AttendeeRegistrationsPage({
         merchandise={merchandiseOpen.has(registration.id)}
         headingLevel={level === 3 ? 4 : 5}
         nonce={nonce}
+        language={language}
       />
     </AccountRegistrationCard>
   );
 
   return (
-    <>
-      <AccountPageBanner title="My registrations">
+    <PageLanguage language={language}>
+      <AccountPageBanner label={t("home.bannerLabel")} tabsLang={english} title={t("regs.title")}>
         <p>
-          Everything registered with <strong translate="no">{account.verifiedEmail}</strong>
+          {rich(messageTemplate(language, "regs.registeredWith"), { email: <strong translate="no">{account.verifiedEmail}</strong> })}
         </p>
       </AccountPageBanner>
 
       <div className="attendee-ov-layout">
         <div className="attendee-ov-main">
+          <LanguageSwitch offered={offered} />
           {!loaded.ok ? (
             <div className="attendee-ov-notice" role="alert">
               <CircleAlert size={20} aria-hidden="true" />
               <div>
-                <strong>We could not load your registrations</strong>
-                <p>Nothing has been changed. Try again in a moment, or ask the event team if it keeps happening.</p>
-                <a className="primary-button attendee-ov-retry" href="/account/registrations">Try again</a>
+                <strong>{t("regs.loadFailed")}</strong>
+                <p>{t("regs.loadFailedHelp")}</p>
+                <a className="primary-button attendee-ov-retry" href="/account/registrations">{t("common.tryAgain")}</a>
               </div>
             </div>
           ) : noRegistrations ? (
             <section className="attendee-ov-empty" aria-labelledby="attendee-reg-none">
               <Inbox size={22} aria-hidden="true" />
               <div>
-                <h2 id="attendee-reg-none">No registrations match this address</h2>
+                <h2 id="attendee-reg-none">{t("regs.noneTitle")}</h2>
                 <p>
-                  A registration appears here when its contact email is <span translate="no">{account.verifiedEmail}</span>. If you
-                  registered under a different address, the event team can correct the one on file, and doing that is what attaches
-                  it to this account.
+                  {rich(messageTemplate(language, "regs.noneHelp"), { email: <span translate="no">{account.verifiedEmail}</span> })}
                 </p>
                 <p className="attendee-ov-empty-links">
-                  <Link className="primary-button" href="/events">Find events</Link>
-                  <Link className="empty-state-link" href="/recover-registration">Find a registration made with another email</Link>
+                  <Link className="primary-button" href="/events">{t("regs.findEvents")}</Link>
+                  <Link className="empty-state-link" href="/recover-registration">{t("regs.findOtherEmail")}</Link>
                 </p>
               </div>
             </section>
           ) : (
             <>
-              <nav className="attendee-reg-filters" aria-label="Show registrations">
+              <nav className="attendee-reg-filters" aria-label={t("regs.filtersLabel")}>
                 <ul>
                   {(Object.keys(filterLabels) as HistoryFilter[]).map((key) => (
                     <li key={key}>
@@ -270,7 +289,7 @@ export default async function AttendeeRegistrationsPage({
                         aria-current={key === filter ? "true" : undefined}
                         href={key === "all" ? "/account/registrations" : `/account/registrations?show=${key}`}
                       >
-                        {filterLabels[key]} <span className="count-badge">({counts[key]})</span>
+                        {t(filterLabels[key])} <span className="count-badge">({counts[key]})</span>
                       </Link>
                     </li>
                   ))}
@@ -281,10 +300,10 @@ export default async function AttendeeRegistrationsPage({
                 <div className="attendee-ov-empty" role="status">
                   <Inbox size={22} aria-hidden="true" />
                   <div>
-                    <h2>{filterEmptyTitle[filter]}</h2>
-                    <p>None of your {counts.all === 1 ? "1 registration" : `${counts.all} registrations`} fit this view.</p>
+                    <h2>{t(filterEmptyTitle[filter])}</h2>
+                    <p>{t("regs.noneFit", { count: counts.all })}</p>
                     <p className="attendee-ov-empty-links">
-                      <Link className="secondary-button" href="/account/registrations">Show all my registrations</Link>
+                      <Link className="secondary-button" href="/account/registrations">{t("regs.showAll")}</Link>
                     </p>
                   </div>
                 </div>
@@ -293,9 +312,9 @@ export default async function AttendeeRegistrationsPage({
               {showUpcoming && !filteredEmpty && (
                 <section aria-labelledby="attendee-reg-upcoming">
                   <PortalSectionHeading
-                    eyebrow="Registrations"
+                    eyebrow={t("regs.eyebrow")}
                     id="attendee-reg-upcoming"
-                    title={<>Upcoming and active <span className="attendee-reg-count">({upcoming.length})</span></>}
+                    title={<>{t("regs.upcomingActive")} <span className="attendee-reg-count">({upcoming.length})</span></>}
                   />
                   {upcoming.length > 0 ? (
                     <ul className="attendee-ov-cards">{upcoming.map((registration) => card(registration, 3))}</ul>
@@ -303,10 +322,10 @@ export default async function AttendeeRegistrationsPage({
                     <div className="attendee-ov-empty">
                       <Inbox size={22} aria-hidden="true" />
                       <div>
-                        <h3>Nothing coming up</h3>
-                        <p>Your past and cancelled registrations are listed below.</p>
+                        <h3>{t("regs.nothingComing")}</h3>
+                        <p>{t("regs.nothingComingHelp")}</p>
                         <p className="attendee-ov-empty-links">
-                          <Link className="secondary-button" href="/events">Find events</Link>
+                          <Link className="secondary-button" href="/events">{t("regs.findEvents")}</Link>
                         </p>
                       </div>
                     </div>
@@ -315,29 +334,29 @@ export default async function AttendeeRegistrationsPage({
               )}
 
               {showHistory && historyCount > 0 && (
-                <section aria-label="Past and cancelled registrations">
+                <section aria-label={t("regs.pastCancelledLabel")}>
                   <details className="attendee-reg-history" open={historyOpen}>
                     <summary>
                       <span className="attendee-reg-history-title">
-                        Past and cancelled <span className="attendee-reg-count">({historyCount})</span>
+                        {t("regs.pastCancelled")} <span className="attendee-reg-count">({historyCount})</span>
                       </span>
                       <span className="attendee-reg-history-status">
                         {[
-                          shownPast.length > 0 ? `${shownPast.length} past` : null,
-                          shownCancelled.length > 0 ? `${shownCancelled.length} cancelled` : null,
+                          shownPast.length > 0 ? t("regs.pastCount", { count: shownPast.length }) : null,
+                          shownCancelled.length > 0 ? t("regs.cancelledCount", { count: shownCancelled.length }) : null,
                         ].filter(Boolean).join(" · ")}
                       </span>
                     </summary>
                     <div className="attendee-reg-history-body">
                       {shownPast.length > 0 && (
                         <section aria-labelledby="attendee-reg-past">
-                          <h3 className="attendee-reg-group" id="attendee-reg-past">Past <span className="attendee-reg-count">({shownPast.length})</span></h3>
+                          <h3 className="attendee-reg-group" id="attendee-reg-past">{t("regs.past")} <span className="attendee-reg-count">({shownPast.length})</span></h3>
                           <ul className="attendee-ov-cards">{shownPast.map((registration) => card(registration, 4))}</ul>
                         </section>
                       )}
                       {shownCancelled.length > 0 && (
                         <section aria-labelledby="attendee-reg-cancelled">
-                          <h3 className="attendee-reg-group" id="attendee-reg-cancelled">Cancelled <span className="attendee-reg-count">({shownCancelled.length})</span></h3>
+                          <h3 className="attendee-reg-group" id="attendee-reg-cancelled">{t("regs.cancelled")} <span className="attendee-reg-count">({shownCancelled.length})</span></h3>
                           <ul className="attendee-ov-cards">{shownCancelled.map((registration) => card(registration, 4))}</ul>
                         </section>
                       )}
@@ -349,33 +368,33 @@ export default async function AttendeeRegistrationsPage({
           )}
         </div>
 
-        <aside className="attendee-ov-side" aria-label="Account and help">
+        <aside className="attendee-ov-side" aria-label={t("regs.sideLabel")}>
           {/* Icon then a single block: this card is a flex row, and two loose
             * paragraphs would sit side by side rather than stack. */}
           <section className="public-manage-security-note">
             <ShieldCheck size={20} aria-hidden="true" />
             <div>
-              <strong>Why these and no others</strong>
-              <p>
+              <strong>{t("regs.whyTitle")}</strong>
+              <p lang={english}>
                 This account reaches every registration whose contact email is your verified
                 address, and nothing else. It is never matched on your name.
               </p>
             </div>
           </section>
           <section className="public-manage-card account-overview-card">
-            <p className="public-registration-eyebrow"><CircleHelp size={15} aria-hidden="true" /> Help</p>
-            <h2>Need to change something?</h2>
-            <p className="field-help">
+            <p className="public-registration-eyebrow"><CircleHelp size={15} aria-hidden="true" /> {t("regs.helpEyebrow")}</p>
+            <h2>{t("regs.changeTitle")}</h2>
+            <p className="field-help" lang={english}>
               Contact details can be updated with a fresh emailed code. Changes to attendance, rooms,
               activities, or transfers go through the event team. A cancellation is a request the event
               team reviews; sending one does not cancel or refund anything.
             </p>
             <Link className="secondary-button account-overview-link" href="/recover-registration">
-              Find a registration made with another email <ArrowRight size={14} aria-hidden="true" />
+              {t("regs.findOtherEmail")} <ArrowRight size={14} aria-hidden="true" />
             </Link>
           </section>
         </aside>
       </div>
-    </>
+    </PageLanguage>
   );
 }

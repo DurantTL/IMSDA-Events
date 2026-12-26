@@ -15,11 +15,22 @@ When the switch is on, a visitor can choose English or Español (kept in the `si
 - `/sign-in`
 - `/account/sign-up`, `/account/forgot-password`, `/account/verify-email`, `/account/sign-in/code`
 - `/account` (the account home)
+- `/account/registrations` (My registrations, its cards and the contact change)
+- `/account/profile` (Edit profile: the page text, the verified email explanation and the usual details form)
+- `/manage/…` (the private registration link page, its contact form and the "link no longer active" page)
 
-Still English on those pages, and marked `lang="en"`: the top bar and account tabs, registration cards and the amount
-due, invites, announcements, staffing, the install card, the PayPal notice and the Security check. Server messages not
-in the message files also show in English. Two-step setup, the youth sign-up, registration, class sign-up, club
-honors, payment and consent pages are not translated.
+Still English on those pages, and marked `lang="en"`:
+
+- the top bar and account tabs, invites, announcements, staffing, the install card, the PayPal notice;
+- registration status and money words, dates and times the server writes, event details staff wrote, and server
+  messages with no line in the message files;
+- payment, merchandise, cancellation, refund, photo and other consent, health and privacy wording;
+- two-step sign-in, passkeys, signed-in devices, photos, leader directory and youth contact choices;
+- on the private page: the group editor, classes, shirt sizes, lodging, responsible adult, registration answers,
+  files, attendee passes, online sessions and the optional account offer.
+
+The loading and error screens, the public event page, registration, class sign-up, club honors and two-step setup are
+not translated.
 
 ## How it works
 

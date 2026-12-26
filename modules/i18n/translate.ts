@@ -80,7 +80,7 @@ export function translateServerText(language: Language, text: string): { text: s
   if (language === "en") return { text, translated: true };
   const keys = Object.keys(en) as MessageKey[];
   if (keys.some((key) => catalogs[language][key] === text)) return { text, translated: true };
-  const key = keys.find((candidate) => candidate.startsWith("server.") && en[candidate] === text);
+  const key = keys.find((candidate) => (candidate.startsWith("server.") || candidate.startsWith("unsaved.")) && en[candidate] === text);
   const known = key ? catalogs[language][key] : undefined;
   return known ? { text: known, translated: true } : { text, translated: false };
 }

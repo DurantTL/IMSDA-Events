@@ -32,6 +32,23 @@ export function subscribeUnsavedChanges(listener: () => void): () => void {
   };
 }
 
+/** The dialog's words on a translated page (#2057); with none, it shows its own English. */
+export type LeaveDialogWords = {
+  title: string;
+  keep: string;
+  leave: string;
+  message: (text: string) => { text: string; translated: boolean };
+};
+let dialogWords: LeaveDialogWords | null = null;
+
+export function setLeaveDialogWords(words: LeaveDialogWords | null) {
+  dialogWords = words;
+}
+
+export function leaveDialogWords() {
+  return dialogWords;
+}
+
 /** Asks the person whether to leave. `GuardedLeaveConfirmer` is installed by the in-page dialog host. */
 export type LeaveConfirmer = (message: string) => Promise<boolean>;
 let leaveConfirmer: LeaveConfirmer | null = null;

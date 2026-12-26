@@ -194,9 +194,9 @@ describe("the guard asks in the page, not in the browser's own box", () => {
     expect(read("app/layout.tsx")).toContain("<UnsavedChangesDialogHost />");
     const host = read("components/unsaved-changes-dialog-host.tsx");
     expect(host).toContain("<ConfirmDialog");
-    expect(host).toContain('title="Leave without saving?"');
-    expect(host).toContain('confirmLabel="Leave without saving"');
-    expect(host).toContain('cancelLabel="Keep editing"');
+    expect(host).toContain('title={words?.title ?? "Leave without saving?"}');
+    expect(host).toContain('confirmLabel={words?.leave ?? "Leave without saving"}');
+    expect(host).toContain('cancelLabel={words?.keep ?? "Keep editing"}');
     const mounts = sources.filter(({ text }) => text.includes("<UnsavedChangesDialogHost")).map(({ path }) => path);
     expect(mounts).toEqual(["app/layout.tsx"]);
   });

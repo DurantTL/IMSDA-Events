@@ -7,12 +7,17 @@ import {
   twoStepQuery,
 } from "@/modules/account-profile/load-profile";
 import { requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-second-step";
+import { PageLanguage } from "@/components/i18n/page-language";
+import { getPageLanguage } from "@/modules/i18n/server";
+import { translator } from "@/modules/i18n/translate";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = {
-  title: "Edit profile",
-  robots: { index: false, follow: false, nocache: true },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return {
+    title: translator((await getPageLanguage()).language)("profile.title"),
+    robots: { index: false, follow: false, nocache: true },
+  };
+}
 
 /**
  * The attendee/director profile (#646), rendered inside the portal layout
@@ -31,5 +36,10 @@ export default async function AttendeeProfilePage({
   await requireAttendeeSignInStep();
   const sessions = await resolveProfileSessions();
   if (!sessions.attendeeAccount) redirect(`/profile${twoStepQuery(twoStep)}`);
-  return <ProfileView data={await loadProfileData(sessions, twoStep)} variant="portal" />;
+  const { language, offered } = await getPageLanguage();
+  return (
+    <PageLanguage language={language}>
+      <ProfileView data={await loadProfileData(sessions, twoStep)} language={language} languageOffered={offered} variant="portal" />
+    </PageLanguage>
+  );
 }

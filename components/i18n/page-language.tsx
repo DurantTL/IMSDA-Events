@@ -8,6 +8,7 @@ import {
   type Language,
 } from "@/modules/i18n/translate";
 import { SharedWordsContext } from "@/components/i18n/shared-words";
+import { setLeaveDialogWords } from "@/components/unsaved-changes-registry";
 
 const LanguageContext = createContext<Language>(DEFAULT_LANGUAGE);
 
@@ -20,7 +21,13 @@ export function PageLanguage({ language, children }: { language: Language; child
   useEffect(() => {
     if (language === DEFAULT_LANGUAGE) return;
     document.documentElement.lang = language;
-    return () => { document.documentElement.lang = DEFAULT_LANGUAGE; };
+    const t = translator(language);
+    // The unsaved-changes dialog is drawn by the root layout, outside this provider.
+    setLeaveDialogWords({ title: t("unsaved.title"), keep: t("unsaved.keep"), leave: t("unsaved.leave"), message: (text) => translateServerText(language, text) });
+    return () => {
+      document.documentElement.lang = DEFAULT_LANGUAGE;
+      setLeaveDialogWords(null);
+    };
   }, [language]);
   const words = useMemo(() => {
     if (language === DEFAULT_LANGUAGE) return null;
@@ -57,5 +64,10 @@ export function useTranslation() {
  */
 export function EnglishContent({ language, children }: { language: Language; children: ReactNode }) {
   if (language === DEFAULT_LANGUAGE) return <>{children}</>;
-  return <div lang="en" style={{ display: "contents" }}>{children}</div>;
+  return (
+    <div lang="en" style={{ display: "contents" }}>
+      {/* Shared parts inside show their own English too. */}
+      <SharedWordsContext.Provider value={null}>{children}</SharedWordsContext.Provider>
+    </div>
+  );
 }

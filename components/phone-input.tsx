@@ -19,6 +19,9 @@ type PhoneInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "val
   errorId?: string;
   /** Show the message now, not only after the person leaves the field (a failed save attempt). */
   showNow?: boolean;
+  /** The blocking and "needs correcting" messages in the page's language; the shared English ones when left out. */
+  invalidMessage?: string;
+  noticeMessage?: string;
 };
 
 /**
@@ -27,7 +30,7 @@ type PhoneInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "val
  * is flagged "needs correcting" but never blocks. The server decides again from the stored value. The message
  * describes the problem and never repeats the number.
  */
-export function PhoneInput({ label, stored, value, defaultValue = "", onValueChange, showNow = false, error = "", errorId, ...rest }: PhoneInputProps) {
+export function PhoneInput({ label, stored, value, defaultValue = "", onValueChange, showNow = false, error = "", errorId, invalidMessage, noticeMessage, ...rest }: PhoneInputProps) {
   const [own, setOwn] = useState(defaultValue);
   const [left, setLeft] = useState(false);
   const generatedId = useId();
@@ -38,7 +41,7 @@ export function PhoneInput({ label, stored, value, defaultValue = "", onValueCha
   const blocking = problem.blocking && Boolean(problem.message);
   // The input's own message wins; otherwise one handed in from the form or the server.
   const outside = !blocking && Boolean(error);
-  const shown = blocking ? problem.message : error;
+  const shown = blocking ? invalidMessage ?? problem.message : error;
   return (
     <>
       <input
@@ -71,7 +74,7 @@ export function PhoneInput({ label, stored, value, defaultValue = "", onValueCha
       />
       {blocking || outside
         ? <FieldError className="field-error-message phone-input-message is-error" id={messageId}>{shown}</FieldError>
-        : problem.message ? <small className="phone-input-message is-notice" id={messageId} role="status">{problem.message}</small> : null}
+        : problem.message ? <small className="phone-input-message is-notice" id={messageId} role="status">{noticeMessage ?? problem.message}</small> : null}
     </>
   );
 }

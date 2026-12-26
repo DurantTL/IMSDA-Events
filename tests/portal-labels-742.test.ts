@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { en } from "@/modules/i18n/messages/en";
 
 /** Portal labels (#742): the menu label, page heading and Back text agree. Reads source; synthetic only. */
 const read = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
@@ -9,7 +10,8 @@ const portal = "app/(public)/account/(portal)";
 describe("portal labels (#742)", () => {
   it("calls the account tab and its page My registrations", () => {
     expect(read("components/account-portal-nav.ts")).toContain('label: "My registrations"');
-    expect(read(`${portal}/registrations/page.tsx`)).toContain('<AccountPageBanner title="My registrations">');
+    expect(read(`${portal}/registrations/page.tsx`)).toContain('<AccountPageBanner label={t("home.bannerLabel")} tabsLang={english} title={t("regs.title")}>');
+    expect(en["regs.title"]).toBe("My registrations");
     expect(read("components/account-page-banner.tsx")).toContain("<h1>{title}</h1>");
   });
 
