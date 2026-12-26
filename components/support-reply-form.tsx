@@ -1,0 +1,81 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { FieldError, fieldErrorProps } from "@/components/field-error";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { useProblemReportAnnouncer } from "@/components/problem-reports-status";
+import styles from "@/components/problem-report-form.module.css";
+
+/**
+ * The reply box on one support request: the team's answer (System management) or the sender's follow-up (/support).
+ * The server checks who may send; `team` only picks the address and the "mark completed" box.
+ */
+export function SupportReplyForm({ id, reference, team, open }: { id: string; reference: string; team: boolean; open: boolean }) {
+  const router = useRouter();
+  const announce = useProblemReportAnnouncer();
+  const [message, setMessage] = useState("");
+  const [complete, setComplete] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState("");
+  const fieldId = `support-reply-${id}`;
+  useUnsavedChangesGuard(message.trim() !== "", "You have typed a reply that has not been sent. Leave this page and discard it?");
+
+  async function send(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setError("");
+    setResult("");
+    if (message.trim().length < 2) {
+      setError("Write your reply first.");
+      document.getElementById(fieldId)?.focus();
+      return;
+    }
+    setBusy(true);
+    try {
+      const base = team ? "/api/admin/problem-reports" : "/api/support/problem-reports";
+      const response = await fetch(`${base}/${encodeURIComponent(id)}/replies`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message, complete }),
+      });
+      const body = await response.json().catch(() => ({})) as { message?: string; email?: string };
+      if (!response.ok) throw new Error(body.message ?? "The reply could not be sent.");
+      const done = !team ? "Reply sent." : body.email === "sent" ? "Reply saved and emailed." : "Reply saved. No email was sent.";
+      setResult(done);
+      announce(`${reference}: ${done}`);
+      setMessage("");
+      setComplete(false);
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The reply could not be sent.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className={styles.form} noValidate onSubmit={send}>
+      <div className={styles.label}>
+        <label htmlFor={fieldId}>{team ? `Reply to ${reference}` : `Add to ${reference}`}</label>
+        <textarea
+          {...fieldErrorProps(`${fieldId}-error`, error)}
+          id={fieldId}
+          maxLength={2000}
+          onChange={(event) => { setMessage(event.target.value); setError(""); }}
+          value={message}
+        />
+        <FieldError id={`${fieldId}-error`}>{error}</FieldError>
+      </div>
+      {team && open && (
+        <label className={styles.checkRow}>
+          <input checked={complete} onChange={(event) => setComplete(event.target.checked)} type="checkbox" />
+          <span className={styles.checkText}>Mark completed too</span>
+        </label>
+      )}
+      <button className={`secondary-button ${styles.send}`} disabled={busy} type="submit">{busy ? "Sending…" : "Send reply"}</button>
+      {result && <p className={styles.thanks} role="status">{result}</p>}
+    </form>
+  );
+}

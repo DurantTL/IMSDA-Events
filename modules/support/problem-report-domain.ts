@@ -16,6 +16,23 @@ export const PROBLEM_REPORT_EMAIL_MAX = 254;
 export const PROBLEM_REPORT_MESSAGE_REQUIRED_TEXT = "Tell us what happened, in a few words.";
 export const PROBLEM_REPORT_FAILED_TEXT = "The report could not be sent. Try again, or email the help address above.";
 
+/** What a support request is. Old reports are all problems. */
+export const SUPPORT_KINDS = ["PROBLEM", "QUESTION", "IDEA"] as const;
+export type SupportKind = (typeof SUPPORT_KINDS)[number];
+
+/** The words for each kind: the choice in the form, the label on a request, and the question above the text box. */
+export const supportKindText: Record<SupportKind, { choice: string; label: string; prompt: string; send: string }> = {
+  PROBLEM: { choice: "Report a problem", label: "Problem report", prompt: "What happened?", send: "Send report" },
+  QUESTION: { choice: "Ask a question", label: "Question", prompt: "What is your question?", send: "Send question" },
+  IDEA: { choice: "Suggest a feature", label: "Feature idea", prompt: "What would help you?", send: "Send idea" },
+};
+
+/** A reply or follow-up on a support request. */
+export const supportReplyInputSchema = z.object({
+  message: z.string().trim().min(2, "Write your reply first.").max(2000, "Keep it under 2000 characters."),
+  complete: z.boolean().optional().catch(false),
+});
+
 /** "P-1234": the reference the person is given and the IT team searches for. */
 export function problemReportReference(number: number) {
   return `P-${number}`;
@@ -79,6 +96,7 @@ export const problemReportDetailsSchema = z.object({
 export type ProblemReportDetails = z.infer<typeof problemReportDetailsSchema> & { appVersion?: string };
 
 export const problemReportInputSchema = z.object({
+  kind: z.enum(SUPPORT_KINDS).default("PROBLEM").catch("PROBLEM"),
   message: z.string().trim().min(PROBLEM_REPORT_MESSAGE_MIN, PROBLEM_REPORT_MESSAGE_REQUIRED_TEXT).max(PROBLEM_REPORT_MESSAGE_MAX, `Keep it under ${PROBLEM_REPORT_MESSAGE_MAX} characters.`),
   email: z.preprocess(
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),

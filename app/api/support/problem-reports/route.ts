@@ -1,8 +1,6 @@
 import { z } from "zod";
-import { getCurrentSession } from "@/modules/access/current-session";
 import { DEFAULT_JSON_BODY_MAX_BYTES, readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
-import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { logError } from "@/lib/logger";
 import { getReleaseIdentity } from "@/lib/release";
 import { withRequestContext } from "@/lib/request-context";
@@ -16,6 +14,7 @@ import {
 import { getFormsHelpContact } from "@/modules/system-admin/platform-settings";
 import { sendProblemReportCopy } from "@/modules/support/problem-report-copy";
 import { createProblemReport, storedProblemReportDetails } from "@/modules/support/problem-reports";
+import { loadSupportViewer } from "@/modules/support/support-viewer";
 
 /**
  * Report a problem from the Forms help popup (#1483). Public: anyone who hits a problem can send one, signed in or not.
@@ -29,16 +28,9 @@ import { createProblemReport, storedProblemReportDetails } from "@/modules/suppo
  */
 
 async function getHandler() {
-  let email: string | null = null;
-  try {
-    const { user } = await getCurrentSession();
-    email = user?.email ?? null;
-    if (!email) email = (await getCurrentAttendee()).account?.verifiedEmail ?? null;
-  } catch (error) {
-    logError("The problem report popup could not read the signed-in email", error);
-  }
+  const viewer = await loadSupportViewer();
   // The office contact the Security check shows when it is blocked (#2026): the same one the Forms help popup lists.
-  return Response.json({ siteKey: turnstileSiteKeyForPage(), email, contact: await getFormsHelpContact() });
+  return Response.json({ siteKey: turnstileSiteKeyForPage(), email: viewer.email, signedIn: Boolean(viewer.userId || viewer.accountId), contact: await getFormsHelpContact() });
 }
 
 async function postHandler(request: Request) {
@@ -63,15 +55,10 @@ async function postHandler(request: Request) {
     });
     if (securityCheckFailure) return applyRateLimitHeaders(securityCheckFailure, rateLimit);
 
-    let userId: string | null = null;
-    try {
-      userId = (await getCurrentSession()).user?.id ?? null;
-    } catch {
-      userId = null;
-    }
+    const viewer = await loadSupportViewer();
     const release = getReleaseIdentity();
     const details = input.details ? storedProblemReportDetails(input.details, release.sha?.slice(0, 12) ?? release.buildId) : null;
-    const created = await createProblemReport({ message: input.message, email: input.email ?? null, userId, details });
+    const created = await createProblemReport({ message: input.message, email: input.email ?? null, userId: viewer.userId, attendeeAccountId: viewer.accountId, kind: input.kind, details });
     // #1715: a copy goes to whoever gave an email, signed in or not, but only for a request whose Security check token was
     // verified (not the #1480 fallback, not a deployment with the check off). Never throws; the report is already saved.
     const copy = !securityCheckVerified ? "skipped" : await sendProblemReportCopy(request, {
@@ -79,6 +66,7 @@ async function postHandler(request: Request) {
       reference: created.reference,
       message: input.message,
       email: input.email,
+      kind: input.kind,
     });
     return applyRateLimitHeaders(Response.json({ reference: created.reference, copy }, { status: 201 }), rateLimit);
   } catch (error) {

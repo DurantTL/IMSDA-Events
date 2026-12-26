@@ -7,15 +7,18 @@ import { dispatchUnsuppressedAlert } from "@/modules/operations/alerting";
 import {
   problemReportDetailsSchema,
   problemReportReference,
+  supportKindText,
   type ProblemReportDetails,
+  type SupportKind,
 } from "@/modules/support/problem-report-domain";
 
 /**
- * Problem reports (#1483): stored in the database, listed for system administrators, and announced to the IT team through
+ * Support requests: problems (#1483), questions and feature ideas, with replies. Stored in the database, listed for system administrators, and announced to the IT team through
  * the existing alert webhook (Teams). The announcement carries the reference, the page path and device facts only. The
  * person's own words and email stay in the database and are never put in a log line or the webhook.
  */
 const LIST_LIMIT = 200;
+const OWN_LIST_LIMIT = 50;
 
 export type CreatedProblemReport = { id: string; number: number; reference: string };
 
@@ -47,13 +50,18 @@ export async function createProblemReport(input: {
   message: string;
   email?: string | null;
   userId?: string | null;
+  attendeeAccountId?: string | null;
+  kind?: SupportKind;
   details: ProblemReportDetails | null;
 }): Promise<CreatedProblemReport> {
+  const kind = input.kind ?? "PROBLEM";
   const row = await getPrisma().problemReport.create({
     data: {
       message: input.message,
       email: input.email ?? null,
       userId: input.userId ?? null,
+      attendeeAccountId: input.attendeeAccountId ?? null,
+      kind,
       details: input.details ?? undefined,
     },
     select: { id: true, number: true },
@@ -63,7 +71,7 @@ export async function createProblemReport(input: {
     await dispatchUnsuppressedAlert({
       key: `problem-report.${row.number}`,
       severity: "WATCH",
-      summary: `Problem report ${reference} was sent from the Forms help popup. Open Problem reports in System management to read it.`,
+      summary: `${supportKindText[kind].label} ${reference} was sent. Open Support requests in System management to read it.`,
       detail: problemReportAlertDetail(input.details),
     });
   } catch (error) {
@@ -77,12 +85,16 @@ export async function listProblemReports() {
   const rows = await getPrisma().problemReport.findMany({
     orderBy: [{ status: "asc" }, { createdAt: "desc" }],
     take: LIST_LIMIT,
+    include: { replies: { orderBy: { createdAt: "asc" } } },
   });
   return rows.map((row) => ({
     id: row.id,
     reference: problemReportReference(row.number),
+    kind: row.kind,
     message: row.message,
     email: row.email,
+    signedIn: Boolean(row.userId || row.attendeeAccountId),
+    replies: (row.replies ?? []).map((reply) => ({ id: reply.id, fromTeam: reply.fromTeam, message: reply.message, createdAt: reply.createdAt })),
     status: row.status,
     createdAt: row.createdAt,
     resolvedAt: row.resolvedAt,
@@ -114,4 +126,101 @@ export async function resolveProblemReport(id: string, actorUserId: string, now 
     }, tx);
     return true;
   });
+}
+
+/** Who is asking about their own requests. Either id may be missing; both missing owns nothing. */
+export type SupportOwner = { userId: string | null; accountId: string | null };
+
+function ownedBy(owner: SupportOwner) {
+  // Ids only, never a typed email: an anonymous request with someone's address stays out of their list.
+  return [
+    ...(owner.userId ? [{ userId: owner.userId }] : []),
+    ...(owner.accountId ? [{ attendeeAccountId: owner.accountId }] : []),
+  ];
+}
+
+/** A person's own requests with the replies, newest first. No technical details and no staff names. */
+export async function listOwnSupportRequests(owner: SupportOwner) {
+  const own = ownedBy(owner);
+  if (own.length === 0) return [];
+  const rows = await getPrisma().problemReport.findMany({
+    where: { OR: own },
+    orderBy: { createdAt: "desc" },
+    take: OWN_LIST_LIMIT,
+    select: {
+      id: true, number: true, kind: true, message: true, status: true, createdAt: true,
+      replies: { orderBy: { createdAt: "asc" }, select: { id: true, fromTeam: true, message: true, createdAt: true } },
+    },
+  });
+  return rows.map(({ number, ...row }) => ({ ...row, reference: problemReportReference(number) }));
+}
+
+/**
+ * The team's answer, and optionally "completed". Returns null when there is no such request. `recipient` is where the
+ * emailed reply goes: the address given with the request, else the sender's own sign-in address.
+ */
+export async function addTeamReply(input: { reportId: string; actorUserId: string; message: string; complete: boolean; now?: Date }) {
+  const now = input.now ?? new Date();
+  return getPrisma().$transaction(async (tx) => {
+    const report = await tx.problemReport.findUnique({
+      where: { id: input.reportId },
+      select: { number: true, email: true, userId: true, attendeeAccountId: true, status: true },
+    });
+    if (!report) return null;
+    const reply = await tx.problemReportReply.create({
+      data: { reportId: input.reportId, fromTeam: true, authorUserId: input.actorUserId, message: input.message, createdAt: now },
+      select: { id: true },
+    });
+    const completed = input.complete && report.status === "OPEN";
+    if (completed) {
+      await tx.problemReport.update({ where: { id: input.reportId }, data: { status: "RESOLVED", resolvedAt: now, resolvedByUserId: input.actorUserId } });
+    }
+    await writeAuditLog({
+      actorUserId: input.actorUserId,
+      action: "SUPPORT_REQUEST_ANSWERED",
+      entityType: "ProblemReport",
+      entityId: input.reportId,
+      summary: completed ? "Replied to a support request and marked it completed." : "Replied to a support request.",
+      metadata: { reportId: input.reportId, replyId: reply.id, completed },
+    }, tx);
+    let recipient = report.email;
+    if (!recipient && report.attendeeAccountId) {
+      recipient = (await tx.attendeeAccount.findUnique({ where: { id: report.attendeeAccountId }, select: { email: true } }))?.email ?? null;
+    }
+    if (!recipient && report.userId) {
+      recipient = (await tx.user.findUnique({ where: { id: report.userId }, select: { email: true } }))?.email ?? null;
+    }
+    return {
+      replyId: reply.id,
+      completed,
+      reference: problemReportReference(report.number),
+      recipient,
+      canReadOnline: Boolean(report.userId || report.attendeeAccountId),
+    };
+  });
+}
+
+/** The sender's follow-up on their own request. It goes back to waiting (Submitted). False when it is not theirs. */
+export async function addSenderFollowUp(input: { reportId: string; owner: SupportOwner; message: string }) {
+  const own = ownedBy(input.owner);
+  if (own.length === 0) return false;
+  const report = await getPrisma().$transaction(async (tx) => {
+    const found = await tx.problemReport.findFirst({ where: { id: input.reportId, OR: own }, select: { number: true } });
+    if (!found) return null;
+    await tx.problemReportReply.create({ data: { reportId: input.reportId, fromTeam: false, message: input.message } });
+    await tx.problemReport.update({ where: { id: input.reportId }, data: { status: "OPEN", resolvedAt: null, resolvedByUserId: null } });
+    return found;
+  });
+  if (!report) return false;
+  const reference = problemReportReference(report.number);
+  try {
+    await dispatchUnsuppressedAlert({
+      key: `support-follow-up.${report.number}.${Date.now()}`,
+      severity: "WATCH",
+      summary: `The sender added to ${reference}. Open Support requests in System management to read it.`,
+    });
+  } catch (error) {
+    logError("A support follow-up could not be announced to the IT team", error, { reference });
+  }
+  return true;
 }

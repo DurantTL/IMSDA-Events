@@ -7,6 +7,7 @@ import { AccountEmailNotConfiguredError, getAccountEmailSender, isAccountEmailCo
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { checkProblemReportCopyRateLimit } from "@/modules/rate-limit/service";
 import { problemReportCopyEmailContent } from "@/modules/support/problem-report-copy-content";
+import type { SupportKind } from "@/modules/support/problem-report-domain";
 import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
@@ -22,6 +23,7 @@ export async function sendProblemReportCopy(request: Request, input: {
   reference: string;
   message: string;
   email: string | null | undefined;
+  kind?: SupportKind;
 }): Promise<ProblemReportCopyResult> {
   const address = input.email?.trim().toLowerCase();
   if (!address) return "skipped";
@@ -37,7 +39,7 @@ export async function sendProblemReportCopy(request: Request, input: {
     }
     const branding = await loadBranding();
     const sender = getAccountEmailSender(branding);
-    const content = problemReportCopyEmailContent({ reference: input.reference, message: input.message, productName: branding.productName });
+    const content = problemReportCopyEmailContent({ reference: input.reference, message: input.message, productName: branding.productName, kind: input.kind });
     const message = await getPrisma().messageOutbox.create({
       data: {
         eventId: null,

@@ -5,16 +5,18 @@ import { staffLoginRedirectPath } from "@/modules/access/login-redirect";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { logError } from "@/lib/logger";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
-import { problemReportStatusLabel } from "@/modules/support/problem-report-domain";
+import { problemReportStatusLabel, supportKindText } from "@/modules/support/problem-report-domain";
 import { countOpenProblemReports, listProblemReports } from "@/modules/support/problem-reports";
 import { ProblemReportsStatusProvider } from "@/components/problem-reports-status";
 import { EmptyState } from "@/components/empty-state";
 import { ProblemReportResolveButton } from "@/components/problem-report-resolve-button";
 import { AdminSectionHeaderFor } from "@/components/admin-section-header";
+import { SupportReplyForm } from "@/components/support-reply-form";
+import { SupportThread } from "@/components/support-thread";
 import systemStyles from "../system-admin.module.css";
 import styles from "./problem-reports.module.css";
 
-export const metadata: Metadata = { title: "Problem reports" };
+export const metadata: Metadata = { title: "Support requests" };
 
 const stamp = (date: Date) => formatInConferenceTime(date, { dateStyle: "medium", timeStyle: "short" });
 
@@ -46,21 +48,22 @@ export default async function ProblemReportsPage() {
         <div className={systemStyles.sectionHeading}>
           <div>
             <p className="eyebrow">Help</p>
-            <h2 id="problem-reports-heading" tabIndex={-1}>Problem reports</h2>
-            <p>What people sent from the Help popup. The email, when given, is for following up. Mark a report completed once it is dealt with.</p>
+            <h2 id="problem-reports-heading" tabIndex={-1}>Support requests</h2>
+            <p>Questions, problems and feature ideas people sent. A reply is emailed to the sender when we have an address. Mark a request completed once it is dealt with.</p>
           </div>
           <span>{open === null ? "Unavailable" : open === 0 ? "Nothing open" : `${open} open`}</span>
         </div>
         {reports === null ? (
-          <p className={systemStyles.unavailable} role="status"><CircleAlert aria-hidden="true" size={16} /><span><strong>Unavailable.</strong> The reports could not be read just now. This is not zero. Reload to try again.</span></p>
+          <p className={systemStyles.unavailable} role="status"><CircleAlert aria-hidden="true" size={16} /><span><strong>Unavailable.</strong> The requests could not be read just now. This is not zero. Reload to try again.</span></p>
         ) : reports.length === 0 ? (
-          <EmptyState actionClass="secondary-button" action={{ label: "Open the System report", href: "/admin/system-report" }} canCreate className="empty-state" headingLevel={3} announce={false} title="No problem reports yet">Reports appear here when someone sends one from the Help popup. Until then, the System report shows how the site is doing.</EmptyState>
+          <EmptyState actionClass="secondary-button" action={{ label: "Open the System report", href: "/admin/system-report" }} canCreate className="empty-state" headingLevel={3} announce={false} title="No support requests yet">Requests appear here when someone sends one from the Help popup or the Support page. Until then, the System report shows how the site is doing.</EmptyState>
         ) : (
           <ul className={styles.list} id="problem-report-list">
             {reports.map((report) => (
               <li className={styles.item} key={report.id}>
                 <div className={styles.head}>
                   <span className={styles.reference} translate="no">{report.reference}</span>
+                  <span>{supportKindText[report.kind].label}</span>
                   <span className="status-chip">{problemReportStatusLabel[report.status]}</span>
                   <span className={styles.when}>Sent {stamp(report.createdAt)}{report.resolvedAt ? `, completed ${stamp(report.resolvedAt)}` : ""}</span>
                 </div>
@@ -83,6 +86,8 @@ export default async function ProblemReportsPage() {
                     <><dt>Details</dt><dd>Not included</dd></>
                   )}
                 </dl>
+                <SupportThread replies={report.replies} viewer="team" />
+                <SupportReplyForm id={report.id} open={report.status === "OPEN"} reference={report.reference} team />
                 {report.status === "OPEN" && <div><ProblemReportResolveButton id={report.id} reference={report.reference} /></div>}
               </li>
             ))}
