@@ -86,3 +86,18 @@ p.error {
 .reference {
   font-weight: 800;
 }
+
+/* Problem, question or idea. */
+.kinds {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.kinds legend {
+  padding: 0;
+  color: var(--imsda-navy);
+  font-size: max(var(--type-staff-floor, 0px), 0.875rem);
+  font-weight: 700;
+}

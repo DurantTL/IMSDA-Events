@@ -66,6 +66,7 @@ page that replaced them.
 | `/event-preview/[token]/pages/[pageSlug]` | The person given the private link, until it expires or is turned off | The preview banner and header menu of an event preview | Preview of an extra event website page, published or not |
 | `/manage/[token]` | The person given the registration's private link | Link in registration emails | Manage one registration |
 | `/recover-registration` | Anyone | "Find a registration made with another email" | Find a registration or get its link again |
+| `/support` | Anyone | Help popup, account Help and staff Help | Ask a question, report a problem or suggest a feature; signed-in people see replies |
 | `/pay/club/[token]` | The person given the private link | Private link from the club | Pay a club charge by card into the club's own account, with no sign-in |
 | `/pay/club/stop/[token]` | The payer who turned on automatic charges | Stop link in the automatic-charge emails | Stop future automatic card charges for a payment plan with a confirm button, with no sign-in; names no person |
 | `/pay/club/paypal-return` | The payer, coming back from PayPal | PayPal's approval page, after paying or cancelling | Says in words how a PayPal payment ended (received, being confirmed, not finished, could not be completed); names no club, amount or person, with no sign-in |

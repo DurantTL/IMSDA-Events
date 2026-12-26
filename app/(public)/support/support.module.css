@@ -1,0 +1,61 @@
+/* The Support page. */
+.page {
+  display: grid;
+  gap: 16px;
+  width: min(100% - 32px, 720px);
+  margin: 0 auto;
+  padding: 24px 0 48px;
+}
+
+.panel {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+
+.list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-container);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.when {
+  color: var(--muted);
+  font-size: var(--type-public-label);
+}
+
+.message {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.page h1 {
+  margin: 0;
+  color: var(--imsda-navy);
+  font-size: var(--type-public-title);
+}
+
+.page textarea,
+.page input[type="email"] {
+  padding: 8px 10px;
+  border: 1px solid var(--muted);
+  border-radius: var(--radius-sm);
+}

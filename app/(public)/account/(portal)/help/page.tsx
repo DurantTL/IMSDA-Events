@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { HelpBackLink } from "@/components/help-return";
 import { clubHelpReturnPath } from "@/lib/help-return";
 import { firstParam } from "@/lib/search-params";
@@ -39,6 +40,7 @@ export default async function PortalHelpPage({ searchParams }: { searchParams: P
             <strong>A guide only explains</strong>
             <p>Reading a guide does not change anything. You do the work on the pages themselves, such as My registrations, and only if your account is allowed to.</p>
           </div>
+          <p><Link className="secondary-button" href="/support">Ask a question, report a problem or suggest a feature</Link></p>
           {guides.length === 0 ? (
             <p className={styles.empty}>There are no guides for this account yet.</p>
           ) : (

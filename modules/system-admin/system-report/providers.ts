@@ -652,7 +652,7 @@ export const systemReportProviders: readonly SignalProvider[] = [
 
   defineProvider("alerts", [
     m("open-alerts", "Unresolved alerts", "Alerts the scheduled scan has raised and is still reporting as unresolved.", null, "Fix page not confirmed"),
-    m("open-problem-reports", "Open problem reports", "Problems people sent from the Forms help popup that are not marked resolved yet. A count only.", "/admin/problem-reports", "Open problem reports"),
+    m("open-problem-reports", "Open support requests", "Questions, problems and ideas people sent that are not marked completed yet. A count only.", "/admin/problem-reports", "Open support requests"),
   ], async (ctx) => {
     const reports = await openProblemReportCount(ctx);
     return [
