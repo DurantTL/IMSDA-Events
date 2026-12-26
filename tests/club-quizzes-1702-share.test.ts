@@ -150,7 +150,7 @@ describe("a withdrawn conference quiz, started attempts and old links", () => {
     const board = (await loadClubQuizShareBoard("club-1", "quiz-1", NOW))!;
     expect(board.quiz.withdrawn).toBe(true);
     expect(board.results).toHaveLength(1);
-    expect(p.clubQuiz.findFirst.mock.calls[0]![0].where.OR).toContainEqual({ organizationId: null, shares: { some: { organizationId: "club-1" } } });
+    expect(p.clubQuiz.findFirst.mock.calls[0]![0].where.OR).toContainEqual({ organizationId: null, shares: { some: { organizationId: "club-1", OR: [{ submittedAt: { not: null } }, { rosterMemberId: { not: null } }, { unitId: { not: null } }] } } });
 
     const listed = { id: "quiz-1", organizationId: null, publishedAt: null, title: "Synthetic quiz", timeLimitMinutes: null, _count: { questions: 1 } };
     p.clubQuiz.findMany.mockResolvedValue([listed]);

@@ -49,6 +49,8 @@ export function ClubQuizResults({ organizationId, board }: { organizationId: str
   const [removing, setRemoving] = useState<{ id: string; participant: string; result: boolean } | null>(null);
   const [removeError, setRemoveError] = useState("");
   const [page, setPage] = useState(1);
+  // The last link or result of a withdrawn quiz was removed: its page is gone on the next load, so it is not refreshed.
+  const [emptied, setEmptied] = useState("");
   const sorted = useTableSort(board.results, RESULT_SORT, "results", { onChange: () => setPage(1) });
   const slice = paginate(sorted.rows, page, PAGE_SIZE);
 
@@ -80,7 +82,7 @@ export function ClubQuizResults({ organizationId, board }: { organizationId: str
       if (!response.ok || !result.link) throw new Error(result.message ?? "That link could not be made.");
       setMade({ id: result.link.id, url: result.link.url, participant });
       focusAfterMake.current = "quiz-link-url";
-      setMessage({ tone: "success", text: `Saved. The link for ${participant} is ready below.` });
+      setMessage({ tone: "success", text: `Saved. The link for ${participant} is ready to copy.` });
       router.refresh();
     } catch (caught) {
       focusAfterMake.current = "quiz-link-make";
@@ -109,12 +111,13 @@ export function ClubQuizResults({ organizationId, board }: { organizationId: str
       if (!response.ok) throw new Error(result.message ?? "That could not be removed.");
       setRemoving(null);
       if (made?.id === removing.id) setMade(null);
-      // A withdrawn quiz's page is gone once its last link or result is, so go back to the list.
+      const saved = removing.result ? "Saved. The result was deleted." : "Saved. The link was turned off.";
       if (board.quiz.withdrawn && board.links.length + board.results.length <= 1) {
-        router.push(`/account/clubs/${encodeURIComponent(organizationId)}/quizzes`);
+        setEmptied(saved);
+        window.setTimeout(() => document.getElementById("quiz-emptied-heading")?.focus(), 150);
         return;
       }
-      setMessage({ tone: "success", text: removing.result ? "Saved. The result was deleted." : "Saved. The link was turned off." });
+      setMessage({ tone: "success", text: saved });
       router.refresh();
       window.setTimeout(() => document.getElementById(removing.result ? "quiz-results-heading" : "quiz-links-heading")?.focus(), 150);
     } catch (caught) {
@@ -126,103 +129,113 @@ export function ClubQuizResults({ organizationId, board }: { organizationId: str
 
   return (
     <>
-      <section aria-labelledby="quiz-link-heading" className={styles.section}>
-        <h3 className={styles.sectionTitle} id="quiz-link-heading">Make a link</h3>
-        {board.quiz.withdrawn
-          ? <p className="inline-notice">The conference has withdrawn this quiz, so no new links can be made and unused ones no longer open. Results stay until you delete them.</p>
-          : board.members.length === 0 && board.units.length === 0
-          ? <p className="inline-notice">Nobody is on this year&apos;s roster yet. <a href={`/account/clubs/${organizationId}/roster`}>Add people on the Roster</a>, then come back to make a link.</p>
-          : (
-            <form className={styles.row} noValidate onSubmit={(event) => void make(event)}>
-              <div className={`${styles.field} ${styles.grow}`}>
-                <label htmlFor="quiz-link-who">Who is the link for?</label>
-                <select id="quiz-link-who" {...fieldErrorProps("quiz-link-who-error", whoError)} disabled={busy} onChange={(event) => { setWho(event.target.value); setWhoError(""); }} value={who}>
-                  <option value="">Choose a person or unit</option>
-                  {board.units.length > 0 ? <optgroup label="Units">{board.units.map((unit) => <option key={unit.id} value={`u:${unit.id}`}>{unit.name}</option>)}</optgroup> : null}
-                  {board.members.length > 0 ? <optgroup label="People">{board.members.map((member) => <option key={member.id} translate="no" value={`m:${member.id}`}>{member.name}</option>)}</optgroup> : null}
-                </select>
-                <FieldError id="quiz-link-who-error">{whoError}</FieldError>
+      {emptied ? (
+        <section aria-labelledby="quiz-emptied-heading" className={styles.section}>
+          <h3 className={styles.sectionTitle} id="quiz-emptied-heading" tabIndex={-1}>Nothing left for this quiz</h3>
+          <FormMessage message={emptied} tone="success" />
+          <p><a href={`/account/clubs/${encodeURIComponent(organizationId)}/quizzes`}>Back to Quizzes</a></p>
+        </section>
+      ) : (
+        <>
+        <section aria-labelledby="quiz-link-heading" className={styles.section}>
+          <h3 className={styles.sectionTitle} id="quiz-link-heading">Make a link</h3>
+          {board.quiz.withdrawn
+            ? <p className="inline-notice">The conference has withdrawn this quiz, so no new links can be made and unused ones no longer open. Results stay until you delete them.</p>
+            : board.members.length === 0 && board.units.length === 0
+            ? <p className="inline-notice">Nobody is on this year&apos;s roster yet. <a href={`/account/clubs/${organizationId}/roster`}>Add people on the Roster</a>, then come back to make a link.</p>
+            : (
+              <form className={styles.row} noValidate onSubmit={(event) => void make(event)}>
+                <div className={`${styles.field} ${styles.grow}`}>
+                  <label htmlFor="quiz-link-who">Who is the link for?</label>
+                  <select id="quiz-link-who" {...fieldErrorProps("quiz-link-who-error", whoError)} disabled={busy} onChange={(event) => { setWho(event.target.value); setWhoError(""); }} value={who}>
+                    <option value="">Choose a person or unit</option>
+                    {board.units.length > 0 ? <optgroup label="Units">{board.units.map((unit) => <option key={unit.id} value={`u:${unit.id}`}>{unit.name}</option>)}</optgroup> : null}
+                    {board.members.length > 0 ? <optgroup label="People">{board.members.map((member) => <option key={member.id} translate="no" value={`m:${member.id}`}>{member.name}</option>)}</optgroup> : null}
+                  </select>
+                  <FieldError id="quiz-link-who-error">{whoError}</FieldError>
+                </div>
+                <div className={styles.actions}>
+                  <SubmitButton id="quiz-link-make" icon={<Link2 aria-hidden="true" size={16} />} label="Make link" submitting={busy && !removing} submittingLabel="Saving…" />
+                </div>
+              </form>
+            )}
+          {made ? (
+            <div className={styles.question}>
+              <div className={styles.field}>
+                <label htmlFor="quiz-link-url">{`Link for ${made.participant}`}</label>
+                <input id="quiz-link-url" onFocus={(event) => event.currentTarget.select()} readOnly translate="no" value={made.url} />
               </div>
+              <p className={styles.meta}>Copy it now: it is shown only once. It works one time, with no sign-in. If it is lost, make a new one.</p>
               <div className={styles.actions}>
-                <SubmitButton id="quiz-link-make" icon={<Link2 aria-hidden="true" size={16} />} label="Make link" submitting={busy && !removing} submittingLabel="Saving…" />
+                <button className="secondary-button" onClick={() => void copy(made.url)} type="button"><Copy aria-hidden="true" size={16} /> Copy link</button>
+                <span className={styles.meta} role="status">{copied}</span>
               </div>
-            </form>
-          )}
-        {made ? (
-          <div className={styles.question}>
-            <div className={styles.field}>
-              <label htmlFor="quiz-link-url">{`Link for ${made.participant}`}</label>
-              <input id="quiz-link-url" onFocus={(event) => event.currentTarget.select()} readOnly translate="no" value={made.url} />
             </div>
-            <p className={styles.meta}>Copy it now: it is shown only once. It works one time, with no sign-in. If it is lost, make a new one.</p>
-            <div className={styles.actions}>
-              <button className="secondary-button" onClick={() => void copy(made.url)} type="button"><Copy aria-hidden="true" size={16} /> Copy link</button>
-              <span className={styles.meta} role="status">{copied}</span>
-            </div>
-          </div>
-        ) : null}
-        <FormMessage alwaysMounted message={message.text} tone={message.tone} />
-      </section>
+          ) : null}
+          <FormMessage alwaysMounted message={message.text} tone={message.tone} />
+        </section>
 
-      <section aria-labelledby="quiz-links-heading" className={styles.section}>
-        <h3 className={styles.sectionTitle} id="quiz-links-heading" tabIndex={-1}>{`Links not used yet (${board.links.length})`}</h3>
-        {board.links.length === 0
-          ? <p className="inline-notice">No links are waiting. Make one above and send it to the person or unit.</p>
-          : (
-            <ul className={styles.list}>
-              {board.links.map((link) => (
-                <li className={styles.card} key={link.id}>
-                  <h4 className={styles.cardTitle} translate="no">{link.participant}</h4>
-                  <p className={styles.meta}>{`${link.status}. Made ${when(link.createdAt)}.`}</p>
-                  <div className={styles.actions}>
-                    <button className="secondary-button" disabled={busy} onClick={() => { setRemoveError(""); setRemoving({ id: link.id, participant: link.participant, result: false }); }} type="button">
-                      <Trash2 aria-hidden="true" size={16} /> Turn off<span className="sr-only">{` the link for ${link.participant}`}</span>
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-      </section>
+        <section aria-labelledby="quiz-links-heading" className={styles.section}>
+          <h3 className={styles.sectionTitle} id="quiz-links-heading" tabIndex={-1}>{`Links not used yet (${board.links.length})`}</h3>
+          {board.links.length === 0
+            ? <p className="inline-notice">{board.quiz.withdrawn ? "No links are waiting." : "No links are waiting. Make one above and send it to the person or unit."}</p>
+            : (
+              <ul className={styles.list}>
+                {board.links.map((link) => (
+                  <li className={styles.card} key={link.id}>
+                    <h4 className={styles.cardTitle} translate="no">{link.participant}</h4>
+                    <p className={styles.meta}>{`${link.status}. Made ${when(link.createdAt)}.`}</p>
+                    <div className={styles.actions}>
+                      <button className="secondary-button" disabled={busy} onClick={() => { setRemoveError(""); setRemoving({ id: link.id, participant: link.participant, result: false }); }} type="button">
+                        <Trash2 aria-hidden="true" size={16} /> Turn off<span className="sr-only">{` the link for ${link.participant}`}</span>
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </section>
 
-      <section aria-labelledby="quiz-results-heading" className={styles.section}>
-        <h3 className={styles.sectionTitle} id="quiz-results-heading" tabIndex={-1}>{`Results (${board.results.length})`}</h3>
-        {board.results.length === 0
-          ? <p className="inline-notice">No results yet. A score appears here after someone finishes the quiz from their link.</p>
-          : (
-            <>
-              {sorted.note}
-              <div className="report-table-wrap card-box">
-                <table className="report-table table-cards" role="table">
-                  <caption className="sr-only">{`Results for ${board.quiz.title}`}</caption>
-                  <thead role="rowgroup">
-                    <tr role="row">
-                      {sorted.header("participant")}
-                      {sorted.header("score")}
-                      {sorted.header("date")}
-                      <th role="columnheader" scope="col"><span className="sr-only">Delete</span></th>
-                    </tr>
-                  </thead>
-                  <tbody role="rowgroup">
-                    {slice.items.map((row) => (
-                      <tr key={row.id} role="row">
-                        <th role="rowheader" scope="row" translate="no">{row.participant}</th>
-                        <td {...cardCell("Score")}>{scoreText(row)}</td>
-                        <td {...cardCell("Date")}>{when(row.submittedAt)}</td>
-                        <td {...cardCell(null)}>
-                          <button className="secondary-button" disabled={busy} onClick={() => { setRemoveError(""); setRemoving({ id: row.id, participant: row.participant, result: true }); }} type="button">
-                            <Trash2 aria-hidden="true" size={16} /> Delete<span className="sr-only">{` the result for ${row.participant}`}</span>
-                          </button>
-                        </td>
+        <section aria-labelledby="quiz-results-heading" className={styles.section}>
+          <h3 className={styles.sectionTitle} id="quiz-results-heading" tabIndex={-1}>{`Results (${board.results.length})`}</h3>
+          {board.results.length === 0
+            ? <p className="inline-notice">{board.quiz.withdrawn ? "No results yet." : "No results yet. A score appears here after someone finishes the quiz from their link."}</p>
+            : (
+              <>
+                {sorted.note}
+                <div className="report-table-wrap card-box">
+                  <table className="report-table table-cards" role="table">
+                    <caption className="sr-only">{`Results for ${board.quiz.title}`}</caption>
+                    <thead role="rowgroup">
+                      <tr role="row">
+                        {sorted.header("participant", "Participant")}
+                        {sorted.header("score", "Score")}
+                        {sorted.header("date", "Date")}
+                        <th role="columnheader" scope="col"><span className="sr-only">Delete</span></th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <ListPager label="Results pages" noun="results" nounOne="result" onPage={setPage} slice={slice} />
-            </>
-          )}
-      </section>
+                    </thead>
+                    <tbody role="rowgroup">
+                      {slice.items.map((row) => (
+                        <tr key={row.id} role="row">
+                          <th role="rowheader" scope="row" translate="no">{row.participant}</th>
+                          <td {...cardCell("Score")}>{scoreText(row)}</td>
+                          <td {...cardCell("Date")}>{when(row.submittedAt)}</td>
+                          <td {...cardCell(null)}>
+                            <button className="secondary-button" disabled={busy} onClick={() => { setRemoveError(""); setRemoving({ id: row.id, participant: row.participant, result: true }); }} type="button">
+                              <Trash2 aria-hidden="true" size={16} /> Delete<span className="sr-only">{` the result for ${row.participant}`}</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <ListPager label="Results pages" noun="results" nounOne="result" onPage={setPage} slice={slice} />
+              </>
+            )}
+        </section>
+        </>
+      )}
 
       <ConfirmDialog
         busy={busy}
@@ -235,7 +248,7 @@ export function ClubQuizResults({ organizationId, board }: { organizationId: str
         open={removing !== null}
         title={removing?.result ? `Delete the result for ${removing.participant}?` : `Turn off the link for ${removing?.participant ?? ""}?`}
       >
-        <p>{removing?.result ? "The score is removed for good and the used link stays unusable. The change is recorded." : "The link stops working at once. You can make a new one later. The change is recorded."}</p>
+        <p>{removing?.result ? "The score is removed for good and the used link stays unusable. The change is recorded." : `The link stops working at once.${board.quiz.withdrawn ? "" : " You can make a new one later."} The change is recorded.`}</p>
       </ConfirmDialog>
     </>
   );

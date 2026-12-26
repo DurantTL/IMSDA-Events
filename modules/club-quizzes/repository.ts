@@ -69,7 +69,17 @@ export function visibleQuizWhere(organizationId: string): Prisma.ClubQuizWhereIn
  * the club already has links or results for, so they can still be read and deleted.
  */
 export function boardQuizWhere(organizationId: string): Prisma.ClubQuizWhereInput {
-  return { OR: [{ organizationId }, { organizationId: null, publishedAt: { not: null } }, { organizationId: null, shares: { some: { organizationId } } }] };
+  // Only shares the board shows count: a link whose unit was deleted before use is hidden there.
+  const shown: Prisma.ClubQuizShareWhereInput = { organizationId, OR: [{ submittedAt: { not: null } }, { rosterMemberId: { not: null } }, { unitId: { not: null } }] };
+  return {
+    OR: [
+      { organizationId },
+      { organizationId: null, publishedAt: { not: null } },
+      { organizationId: null, shares: { some: shown } },
+      // A started attempt on a timed quiz shows as a result once its time runs out.
+      { organizationId: null, timeLimitMinutes: { not: null }, shares: { some: { organizationId, startedAt: { not: null } } } },
+    ],
+  };
 }
 
 /** The club's quizzes, or null when this viewer or club may not manage them. */

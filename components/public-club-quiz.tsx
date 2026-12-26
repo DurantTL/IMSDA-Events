@@ -115,6 +115,7 @@ export function PublicClubQuiz({ token, initialState, score: initialScore }: {
         setLocked(true);
         setConfirming(false);
         setAnnounce("Time is up. Sending your answers.");
+        focusOrigin.current = "quiz-finish";
         void finish();
       }
     };
