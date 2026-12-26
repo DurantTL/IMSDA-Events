@@ -216,7 +216,7 @@ const waitlistedHonorsMessage = "This group is waitlisted, so classes weren't sa
 export async function submitGroupRegistration(
   eventSlug: string,
   input: PublicRegistrationInput,
-  options: { locationId?: string | null; honorSelections?: Record<string, string[]>; requestContext?: SubmissionRequestContext } = {},
+  options: { locationId?: string | null; honorSelections?: Record<string, string[]>; requestContext?: SubmissionRequestContext; onReplay?: () => void } = {},
   now = new Date(),
 ) {
   const event = await groupEventBySlug(eventSlug);
@@ -227,7 +227,7 @@ export async function submitGroupRegistration(
   const confirmation = await submitPublicRegistration(event.slug, form.slug, input, now, {
     group: true,
     locationId: options.locationId ?? null,
-    report: (reported) => { outcome = reported; },
+    report: (reported) => { outcome = reported; if (reported.replayed) options.onReplay?.(); },
     registered: (id) => { registrationId = id; },
     prepareAttendees: groupAttendeePreparer(),
   }, options.requestContext);

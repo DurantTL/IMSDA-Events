@@ -116,9 +116,9 @@ describe("sticky view bar and compact subscribe (#1249)", () => {
       chips: calendarFilterGroups.map((group) => ({ slug: group.slug, label: group.label, href: `/calendar?filter=${group.slug}` })),
       activeFilter: "ministry-1",
     }));
-    expect(markup).toContain('aria-current="page" href="/calendar?view=year">');
+    expect(markup).toContain('aria-current="page" rel="nofollow" href="/calendar?view=year">');
     expect(markup).toMatch(/Year<\/a>/);
-    expect(markup).toContain('aria-current="page" href="/calendar?filter=ministry-1">Pathfinders');
+    expect(markup).toContain('aria-current="page" rel="nofollow" href="/calendar?filter=ministry-1">Pathfinders');
     expect(markup).not.toContain("<button");
     expect(markup).not.toContain("calendar-month-nav");
   });

@@ -146,6 +146,16 @@ describe("public registration route", () => {
     });
   });
 
+  it("does not count a resent submission again (#111)", async () => {
+    metricMocks.recordPublicMetric.mockClear();
+    repositoryMocks.submitPublicRegistration.mockImplementationOnce(async (...args: unknown[]) => {
+      (args[7] as () => void)();
+      return { confirmationCode: "REG-REPLAY" };
+    });
+    expect((await POST(postRequest(), context)).status).toBe(201);
+    expect(metricMocks.recordPublicMetric).not.toHaveBeenCalled();
+  });
+
   it("returns the non-payable waitlist disposition created by the transaction", async () => {
     repositoryMocks.submitPublicRegistration.mockResolvedValue({
       confirmationCode: "REG-WAITLIST",

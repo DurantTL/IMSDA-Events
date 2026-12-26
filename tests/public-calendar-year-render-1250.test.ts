@@ -50,7 +50,7 @@ const rows = (markup: string) => markup.slice(markup.indexOf('class="calendar-ye
 describe("public calendar Year view render (#1250)", () => {
   it("adds a Year tab and the year navigation", async () => {
     const markup = await render({ view: "year", year: "2027" });
-    expect(markup).toContain('aria-current="page" href="/calendar?view=year&amp;year=2027"');
+    expect(markup).toContain('aria-current="page" rel="nofollow" href="/calendar?view=year&amp;year=2027"');
     expect(markup).toMatch(/Year<\/a>/);
     expect(markup).toContain('aria-label="Previous year, 2026"');
     expect(markup).toContain('aria-label="Next year, 2028"');
@@ -77,7 +77,7 @@ describe("public calendar Year view render (#1250)", () => {
 
   it("opens on Main events: schools and closures are out", async () => {
     const markup = await render({ view: "year", year: "2027" });
-    expect(markup).toContain('aria-current="page" href="/calendar?view=year&amp;year=2027">Main events');
+    expect(markup).toContain('aria-current="page" rel="nofollow" href="/calendar?view=year&amp;year=2027">Main events');
     expect(markup).toContain("Synthetic Camp Day");
     expect(markup).not.toContain("Synthetic Spring Break");
     expect(markup).not.toContain("Synthetic Office closed");

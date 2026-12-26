@@ -6,6 +6,7 @@ import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { dayPassPublicOrderSchema } from "@/modules/day-passes/domain";
 import { createDayPassOrder, DayPassError, dayPassOrderExists } from "@/modules/day-passes/repository";
 import { EventClosedError } from "@/modules/events/money-lock";
+import { countPublicMetric } from "@/modules/public-metrics/record";
 import { applyRateLimitHeaders, mergeRateLimitOutcomes, type RateLimitOutcome } from "@/modules/rate-limit/domain";
 import { checkDayPassAttemptRateLimit, reserveDayPassPlacedOrder } from "@/modules/rate-limit/service";
 import { requireTurnstile, TURNSTILE_ACTIONS } from "@/modules/security/turnstile";
@@ -63,6 +64,8 @@ async function postHandler(request: Request, context: Context) {
       throw error;
     }
     if (confirmation.replayed) await release?.();
+    // A placed order counts as a completed registration, by event only; a resent one was counted the first time (#111).
+    else countPublicMetric(request, "REGISTRATION_COMPLETE", eventSlug);
     return respond(Response.json({ confirmation }, { status: confirmation.replayed ? 200 : 201, headers: noStoreHeaders }));
   } catch (error) {
     if (error instanceof z.ZodError) return respond(Response.json({ error: "INVALID_REQUEST", message: error.issues[0]?.message ?? "Check the form and try again." }, { status: 400, headers: noStoreHeaders }));

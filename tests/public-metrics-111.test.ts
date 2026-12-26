@@ -55,9 +55,10 @@ import {
 } from "@/modules/public-metrics/domain";
 import { getAnalyticsSummary, prunePublicMetrics, recordPublicMetric } from "@/modules/public-metrics/repository";
 
+const browserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 const post = (body: unknown, headers: Record<string, string> = {}) => beacon(new Request("https://events.imsda.test/api/public-metrics", {
   method: "POST",
-  headers: { origin: "https://events.imsda.test", "content-type": "application/json", ...headers },
+  headers: { origin: "https://events.imsda.test", "content-type": "application/json", "user-agent": browserAgent, ...headers },
   body: typeof body === "string" ? body : JSON.stringify(body),
 }));
 const sqlText = () => mocks.executeRaw.mock.calls.map(([query]) => (query.strings as string[]).join("?")).join("\n");
@@ -197,9 +198,15 @@ describe("the beacon route", () => {
     expect(mocks.executeRaw).not.toHaveBeenCalled();
   });
 
-  it("never looks at the session, cookies, address or user agent", () => {
+  it("drops a crawler or tool without counting it, with the same answer", async () => {
+    expect((await post({ metric: "DIRECTORY_SEARCH" }, { "user-agent": "Mozilla/5.0 (compatible; MJ12bot/v2.0; +http://mj12bot.com/)" })).status).toBe(204);
+    expect(mocks.executeRaw).not.toHaveBeenCalled();
+  });
+
+  it("never looks at the session, cookies or address, and reads the user agent only to drop bots", () => {
     const source = readFileSync("app/api/public-metrics/route.ts", "utf8") + readFileSync("modules/public-metrics/repository.ts", "utf8") + readFileSync("modules/public-metrics/domain.ts", "utf8");
-    for (const forbidden of ["cookies(", "getCurrentSession", "x-forwarded-for", "user-agent", "logInfo", "logError", "request.url"]) expect(source, forbidden).not.toContain(forbidden);
+    for (const forbidden of ["cookies(", "getCurrentSession", "x-forwarded-for", "logInfo", "logError", "request.url"]) expect(source, forbidden).not.toContain(forbidden);
+    expect(source.match(/.*user-agent.*/g)).toEqual(['  if (looksLikeBot(request.headers.get("user-agent"))) return noContent();']);
   });
 });
 
