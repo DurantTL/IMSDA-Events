@@ -113,9 +113,9 @@ export function FormsHelpSections({ contact, mainSiteHref }: { contact: FormsHel
       </details>
       {mainSiteHref ? (
         <details className={styles.section}>
-          <summary>Report a problem</summary>
+          <summary>Ask, report or suggest</summary>
           <div className={styles.body}>
-            <p>Problem reports are sent from the main site. <a href={mainSiteHref}>Open the main site</a> and choose Help there.</p>
+            <p>Questions, problems and ideas are sent from the main site. <a href={mainSiteHref}>Open the main site</a> and choose Help there.</p>
           </div>
         </details>
       ) : <ProblemReportSection />}

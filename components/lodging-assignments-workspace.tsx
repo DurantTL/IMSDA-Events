@@ -22,7 +22,7 @@ import { useEditedForms } from "@/components/use-edited-forms";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { lodgingCategoryLabels } from "@/modules/lodging/domain";
 import { lodgingNightsLine } from "@/modules/lodging/lodging-views-model";
-import { defaultAssignReason, defaultMoveReason, isUnplacedActive, placementFor as buildPlacement } from "@/modules/lodging/placement-request";
+import { defaultAssignReason, defaultMoveReason, householdMoveReason, householdPlacements, isUnplacedActive, offersHousehold, placementFor as buildPlacement } from "@/modules/lodging/placement-request";
 import type { AssignmentWorkspaceView, OccupantCard, PersonCard, UnitCard, UnitStatusWord } from "@/modules/lodging/assignment-view";
 
 /**
@@ -191,11 +191,6 @@ export function LodgingAssignmentsWorkspace({ initialView, canConfigure, canExpo
     void placeMany([selectedPerson], target);
   }
 
-  function placeHousehold(target: { kind: "UNIT"; unit: UnitCard }) {
-    if (!selectedPerson) return;
-    void placeMany(householdOf(selectedPerson), target);
-  }
-
   function fillRoom(unit: UnitCard) {
     let free = freeBeds(unit);
     const chosen: PersonCard[] = [];
@@ -211,6 +206,50 @@ export function LodgingAssignmentsWorkspace({ initialView, canConfigure, canExpo
     }
     if (chosen.length === 0) { setError("Nobody who is not placed yet fits this room."); return; }
     void placeMany(chosen, { kind: "UNIT", unit });
+  }
+
+  /** Everyone in the keep-together group, placed or not: for bringing the whole household into one room. */
+  function wholeHousehold(person: PersonCard) {
+    return [person, ...person.householdKeys.map((key) => peopleByKey.get(key)).filter((member): member is PersonCard => Boolean(member))];
+  }
+
+  /** "Boys Dorm 101": room numbers repeat between buildings. */
+  function roomName(eventUnitId: string, fallback: string) {
+    const home = view.buildings.find((entry) => entry.floors.some((floor) => floor.units.some((unit) => unit.eventUnitId === eventUnitId)));
+    return home ? `${home.name} ${fallback}` : fallback;
+  }
+
+  async function bringHousehold(person: PersonCard, unit: UnitCard) {
+    const target = roomName(unit.eventUnitId, unit.name);
+    const draft = householdPlacements(wholeHousehold(person), nights, unit.eventUnitId, false, (stay) => stay.unitId ? roomName(stay.unitId, stay.label) : stay.label);
+    if (draft.placements.length === 0) return;
+    if (draft.moving.length > 0) {
+      const confirmed = await confirm({
+        title: `Move ${draft.moving.length} ${draft.moving.length === 1 ? "person" : "people"} to ${target}?`,
+        body: <>
+          <p>{draft.moving.length === 1 ? "This person already has a place and will be moved:" : "These people already have a place and will be moved:"}</p>
+          <ul>{draft.moving.map((entry, index) => <li key={index}>
+            <span translate="no">{entry.name}</span>, now in {entry.from.map((stay) => entry.from.length > 1 ? `${stay.place} (${lodgingNightsLine(nights.filter((night) => night >= stay.first && night <= stay.last))})` : stay.place).join(" and ")}
+          </li>)}</ul>
+          {draft.arriving.length > 0 ? <p>Also placed there, with no room yet: <span translate="no">{draft.arriving.join(", ")}</span>.</p> : null}
+          {draft.partlyPlaced.length > 0 ? <p>Nights without a room stay without one for: <span translate="no">{draft.partlyPlaced.join(", ")}</span>.</p> : null}
+        </>,
+        confirmLabel: `Move the household to ${target}`,
+        cancelLabel: "Leave them where they are",
+      });
+      if (!confirmed) return;
+    }
+    let confirmedSpecialUse = false;
+    if (unit.specialUse) {
+      if (!(await askSpecialUse(unit, draft.people.map((member) => peopleByKey.get(member.occupantKey)!)))) return;
+      confirmedSpecialUse = true;
+    }
+    const { placements, people } = householdPlacements(wholeHousehold(person), nights, unit.eventUnitId, confirmedSpecialUse);
+    const ok = await run(
+      () => callLodging(`${base}/assignments`, "POST", { action: "place", reason: draft.moving.length === 0 ? defaultAssignReason : selected?.moveAssignmentId && moveReason !== defaultMoveReason ? moveReason : householdMoveReason, placements }),
+      `${people.length} ${people.length === 1 ? "person" : "people"} now in ${target}.`,
+    );
+    if (ok) { setSelected(null); setMoveReason(defaultMoveReason); }
   }
 
   function onDragStart(event: DragEvent, payload: string) {
@@ -251,6 +290,15 @@ export function LodgingAssignmentsWorkspace({ initialView, canConfigure, canExpo
 
   // --- room card -------------------------------------------------------------
 
+  /** One button for the household: places those without a room and, after asking, moves those who have one. */
+  function householdButton(person: PersonCard, unit: UnitCard) {
+    const draft = householdPlacements(wholeHousehold(person), nights, unit.eventUnitId, false);
+    if (!offersHousehold(draft, person, selected?.moveAssignmentId, unit.eventUnitId)) return null;
+    return <button type="button" className="secondary-button" disabled={busy} onClick={() => void bringHousehold(person, unit)}>
+      {draft.moving.length > 0 ? "Move" : "Place"} the whole household here ({draft.people.length})
+    </button>;
+  }
+
   function renderRoom(unit: UnitCard) {
     const free = freeBeds(unit);
     const blocked = unit.status === "HELD" || unit.status === "UNAVAILABLE" || unit.status === "NOT_ASSIGNABLE";
@@ -279,9 +327,7 @@ export function LodgingAssignmentsWorkspace({ initialView, canConfigure, canExpo
         {selectedPerson && !blocked ? <button type="button" className="primary-button" disabled={busy} onClick={() => assignHere({ kind: "UNIT", unit })}>
           {selected?.moveAssignmentId ? `Move ${selectedPerson.name} here` : `Assign ${selectedPerson.name} here`}
         </button> : null}
-        {selectedPerson && !blocked && !selected?.moveAssignmentId && householdOf(selectedPerson).length > 1 ? <button type="button" className="secondary-button" disabled={busy} onClick={() => placeHousehold({ kind: "UNIT", unit })}>
-          Place the whole household here ({householdOf(selectedPerson).length})
-        </button> : null}
+        {selectedPerson && !blocked ? householdButton(selectedPerson, unit) : null}
         {!blocked && unit.kind !== "TENT" ? <button type="button" className="secondary-button" disabled={busy || unplacedActive.length === 0} onClick={() => fillRoom(unit)}>Fill this room</button> : null}
       </div>
     </article>;

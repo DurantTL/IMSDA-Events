@@ -313,7 +313,7 @@ const systemTitleRules: readonly SystemTitleRule[] = [
   [/^\/admin\/api-keys(\/|$)/, "API keys"],
   [/^\/admin\/pauses(\/|$)/, "Pause an area"],
   [/^\/admin\/feature-requests(\/|$)/, "Event module requests"],
-  [/^\/admin\/problem-reports(\/|$)/, "Problem reports"],
+  [/^\/admin\/problem-reports(\/|$)/, "Support requests"],
 ];
 
 /**

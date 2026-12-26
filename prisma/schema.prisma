@@ -754,6 +754,7 @@ enum MessageTemplateKey {
   CONFERENCE_CLUB_ORDER_CONFIRMATION
   /// The copy of a problem report (#1715) sent to the address the reporter gave, with or without an account: the reference and their own words. Not an event template.
   PROBLEM_REPORT_COPY
+  SUPPORT_REQUEST_REPLY
   /// One staff member's test of a saved block-builder draft, sent to their own address only (#2190).
   BLOCK_EMAIL_TEST
   /// A reminder to a club director (and the volunteer, when an email is on file) that a Sterling Volunteers check is expiring or not current (#1844). Sent only when staff press Send after a preview. No event.
@@ -14594,7 +14595,13 @@ enum ProblemReportStatus {
   RESOLVED
 }
 
-/// A problem someone sent from the Forms help popup (#1483). `number` is the reference they are given ("P-<number>").
+enum SupportRequestKind {
+  PROBLEM
+  QUESTION
+  IDEA
+}
+
+/// A support request: a problem, question or idea someone sent from the Help popup or /support (#1483). `number` is the reference they are given ("P-<number>").
 /// `message` and `email` are what the person typed and are kept out of logs, audit metadata and the alert webhook.
 /// `details` holds only the page path with query values stripped and device facts (see modules/support/problem-report-domain.ts),
 /// never form contents, cookies or tokens. `userId` is a plain id with no foreign key so deleting an account never touches a report.
@@ -14604,13 +14611,36 @@ model ProblemReport {
   message          String
   email            String?
   userId           String?
+  /// The website account that sent it, so it can read its own requests. A plain id, like userId.
+  attendeeAccountId String?
+  kind             SupportRequestKind  @default(PROBLEM)
   status           ProblemReportStatus @default(OPEN)
   details          Json?
   resolvedByUserId String?
   resolvedAt       DateTime?
   createdAt        DateTime            @default(now())
+  replies          ProblemReportReply[]
+  /// When it was sent or last replied to; the team list is ordered by it.
+  lastActivityAt   DateTime             @default(now())
 
   @@index([status, createdAt])
+  @@index([userId])
+  @@index([attendeeAccountId])
+}
+
+/// One message on a support request: the team's answer, or the sender's follow-up. Kept out of logs and audit metadata.
+model ProblemReportReply {
+  id           String   @id @default(cuid())
+  reportId     String
+  fromTeam     Boolean
+  /// The staff member who answered; null on a sender's follow-up.
+  authorUserId String?
+  message      String
+  createdAt    DateTime @default(now())
+
+  report ProblemReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([reportId, createdAt])
 }
 
 /// The "Club teachers" rule for one club event (#1681): how many adults a club names as teachers. A row means an Area

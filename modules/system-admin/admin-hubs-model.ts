@@ -203,8 +203,8 @@ const hubDefs: Record<HubKey, HubDef> = {
           // The page sends everyone but a system administrator to "no access", so the card has the system gate.
           {
             href: problemReportsHref,
-            title: "Problem reports",
-            description: "Problems people sent from the Help popup, to mark resolved.",
+            title: "Support requests",
+            description: "Questions, problems and feature ideas people sent, to answer and complete.",
             gate: hubGates.system,
           },
         ],
