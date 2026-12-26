@@ -29,6 +29,7 @@ function createClient(): PrismaClient {
           const { __internalParams: internal } = params as { __internalParams?: { transaction?: unknown } };
           // If an upgrade ever removes that field, treat every query as part of a transaction, so nothing is repeated.
           const inTransaction = !internal || internal.transaction !== undefined;
+          if (process.env.DATABASE_READ_RETRY === "off") return params.query(params.args);
           return retryRead(params.operation, inTransaction, () => params.query(params.args));
         },
       },

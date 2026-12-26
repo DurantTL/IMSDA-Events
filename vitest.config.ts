@@ -15,6 +15,8 @@ export default defineConfig({
     env: {
       DATABASE_URL: process.env.DATABASE_URL
         ?? "postgresql://imsda:imsda_test@localhost:5432/imsda_events_test?schema=public",
+      // With no database, a read that waits for one to come back would only time the test out.
+      DATABASE_READ_RETRY: "off",
     },
     coverage: { reporter: ["text", "html"] },
   },
