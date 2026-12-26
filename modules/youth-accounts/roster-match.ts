@@ -70,7 +70,7 @@ function memberIsMinor(member: Member, now: Date) {
   return isYouthMinor(birthDate, now);
 }
 
-export function rosterMemberMatches(member: Member, account: MatchAccount, now: Date, history: NameChange[] = []) {
+export function rosterMemberMatches(member: Omit<Member, "organizationId">, account: MatchAccount, now: Date, history: NameChange[] = []) {
   const person = member.person;
   if (!person) return false;
   const address = canonicalEmail(account.email);
