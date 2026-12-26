@@ -63,7 +63,7 @@ export default async function ProblemReportsPage() {
           scope === "all" ? (
           <EmptyState actionClass="secondary-button" action={{ label: "Open the System report", href: "/admin/system-report" }} canCreate className="empty-state" headingLevel={3} announce={false} title="No support requests yet">Requests appear here when someone sends one from the Help popup or the Support page. Until then, the System report shows how the site is doing.</EmptyState>
         ) : (
-          <EmptyState actionClass="secondary-button" action={{ label: "Open Help", href: "/help" }} canCreate className="empty-state" headingLevel={3} announce={false} title="No requests for you yet">Requests appear here when someone sends one for you. You also get an email.</EmptyState>
+          <EmptyState actionClass="secondary-button" action={{ label: "Open Help", href: "/help" }} canCreate className="empty-state" headingLevel={3} announce={false} title="No requests for you yet">Requests appear here when someone sends one for you.</EmptyState>
         )
         ) : (
           <ul className={styles.list} id="problem-report-list">

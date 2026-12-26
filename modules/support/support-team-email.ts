@@ -34,28 +34,28 @@ export async function notifySupportTeam(input: { team: SupportTeam; reportId: st
     for (const holder of holders) {
       const idempotencyKey = `support-assigned:${input.passed ? `${input.reportId}:` : ""}${input.team}:${holder.userId}:${hour}`;
       try {
-      if (await getPrisma().messageOutbox.findUnique({ where: { idempotencyKey }, select: { id: true } })) continue;
-      const message = await getPrisma().messageOutbox.create({
-        data: {
-          eventId: null,
-          templateKey: "SUPPORT_REQUEST_ASSIGNED",
-          recipientKind: "ACCOUNT",
-          recipientEmail: holder.user.email.trim().toLowerCase(),
-          recipientName: null,
-          senderNameSnapshot: sender.name,
-          senderEmailSnapshot: sender.address,
-          replyToEmailSnapshot: sender.replyTo,
-          subjectSnapshot: content.subject,
-          bodyTextSnapshot: content.bodyText,
-          bodyHtmlSnapshot: content.bodyHtml,
-          metadata: { trigger: "SUPPORT_REQUEST_ASSIGNED", reportId: input.reportId, accountEmail: true, realDelivery: true },
-          idempotencyKey,
-          correlationId: randomUUID(),
-          status: "PENDING",
-        },
-        select: { id: true },
-      });
-      ids.push(message.id);
+        if (await getPrisma().messageOutbox.findUnique({ where: { idempotencyKey }, select: { id: true } })) continue;
+        const message = await getPrisma().messageOutbox.create({
+          data: {
+            eventId: null,
+            templateKey: "SUPPORT_REQUEST_ASSIGNED",
+            recipientKind: "ACCOUNT",
+            recipientEmail: holder.user.email.trim().toLowerCase(),
+            recipientName: null,
+            senderNameSnapshot: sender.name,
+            senderEmailSnapshot: sender.address,
+            replyToEmailSnapshot: sender.replyTo,
+            subjectSnapshot: content.subject,
+            bodyTextSnapshot: content.bodyText,
+            bodyHtmlSnapshot: content.bodyHtml,
+            metadata: { trigger: "SUPPORT_REQUEST_ASSIGNED", reportId: input.reportId, accountEmail: true, realDelivery: true },
+            idempotencyKey,
+            correlationId: randomUUID(),
+            status: "PENDING",
+          },
+          select: { id: true },
+        });
+        ids.push(message.id);
       } catch (error) {
         // Two sends at once can race for one key; the others still get theirs.
         logError("A support team member could not be emailed", error, { reference: input.reference });
