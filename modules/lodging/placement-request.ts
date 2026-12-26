@@ -81,8 +81,8 @@ export function householdPlacements(members: readonly Mover[], nights: readonly 
  * The household button is left out when it would do nothing, or only what the selected person's own button already does:
  * assign them when they have no room, or move the one stay picked with "Move to another room".
  */
-export function offersHousehold(draft: ReturnType<typeof householdPlacements>, selected: Pick<PersonCard, "occupantKey" | "placements">, moveAssignmentId: string | undefined, eventUnitId: string) {
-  if (draft.people.length === 0) return false;
+export function offersHousehold(draft: ReturnType<typeof householdPlacements>, selected: Pick<PersonCard, "occupantKey" | "placements" | "householdKeys">, moveAssignmentId: string | undefined, eventUnitId: string) {
+  if (selected.householdKeys.length === 0 || draft.people.length === 0) return false;
   if (draft.people.length > 1 || draft.people[0]!.occupantKey !== selected.occupantKey) return true;
   if (selected.placements.length === 0) return false;
   const elsewhere = selected.placements.filter((entry) => entry.unitId !== eventUnitId);

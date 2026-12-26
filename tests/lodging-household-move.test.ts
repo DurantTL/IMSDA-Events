@@ -57,11 +57,13 @@ describe("bringing a household into one room", () => {
   });
 
   it("offers the button for a lone stray who is selected, but not where their own button does the same", () => {
-    const stray = member("Sam Sample", { placements: [stay("u101", "101", nights[0]!, nights[2]!)] });
+    const stray = { ...member("Sam Sample", { placements: [stay("u101", "101", nights[0]!, nights[2]!)] }), householdKeys: ["Other"] };
     const draft = householdPlacements([stray], nights, "u200", false);
     expect(offersHousehold(draft, stray, undefined, "u200")).toBe(true);
     expect(offersHousehold(draft, stray, "101-2027-06-15", "u200")).toBe(false);
-    const unplaced = member("Pat Example");
+    const unplaced = { ...member("Pat Example"), householdKeys: ["Other"] };
     expect(offersHousehold(householdPlacements([unplaced], nights, "u200", false), unplaced, undefined, "u200")).toBe(false);
+    const solo = { ...stray, householdKeys: [] };
+    expect(offersHousehold(draft, solo, undefined, "u200")).toBe(false);
   });
 });
