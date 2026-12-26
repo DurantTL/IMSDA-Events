@@ -97,8 +97,8 @@ export default async function ProblemReportsPage() {
                 </dl>
                 {scope === "all" && <SupportTeamPicker id={report.id} reference={report.reference} team={report.team} />}
                 <SupportThread replies={report.replies} viewer="team" />
-                {report.team === "YOUTH" && <p className="field-help">If the sender is under 18, a parent or their club director gets a copy of your reply.</p>}
-                <SupportReplyForm id={report.id} open={report.status === "OPEN"} reference={report.reference} team />
+                {report.team === "YOUTH" && <p className="field-help">If the sender is under 18, a parent or their club director gets a copy of your reply. You can choose a different adult.</p>}
+                <SupportReplyForm id={report.id} open={report.status === "OPEN"} reference={report.reference} team youth={report.team === "YOUTH"} />
                 {report.status === "OPEN" && <div><ProblemReportResolveButton id={report.id} reference={report.reference} /></div>}
               </li>
             ))}

@@ -14,6 +14,7 @@ import {
 } from "@/modules/support/problem-report-domain";
 import type { SupportScope } from "@/modules/support/support-access";
 import { notifySupportTeam } from "@/modules/support/support-team-email";
+import { findSupportYouth } from "@/modules/support/support-youth";
 
 /**
  * Support requests: problems (#1483), questions and feature ideas, with replies. Stored in the database, listed for system administrators (and the team each is for), and announced to the IT team through
@@ -172,7 +173,7 @@ export async function listOwnSupportRequests(owner: SupportOwner) {
  * The team's answer, and optionally "completed". Returns null when there is no such request. `recipient` is where the
  * emailed reply goes: the address given with the request, else the sender's own sign-in address.
  */
-export async function addTeamReply(input: { reportId: string; actorUserId: string; scope: SupportScope; message: string; complete: boolean; now?: Date }) {
+export async function addTeamReply(input: { reportId: string; actorUserId: string; scope: SupportScope; message: string; complete: boolean; choseAdult?: boolean; now?: Date }) {
   const now = input.now ?? new Date();
   return getPrisma().$transaction(async (tx) => {
     const report = await tx.problemReport.findFirst({
@@ -195,7 +196,8 @@ export async function addTeamReply(input: { reportId: string; actorUserId: strin
       entityType: "ProblemReport",
       entityId: input.reportId,
       summary: completed ? "Replied to a support request and marked it completed." : "Replied to a support request.",
-      metadata: { reportId: input.reportId, replyId: reply.id, completed },
+      // Whether an adult was picked, never the address.
+      metadata: { reportId: input.reportId, replyId: reply.id, completed, ...(input.choseAdult && report.team === "YOUTH" ? { choseAdult: true } : {}) },
     }, tx);
     let recipient = report.email;
     if (!recipient && report.attendeeAccountId) {
@@ -214,6 +216,20 @@ export async function addTeamReply(input: { reportId: string; actorUserId: strin
       canReadOnline: Boolean(report.userId || report.attendeeAccountId),
     };
   });
+}
+
+/** What a replier may pick from on a youth director request: every adult on file for the sender. Null when not found. */
+export async function listSupportCopyAdults(input: { reportId: string; scope: SupportScope }) {
+  const report = await getPrisma().problemReport.findFirst({
+    where: { id: input.reportId, ...inScope(input.scope) },
+    select: { team: true, email: true, userId: true, attendeeAccountId: true },
+  });
+  if (!report || report.team !== "YOUTH") return null;
+  const email = report.email
+    ?? (report.attendeeAccountId ? (await getPrisma().attendeeAccount.findUnique({ where: { id: report.attendeeAccountId }, select: { email: true } }))?.email : null)
+    ?? null;
+  const youth = await findSupportYouth({ accountId: report.attendeeAccountId, email }, new Date(), { everyAdult: true });
+  return { under18: Boolean(youth), adults: youth?.adults ?? [] };
 }
 
 /** The sender's follow-up on their own request. It goes back to waiting (Submitted). False when it is not theirs. */

@@ -59,9 +59,9 @@ export function problemReportCopyEmailContent(input: { reference: string; messag
  * text and the reply in one quoted block, with no Markdown processing. The sender's own words are not repeated, so this
  * can't be used to mail text to a stranger. `link` is given only to someone who can read the request while signed in.
  */
-export type CopiedAdult = "parent" | "director";
+export type CopiedAdult = "parent" | "director" | "adult";
 
-const copiedAdultText: Record<CopiedAdult, string> = { parent: "your parent or guardian", director: "your club director" };
+const copiedAdultText: Record<CopiedAdult, string> = { parent: "your parent or guardian", director: "your club director", adult: "another adult" };
 
 export function supportReplyEmailContent(input: { reference: string; reply: string; productName: string; completed: boolean; link: string | null; copiedTo?: CopiedAdult | null }) {
   const words = normalizeMessage(input.reply);
@@ -92,12 +92,15 @@ const quoted = (words: string) => words.split("\n").map((line) => (line ? `> ${l
 const quoteHtml = (words: string) => `<blockquote style="margin:0 0 16px;padding:10px 14px;border:1px solid #c9d3d8;border-left:4px solid #8aa0ab;border-radius:6px;font-size:15px;line-height:1.5;color:${INK};white-space:normal;word-break:break-word;">${escapeHtml(words).replace(/\n/g, "<br>")}</blockquote>`;
 
 /** The same reply, to the parent or club director of a sender under 18. It names the sender and no one else. */
-export function supportReplyCopyContent(input: { reference: string; reply: string; productName: string; name: string | null }) {
+export function supportReplyCopyContent(input: { reference: string; reply: string; productName: string; name: string | null; recognized?: boolean }) {
   const words = normalizeMessage(input.reply);
   // With only an address to go on, it says no more than the records show.
   const intro = input.name
     ? `${input.name} is under 18 and wrote to the conference youth director. You are getting a copy of the reply about ${input.reference}.`
-    : `A request to the conference youth director came from an address listed for a young person. You are getting a copy of the reply about ${input.reference}.`;
+    : input.recognized === false
+      // Chosen by the replier, with nothing on file about the sender.
+      ? `The conference youth director is copying you on the reply about ${input.reference}.`
+      : `A request to the conference youth director came from an address listed for a young person. You are getting a copy of the reply about ${input.reference}.`;
   const outro = "If you have questions, write to the help address and include the reference above.";
   const bodyText = ["Hello,", "", intro, "", ...quoted(words), "", outro, "", input.productName].join("\n");
   const bodyHtml = [

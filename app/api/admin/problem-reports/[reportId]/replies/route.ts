@@ -23,7 +23,7 @@ async function postHandler(request: Request, context: RouteContext) {
     if (!scope) throw new AccessDeniedError("You do not have access to support requests.", 403, "PERMISSION_DENIED");
     const { reportId } = await context.params;
     const input = supportReplyInputSchema.parse(await readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES).catch(() => ({})));
-    const saved = await addTeamReply({ reportId, actorUserId: user.id, scope, message: input.message, complete: input.complete ?? false });
+    const saved = await addTeamReply({ reportId, actorUserId: user.id, scope, message: input.message, complete: input.complete ?? false, choseAdult: Boolean(input.copyTo) });
     if (!saved) return Response.json({ error: "NOT_FOUND", message: "That request was not found." }, { status: 404 });
     const email = await sendSupportReplyEmail({
       reportId,
@@ -34,6 +34,7 @@ async function postHandler(request: Request, context: RouteContext) {
       recipient: saved.recipient,
       canReadOnline: saved.canReadOnline,
       youthCheck: saved.youthCheck,
+      copyTo: input.copyTo,
     });
     return Response.json({ id: saved.replyId, ...email, completed: saved.completed }, { status: 201 });
   } catch (error) {

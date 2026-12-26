@@ -8,6 +8,7 @@ import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/commu
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { supportReplyCopyContent, supportReplyEmailContent, type CopiedAdult } from "@/modules/support/problem-report-copy-content";
 import { findSupportYouth } from "@/modules/support/support-youth";
+import { canonicalEmail } from "@/modules/youth-accounts/domain";
 import { loadBranding } from "@/modules/system-admin/branding";
 
 export type SupportReplyEmailResult = { email: "sent" | "queued" | "failed" | "skipped" | "held"; copiedTo: CopiedAdult | null };
@@ -61,7 +62,8 @@ async function deliver(recipient: string, content: Content, idempotencyKey: stri
  * Best-effort: the reply is already saved, and the result says what happened to the email.
  *
  * A youth director request from someone under 18 is never a one-to-one email: a parent, else the club director, gets
- * the same reply first. When no adult can be reached, or the age check fails, nothing is emailed ("held").
+ * the same reply first. The replier may choose a different adult. When no adult can be reached, or the age check fails,
+ * nothing is emailed ("held").
  */
 export async function sendSupportReplyEmail(input: {
   reportId: string;
@@ -72,6 +74,8 @@ export async function sendSupportReplyEmail(input: {
   recipient: string | null;
   canReadOnline: boolean;
   youthCheck?: { accountId: string | null; email: string | null } | null;
+  /** The adult the replier chose. Only that address is copied, never the automatic one. */
+  copyTo?: string | null;
 }): Promise<SupportReplyEmailResult> {
   const address = input.recipient?.trim().toLowerCase();
   if (!address) return { email: "skipped", copiedTo: null };
@@ -91,12 +95,32 @@ export async function sendSupportReplyEmail(input: {
 
   let copiedTo: CopiedAdult | null = null;
   if (input.youthCheck) {
+    const chosen = input.copyTo?.trim().toLowerCase() || null;
     try {
-      const youth = await findSupportYouth(input.youthCheck);
-      // A reply already addressed to their parent or director needs no copy.
-      if (youth && !youth.adults.some((adult) => adult.email === address)) {
-        const content = supportReplyCopyContent({ reference: input.reference, reply: input.reply, productName, name: youth.name });
-        for (const [index, adult] of youth.adults.entries()) {
+      let adults: { email: string; relation: CopiedAdult }[] = [];
+      let name: string | null = null;
+      let recognized = false;
+      if (chosen) {
+        // A choice stands alone: it never falls back to the adult the replier chose to leave out.
+        const own = canonicalEmail(chosen) === canonicalEmail(address);
+        const youth = await findSupportYouth(input.youthCheck, new Date(), { everyAdult: true });
+        if (own || await findSupportYouth({ accountId: null, email: chosen })) return { email: "held", copiedTo: null };
+        name = youth?.name ?? null;
+        recognized = Boolean(youth);
+        adults = [{ email: chosen, relation: youth?.adults.find((adult) => adult.email === chosen)?.relation ?? "adult" }];
+      } else {
+        const youth = await findSupportYouth(input.youthCheck);
+        // A reply already addressed to their parent or director needs no copy.
+        if (youth && !youth.adults.some((adult) => adult.email === address)) {
+          if (youth.adults.length === 0) return { email: "held", copiedTo: null };
+          name = youth.name;
+          recognized = true;
+          adults = youth.adults;
+        }
+      }
+      if (adults.length > 0) {
+        const content = supportReplyCopyContent({ reference: input.reference, reply: input.reply, productName, name, recognized });
+        for (const [index, adult] of adults.entries()) {
           const result = await deliver(adult.email, content, `support-reply-copy:${input.replyId}:${index}`, input.reportId, input.reference);
           if (result === "sent" || result === "queued") copiedTo ??= adult.relation;
         }

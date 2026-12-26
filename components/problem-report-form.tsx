@@ -168,7 +168,7 @@ function ProblemReportForm({ config, emailDefault, idPrefix, onSent }: { config:
               <select aria-describedby={team === "YOUTH" ? `${idPrefix}-team-note` : undefined} id={`${idPrefix}-team`} name="team" onChange={(event) => setTeam(event.target.value as SupportTeam)} value={team}>
                 {SUPPORT_TEAMS.map((value) => <option key={value} value={value}>{supportTeamText[value].choice}</option>)}
               </select>
-              {team === "YOUTH" && <span id={`${idPrefix}-team-note`}>If you are under 18, a parent or your club director gets a copy of the reply.</span>}
+              {team === "YOUTH" && <span id={`${idPrefix}-team-note`}>If you are under 18, an adult such as a parent or your club director gets a copy of the reply.</span>}
             </div>
             <div className={styles.label}>
               <label htmlFor={`${idPrefix}-message`}>{supportKindText[kind].prompt}</label>

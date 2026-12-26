@@ -94,8 +94,8 @@ async function fromAddress(email: string, now: Date): Promise<Found | null> {
   return theirs.length === 0 ? null : found(null, theirs);
 }
 
-/** An approved parent from the youth account, else one on the roster, else the club's director. */
-async function adultsFor(youth: Found, childEmails: string[], replyTo: string | null, now: Date): Promise<SupportYouth["adults"]> {
+/** An approved parent from the youth account, else one on the roster, else the club's director. `every` lists them all. */
+async function adultsFor(youth: Found, childEmails: string[], replyTo: string | null, now: Date, every = false): Promise<SupportYouth["adults"]> {
   const prisma = getPrisma();
   const taken = new Set(childEmails.map(canonicalEmail));
   const pick = (emails: (string | null | undefined)[], relation: CopiedAdult) => {
@@ -103,7 +103,7 @@ async function adultsFor(youth: Found, childEmails: string[], replyTo: string | 
     return [...new Set(usable)].slice(0, MAX_ADULTS).map((email) => ({ email, relation }));
   };
   const approved = pick([youth.parentEmail], "parent");
-  if (approved.length > 0) return approved;
+  if (approved.length > 0 && !every) return approved;
   const linked = youth.personIds.length > 0
     ? current(await prisma.clubRosterMember.findMany({
       where: { ...rosterWhere(now), personId: { in: youth.personIds } },
@@ -116,9 +116,11 @@ async function adultsFor(youth: Found, childEmails: string[], replyTo: string | 
   if (replyTo && rows.some((row) => [...row.parents, ...row.guardians].some((contact) => contact.email && canonicalEmail(contact.email) === canonicalEmail(replyTo)))) {
     return [{ email: replyTo.trim().toLowerCase(), relation: "parent" }];
   }
+  const listed = [...approved];
   for (const contacts of [rows.flatMap((row) => row.parents), rows.flatMap((row) => row.guardians)]) {
     const parents = pick(contacts.map((contact) => contact.email), "parent");
-    if (parents.length > 0) return parents;
+    if (parents.length > 0 && !every) return parents;
+    listed.push(...parents);
   }
   const clubs = rows.length > 0 ? rows.map((row) => row.organizationId) : youth.organizationId ? [youth.organizationId] : [];
   const grants = await prisma.clubDirectorGrant.findMany({
@@ -133,14 +135,16 @@ async function adultsFor(youth: Found, childEmails: string[], replyTo: string | 
     orderBy: { effectiveFrom: "desc" },
     select: { attendeeAccount: { select: { email: true } } },
   });
-  return pick(grants.map((grant) => grant.attendeeAccount.email), "director");
+  const directors = pick(grants.map((grant) => grant.attendeeAccount.email), "director");
+  if (!every) return directors;
+  return [...listed, ...directors].filter((adult, index, all) => all.findIndex((other) => other.email === adult.email) === index);
 }
 
 /**
  * Null for an adult or someone nothing on file says is under 18. `email` is where the reply will go: it is looked up
  * too, so a different account name or a shared browser does not hide a youth. Throws when the records cannot be read.
  */
-export async function findSupportYouth(sender: { accountId: string | null; email: string | null }, now = new Date()): Promise<SupportYouth | null> {
+export async function findSupportYouth(sender: { accountId: string | null; email: string | null }, now = new Date(), { everyAdult = false } = {}): Promise<SupportYouth | null> {
   const account = sender.accountId ? await fromAccount(sender.accountId, now) : null;
   let youth = account?.youth ?? null;
   const childEmails = [sender.email, account?.email].filter((value): value is string => Boolean(value));
@@ -157,5 +161,5 @@ export async function findSupportYouth(sender: { accountId: string | null; email
   // The youth's own account address is never taken for a parent's, signed in or out.
   const own = [account?.email, youth.ownEmail].flatMap((email) => (email ? [canonicalEmail(email)] : []));
   const replyTo = sender.email && !own.includes(canonicalEmail(sender.email)) ? sender.email : null;
-  return { name: youth.name, adults: await adultsFor(youth, [...childEmails, ...(youth.ownEmail ? [youth.ownEmail] : [])].filter((email) => canonicalEmail(email) !== parent), replyTo, now) };
+  return { name: youth.name, adults: await adultsFor(youth, [...childEmails, ...(youth.ownEmail ? [youth.ownEmail] : [])].filter((email) => canonicalEmail(email) !== parent), everyAdult ? null : replyTo, now, everyAdult) };
 }

@@ -48,6 +48,7 @@ const signedOut = (email = "kid@example.test") => reply({ accountId: null, email
 const sentTo = () => prisma.messageOutbox.create.mock.calls.map(([input]) => input.data.recipientEmail);
 const bodies = () => prisma.messageOutbox.create.mock.calls.map(([input]) => input.data.bodyTextSnapshot as string);
 const held = { email: "held", copiedTo: null };
+const minorAccount = (minor: boolean) => prisma.attendeeAccount.findUnique.mockResolvedValue(account({ ...youthRow, sealedBirthDate: minor ? child : "1990-01-01" }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -205,6 +206,41 @@ describe("youth director replies to someone under 18", () => {
     prisma.user.findFirst.mockResolvedValue({ id: "u1" });
     prisma.attendeeAccount.findMany.mockResolvedValue([{ id: "a1", email: "kid@example.test" }]);
     await expect(signedOut()).resolves.toEqual({ email: "sent", copiedTo: "parent" });
+  });
+
+  const chose = (copyTo: string) => sendSupportReplyEmail({
+    reportId: "r1", replyId: "y1", reference: "P-1", reply: "See you Sunday.", completed: false, recipient: "kid@example.test", canReadOnline: true,
+    youthCheck: { accountId: "a1", email: "kid@example.test" }, copyTo,
+  });
+
+  it("copies only the adult the replier chose", async () => {
+    await expect(chose("Pastor@example.test")).resolves.toEqual({ email: "sent", copiedTo: "adult" });
+    expect(sentTo()).toEqual(["pastor@example.test", "kid@example.test"]);
+    expect(bodies()[1]).toContain("also being sent to another adult");
+  });
+
+  it("says who a chosen adult on file is", async () => {
+    directors("director@example.test");
+    await expect(chose("director@example.test")).resolves.toEqual({ email: "sent", copiedTo: "director" });
+    expect(sentTo()).toEqual(["director@example.test", "kid@example.test"]);
+  });
+
+  it("never falls back to the automatic adult when the chosen copy fails", async () => {
+    processQueue.mockImplementation(async ({ messageIds }: { messageIds: string[] }) => ({ sentIds: [], failedIds: messageIds }));
+    await expect(chose("pastor@example.test")).resolves.toEqual(held);
+    expect(sentTo()).toEqual(["pastor@example.test"]);
+  });
+
+  it("refuses the sender's own address as the adult", async () => {
+    await expect(chose("kid+me@example.test")).resolves.toEqual(held);
+    expect(prisma.messageOutbox.create).not.toHaveBeenCalled();
+  });
+
+  it("copies a chosen adult even when nothing shows the sender is under 18", async () => {
+    minorAccount(false);
+    await expect(chose("pastor@example.test")).resolves.toEqual({ email: "sent", copiedTo: "adult" });
+    expect(bodies()[0]).toContain("is copying you on the reply");
+    expect(bodies()[0]).not.toContain("Sam Sample");
   });
 
   it("does not check requests for other teams", async () => {
