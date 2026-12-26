@@ -132,6 +132,8 @@ export function AttendeeCommunityBoard({
   const hasUnsentDraft = Object.values(drafts).some((body) => body.trim() !== "");
   // A chosen photo or typed description is not kept on the device, so the reload after an action asks about it.
   const [photoDirty, setPhotoDirty] = useState(false);
+  // Changes after an in-place save, so the post cards start fresh as they would after a reload.
+  const [feedVersion, setFeedVersion] = useState(0);
   // Read after a save returns, so a photo chosen while it was saving also counts.
   const photoDirtyNow = useRef(false);
   const router = useRouter();
@@ -231,7 +233,7 @@ export function AttendeeCommunityBoard({
       await send(body);
       onSuccess?.();
       if (photoDirtyNow.current) {
-        refreshInPlace();
+        await refreshInPlace();
         return;
       }
       allowNavigation();
@@ -244,7 +246,7 @@ export function AttendeeCommunityBoard({
   }
 
   /** A reload would drop a chosen photo, so the feed and the page's data are read again instead. */
-  function refreshInPlace() {
+  async function refreshInPlace() {
     let saved: string | null = null;
     try {
       saved = window.sessionStorage.getItem(noticeKey);
@@ -256,8 +258,11 @@ export function AttendeeCommunityBoard({
     // A new post under another topic's filter has already moved the address to its topic.
     const next = parseCommunityTopic(new URL(window.location.href).searchParams.get("topic"));
     setTopic(next);
-    void loadFeed(next);
+    // Search results would keep the old words, and an open Edit box its old text.
+    clearSearch();
     router.refresh();
+    await loadFeed(next);
+    setFeedVersion((version) => version + 1);
     setWorking(null);
   }
 
@@ -448,7 +453,7 @@ export function AttendeeCommunityBoard({
     const parentVisible = !parent || (parent.status === "PUBLISHED" && !parent.authorDeleted);
     const kind = parent ? "reply" : "post";
     return (
-      <article className={parent ? styles.reply : `${styles.card} ${styles.post}`} id={`post-${post.id}`} key={post.id}>
+      <article className={parent ? styles.reply : `${styles.card} ${styles.post}`} id={`post-${post.id}`} key={`${post.id}:${feedVersion}`}>
         <header className={styles.postHeader}>
           <Avatar name={post.authorName} small={Boolean(parent)} />
           <div className={styles.postWho}>

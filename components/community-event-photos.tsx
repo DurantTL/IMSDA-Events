@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { Camera, ChevronDown, ImageIcon } from "lucide-react";
 import { eventPhotoAltText, eventPhotoStateLabels } from "@/components/attendee-event-photos";
 import { EventPhotoUploadForm, eventPhotoUploadIntro } from "@/components/event-photo-upload-form";
@@ -18,6 +19,10 @@ export type CommunityPhotos = {
 };
 
 export function CommunitySharePhoto({ eventId, onDirtyChange }: { eventId: string; onDirtyChange: (dirty: boolean) => void }) {
+  // If the form goes away, its chosen photo goes with it, so there is nothing left to warn about.
+  const report = useRef(onDirtyChange);
+  useEffect(() => { report.current = onDirtyChange; });
+  useEffect(() => () => report.current(false), []);
   return (
     <details className={styles.share}>
       <summary><Camera size={18} aria-hidden="true" /> Share a photo<ChevronDown aria-hidden="true" className={styles.chevron} size={18} /></summary>
