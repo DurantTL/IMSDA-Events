@@ -15,6 +15,8 @@ import styles from "./public-club-directory.module.css";
 
 type MapProps = ComponentProps<typeof import("@/components/public-club-map").PublicClubMap>;
 
+const meetingDate = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+
 const loadMap = createRetryableLoader(() => import("@/components/public-club-map").then((mod) => mod.PublicClubMap));
 
 export function matches(club: PublicClubListing, query: string) {
@@ -28,8 +30,8 @@ export function matches(club: PublicClubListing, query: string) {
  * The public club listing and map (#437): search by town, ZIP, club or church, a list
  * that stays in sync with the map — filtering the list filters the pins,
  * selecting one highlights the other. Only ever shown here: church name,
- * club name, town, and meeting day/time — whatever the server sent, which
- * is already nothing more (see modules/organizations/public-club-directory).
+ * club name, town, meeting day/time and, for a club that chose it, upcoming
+ * meetings (#1999) — whatever the server sent, which is already nothing more (see modules/organizations/public-club-directory).
  * "Near me" (#2056) sorts the list by distance from a point that never leaves
  * the browser (see components/public-club-near-me).
  */
@@ -219,6 +221,21 @@ export function PublicClubDirectory({ clubs, initialSearch = "" }: { clubs: Publ
                           <dt>Meets</dt>
                           <dd>{club.meetingSchedule || "Not given"}</dd>
                         </div>
+                        {club.meetings?.length ? (
+                          <div>
+                            <dt>Next</dt>
+                            <dd>
+                              <ul className={styles.meetings}>
+                                {club.meetings.map((meeting, index) => (
+                                  <li key={`${meeting.date}-${index}`}>
+                                    {[meetingDate(meeting.date), meeting.timeLabel].filter(Boolean).join(", ")}: {meeting.title}
+                                  </li>
+                                ))}
+                              </ul>
+                              <small>Meeting times are Central time.</small>
+                            </dd>
+                          </div>
+                        ) : null}
                         {club.latitude === null || club.longitude === null ? (
                           <div>
                             <dt>Map</dt>

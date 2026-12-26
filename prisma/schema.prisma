@@ -3826,6 +3826,7 @@ model Organization {
   clubDuesMemberAmounts ClubDuesMemberAmount[] @relation("ClubDuesMemberAmounts")
   clubCalendarReminderSetting ClubCalendarReminderSetting?
   clubCalendarFeedLink ClubCalendarFeedLink?
+  clubCalendarPublicListing ClubCalendarPublicListing?
   masterGuideCandidates MasterGuideCandidate[]
   staffTrainingRecords ClubStaffTrainingRecord[]
   clubLetterTemplates  ClubLetterTemplate[]
@@ -8758,6 +8759,19 @@ model ClubCalendarFeedLink {
   createdByAccountId String?
   createdByUserId    String?
   createdAt          DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+/// Whether a club shows its upcoming meetings on the public club finder (#1999). No row means no. Title, date and time of
+/// meetings only; see modules/club-calendar/public-listing.
+model ClubCalendarPublicListing {
+  id                 String   @id @default(cuid())
+  organizationId     String   @unique
+  enabled            Boolean  @default(false)
+  updatedByAccountId String?
+  updatedByUserId    String?
+  updatedAt          DateTime @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 }

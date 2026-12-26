@@ -22,6 +22,7 @@ import {
   type AgendaEntry,
 } from "@/modules/club-calendar/domain";
 import { CLUB_SERIES_FREQUENCIES, clubSeriesFrequencyLabels, type ClubSeriesFrequency, type ClubSeriesScope } from "@/modules/club-calendar/series";
+import type { PublicListingView } from "@/modules/club-calendar/public-listing";
 import type { ClubCalendarView } from "@/modules/club-calendar/repository";
 import styles from "./club-calendar.module.css";
 import { useBranding } from "@/components/branding-provider";
@@ -362,6 +363,61 @@ async function feedRequest(organizationId: string, method: "POST" | "DELETE") {
   return result;
 }
 
+/** Whether this club's meetings show on the public club finder (#1999). Off until the director or deputy turns it on. */
+function PublicListingPanel({ organizationId, initial }: { organizationId: string; initial: PublicListingView }) {
+  const router = useRouter();
+  const [enabled, setEnabled] = useState(initial.enabled);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState("");
+  const [saved, setSaved] = useState("");
+  const [dirty, setDirty] = useState(false);
+  useUnsavedChangesGuard(dirty, "You have an unsaved club finder setting. Leave this page and discard it?");
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setFailed("");
+    setSaved("");
+    setBusy(true);
+    try {
+      await request(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/calendar/public-listing`, { method: "PUT", body: JSON.stringify({ enabled }) });
+      setDirty(false);
+      setSaved(savedMessage());
+      router.refresh();
+    } catch (caught) {
+      setFailed(notSavedMessage(caught instanceof Error ? caught.message : "That could not be saved."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form aria-labelledby="club-calendar-public-heading" className={styles.panel} noValidate onSubmit={(event) => void submit(event)}>
+      <h3 className={styles.panelHeading} id="club-calendar-public-heading">Public club finder</h3>
+      <div className={styles.field}>
+        <label className={styles.check}>
+          <input aria-describedby="club-calendar-public-help" checked={enabled} onChange={(event) => { setEnabled(event.target.checked); setDirty(true); setSaved(""); }} type="checkbox" />
+          Show our meetings on the public club finder
+        </label>
+        <small id="club-calendar-public-help">
+          Off unless you turn it on. Anyone on the internet can see it, so don&apos;t put children&apos;s names or private details in
+          meeting titles, including meetings already on the calendar. It shows the title, date and time of up to 6 meetings in the
+          next 60 days. It never shows places, notes, outings, deadlines or people.
+        </small>
+      </div>
+      {initial.listedOnFinder ? null : (
+        <p className={styles.meta}>
+          Your club is not listed on the finder, so nothing shows yet. To list it, choose &ldquo;List this club publicly&rdquo; in{" "}
+          <Link className={styles.entryLink} href={`/account/clubs/${organizationId}/club-info`}>Club settings</Link>.
+        </p>
+      )}
+      <div>
+        <SubmitButton label="Save finder setting" submitting={busy} submittingLabel="Saving…" />
+        <FormMessage message={failed || saved} tone={failed ? "error" : "success"} />
+      </div>
+    </form>
+  );
+}
+
 /** The private feed for families' calendar apps: made, replaced or turned off here. The address is shown once, only right after it is made. */
 function FeedLinkPanel({ organizationId, active }: { organizationId: string; active: boolean }) {
   const router = useRouter();
@@ -488,7 +544,7 @@ function EntryRow({ organizationId, entry, canManage }: { organizationId: string
   );
 }
 
-export function ClubCalendar({ organizationId, view, feed = null }: { organizationId: string; view: ClubCalendarView; feed?: { active: boolean } | null }) {
+export function ClubCalendar({ organizationId, view, feed = null, publicListing = null }: { organizationId: string; view: ClubCalendarView; feed?: { active: boolean } | null; publicListing?: PublicListingView | null }) {
   const base = `/account/clubs/${organizationId}/calendar`;
   const defaultDate = view.monthKey === view.todayMonthKey ? "" : `${view.monthKey}-01`;
   return (
@@ -518,6 +574,7 @@ export function ClubCalendar({ organizationId, view, feed = null }: { organizati
       ) : null}
       {view.canManage && view.reminder ? <ReminderSettings initial={view.reminder} organizationId={organizationId} /> : null}
       {view.canManage && feed ? <FeedLinkPanel active={feed.active} organizationId={organizationId} /> : null}
+      {view.canManage && publicListing ? <PublicListingPanel initial={publicListing} organizationId={organizationId} /> : null}
     </>
   );
 }

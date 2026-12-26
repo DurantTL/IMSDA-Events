@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   headerLinks: vi.fn(),
   listPublicClubs: vi.fn(),
+  listPublicClubMeetings: vi.fn(async () => new Map()),
 }));
+vi.mock("@/modules/club-calendar/public-listing", () => ({ listPublicClubMeetings: mocks.listPublicClubMeetings }));
 
 vi.mock("@/components/public-bar-help", () => ({ PublicBarHelp: () => null }));
 vi.mock("server-only", () => ({}));
@@ -50,4 +52,23 @@ describe("public club-ministry front door (#1534)", () => {
     expect(html).toContain('value="Prairie"');
   });
 
+});
+
+describe("club meetings on the finder (#1999)", () => {
+  it("adds meetings only to the clubs that show them", async () => {
+    const base = { churchName: "Synthetic Church", town: "Example", state: "IA", zip: "50309", meetingSchedule: "", latitude: null, longitude: null };
+    mocks.listPublicClubs.mockResolvedValue([{ ...base, id: "a", clubName: "Prairie Pathfinders" }, { ...base, id: "b", clubName: "River Adventurers" }]);
+    mocks.listPublicClubMeetings.mockResolvedValueOnce(new Map([["a", [{ title: "Weekly meeting", date: "2027-01-05", timeLabel: "6:30 PM" }]]]));
+    const page = await PublicClubsPage();
+    expect(mocks.listPublicClubMeetings).toHaveBeenCalledExactlyOnceWith(["a", "b"]);
+    const find = (node: unknown): Array<Record<string, unknown>> | null => {
+      if (Array.isArray(node)) return node.map(find).find(Boolean) ?? null;
+      const props = (node as { props?: Record<string, unknown> } | null)?.props;
+      if (!props) return null;
+      return Array.isArray(props.clubs) ? (props.clubs as Array<Record<string, unknown>>) : find(props.children);
+    };
+    const clubs = find(page)!;
+    expect(clubs[0]).toMatchObject({ meetings: [{ title: "Weekly meeting" }] });
+    expect(clubs[1]).not.toHaveProperty("meetings");
+  });
 });
