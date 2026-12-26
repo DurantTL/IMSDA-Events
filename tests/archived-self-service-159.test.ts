@@ -226,6 +226,7 @@ const NOT_CHECKED_CENTRALLY: Record<string, string> = {
   "public/parent-signups/invite/[token]": "own gate",
   "public/parent-signups/status/[token]": "refused where the change is made; the page stays view-only",
   "public/quiz/[token]": "club quiz attempt, not an event record",
+  "public/course/[token]": "training course link, not an event record",
   "attendee/area-coordinator-invites/[inviteId]/accept": "no event",
   "attendee/club-invites/[inviteId]/accept": "no event",
   "public/events/[eventSlug]/day-passes": "own gate",

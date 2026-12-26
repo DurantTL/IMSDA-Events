@@ -22,6 +22,7 @@ function transactionFor(person: { id: string; anonymizedAt: Date | null } | null
     clubParentSubmission: { findMany: async () => [] },
     healthSnapshotHold: { findMany: async () => [] },
     clubQuizShare: { deleteMany: async () => ({ count: 0 }) },
+    trainingCourseLink: { deleteMany: async () => ({ count: 0 }) }, trainingCourseCompletion: { deleteMany: async () => ({ count: 0 }) },
     youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     $executeRaw: vi.fn(),
     user: { findUnique: vi.fn(async () => ({ globalRole: "SYSTEM_ADMIN" })) },

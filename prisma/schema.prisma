@@ -3558,6 +3558,7 @@ model Person {
   lodgingRulesAsA            EventLodgingRule[] @relation("LodgingRulePersonA")
   lodgingRulesAsB            EventLodgingRule[] @relation("LodgingRulePersonB")
   eventStaffingAssignments   EventStaffingAssignment[]
+  trainingCourseCompletions TrainingCourseCompletion[]
 
   @@index([lastName, firstName])
   youthAccounts YouthAccount[]
@@ -3936,6 +3937,8 @@ model Organization {
   clubMadeFormLinks   ClubMadeFormLink[]
   clubMadeFormReplies ClubMadeFormReply[]
   clubMadeFormHelpGrants ClubMadeFormHelpGrant[]
+  trainingCourseLinks       TrainingCourseLink[]
+  trainingCourseCompletions TrainingCourseCompletion[]
 
   @@index([type, isActive, name])
   @@index([parentOrganizationId, isActive])
@@ -8211,6 +8214,7 @@ model ClubRosterMember {
   /// Dues payments recorded for this member (#1693, piece 2) and the member's own dues amount.
   ledgerDuesPayments  ClubLedgerEntry[]    @relation("ClubLedgerDuesMember")
   duesAmount          ClubDuesMemberAmount? @relation("ClubDuesMemberAmount")
+  trainingCourseLinks TrainingCourseLink[]
 
   @@unique([organizationId, clubYear, personId])
   @@index([organizationId, clubYear, status])
@@ -16584,4 +16588,94 @@ enum ClubChatRequestStatus {
 enum ClubChatMemberRole {
   MEMBER
   ADMIN
+}
+
+/// Volunteer training courses the conference writes (#493). Clubs see one only while it is published.
+model TrainingCourse {
+  id              String    @id @default(cuid())
+  title           String
+  /// The share of quiz questions (percent) needed to pass.
+  passPercent     Int
+  /// A completion expires this many months after it was passed; null never expires.
+  validMonths     Int?
+  publishedAt     DateTime?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  lessons     TrainingCourseLesson[]
+  questions   TrainingCourseQuestion[]
+  links       TrainingCourseLink[]
+  completions TrainingCourseCompletion[]
+}
+
+model TrainingCourseLesson {
+  id       String @id @default(cuid())
+  courseId String
+  position Int
+  title    String
+  /// Constrained Markdown (`modules/events/content-markdown.ts`); never HTML.
+  body     String
+
+  course TrainingCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([courseId, position])
+}
+
+model TrainingCourseQuestion {
+  id           String @id @default(cuid())
+  courseId     String
+  position     Int
+  prompt       String
+  choices      Json
+  correctIndex Int
+
+  course TrainingCourse @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@index([courseId, position])
+}
+
+/// A private link that gives one course to one adult or staff roster member (#493). Only the token's SHA-256 is stored.
+model TrainingCourseLink {
+  id                 String    @id @default(cuid())
+  organizationId     String
+  courseId           String
+  rosterMemberId     String
+  tokenHash          String    @unique @db.VarChar(64)
+  createdByAccountId String?
+  createdAt          DateTime  @default(now())
+  /// Lesson positions opened, for the course version in `progressVersion`.
+  openedLessons      Int[]     @default([])
+  progressVersion    DateTime?
+  passedAt           DateTime?
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  course       TrainingCourse   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  rosterMember ClubRosterMember @relation(fields: [rosterMemberId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, courseId])
+  @@index([courseId])
+  @@index([rosterMemberId])
+}
+
+/// A passed course (#493). Kept if the course is deleted (`courseTitle` is a snapshot); removed with the person.
+model TrainingCourseCompletion {
+  id             String    @id @default(cuid())
+  organizationId String
+  personId       String
+  courseId       String?
+  courseTitle    String
+  completedOn    DateTime  @db.Date
+  expiresOn      DateTime? @db.Date
+  correct        Int
+  total          Int
+  createdAt      DateTime  @default(now())
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  person       Person          @relation(fields: [personId], references: [id], onDelete: Cascade)
+  course       TrainingCourse? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, personId])
+  @@index([personId])
+  @@index([courseId])
 }

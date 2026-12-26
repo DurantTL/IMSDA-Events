@@ -85,6 +85,6 @@ describe("token routes are private links (#154)", () => {
 
   it("keeps only fixed app route names for a stored link", () => {
     expect([...fixedRouteNames].sort()).toEqual(["account", "api", "clubs", "club-calendar",
-      "club-forms", "club-made-forms", "constituency", "documents", "event-preview", "health-records", "manage", "parent-signup", "pay", "quiz", "register", "staff-invite", "unsubscribe", "youth-approval"].sort());
+      "club-forms", "club-made-forms", "constituency", "course", "documents", "event-preview", "health-records", "manage", "parent-signup", "pay", "quiz", "register", "staff-invite", "unsubscribe", "youth-approval"].sort());
   });
 });

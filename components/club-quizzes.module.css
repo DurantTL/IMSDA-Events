@@ -41,6 +41,16 @@
 .reviewLine { margin: 0; }
 .prompt { white-space: pre-line; }
 
+/* Training courses (#493): the editor's wider fields and a lesson's text. */
+.months { width: 14rem; max-width: 100%; }
+.field textarea.lessonInput { min-height: 200px; }
+.lessonBody { display: grid; gap: 8px; min-width: 0; max-width: 70ch; overflow-wrap: anywhere; font-size: max(var(--type-staff-floor, 0px), 1rem); }
+.lessonBody :is(h3, h4, p, ul, ol) { margin: 0; }
+.lessonBody h3 { font-size: max(var(--type-staff-floor, 0px), 1.05rem); color: var(--imsda-navy); }
+.lessonBody h4 { font-size: max(var(--type-staff-floor, 0px), 1rem); color: var(--imsda-navy); }
+.lessonList { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.lessonButton { justify-content: flex-start; min-height: 44px; max-width: 100%; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+
 @media print {
   .noPrint { display: none !important; }
   .list { display: block; }

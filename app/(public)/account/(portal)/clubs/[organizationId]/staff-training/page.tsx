@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
 import { ClubStaffTraining } from "@/components/club-staff-training";
+import { conferenceToday } from "@/modules/club-calendar/domain";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 import { yearLabel } from "@/modules/club-rosters/home-view";
 import { loadStaffTraining } from "@/modules/staff-training/repository";
@@ -19,7 +20,8 @@ export default async function ClubStaffTrainingPage({ params }: { params: Promis
   const { organizationId } = await params;
   const access = await getRosterAccessStateForPage(organizationId);
   if (access.state !== "OPEN") return clubAccessClosed(access);
-  const list = await loadStaffTraining(organizationId, access.capabilities);
+  const now = new Date();
+  const list = await loadStaffTraining(organizationId, access.capabilities, now, { includeCourses: access.actor.kind === "ATTENDEE" });
   if (!list) notFound();
   const base = `/account/clubs/${organizationId}`;
   return (
@@ -37,7 +39,7 @@ export default async function ClubStaffTrainingPage({ params }: { params: Promis
           club&apos;s director and deputy can see this page. You can turn it off in <a href={`${base}/club-info#club-optional-features`}>Club settings</a>;
           the records are kept.
         </p>
-        <ClubStaffTraining canRecordOutside={access.actor.kind === "STAFF_ACTING"} organizationId={organizationId} people={list.people} />
+        <ClubStaffTraining canRecordOutside={access.actor.kind === "STAFF_ACTING"} organizationId={organizationId} people={list.people} today={conferenceToday(now)} />
       </section>
     </>
   );

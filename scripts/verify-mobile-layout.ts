@@ -124,6 +124,7 @@ const blocksEventSlug = `${P}-blocks-weekend`;
 const applicationLinkToken = `${P}-application-link-token-0123456789-abcdefghijklmnopqrstuv`;
 // A church's private constituency session link (#2047, slice 4).
 const quizLinkToken = "synthetic-quiz-link-token-0123456789-abcdef".padEnd(43, "0");
+const courseLinkToken = "synthetic-course-link-token-0123456789-abc".padEnd(43, "0");
 const constituencyChurchToken = `${P}-constituency-link-token-0123456789-abcdefghijklmnopqrstu`;
 // A class that teaches several honors, on the staff class builder (#812).
 const multiHonorSessionId = `${P}_honor_session`;
@@ -255,6 +256,7 @@ const pages: PageSpec[] = [
   { name: "public-club-autopay-stop", path: `/pay/club/stop/${autopayStopLinks.token({ id: `${P}_autopay`, linkVersion: 1 })}`, role: "visitor", expectText: /Automatic charges/ },
   { name: "public-manage-invalid-link", path: `/manage/${P}-invalid-link-token-0123456789-abcdefghijklmnopqrstuvwxyz`, role: "visitor", allow404: true, expectText: /no longer active/i },
   { name: "public-club-quiz-link", path: `/quiz/${quizLinkToken}`, role: "visitor", expectText: /Start the quiz/ },
+  { name: "public-course-link", path: `/course/${courseLinkToken}`, role: "visitor", expectText: /Take the quiz/ },
   { name: "public-unsubscribe-invalid-link", path: `/unsubscribe/${P}-invalid-link-token-0123456789-abcdefghijklmnopqrstuvwxyz`, role: "visitor", allow404: true, expectText: /unsubscribe link didn.t work/i },
   { name: "public-staff-invite-invalid-link", path: `/staff-invite/${P}-invalid-link-token-0123456789-abcdefghijklmnopqrstuvwxyz`, role: "visitor", allow404: true, expectText: /isn.t available/i },
   { name: "staff-select-event", path: "/select-event", role: "event-admin" },
@@ -369,6 +371,10 @@ const pages: PageSpec[] = [
   { ...club("quiz-edit", `/quizzes/${P}_quiz`), expectText: /Edit quiz/ },
   { ...club("quiz-practice", `/quizzes/${P}_quiz/practice`), expectText: /Practice/ },
   { ...club("quiz-results", `/quizzes/${P}_quiz/results`), expectText: /Links and results/ },
+  // Optional training courses (#493): switched on for the club, with one sample course, a link and a pass, by this script's seed.
+  { ...club("courses", "/courses"), expectText: /Sample course/ },
+  { ...club("course-give", `/courses/${P}_course`), expectText: /Give this course/ },
+  { ...club("course-certificate", `/courses/certificates/${P}_completion`), expectText: /Certificate of completion/ },
   // Club tools (#2104): the units switch above is on for this club, so the tab has a tile; a registrar sees the tab only for features that role can open.
   { ...club("tools", "/tools"), expectText: /Club tools/ },
   clubRole("registrar", "tools", "/tools", /Club tools/),
@@ -713,6 +719,8 @@ const pages: PageSpec[] = [
   staff("club-forms", "/admin/club-forms", "system-admin"),
   staff("conference-quizzes", "/admin/club-quizzes", "system-admin"),
   staff("conference-quiz-new", "/admin/club-quizzes/new", "system-admin"),
+  staff("conference-courses", "/admin/club-courses", "system-admin"),
+  staff("conference-course-new", "/admin/club-courses/new", "system-admin"),
   // Submitted club forms with no event (#1573): they sit in Admin -> Forms, not in an event's shell.
   { name: "staff-club-forms-submissions-no-event", path: "/more/club-forms", role: "system-admin" },
   // The club form settings page, with the "Email these addresses when this form is submitted" box (#1017).
@@ -2129,6 +2137,8 @@ async function cleanupSynthetic(prisma: PrismaClient) {
   await prisma.clubEquipmentLoan.deleteMany({ where: orgs });
   await prisma.clubEquipmentItem.deleteMany({ where: orgs });
   await prisma.clubQuiz.deleteMany({ where: orgs });
+  await prisma.trainingCourseCompletion.deleteMany({ where: orgs });
+  await prisma.trainingCourse.deleteMany({ where: { id: `${P}_course` } });
   await prisma.clubLedgerEntry.deleteMany({ where: orgs });
   await prisma.clubCalendarItem.deleteMany({ where: orgs });
   await prisma.clubCardPaymentAttempt.deleteMany({ where: orgs });
@@ -2534,6 +2544,34 @@ async function seedSynthetic(prisma: PrismaClient) {
   await prisma.clubQuizShare.create({
     data: { organizationId: clubA, quizId: `${P}_quiz`, unitId: quizUnit.id, unitName: quizUnit.name, tokenHash: createHash("sha256").update(quizLinkToken, "utf8").digest("hex") },
   });
+  // #493: courses are switched on with one sample course, an open link for one adult and one pass (undone in cleanupSynthetic).
+  await prisma.clubOptionalFeature.upsert({
+    where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-courses" } },
+    update: {},
+    create: { organizationId: clubA, featureKey: "club-courses" },
+  });
+  await prisma.trainingCourse.upsert({
+    where: { id: `${P}_course` },
+    update: {},
+    create: {
+      id: `${P}_course`, title: "Sample course for the layout check", passPercent: 80, validMonths: 24, publishedAt: new Date(),
+      lessons: { create: [{ position: 0, title: "Sample lesson one", body: "## Sample heading\n\nSample lesson text with a [sample link](https://example.org/a-very-long-sample-address-that-has-to-wrap-on-a-phone).\n\n- Sample point" }] },
+      questions: { create: [{ position: 0, prompt: "Sample question: which is a sample answer?", choices: ["Sample answer", "Other sample"], correctIndex: 0 }] },
+    },
+  });
+  const courseMember = await prisma.clubRosterMember.findFirst({
+    where: { organizationId: clubA, clubYear: quizYear, status: "ACTIVE", attendeeType: { in: ["ADULT", "STAFF"] }, personId: { not: null } },
+    select: { id: true, personId: true },
+  });
+  if (courseMember?.personId) {
+    await prisma.trainingCourseLink.deleteMany({ where: { courseId: `${P}_course` } });
+    await prisma.trainingCourseLink.create({ data: { organizationId: clubA, courseId: `${P}_course`, rosterMemberId: courseMember.id, tokenHash: createHash("sha256").update(courseLinkToken, "utf8").digest("hex") } });
+    await prisma.trainingCourseCompletion.upsert({
+      where: { id: `${P}_completion` },
+      update: {},
+      create: { id: `${P}_completion`, organizationId: clubA, personId: courseMember.personId, courseId: `${P}_course`, courseTitle: "Sample course for the layout check", completedOn: new Date("2026-11-01T00:00:00.000Z"), expiresOn: new Date("2028-11-01T00:00:00.000Z"), correct: 1, total: 1 },
+    });
+  }
   // #1693: the club ledger is switched on for the audit club (undone in cleanupSynthetic).
   await prisma.clubOptionalFeature.upsert({
     where: { organizationId_featureKey: { organizationId: clubA, featureKey: "club-ledger" } },

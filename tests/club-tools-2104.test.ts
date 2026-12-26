@@ -162,7 +162,7 @@ describe("the page's data", () => {
     expect(status["club-unit-scoring"]).toBe("3 scoring items, 2 meetings scored this year");
     expect(status["club-documents"]).toBe("2 files, 3 MB used");
     expect(status["club-quizzes"]).toBe("3 quizzes");
-    expect(view.available.sort()).toEqual((["card-payments", "club-ledger", "fill-in-letters", "requirement-tracking", "roster-charts", "staff-training-records"] as ClubOptionalFeatureKey[]).sort());
+    expect(view.available.sort()).toEqual((["card-payments", "club-courses", "club-ledger", "fill-in-letters", "requirement-tracking", "roster-charts", "staff-training-records"] as ClubOptionalFeatureKey[]).sort());
   });
 
   it("reads nothing for a tile the role cannot open, and shows a registrar no available section", async () => {

@@ -133,7 +133,7 @@ export async function rosterRowScope(tx: Prisma.TransactionClient, memberId: str
   const row = await tx.clubRosterMember.findUnique({ where: { id: memberId }, select: { organizationId: true, personId: true } });
   const sameRow = { rosterMemberId: memberId };
   const samePerson = row?.personId ? { organizationId: row.organizationId, rosterMember: { personId: row.personId } } : null;
-  return { personId: row?.personId ?? null, whose: samePerson ? { OR: [sameRow, samePerson] } : sameRow };
+  return { personId: row?.personId ?? null, organizationId: row?.organizationId ?? null, whose: samePerson ? { OR: [sameRow, samePerson] } : sameRow };
 }
 
 /**

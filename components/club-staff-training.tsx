@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Award, Plus, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { FormErrorSummary, summaryMessage, useFormErrorSummary } from "@/components/form-error-summary";
@@ -23,6 +24,7 @@ import {
   type StaffTrainingRecordView,
 } from "@/modules/staff-training/domain";
 import type { StaffTrainingPerson } from "@/modules/staff-training/repository";
+import { completionText } from "@/modules/training-courses/domain";
 import styles from "./club-staff-training.module.css";
 
 /**
@@ -282,7 +284,7 @@ function AddRecordForm({ organizationId, person, canRecordOutside }: { organizat
   );
 }
 
-export function ClubStaffTraining({ organizationId, people, canRecordOutside = false }: { organizationId: string; people: StaffTrainingPerson[]; canRecordOutside?: boolean }) {
+export function ClubStaffTraining({ organizationId, people, canRecordOutside = false, today = "" }: { organizationId: string; people: StaffTrainingPerson[]; canRecordOutside?: boolean; today?: string }) {
   if (people.length === 0) {
     return <p className="inline-notice">No adults are on this year&apos;s roster yet. Add an adult or staff member to the roster, then record their training here.</p>;
   }
@@ -295,12 +297,27 @@ export function ClubStaffTraining({ organizationId, people, canRecordOutside = f
             <h3 className={styles.name}>{name}</h3>
             <p className={styles.type}>{person.typeLabel}</p>
             {person.records.length === 0
-              ? <p className={styles.none}>No training recorded.</p>
+              ? person.courses?.length ? null : <p className={styles.none}>No training recorded.</p>
               : (
                 <ul aria-label={`Training records for ${name}`} className={styles.records}>
                   {person.records.map((record) => <RecordRow canRecordOutside={canRecordOutside} key={record.id} organizationId={organizationId} person={name} record={record} />)}
                 </ul>
               )}
+            {person.courses && person.courses.length > 0 ? (
+              <ul aria-label={`Courses passed by ${name}`} className={styles.records}>
+                {person.courses.map((course) => (
+                  <li className={styles.record} key={course.id}>
+                    <span className={styles.recordText}>
+                      <span className={styles.recordTitle}>{course.courseTitle}</span>
+                      <span className={styles.recordMeta}>{`Course. ${completionText(course, today)}`}</span>
+                    </span>
+                    <Link className={`secondary-button ${styles.removeButton}`} href={`/account/clubs/${encodeURIComponent(organizationId)}/courses/certificates/${encodeURIComponent(course.id)}`}>
+                      <Award aria-hidden="true" size={16} /> Certificate<span className="sr-only">{` for ${course.courseTitle}, ${name}`}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             <AddRecordForm canRecordOutside={canRecordOutside} organizationId={organizationId} person={person} />
           </li>
         );

@@ -2,11 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Copy, Link2, Trash2 } from "lucide-react";
+import { Link2, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { FormMessage, notSavedMessage, restoreFocusAfterSave } from "@/components/form-message";
 import { ListPager } from "@/components/list-pager";
+import { OneTimeLink } from "@/components/one-time-link";
 import { SubmitButton } from "@/components/submit-button";
 import { cardCell } from "@/components/table-card-labels";
 import { useTableSort, type SortSpec } from "@/components/use-table-sort";
@@ -45,7 +46,6 @@ export function ClubQuizResults({ organizationId, board }: { organizationId: str
   const [made, setMade] = useState<{ id: string; url: string; participant: string } | null>(null);
   // Set while a link is being made: the fields lock and focus is lost, so it goes to the new link, or back to the button.
   const focusAfterMake = useRef<"quiz-link-url" | "quiz-link-make" | null>(null);
-  const [copied, setCopied] = useState("");
   const [removing, setRemoving] = useState<{ id: string; participant: string; result: boolean } | null>(null);
   const [removeError, setRemoveError] = useState("");
   const [page, setPage] = useState(1);
@@ -65,7 +65,6 @@ export function ClubQuizResults({ organizationId, board }: { organizationId: str
   async function make(event: FormEvent) {
     event.preventDefault();
     setMessage({ tone: "success", text: "" });
-    setCopied("");
     if (!who) {
       setWhoError("Choose who the link is for.");
       document.getElementById("quiz-link-who")?.focus();
@@ -89,15 +88,6 @@ export function ClubQuizResults({ organizationId, board }: { organizationId: str
       setMessage({ tone: "error", text: notSavedMessage(friendlyRequestError(caught, "That link could not be made.")) });
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function copy(url: string) {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied("Link copied.");
-    } catch {
-      setCopied("Select the link and copy it yourself.");
     }
   }
 
@@ -159,19 +149,7 @@ export function ClubQuizResults({ organizationId, board }: { organizationId: str
                 </div>
               </form>
             )}
-          {made ? (
-            <div className={styles.question}>
-              <div className={styles.field}>
-                <label htmlFor="quiz-link-url">{`Link for ${made.participant}`}</label>
-                <input id="quiz-link-url" onFocus={(event) => event.currentTarget.select()} readOnly translate="no" value={made.url} />
-              </div>
-              <p className={styles.meta}>Copy it now: it is shown only once. It works one time, with no sign-in. If it is lost, make a new one.</p>
-              <div className={styles.actions}>
-                <button className="secondary-button" onClick={() => void copy(made.url)} type="button"><Copy aria-hidden="true" size={16} /> Copy link</button>
-                <span className={styles.meta} role="status">{copied}</span>
-              </div>
-            </div>
-          ) : null}
+          {made ? <OneTimeLink id="quiz-link-url" key={made.url} label={`Link for ${made.participant}`} note="Copy it now: it is shown only once. It works one time, with no sign-in. If it is lost, make a new one." url={made.url} /> : null}
           <FormMessage alwaysMounted message={message.text} tone={message.tone} />
         </section>
 

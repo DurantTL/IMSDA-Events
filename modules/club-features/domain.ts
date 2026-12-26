@@ -9,7 +9,7 @@
 
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";
 
-export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments", "club-ledger", "requirement-tracking", "club-equipment", "club-unit-scoring", "club-documents", "club-quizzes"] as const;
+export const CLUB_OPTIONAL_FEATURE_KEYS = ["roster-health-flags", "staff-training-records", "master-guide-tracking", "fill-in-letters", "completion-certificates", "roster-charts", "club-calendar", "club-units", "club-messages", "card-payments", "club-ledger", "requirement-tracking", "club-equipment", "club-unit-scoring", "club-documents", "club-quizzes", "club-courses"] as const;
 export type ClubOptionalFeatureKey = (typeof CLUB_OPTIONAL_FEATURE_KEYS)[number];
 
 /** One line for each switch on Club settings. The full explanation is `description`, shown on the Club tools tile. */
@@ -30,6 +30,7 @@ export const clubSwitchLines: Record<ClubOptionalFeatureKey, string> = {
   "club-unit-scoring": "Score units at meetings and see unit totals and rankings.",
   "club-documents": "Keep your club's bylaws, budgets and plans as files.",
   "club-quizzes": "Write multiple-choice quizzes, practice them, and send one-try links with scores.",
+  "club-courses": "Give conference training courses to your adults by private link and see who passed.",
 };
 
 export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { title: string; description: string }> = {
@@ -92,6 +93,10 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   "club-quizzes": {
     title: "Quizzes",
     description: "Lets your director and deputy write multiple-choice quizzes in your club's own words, with an optional time limit, practice them, and practice quizzes the conference publishes. A practice run is not saved. They can also send a link to one person or unit: it opens without signing in, never shows a person's name, counts one try, and saves the score for your director and deputy only. Nothing counts toward the Pathfinder Bible Experience (PBE) or any result. It adds a Quizzes page to your club.",
+  },
+  "club-courses": {
+    title: "Volunteer courses",
+    description: "Lets your director and deputy give a training course written by the conference to an adult or staff member on your roster, by private link. The link opens without signing in and never shows a person's name. They read the lessons and take a short quiz, and can retry until they pass. Your director and deputy see which lessons were opened and who passed, and can print a certificate. A pass is a record only: it does not change a Sterling Volunteers or background check date and sends no reminder. It adds a Courses page to your club.",
   },
   "staff-training-records": {
     title: "Staff training records",
