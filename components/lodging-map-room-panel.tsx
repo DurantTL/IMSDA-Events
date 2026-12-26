@@ -115,7 +115,7 @@ export function Room({ unit, eventId, tools, title = unit.name, foundKey = null,
       <ul className={styles.facts}>
         <li>{unit.beds || "No beds listed"}</li>
         <li>{unit.capacity === null ? "Sleeps: no fixed limit" : `Sleeps up to ${unit.capacity}`}</li>
-        <li>Filled: {roomFill(unit).text}</li>
+        {roomFill(unit).text ? <li>Filled: {roomFill(unit).text}</li> : null}
         {unit.bathroom === "PRIVATE" ? <li>Private bath</li> : null}
         <li>{unitStatusLabels[unit.status]}{unit.extraBedding ? " (extra bedding)" : ""}</li>
       </ul>

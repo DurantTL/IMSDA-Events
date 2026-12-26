@@ -836,10 +836,13 @@ locks and the version bump are removed**.
 ### Who is where on the Map
 
 Modelled on the old housing dashboard, for staff who can already open the Map. Above it: total guests, placed and still
-need a room, counted in people who are on an active registration. Each room has a colour stripe for every household in it
-(the Assignments colours) beside the names, and says "Household split" when a member is in another room or has none. A
+need a room, counted in people who are on an active registration (someone missing even one night counts as still
+needing a room). Each room has a colour stripe for every household in it
+(the Assignments colours) beside the names, and says "Household split" when, on some night, a member is in another room,
+or when a member has no room at all. The Assignments page uses the same rule. A
 floor plan room card names the first two guests ("+2 more" after that), shows the busiest night's fill ("2 of 4"), the
-beds and a private bath; **Compact view** keeps name, status and fill so a whole floor fits on a screen. On the picture
+beds and a private bath; **Compact view** keeps name, status, fill and a "Split" warning so a whole floor fits on a screen; guest names are still
+read out to screen readers. On the picture
 map the same details are in the building's room list.
 
 On the Requests page a lodging type is marked "Nearly full: N left" at five or fewer spots on its busiest night, and

@@ -8,25 +8,29 @@ export function roomGuests(unit: Pick<UnitCard, "occupants">): RoomGuest[] {
   return [...new Map(unit.occupants.map((entry) => [entry.occupantKey, { occupantKey: entry.occupantKey, name: entry.name, colorIndex: entry.colorIndex }])).values()];
 }
 
-/** The most people in the room on any one night, against what it takes; "2 of 4", or "2 placed" where there is no limit. */
+/**
+ * The most people in the room on any one night, against what it takes: "2 of 4". Where there is no limit, or the room is
+ * out of service (it takes 0), "2 placed"; an out-of-service empty room has no fill text.
+ */
 export function roomFill(unit: Pick<UnitCard, "nightOccupied" | "capacity">) {
   const people = Math.max(0, ...unit.nightOccupied);
-  return { people, text: unit.capacity === null ? `${people} placed` : `${people} of ${unit.capacity}` };
+  return { people, text: unit.capacity ? `${people} of ${unit.capacity}` : unit.capacity === null || people > 0 ? `${people} placed` : "" };
 }
 
 /**
- * People whose keep-together household is not all in one place: someone is in another room (told apart by the room, not
- * its number, which repeats between buildings) or still has none. Only people who are themselves placed are named.
+ * People whose keep-together household is not all in one place: on some night they and a member are in different places
+ * (told apart by the room, not its number, which repeats between buildings), or a member who asks for lodging has none at
+ * all. Compared night by night, so a swap is caught and an early departure is not. Only placed people are named.
  */
 export function splitHouseholdKeys(people: ReadonlyArray<Pick<PersonCard, "occupantKey" | "householdKeys" | "placements" | "active" | "asksForLodging">>): Set<string> {
   const byKey = new Map(people.map((person) => [person.occupantKey, person]));
-  const home = (person: (typeof people)[number]) => [...new Set(person.placements.map((entry) => entry.unitId ?? entry.bucketId))].sort().join(" ");
   return new Set(people.filter((person) => {
     if (person.placements.length === 0) return false;
     return person.householdKeys.some((key) => {
       const member = byKey.get(key);
       if (!member || !member.active) return false;
-      return member.placements.length === 0 ? member.asksForLodging : home(member) !== home(person);
+      if (member.placements.length === 0) return member.asksForLodging;
+      return person.placements.some((own) => member.placements.some((theirs) => own.firstNight <= theirs.lastNight && theirs.firstNight <= own.lastNight && (own.unitId ?? own.bucketId) !== (theirs.unitId ?? theirs.bucketId)));
     });
   }).map((person) => person.occupantKey));
 }

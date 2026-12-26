@@ -29,6 +29,7 @@ export function LodgingCampusMap({ map: initialMap, eventId }: { map: CampusMapV
   if (source !== initialMap) { setSource(initialMap); setMap(initialMap); }
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const { tools, message, confirmDialog } = useRoomTools({ eventId, nights: map.nights, people: map.people, groups: map.buildings, onWorkspace: (workspace) => setMap(buildCampusMapView(workspace, map.layout)) });
+  const split = splitHouseholdKeys(map.people);
   const selected = map.buildings.find((building) => building.key === selectedKey) ?? null;
   const placed = map.buildings.filter((building) => building.point);
   const countOf = (status: BuildingMapStatus) => map.buildings.filter((building) => building.status === status).length;
@@ -97,7 +98,7 @@ export function LodgingCampusMap({ map: initialMap, eventId }: { map: CampusMapV
             <>
               <h2>{selected.name}</h2>
               <p className={styles.panelStatus}>{buildingSummary(selected)}</p>
-              <ul className={styles.rooms}>{selected.units.map((unit) => <Room key={unit.eventUnitId} split={splitHouseholdKeys(map.people)} unit={unit} eventId={eventId} tools={tools} foundKey={found?.unitId === unit.eventUnitId ? found.occupantKey : null} />)}</ul>
+              <ul className={styles.rooms}>{selected.units.map((unit) => <Room key={unit.eventUnitId} split={split} unit={unit} eventId={eventId} tools={tools} foundKey={found?.unitId === unit.eventUnitId ? found.occupantKey : null} />)}</ul>
             </>
           ) : (
             <p className={styles.noOne}>Choose a building to see its rooms, beds, holds and who is placed. Then place a guest in a room or move someone to another room.</p>

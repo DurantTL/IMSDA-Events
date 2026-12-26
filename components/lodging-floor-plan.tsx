@@ -37,14 +37,10 @@ function Cells({ units, label, selectedId, foundId, onChoose }: { units: UnitCar
         <li key={unit.eventUnitId}>
           <button type="button" className={styles.cell} data-status={unit.status} data-unit={unit.eventUnitId} data-found={foundId === unit.eventUnitId || undefined} aria-pressed={selectedId === unit.eventUnitId} onClick={() => onChoose(unit)}>
             <span className={styles.cellName}>{unit.name}</span>
-            <span className={styles.cellStatus}>{unitStatusLabels[unit.status]}</span>
+            <span className={styles.cellStatus}>{unitStatusLabels[unit.status]}{unit.extraBedding ? " (extra bedding)" : ""}</span>
             <RoomMarks unit={unit} />
-            {compact ? null : (
-              <>
-                {unit.beds || unit.bathroom === "PRIVATE" ? <span className={styles.cellFacts}>{[unit.beds, unit.bathroom === "PRIVATE" ? "private bath" : ""].filter(Boolean).join(", ")}</span> : null}
-                <RoomGuestNames unit={unit} split={split} />
-              </>
-            )}
+            {!compact && (unit.beds || unit.bathroom === "PRIVATE") ? <span className={styles.cellFacts}><span className="sr-only">, </span>{[unit.beds, unit.bathroom === "PRIVATE" ? "private bath" : ""].filter(Boolean).join(", ")}</span> : null}
+            <RoomGuestNames unit={unit} split={split} compact={compact} />
             <HouseholdStripe unit={unit} />
             {foundId === unit.eventUnitId ? <span className={styles.foundTag}>Found<span className="sr-only">, the guest you searched for is here</span></span> : null}
           </button>
@@ -133,6 +129,7 @@ export function LodgingFloorPlan({ plan: initialPlan, eventId }: { plan: FloorPl
   const main = useRef<HTMLDivElement | null>(null);
   const { tools, message, confirmDialog } = useRoomTools({ eventId, nights: plan.nights, people: plan.people, groups: plan.groups, onWorkspace: (workspace) => setPlan(buildFloorPlanView(workspace, plan.layout)) });
 
+  const split = splitHouseholdKeys(plan.people);
   const tab = plan.tabs.find((entry) => entry.key === tabKey) ?? plan.tabs[0]!;
   const selectedTab = plan.tabs.find((entry) => entry.units.some((unit) => unit.eventUnitId === selectedId)) ?? null;
   const selected = selectedTab?.units.find((unit) => unit.eventUnitId === selectedId) ?? null;
@@ -218,7 +215,7 @@ export function LodgingFloorPlan({ plan: initialPlan, eventId }: { plan: FloorPl
           </div>
           <button type="button" className={`secondary-button ${styles.tab} ${styles.compactToggle}`} aria-pressed={compact} onClick={() => setCompact((current) => !current)}>Compact view</button>
           <div data-compact={compact || undefined} className={styles.rooms}>
-          <CellView.Provider value={{ split: splitHouseholdKeys(plan.people), compact }}>
+          <CellView.Provider value={{ split, compact }}>
           <Body tab={tab} floorIndex={floors[tab.key] ?? 0} setFloorIndex={(index) => setFloors((current) => ({ ...current, [tab.key]: index }))} selectedId={selectedId} foundId={found?.unitId ?? null} onChoose={choose} />
           </CellView.Provider>
           </div>
@@ -231,7 +228,7 @@ export function LodgingFloorPlan({ plan: initialPlan, eventId }: { plan: FloorPl
           {selected && selectedTab ? (
             <>
               <h2>{selectedTab.name}</h2>
-              <ul className={shared.rooms}><Room key={selected.eventUnitId} split={splitHouseholdKeys(plan.people)} unit={selected} eventId={eventId} tools={tools} foundKey={found?.unitId === selected.eventUnitId ? found.occupantKey : null} title={selectedTab.body.kind === "HALLS" ? `${selectedTab.name} ${selected.name}` : unitLabel(plan.groups, selected)} /></ul>
+              <ul className={shared.rooms}><Room key={selected.eventUnitId} split={split} unit={selected} eventId={eventId} tools={tools} foundKey={found?.unitId === selected.eventUnitId ? found.occupantKey : null} title={selectedTab.body.kind === "HALLS" ? `${selectedTab.name} ${selected.name}` : unitLabel(plan.groups, selected)} /></ul>
             </>
           ) : (
             <p className={shared.noOne}>Choose a room to see its beds, holds and who is placed. Then place a guest in it or move someone to another room.</p>

@@ -17,7 +17,7 @@ export function RoomMarks({ unit }: { unit: UnitCard }) {
     <span className={styles.marks}>
       {marks.map((mark) => {
         const Icon = icons[mark];
-        const fill = unit.capacity === null ? `${people} placed` : `${people} of ${unit.capacity} placed`;
+        const fill = unit.capacity ? `${people} of ${unit.capacity} placed` : `${people} placed`;
         const words = mark === "PEOPLE" ? fill : roomMarkLabels[mark];
         // Held, unavailable and over capacity are already the room's status word, so those icons add nothing to read out.
         const spoken = mark === "PEOPLE" || mark === "GROUND" || mark === "SPECIAL";
@@ -80,10 +80,22 @@ export function HouseholdStripe({ unit }: { unit: UnitCard }) {
   );
 }
 
-/** The first two guests in a room, how many more there are, and whether any of their households is split. */
-export function RoomGuestNames({ unit, split }: { unit: UnitCard; split: ReadonlySet<string> }) {
+/**
+ * The first two guests in a room, how many more there are, and whether any of their households is split. The compact view
+ * shows only the split warning; every name is still read out there, so the colour stripe is never the only cue.
+ */
+export function RoomGuestNames({ unit, split, compact = false }: { unit: UnitCard; split: ReadonlySet<string>; compact?: boolean }) {
   const guests = roomGuests(unit);
   if (guests.length === 0) return null;
+  const isSplit = guests.some((guest) => split.has(guest.occupantKey));
+  if (compact) {
+    return (
+      <>
+        <span className="sr-only" translate="no">{`, ${guests.map((guest) => guest.name).join(", ")}`}</span>
+        {isSplit ? <span className={styles.split}><span className="sr-only">, Household </span>Split</span> : null}
+      </>
+    );
+  }
   const more = guests.length - 2;
   return (
     <span className={styles.guests}>
@@ -92,8 +104,8 @@ export function RoomGuestNames({ unit, split }: { unit: UnitCard; split: Readonl
           <span className="sr-only">, </span>{guest.name}
         </span>
       ))}
-      {more > 0 ? <span className={styles.more}>+{more} more</span> : null}
-      {guests.some((guest) => split.has(guest.occupantKey)) ? <span className={styles.split}><span className="sr-only">, </span>Household split</span> : null}
+      {more > 0 ? <span className={styles.more}><span className="sr-only">, </span>+{more} more</span> : null}
+      {isSplit ? <span className={styles.split}><span className="sr-only">, </span>Household split</span> : null}
     </span>
   );
 }
