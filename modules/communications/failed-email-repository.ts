@@ -3,6 +3,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { MESSAGE_TEMPLATE_KEYS } from "@/modules/communications/templates";
+import { loadClearedMessageIds } from "@/modules/communications/cleared-delivery-problems";
 import { normalizeSuppressionEmail } from "@/modules/communications/effective-delivery";
 import {
   failedEmailKind,
@@ -60,7 +61,7 @@ function organizationIdFromMetadata(metadata: unknown): string | null {
 export async function listFailedEmails(now = new Date(), limit = FAILED_EMAIL_LIST_LIMIT): Promise<FailedEmailList> {
   const prisma = getPrisma();
   const since = new Date(now.getTime() - EMAIL_PROBLEM_WINDOW_DAYS * 24 * 60 * 60_000);
-  const [failedWhere, providerWhere] = failedEmailWheres(since);
+  const [failedWhere, providerWhere] = failedEmailWheres(since, undefined, await loadClearedMessageIds(since));
   const [failedTotal, providerTotal, failedRows, providerRows] = await Promise.all([
     prisma.messageOutbox.count({ where: failedWhere }),
     prisma.messageOutbox.count({ where: providerWhere }),

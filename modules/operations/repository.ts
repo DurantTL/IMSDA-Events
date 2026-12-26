@@ -2,6 +2,8 @@ import "server-only";
 
 import { REMOVED_MESSAGE_SUBJECT } from "@/modules/communications/message-retention-domain";
 import { getPrisma } from "@/lib/prisma";
+import { loadClearedMessageIds } from "@/modules/communications/cleared-delivery-problems";
+import { notTestRecipientWhere } from "@/modules/communications/delivery-problems";
 import type { OperationalHealthAccess } from "@/modules/operations/access";
 import {
   buildOperationalHealth,
@@ -90,11 +92,15 @@ async function loadFinanceSource(eventId: string) {
 }
 
 async function loadMessageSource(eventId: string) {
+  const clearedIds = await loadClearedMessageIds();
   const messages = await getPrisma().messageOutbox.findMany({
     where: {
       eventId,
       // Old history whose content was removed (#179) has nothing left to act on.
       subjectSnapshot: { not: REMOVED_MESSAGE_SUBJECT },
+      ...(clearedIds.length > 0 ? { id: { notIn: clearedIds } } : {}),
+      // A problem sending to a test address is nothing to act on; waiting mail is still shown.
+      AND: [{ OR: [{ status: "PENDING" }, notTestRecipientWhere()] }],
       OR: [
         { status: { in: ["FAILED", "PENDING"] } },
         { providerDeliveryStatus: { in: ["BOUNCED", "COMPLAINED", "FAILED"] } },

@@ -82,6 +82,7 @@ export function rehearsalPassedAlert(status: BackupStatus | null, now: Date): Al
 const BACK_TO_NORMAL: Record<string, string> = {
   "system.outbox.backed-up": "Email delivery is keeping up again.",
   "system.outbox.messages-failed": "No messages have given up in the last hour.",
+  "system.outbox.bounce-spike": "Bounced email is back to a normal level.",
   "system.payments.failed": "No card payments have failed in the last hour.",
   "system.payments.stuck": "No card payments are stuck waiting for a result.",
   "system.backup.nightly-overdue": "The nightly backup is current again.",

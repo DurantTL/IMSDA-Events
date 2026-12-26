@@ -143,7 +143,11 @@ describe("admin notification bell counts (#1032)", () => {
       generalLinkSubmission: { groupBy: groupBy([{ eventId: "e1", _count: { _all: 1 } }, { eventId: "e2", _count: { _all: 4 } }]) },
       staffInvitation: { groupBy: groupBy([{ eventId: "e1", _count: { _all: 3 } }]) },
       event: { findMany: vi.fn<(args?: unknown) => Promise<unknown[]>>(async () => [{ id: "e1" }, { id: "e2" }, { id: "e3" }]) },
-      messageOutbox: { groupBy: groupBy([{ eventId: null, _count: { _all: 2 } }, { eventId: "e1", _count: { _all: 1 } }]) },
+      messageOutbox: {
+        groupBy: groupBy([{ eventId: null, _count: { _all: 2 } }, { eventId: "e1", _count: { _all: 1 } }]),
+        count: vi.fn<(args?: unknown) => Promise<number>>(async () => 0),
+      },
+      emailAddressSuppression: { findMany: vi.fn<(args?: unknown) => Promise<unknown[]>>(async () => []) },
       scheduledEmailBatch: { groupBy: groupBy([{ eventId: "e2", _count: { _all: 1 } }]) },
       cancellationRequest: { groupBy: groupBy([{ eventId: "e1", _count: { _all: 2 } }, { eventId: "e3", _count: { _all: 1 } }]) },
     };
@@ -171,7 +175,10 @@ describe("admin notification bell counts (#1032)", () => {
     expect(prisma.staffInvitation.groupBy).toHaveBeenCalledWith(expect.objectContaining({ where: { approval: "WAITING" } }));
     expect(prisma.scheduledEmailBatch.groupBy).toHaveBeenCalledTimes(2);
     expect(prisma.cancellationRequest.groupBy).toHaveBeenCalledWith(expect.objectContaining({ where: { status: "REQUESTED" } }));
-    const [failed, providerProblems, stuck] = prisma.messageOutbox.groupBy.mock.calls.map((call) => (call[0] as { where: Record<string, unknown> }).where);
+    const wheres = prisma.messageOutbox.groupBy.mock.calls.map((call) => (call[0] as { where: Record<string, unknown> }).where);
+    const failed = wheres.find((where) => where.status === "FAILED")!;
+    const providerProblems = wheres.find((where) => where.provider)!;
+    const stuck = wheres.find((where) => where.availableAt)!;
     const since = "2026-10-12T12:00:00.000Z";
     expect(failed.status).toBe("FAILED");
     expect((failed.failedAt as { gte: Date }).gte.toISOString()).toBe(since);

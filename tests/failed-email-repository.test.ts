@@ -32,7 +32,8 @@ describe("listFailedEmails", () => {
         eventId: "e1", templateKey: "REGISTRATION_CONFIRMATION_PAID", recipientKind: "REGISTRANT", event: { name: "Camp" },
         providerEvents: [{ eventType: "ses.bounce.permanent", payload: { bounceType: "Permanent", bounceSubType: "NoSuchUser" } }],
       }]);
-    prisma.emailAddressSuppression.findMany.mockResolvedValue([{ normalizedEmail: "a@example.test", reason: "BOUNCE" }]);
+    // The first read is for re-enabled addresses (none); the second is what is still not being sent to.
+    prisma.emailAddressSuppression.findMany.mockResolvedValueOnce([]).mockResolvedValue([{ normalizedEmail: "a@example.test", reason: "BOUNCE" }]);
     const list = await listFailedEmails(new Date("2026-12-11T12:00:00Z"), 200);
     expect(list.total).toBe(7);
     expect(list.rows.map((row) => row.id)).toEqual(["b", "a"]);

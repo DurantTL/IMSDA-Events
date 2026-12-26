@@ -20,6 +20,9 @@ import { BACKUP_ALERT_KEY_PREFIX, backToNormalSummary, SCAN_OWNED_ALERT_KEYS } f
 import { postToDiscord } from "@/modules/operations/discord-alert-settings";
 import { discordGroupForAlertKey, ONCE_ONLY_REPEAT_MINUTES, RETRY_HOLD_KEY_PREFIX } from "@/modules/operations/discord-alerts-domain";
 import { logWarn } from "@/lib/logger";
+import { loadClearedMessageIds } from "@/modules/communications/cleared-delivery-problems";
+import { BOUNCE_SPIKE_THRESHOLD, BOUNCE_SPIKE_WINDOW_HOURS, notBouncedWhere, notTestRecipientWhere } from "@/modules/communications/delivery-problems";
+import { recipientProblemWhere } from "@/modules/system-admin/email-problem-filters";
 
 /**
  * The scheduled read of every system-wide signal, turned into alerts.
@@ -75,6 +78,8 @@ export async function readUndeliveredEventAlerts(): Promise<Alert[]> {
 export type SystemAlertSignals = {
   outbox: OutboxQueueSnapshot;
   failedMessages: number;
+  /** Bounced or spam-marked in the spike window, leaving out test addresses and cleared ones. */
+  recentBounces?: number;
   failedPayments: number;
   stuckPayments: number;
   oldestStuckPaymentMinutes: number | null;
@@ -113,6 +118,17 @@ export function assessSystemSignals(signals: SystemAlertSignals): Alert[] {
     });
   }
 
+  if ((signals.recentBounces ?? 0) >= BOUNCE_SPIKE_THRESHOLD) {
+    alerts.push({
+      key: `${ALERT_KEY_PREFIX}outbox.bounce-spike`,
+      severity: "WATCH",
+      group: "site-health",
+      summary: `${signals.recentBounces} emails bounced or were marked as spam in ${BOUNCE_SPIKE_WINDOW_HOURS} hours`,
+      detail: "Check the failed email list: a bad address list or a sender problem can cause this.",
+      context: { recentBounces: signals.recentBounces ?? 0, windowHours: BOUNCE_SPIKE_WINDOW_HOURS },
+    });
+  }
+
   if (signals.failedPayments > 0) {
     alerts.push({
       key: `${ALERT_KEY_PREFIX}payments.failed`,
@@ -146,11 +162,15 @@ export async function readSystemSignals(now = new Date()): Promise<SystemAlertSi
   const windowStart = new Date(now.getTime() - ALERT_WINDOW_MINUTES * 60 * 1000);
   const stuckBefore = new Date(now.getTime() - PAYMENT_STUCK_AFTER_MINUTES * 60 * 1000);
 
-  const [outbox, failedMessages, failedPayments, stuckPayments, oldestStuck] = await Promise.all([
+  const spikeStart = new Date(now.getTime() - BOUNCE_SPIKE_WINDOW_HOURS * 60 * 60 * 1000);
+  const clearedIds = await loadClearedMessageIds(spikeStart);
+
+  const [outbox, failedMessages, recentBounces, failedPayments, stuckPayments, oldestStuck] = await Promise.all([
     getOutboxQueueSnapshot(now),
     prisma.messageOutbox.count({
-      where: { status: "FAILED", failedAt: { gte: windowStart } },
+      where: { status: "FAILED", failedAt: { gte: windowStart }, AND: [notBouncedWhere(), notTestRecipientWhere()] },
     }),
+    prisma.messageOutbox.count({ where: recipientProblemWhere(spikeStart, clearedIds) }),
     prisma.paymentAttempt.count({
       where: { status: "FAILED", updatedAt: { gte: windowStart } },
     }),
@@ -167,6 +187,7 @@ export async function readSystemSignals(now = new Date()): Promise<SystemAlertSi
   return {
     outbox,
     failedMessages,
+    recentBounces,
     failedPayments,
     stuckPayments,
     oldestStuckPaymentMinutes: oldestStuck

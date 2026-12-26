@@ -2,6 +2,7 @@ import "server-only";
 
 import { getActiveEmailProviderName, getEmailAvailability } from "@/integrations/email/provider";
 import { getPrisma } from "@/lib/prisma";
+import { notTestSuppressionWhere } from "@/modules/communications/delivery-problems";
 import { isAlertDeliveryConfigured } from "@/modules/operations/alerting";
 import { isDiscordGroupActive } from "@/modules/operations/discord-alert-settings";
 import { getSquareConfiguration } from "@/modules/payments/square-config";
@@ -134,7 +135,7 @@ export function buildNoticeProviders(define: typeof defineProvider): SignalProvi
       const suppressed = await ctx.once("notices:suppressions", () =>
         getPrisma().emailAddressSuppression.groupBy({
           by: ["reason"],
-          where: { suppressedAt: { gte: new Date(ctx.now.getTime() - NOTICE_LOOKBACK_MS) } },
+          where: { suppressedAt: { gte: new Date(ctx.now.getTime() - NOTICE_LOOKBACK_MS) }, reenabledAt: null, ...notTestSuppressionWhere() },
           _count: { _all: true },
         }),
       );

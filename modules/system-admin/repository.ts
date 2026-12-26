@@ -16,6 +16,11 @@ export function moneyToCents(value: { toString(): string } | number) {
 }
 
 /** The per-event numbers the System home and the Events Administrator dashboard (#1227) both show. */
+import { loadClearedMessageIds } from "@/modules/communications/cleared-delivery-problems";
+import { RECIPIENT_PROBLEM_STATUSES } from "@/modules/communications/delivery-problems";
+import { EMAIL_PROBLEM_WINDOW_DAYS } from "@/modules/system-admin/attention-model";
+import { failedEmailWheres } from "@/modules/system-admin/email-problem-filters";
+
 const dashboardEventSelect = {
   id: true,
   archivedAt: true,
@@ -83,18 +88,19 @@ const dashboardEventSelect = {
     },
     select: { status: true, errors: true },
   },
-  messageOutbox: {
-    where: {
-      OR: [
-        { status: "FAILED" },
-        { providerDeliveryStatus: { in: ["BOUNCED", "COMPLAINED", "FAILED"] } },
-      ],
-    },
-    select: { id: true },
-  },
 } satisfies Prisma.EventSelect;
 
-type DashboardEventRow = Prisma.EventGetPayload<{ select: typeof dashboardEventSelect }>;
+/** The delivery problems counted on an event card: the bell's rule (`failedEmailWheres`), with what kind each is. */
+function dashboardMessageSelect(since: Date, clearedIds: readonly string[]) {
+  return {
+    where: { OR: failedEmailWheres(since, undefined, clearedIds) },
+    select: { id: true, providerDeliveryStatus: true },
+  } satisfies Prisma.Event$messageOutboxArgs;
+}
+
+type DashboardEventRow = Prisma.EventGetPayload<{
+  select: typeof dashboardEventSelect & { messageOutbox: ReturnType<typeof dashboardMessageSelect> };
+}>;
 
 export type DashboardEventFilter = {
   /**
@@ -115,7 +121,9 @@ export async function findDashboardEvents(
   const where: Prisma.EventWhereInput = { archivedAt: null };
   if (filter.eventIds !== undefined) where.id = { in: [...filter.eventIds] };
   if (filter.endsOnOrAfter) where.endsAt = { gte: filter.endsOnOrAfter };
-  return prisma.event.findMany({ where, orderBy: { startsAt: "asc" }, select: dashboardEventSelect });
+  const since = new Date((filter.endsOnOrAfter?.getTime() ?? Date.now()) - EMAIL_PROBLEM_WINDOW_DAYS * 24 * 60 * 60_000);
+  const messageOutbox = dashboardMessageSelect(since, await loadClearedMessageIds(since));
+  return prisma.event.findMany({ where, orderBy: { startsAt: "asc" }, select: { ...dashboardEventSelect, messageOutbox } });
 }
 
 /** The row shaped for `buildSystemAdminDashboard` (money in cents). */
@@ -153,6 +161,7 @@ export function toDashboardEventSource(event: DashboardEventRow): SystemAdminEve
     importIssueCount: event.importRuns.filter((run) => run.status === "FAILED" || run.errors > 0).length,
     importWarningCount: event.importRuns.filter((run) => run.status !== "FAILED" && run.errors === 0).length,
     deliveryIssueCount: event.messageOutbox.length,
+    deliveryFollowUpCount: event.messageOutbox.filter((message) => (RECIPIENT_PROBLEM_STATUSES as readonly string[]).includes(message.providerDeliveryStatus ?? "")).length,
   };
 }
 

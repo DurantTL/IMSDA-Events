@@ -8,6 +8,8 @@
  * reads the counts.
  */
 
+import { BOUNCE_SPIKE_THRESHOLD } from "@/modules/communications/delivery-problems";
+
 /** Email that failed or bounced this recently still counts as a problem. */
 export const EMAIL_PROBLEM_WINDOW_DAYS = 7;
 
@@ -45,6 +47,10 @@ export type AttentionItem = {
    * nothing lets staff dismiss it, so its count would never go down.
    */
   reviewOnly?: boolean;
+  /** How many of `count` are bounces or spam marks: things to follow up, not faults (email only). */
+  followUp?: number;
+  /** Many bounces in a short time (email only). */
+  spike?: boolean;
 };
 
 export type AttentionGroup = { key: AttentionGroupKey; title: string; items: AttentionItem[] };
@@ -80,7 +86,8 @@ export type AttentionSignals = {
   cancellationRequestsWaiting: EventCount;
   staffInvitationApprovals: EventCount;
   directoryReview: EventCount;
-  emailFailed: EventCount;
+  /** `bounced` of the total are bounces or spam marks; `recentBounced` is how many arrived in the spike window. */
+  emailFailed: EventCount & { bounced?: number; recentBounced?: number };
   emailStuck: EventCount;
   /** `stale` or `failing`. `ok` and `never` (nothing reported yet, not proof of a fault) are not shown. */
   outboxSweep: "ok" | "stale" | "failing" | "never";
@@ -168,6 +175,8 @@ export function buildAttentionSummary(signals: AttentionSignals): AttentionSumma
       // The failed email list on System management > Email, which lists every message the count includes (account
       // email too), not one event's delivery log.
       href: FAILED_EMAIL_LIST_HREF,
+      followUp: signals.emailFailed.bounced ?? 0,
+      spike: (signals.emailFailed.recentBounced ?? 0) >= BOUNCE_SPIKE_THRESHOLD,
     });
   }
   if (signals.emailStuck.total > 0) {

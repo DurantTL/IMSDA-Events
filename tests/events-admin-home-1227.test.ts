@@ -218,7 +218,7 @@ describe("the read's scope", () => {
     const since = new Date("2026-10-19T18:00:00.000Z");
     const [failed, provider] = mocks.groupBy.mock.calls.map((call) => call[0].where);
     // Only the returned (assigned) event: another event's failure is never in the where.
-    expect(failed).toEqual({ status: "FAILED", failedAt: { gte: since }, retries: { none: { status: "SENT" } }, eventId: { in: ["event-a"] } });
+    expect(failed).toEqual({ status: "FAILED", failedAt: { gte: since }, retries: { none: { status: "SENT" } }, eventId: { in: ["event-a"] }, NOT: expect.anything() });
     expect(provider).toMatchObject({ providerStatusAt: { gte: since }, retries: { none: { status: "SENT" } }, eventId: { in: ["event-a"] } });
     // An 8-day-old failure (before `since`) and a recovered one (a retry was SENT) fall outside these filters.
     expect(new Date(now.getTime() - 8 * 86_400_000).getTime()).toBeLessThan(since.getTime());

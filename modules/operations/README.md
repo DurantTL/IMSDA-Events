@@ -3,7 +3,7 @@
 `/more/health` is a read-only, event-scoped exception center. It deliberately queries only the categories the signed-in staff member can resolve:
 
 - `MANAGE_FINANCE`: current Square failures/stalls and active registration balances.
-- `MANAGE_COMMUNICATIONS`: unretried failed, bounced, complained, provider-failed, or overdue pending outbox rows.
+- `MANAGE_COMMUNICATIONS`: unretried failed, bounced, complained, provider-failed, or overdue pending outbox rows. Test addresses and addresses re-enabled since the problem are left out. A bounce or spam mark is a watch item (urgent at 10 or more in 24 hours).
 - `MANAGE_IMPORTS`: unfinished/failed previews with warnings or errors.
 - `CONFIGURE_EVENT`, `MANAGE_REGISTRATION`, or `MANAGE_FORMS`: overall event capacity and explicitly limited form choices.
 
