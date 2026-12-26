@@ -180,7 +180,7 @@ export async function loadAssignmentFacts(client: Client, eventId: string, optio
   const personByKey = new Map(people.map((person) => [person.occupantKey, person]));
   const together = await loadTogetherInput(client, eventId, people.flatMap((person) => (person.personId && person.registrationId && person.active ? [{ personId: person.personId, registrationId: person.registrationId }] : [])));
   const occupantKeyByPerson = new Map(people.flatMap((person) => (person.personId ? [[person.personId, person.occupantKey] as const] : [])));
-  const warnings = assignmentWarnings({ nights: state.context.nights, segments: state.segments, together, occupantKeyByPerson });
+  const warnings = assignmentWarnings({ nights: state.context.nights, segments: state.segments, together, occupantKeyByPerson, bookedByOccupantKey: personByKey });
 
   // Notices: the latest one per registration, and whether a later change made it obsolete.
   const versionByAttendee = new Map(historyCounts.flatMap((row) => (row.attendeeId ? [[row.attendeeId, row._count._all] as const] : [])));

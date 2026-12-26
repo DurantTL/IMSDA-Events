@@ -1,3 +1,4 @@
+import { apartWithinBooking, placeKey } from "@/modules/lodging/assignment-domain";
 import type { PersonCard, UnitCard } from "@/modules/lodging/assignment-view";
 
 /** What a room card on the staff Map says about who is in it (#779). Pure, so the picture map and the floor plan agree. */
@@ -19,18 +20,22 @@ export function roomFill(unit: Pick<UnitCard, "nightOccupied" | "capacity">) {
 
 /**
  * People whose keep-together household is not all in one place: on some night they and a member are in different places
- * (told apart by the room, not its number, which repeats between buildings), or a member who asks for lodging has none at
- * all. Compared night by night, so a swap is caught and an early departure is not. Only placed people are named.
+ * (told apart by the room, not its number, which repeats between buildings), unless the family booked that many rooms, or
+ * a member who asks for lodging has none at all. Compared night by night, so a swap is caught and an early departure is
+ * not. Only placed people are named.
  */
-export function splitHouseholdKeys(people: ReadonlyArray<Pick<PersonCard, "occupantKey" | "householdKeys" | "placements" | "active" | "asksForLodging">>): Set<string> {
+export function splitHouseholdKeys(people: ReadonlyArray<Pick<PersonCard, "occupantKey" | "householdKeys" | "placements" | "active" | "asksForLodging" | "registrationId" | "roomCount">>): Set<string> {
   const byKey = new Map(people.map((person) => [person.occupantKey, person]));
   return new Set(people.filter((person) => {
     if (person.placements.length === 0) return false;
-    return person.householdKeys.some((key) => {
-      const member = byKey.get(key);
-      if (!member || !member.active) return false;
-      if (member.placements.length === 0) return member.asksForLodging;
-      return person.placements.some((own) => member.placements.some((theirs) => own.firstNight <= theirs.lastNight && theirs.firstNight <= own.lastNight && (own.unitId ?? own.bucketId) !== (theirs.unitId ?? theirs.bucketId)));
+    const household = [person, ...person.householdKeys.flatMap((key) => byKey.get(key) ?? []).filter((member) => member.active)];
+    if (household.some((member) => member.placements.length === 0 && member.asksForLodging)) return true;
+    // Who is where only changes for the worse on a night someone's stay starts, so those are the nights to look at.
+    return household.flatMap((member) => member.placements.map((stay) => stay.firstNight)).some((night) => {
+      const covers = (stay: PersonCard["placements"][number]) => stay.firstNight <= night && night <= stay.lastNight;
+      if (!person.placements.some(covers)) return false;
+      const places = household.flatMap((member) => member.placements.filter(covers).map(placeKey));
+      return new Set(places).size > 1 && !apartWithinBooking(places, household);
     });
   }).map((person) => person.occupantKey));
 }
