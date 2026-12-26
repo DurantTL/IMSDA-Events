@@ -157,16 +157,40 @@ describe("wallets never hold up the card", () => {
 });
 
 describe("wallet space", () => {
-  it("is held, unseen, until each wallet call settles", async () => {
-    calls.applePay = never;
-    const container = await open(createElement(PublicSquarePayment, { token: "synthetic-token" }));
-    const apple = () => container.querySelector(".public-square-apple-pay")!;
-    expect(apple().className).toContain("walletPending");
-    expect(apple().className).not.toContain("is-unavailable");
-    expect(container.querySelector(".public-square-divider")!.className).toContain("walletPending");
-    await tick(SQUARE_LOAD_TIMEOUT_MS);
-    expect(apple().className).toContain("is-unavailable");
+  const show = () => open(createElement(PublicSquarePayment, { token: "synthetic-token" }));
+  /** Everything between the heading and the card field, which is what can move the Pay button. */
+  const aboveCard = (container: HTMLElement) => {
+    const parts: string[] = [];
+    for (let node = container.querySelector(".public-square-card-frame")!.previousElementSibling; node; node = node.previousElementSibling) {
+      parts.unshift(node.outerHTML);
+    }
+    return parts.join("");
+  };
+
+  it.each(["rejects", "times out"])("does not change above a ready card when a wallet later %s", async (ending) => {
+    let fail!: (error: Error) => void;
+    const late = () => new Promise<never>((_resolve, reject) => { fail = reject; });
+    calls.applePay = ending === "rejects" ? late : never;
+    const container = await show();
+    expect(payButton(container).disabled).toBe(false);
+    const before = aboveCard(container);
+    const apple = container.querySelector(".public-square-apple-pay")!;
+    expect(apple.getAttribute("aria-hidden")).toBe("true");
+    expect(apple.hasAttribute("inert")).toBe(true);
+    if (ending === "rejects") await act(async () => { fail(new Error("not offered")); });
+    else await tick(SQUARE_LOAD_TIMEOUT_MS);
+    expect(aboveCard(container)).toBe(before);
+    expect(before).toContain("public-square-divider");
+  });
+
+  it("is given up by a wallet that fails before the card is ready", async () => {
+    let arrive!: (value: unknown) => void;
+    calls.card = () => new Promise((resolve) => { arrive = resolve; });
+    const container = await show();
+    expect(container.querySelector(".public-square-apple-pay")!.className).toContain("is-unavailable");
     expect(container.querySelector(".public-square-divider")).toBeNull();
+    await act(async () => { arrive(method()); });
+    expect(payButton(container).disabled).toBe(false);
   });
 });
 

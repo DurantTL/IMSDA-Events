@@ -271,9 +271,10 @@ export function PublicSquarePayment({
   const [sdkFailed, setSdkFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [retryUrl, setRetryUrl] = useState<string | null>(null);
-  // A wallet keeps its space until its call settles, so a late one does not push the card field and Pay button down.
-  const [applePaySettled, setApplePaySettled] = useState(false);
-  const [googlePaySettled, setGooglePaySettled] = useState(false);
+  // A wallet keeps its space while it loads. One that fails gives it up only before the card is ready: after that nothing
+  // above the card moves, so a click aimed at Pay never lands on the button below it.
+  const [applePayGone, setApplePayGone] = useState(false);
+  const [googlePayGone, setGooglePayGone] = useState(false);
   const [cardReady, setCardReady] = useState(false);
   const [cardFailed, setCardFailed] = useState(false);
   const [applePayReady, setApplePayReady] = useState(false);
@@ -392,8 +393,7 @@ export function PublicSquarePayment({
             setApplePayReady(true);
           } catch {
             // Not offered in this browser.
-          } finally {
-            if (active) setApplePaySettled(true);
+            if (active && !cardRef.current) setApplePayGone(true);
           }
         })();
         void (async () => {
@@ -407,15 +407,14 @@ export function PublicSquarePayment({
             setGooglePayReady(true);
           } catch {
             // Not offered in this browser.
-          } finally {
-            if (active) setGooglePaySettled(true);
+            if (active && !cardRef.current) setGooglePayGone(true);
           }
         })();
       } catch {
         if (!active) return;
         setCardFailed(true);
-        setApplePaySettled(true);
-        setGooglePaySettled(true);
+        setApplePayGone(true);
+        setGooglePayGone(true);
       }
     })();
     return () => {
@@ -430,8 +429,8 @@ export function PublicSquarePayment({
       setCardReady(false);
       setApplePayReady(false);
       setGooglePayReady(false);
-      setApplePaySettled(false);
-      setGooglePaySettled(false);
+      setApplePayGone(false);
+      setGooglePayGone(false);
       destroySquare(card);
       destroySquare(applePay);
       destroySquare(googlePay);
@@ -919,8 +918,9 @@ export function PublicSquarePayment({
     );
   }
 
-  const applePayPending = !applePaySettled && !sdkFailed;
-  const googlePayPending = !googlePaySettled && !sdkFailed;
+  // Space held for a wallet that is not there (yet): unseen and inert.
+  const applePayHeld = !applePayReady && !applePayGone && !sdkFailed;
+  const googlePayHeld = !googlePayReady && !googlePayGone && !sdkFailed;
   const testModeNotice = squareTestModeNotice({ environment: checkout.square.environment, staffPreview });
   return (
     <div className="public-payment-stack">
@@ -1012,18 +1012,22 @@ export function PublicSquarePayment({
         <button
           type="button"
           aria-label={`Pay ${formatCents(checkout.amountCents)} with Apple Pay`}
-          className={`public-square-apple-pay${applePayReady ? "" : applePayPending ? ` ${styles.walletPending}` : " is-unavailable"}`}
+          className={`public-square-apple-pay${applePayReady ? "" : applePayHeld ? ` ${styles.walletPending}` : " is-unavailable"}`}
+          aria-hidden={applePayHeld || undefined}
+          inert={applePayHeld}
           disabled={!applePayReady || Boolean(submittingMethod)}
           onClick={submitApplePay}
         />
         <div
           id={googlePayContainerId}
-          className={`public-square-google-pay${googlePayReady ? "" : googlePayPending ? ` ${styles.walletPending}` : " is-unavailable"}`}
+          className={`public-square-google-pay${googlePayReady ? "" : googlePayHeld ? ` ${styles.walletPending}` : " is-unavailable"}`}
+          aria-hidden={googlePayHeld || undefined}
+          inert={googlePayHeld}
           onClick={submitGooglePay}
         />
       </div>
-      {(applePayReady || googlePayReady || applePayPending || googlePayPending) && (
-        <div className={`public-square-divider${applePayReady || googlePayReady ? "" : ` ${styles.walletPending}`}`}><span>or enter a card</span></div>
+      {(applePayReady || googlePayReady || applePayHeld || googlePayHeld) && (
+        <div aria-hidden={!(applePayReady || googlePayReady) || undefined} className={`public-square-divider${applePayReady || googlePayReady ? "" : ` ${styles.walletPending}`}`}><span>or enter a card</span></div>
       )}
       {!cardReady && !cardFailed && !sdkFailed && (
         <p className="public-square-hosted-note" role="status">Loading secure card form…</p>
