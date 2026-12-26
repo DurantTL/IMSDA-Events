@@ -35,6 +35,7 @@ const allowlist: Record<string, string> = {
   "components/check-in-stations-panel.tsx": "action button only, no typed fields",
   "components/choice-answer-filter.tsx": "search or filter",
   "components/church-sponsor-flags.tsx": "action button only, no typed fields",
+  "components/club-course-links.tsx": "one field: who a new course link is for",
   "components/club-quiz-results.tsx": "one field: who a new quiz link is for",
   "components/club-form-alert-recipients.tsx": "one field",
   "components/block-builder-drafts.tsx": "one field",

@@ -100,6 +100,9 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
     await tx.youthAccount.updateMany({ where: { personId: person.id, switchedOffAt: null }, data: { switchedOffAt: new Date() } });
     // Their quiz links and results (#1702).
     await tx.clubQuizShare.deleteMany({ where: { rosterMember: { personId: person.id } } });
+    // Their training course links and completions (#493).
+    await tx.trainingCourseLink.deleteMany({ where: { rosterMember: { personId: person.id } } });
+    await tx.trainingCourseCompletion.deleteMany({ where: { personId: person.id } });
     // Reasons staff typed about them when overriding a group rule (#89).
     await clearOverrideReasonsForPerson(tx, person.id);
     // Before the name is replaced below, which is what finds a sign-up not linked to the roster.

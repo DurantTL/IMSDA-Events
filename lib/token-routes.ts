@@ -25,6 +25,9 @@ export const tokenRoutePrefixes: readonly (readonly string[])[] = [
   // A club quiz link for one person or unit (#1702): `/quiz/<token>` and the page's own API.
   ["quiz"],
   ["api", "public", "quiz"],
+  // A training course link for one adult (#493): `/course/<token>` and the page's own API.
+  ["course"],
+  ["api", "public", "course"],
   ["health-records"],
   ["staff-invite"],
   ["unsubscribe"],

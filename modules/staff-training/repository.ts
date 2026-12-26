@@ -17,6 +17,8 @@ import {
   type StaffTrainingRecordView,
 } from "@/modules/staff-training/domain";
 import type { StaffTrainingAddInput } from "@/modules/staff-training/schemas";
+import { CLUB_COURSES_FEATURE_KEY } from "@/modules/training-courses/domain";
+import { loadClubCourseCompletions } from "@/modules/training-courses/repository";
 
 /**
  * Staff training records (#1697): the certifications, workshops and outside trainings recorded for the adults on a club's roster. The
@@ -40,6 +42,8 @@ export type StaffTrainingPerson = {
   lastName: string;
   typeLabel: string;
   records: StaffTrainingRecordView[];
+  /** Training courses passed (#493), only when the caller asked for them. Read-only here. */
+  courses?: Array<{ id: string; courseTitle: string; completedOn: string; expiresOn: string | null }>;
 };
 
 export type StaffTrainingList = { clubYear: string; people: StaffTrainingPerson[] };
@@ -83,6 +87,8 @@ export async function loadStaffTraining(
   organizationId: string,
   capabilities: Pick<ClubCapabilities, "editProfile">,
   now = new Date(),
+  /** Courses passed are for the club's own director and deputy: the caller says whether this viewer is one (#493). */
+  options: { includeCourses?: boolean } = {},
 ): Promise<StaffTrainingList | null> {
   if (!(await staffTrainingAvailable(organizationId, capabilities))) return null;
   const prisma = getPrisma();
@@ -102,6 +108,9 @@ export async function loadStaffTraining(
     : [];
   const recordsByPerson = new Map<string, ReturnType<typeof toView>[]>();
   for (const row of records) recordsByPerson.set(row.personId, [...(recordsByPerson.get(row.personId) ?? []), toView(row)]);
+  const completions = options.includeCourses && personIds.length > 0 && await isClubFeatureEnabled(organizationId, CLUB_COURSES_FEATURE_KEY)
+    ? await loadClubCourseCompletions(organizationId, personIds)
+    : [];
   const people = [...byPerson.entries()]
     .map(([personId, member]) => ({
       personId,
@@ -109,6 +118,7 @@ export async function loadStaffTraining(
       lastName: member.person!.lastName,
       typeLabel: clubRosterAttendeeTypeLabels[member.attendeeType],
       records: sortRecordsNewestFirst(recordsByPerson.get(personId) ?? []).map(withoutCreatedAt),
+      courses: completions.filter((entry) => entry.personId === personId).map(({ id, courseTitle, completedOn, expiresOn }) => ({ id, courseTitle, completedOn, expiresOn })),
     }))
     .sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName) || a.personId.localeCompare(b.personId));
   return { clubYear, people };

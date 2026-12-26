@@ -1506,6 +1506,33 @@ export async function checkClubQuizRateLimit(
   ], configuration);
 }
 
+/** A club leader giving or turning off a training course link (#493): per client, per leader and per club. */
+export async function checkClubCourseRateLimit(request: Request, accountId: string, organizationId: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const actor = hashRateLimitIdentifier("club-course-actor", accountId, configuration);
+  const club = hashRateLimitIdentifier("club-course-club", organizationId, configuration);
+  return evaluate([
+    { policy: "club-course.write.client", limit: 240, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-course.write.actor", limit: 240, windowSeconds: oneHour, identifierHashes: [actor] },
+    { policy: "club-course.write.club", limit: 800, windowSeconds: oneDay, identifierHashes: [club] },
+  ], configuration);
+}
+
+/**
+ * The public course link (#493): per client (generous, since a whole staff may share one church Wi-Fi) and per link, so
+ * a link can't be hammered or its quiz guessed quickly. Opening lessons and retrying the quiz both count.
+ */
+export async function checkClubCourseLinkRateLimit(request: Request, token: string) {
+  const configuration = getRateLimitConfiguration();
+  const { client } = requestIdentities(request, configuration);
+  const tokenHash = hashRateLimitIdentifier("club-course-link-token", token, configuration);
+  return evaluate([
+    { policy: "club-course.link.client", limit: 900, windowSeconds: oneHour, identifierHashes: [client] },
+    { policy: "club-course.link.token", limit: 150, windowSeconds: oneHour, identifierHashes: [tokenHash] },
+  ], configuration);
+}
+
 /**
  * The public quiz link (#1702): per client (generous, since a whole unit may share one church Wi-Fi) and per link, so
  * a link can't be hammered.

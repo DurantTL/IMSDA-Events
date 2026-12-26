@@ -145,6 +145,7 @@ const clubCards = {
   honors: { href: "/admin/honors", gate: hubGates.clubs, metrics: ["honors"], status: (read) => count(read("honors")!, "draft", "honor", "honors") },
   supplies: { href: "/admin/club-supplies", gate: hubGates.clubs },
   quizzes: { href: "/admin/club-quizzes", gate: hubGates.clubs },
+  courses: { href: "/admin/club-courses", gate: hubGates.clubs },
   // The page checks `hasClubsAdministration` (system administrator or an active Clubs Administrator): the same people as `hubGates.clubs`.
   conferenceOrders: {
     href: "/admin/club-supplies/conference-orders",
@@ -260,11 +261,11 @@ const hubDefs: Record<HubKey, HubDef> = {
           clubCards.honors,
           clubCards.supplies,
           clubCards.conferenceOrders,
-          clubCards.quizzes,
           { href: "/admin/clubs/import", description: "Add or update clubs from a spreadsheet.", gate: hubGates.clubs },
           { href: "/admin/clubs/health-import", description: "Bring club members' health records in from a file.", gate: (v) => hubGates.clubs(v) && v.healthImport === true },
         ],
       },
+      { title: "Quizzes and courses", cards: [clubCards.quizzes, clubCards.courses] },
     ],
   },
   people: {
@@ -398,11 +399,11 @@ const hubDefs: Record<HubKey, HubDef> = {
           clubCards.honors,
           clubCards.supplies,
           clubCards.conferenceOrders,
-          clubCards.quizzes,
           { href: "/admin/master-award-rules", gate: hubGates.clubs },
           clubCards.sterling,
         ],
       },
+      { title: "Quizzes and courses", cards: [clubCards.quizzes, clubCards.courses] },
       { title: "Settings", cards: [{ href: "/admin/settings", gate: hubGates.system }, { href: "/admin/api-keys", gate: hubGates.system }] },
     ],
   },

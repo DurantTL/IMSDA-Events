@@ -49,6 +49,7 @@ function fakeDatabase() {
   const client = {
     // No youth account in these fixtures.
     clubQuizShare: { deleteMany: async () => ({ count: 0 }) },
+    trainingCourseLink: { deleteMany: async () => ({ count: 0 }) }, trainingCourseCompletion: { deleteMany: async () => ({ count: 0 }) },
     youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
     $executeRaw: async (sql: TemplateStringsArray) => { db.calls.push(String(sql[0]).includes("HealthSnapshotHold") ? "hold-lock" : "lock"); return 0; },
     $queryRaw: async () => { db.calls.push("person-row-lock"); return []; },

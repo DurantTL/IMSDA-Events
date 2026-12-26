@@ -166,6 +166,7 @@ describe("enforcement: the code decides through the matrix", () => {
       const tx = {
         // No youth account in these fixtures.
         clubQuizShare: { deleteMany: async () => ({ count: 0 }) },
+        trainingCourseLink: { deleteMany: async () => ({ count: 0 }) }, trainingCourseCompletion: { deleteMany: async () => ({ count: 0 }) },
         youthAccount: { findUnique: async () => null, findMany: async () => [], updateMany: async () => ({ count: 0 }) },
         $executeRaw: vi.fn(async () => 1),
         user: { findUnique: vi.fn(async () => ({ globalRole })) },

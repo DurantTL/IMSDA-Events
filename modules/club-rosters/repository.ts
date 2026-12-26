@@ -658,9 +658,13 @@ export async function eraseRosterRow(
   // A record follows the person across club-year roster rows, so every record
   // and open link for this person in this club goes, not only this row's. This
   // runs before `personId` is cleared below.
-  const { whose } = await rosterRowScope(tx, memberId);
+  const { personId, organizationId, whose } = await rosterRowScope(tx, memberId);
   // Quiz links and results about the person go with them (#1702).
   await tx.clubQuizShare.deleteMany({ where: whose });
+  // So do their training course links (#493). This club's records of the courses they passed go too, unless the person
+  // is only moving to another club.
+  await tx.trainingCourseLink.deleteMany({ where: whose });
+  if (!options.moving && personId && organizationId) await tx.trainingCourseCompletion.deleteMany({ where: { organizationId, personId } });
   await eraseHealthRecords(tx, whose);
   await revokeOpenHealthLinks(tx, whose, now);
   await eraseParentSignups(tx, whose);

@@ -392,6 +392,7 @@ export const clubsAdminGroups: readonly ClubsNavGroup[] = [
       { href: "/admin/honors", label: "Honor catalog", icon: Award },
       { href: "/admin/club-supplies", label: "Club supply catalog", icon: Package },
       { href: "/admin/club-quizzes", label: "Club quizzes", icon: ListChecks },
+      { href: "/admin/club-courses", label: "Training courses", icon: GraduationCap },
       { href: "/admin/clubs/import", label: "Import clubs", icon: FileUp },
       { href: clubsAdminHealthImportHref, label: "Import health records", icon: HeartPulse },
     ],
