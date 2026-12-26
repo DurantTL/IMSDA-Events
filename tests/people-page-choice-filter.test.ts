@@ -137,4 +137,16 @@ describe("People page with a choice-answer filter", () => {
     expect(closed.props.initialRegistrationId).toBeUndefined();
     expect(opened.props.initialRegistrationId).toBe("R1");
   });
+
+  it("keeps the same workspace when only the location changes, so focus and filters stay", async () => {
+    dependencies.resolveEventContext.mockResolvedValue({ event: { id: "evt", slug: "wr", timezone: "UTC", waitlistEnabled: false }, permissions: ["VIEW_SENSITIVE_DATA"] });
+    const keyFor = async (locationId: string | null) => {
+      dependencies.resolveLocationFilter.mockResolvedValue({ locations: [{ id: "loc_1", name: "North Site", isActive: true }, { id: "loc_2", name: "South Site", isActive: true }], locationId, selected: null });
+      type Node = { key: string | null; props: Record<string, unknown> & { children?: Node[] } };
+      const tree = await PeoplePage({ searchParams: Promise.resolve({ event: "evt" }) }) as unknown as Node;
+      return tree.props.children!.at(-1)!.props.children!.at(-1)!.key;
+    };
+    const keys = [await keyFor(null), await keyFor("loc_1"), await keyFor("loc_2")];
+    expect(new Set(keys).size).toBe(1);
+  });
 });

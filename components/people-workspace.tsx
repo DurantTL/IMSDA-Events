@@ -336,6 +336,14 @@ export function PeopleWorkspace({
   const [emailingSelection, setEmailingSelection] = useState(false);
   const [resendingMessageId, setResendingMessageId] = useState<string | null>(null);
   const [timelineRefresh, setTimelineRefresh] = useState(0);
+  // The location links (#413) keep this mounted, so keyboard focus, the search box and the status filter stay. The rows
+  // are held in state, so take the new location's rows here; ticks from the old location are dropped.
+  const [shownLocationId, setShownLocationId] = useState(locationId);
+  if (shownLocationId !== locationId) {
+    setShownLocationId(locationId);
+    setRegistrations(initialRegistrations);
+    setSelectedIds(new Set());
+  }
   const dialogRef = useAccessibleDialog<HTMLElement>(Boolean(modal), closeModal);
   const router = useRouter();
   const pathname = usePathname();
@@ -390,8 +398,8 @@ export function PeopleWorkspace({
   // Nothing matches only when something narrowed a list that has rows; an empty event with a stray filter is just empty.
   const nothingYet = !filtersActive || (!serverFiltered && registrations.length === 0);
   const clearFilters = () => { search.setValue(""); setFilter("ALL"); };
-  // In server mode the link reloads the page and the key remounts this component, so only the client mode runs the setters.
-  const clearAction = clearHref ? { href: clearHref } : { onClick: clearFilters };
+  // The link reloads the server's list but can leave this mounted (a location does), so the box and status clear here too.
+  const clearAction = { href: clearHref, onClick: clearFilters };
 
   const visible = useMemo(() => registrations.filter((registration) => {
     const matchesQuery = registrationMatchesSearch(registration, query);
