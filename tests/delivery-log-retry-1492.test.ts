@@ -65,5 +65,8 @@ describe("a message whose content was removed (#179)", () => {
     }));
     expect(mounted.container.querySelector(".message-delivery-detail")!.textContent).toContain("Removed after one year");
     expect(mounted.container.textContent).not.toContain("Capture another audited copy");
+    expect(mounted.container.textContent).toContain("The content was deleted after one year");
+    expect(mounted.container.textContent).not.toContain("pass image");
+    expect(mounted.container.querySelector("iframe")).toBeNull();
   });
 });

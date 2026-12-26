@@ -28,6 +28,7 @@ if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(databaseHost)) {
 const prisma = new PrismaClient();
 const P = "mret";
 const now = new Date("2019-06-15T15:00:00Z");
+const MANY = 30_000;
 const OLD = new Date("2017-01-10T12:00:00Z");
 const RECENT = new Date("2018-09-01T12:00:00Z");
 const eventIds = { over: `${P}_over`, late: `${P}_late`, held: `${P}_held`, extended: `${P}_extended`, redated: `${P}_redated` };
@@ -44,6 +45,8 @@ async function cleanup() {
   await prisma.healthSnapshotHold.deleteMany({ where: { reason: { startsWith: P } } });
   await prisma.messageProviderEvent.deleteMany({ where: { providerEventId: { startsWith: P } } });
   await prisma.messageOutbox.deleteMany({ where: { idempotencyKey: { startsWith: P } } });
+  await prisma.deadlineReminderBatch.deleteMany({ where: { id: { startsWith: P } } });
+  await prisma.calendarEntry.deleteMany({ where: { id: { startsWith: P } } });
   await prisma.event.deleteMany({ where: { id: { in: Object.values(eventIds) } } });
   await prisma.organization.deleteMany({ where: { id: club } });
   await prisma.person.deleteMany({ where: { id: people.holder } });
@@ -156,6 +159,18 @@ async function main() {
   await prisma.registrationPdfDocument.create({ data: { eventId: eventIds.over, registrationId: pdfRegistration.id, version: 1, attachmentId: pdf.id, sha256: pdf.sha256, contentHash: "h", generatorVersion: 1 } });
   await attachment("no-event", null);
 
+  // Deadline reminders: one whose batch is gone, one about a calendar entry with no event.
+  await message("lost-reminder", { eventId: null, metadata: { deadlineReminderBatchId: `${P}_batch_gone` } });
+  const entry = await prisma.calendarEntry.create({ data: { id: `${P}_entry`, title: "Verify", startsOn: "2017-01-20", endsOn: "2017-01-20", createdByUserId: P, updatedByUserId: P } });
+  const reminder = await prisma.deadlineReminderBatch.create({ data: { id: `${P}_reminder`, calendarEntryId: entry.id, daysBefore: 2, title: "Verify", dueOn: "2017-01-20" } });
+  await message("unlinked-reminder", { eventId: null, metadata: { deadlineReminderBatchId: reminder.id } });
+  // Delivered and bounced at the very same moment.
+  await message("tie-delivered", { recipientEmail: address("tie"), providerDeliveryStatus: "DELIVERED", providerStatusAt: OLD });
+  await message("tie-bounced", { recipientEmail: address("tie"), providerDeliveryStatus: "BOUNCED", providerStatusAt: OLD });
+  // A failed original delivered late, after its copy had bounced: each waits for the other unless one is blanked.
+  await message("cycle-original", { recipientEmail: address("cycle"), status: "FAILED", sentAt: null, failedAt: OLD, providerDeliveryStatus: "DELIVERED", providerStatusAt: new Date("2017-03-01T00:00:00Z") });
+  await message("cycle-copy", { recipientEmail: address("cycle"), retryOfMessageId: `${P}_cycle-original`, providerDeliveryStatus: "BOUNCED", providerStatusAt: OLD, createdAt: new Date("2017-01-11T12:00:00Z") });
+
   await message("event-hold", { eventId: eventIds.held });
   await message("to-held-person", { eventId: null, recipientEmail: address("held-person").toUpperCase() });
   await message("about-held-person", { eventId: null, bodyTextSnapshot: "Please sign for HeldFirst HeldLast." });
@@ -179,7 +194,7 @@ async function main() {
 
   const bouncedUpdatedAt = (await row("bounce")).updatedAt.getTime();
   const preview = await previewExpiredMessageHistory(now);
-  assert(preview.messages > 0 && preview.messagesBlanked === 1 && preview.attachments === 0 && preview.scheduledRecipients === 1 && preview.clubMessages === 1, `the preview counts what is due: ${JSON.stringify(preview)}`);
+  assert(preview.messages > 0 && preview.messagesBlanked === 5 && preview.attachments === 0 && preview.scheduledRecipients === 1 && preview.clubMessages === 1, `the preview counts what is due: ${JSON.stringify(preview)}`);
   assert((await exists("old")) && (await fileExists("orphan")), "the preview changes nothing");
 
   // While a person is under a hold, files and notices that can't be tied to anyone stay.
@@ -197,6 +212,12 @@ async function main() {
   assert(await exists("unknown-event"), "an event email whose event is unknown stays while any event is held");
   assert((await exists("extended-event")) && (await exists("redated-event")), "a location's later last day and a fresh date change keep the history");
   assert((await exists("newer-delivered")) && (await exists("older-bounced")), "the latest delivery status is not removed before an older bounce");
+  for (const label of ["newer-delivered", "tie-delivered", "cycle-original"]) {
+    const waiting = await row(label);
+    assert(waiting.subjectSnapshot === REMOVED_MESSAGE_SUBJECT && waiting.bodyTextSnapshot === "" && waiting.recipientEmail !== REMOVED_RECIPIENT
+      && waiting.providerDeliveryStatus === "DELIVERED" && waiting.providerStatusAt !== null, `${label} loses its content and keeps its delivery status while it waits`);
+  }
+  assert((await exists("lost-reminder")) && !(await exists("unlinked-reminder")), "a reminder whose entry is gone may be a held event's; an unlinked one is not about an event");
   const bounce = await row("bounce");
   assert(bounce.updatedAt.getTime() === bouncedUpdatedAt, "blanking does not make an old bounce look new");
   assert(bounce.subjectSnapshot === REMOVED_MESSAGE_SUBJECT && bounce.bodyTextSnapshot === "" && bounce.recipientName === null
@@ -229,6 +250,11 @@ async function main() {
   await run();
   assert(!(await exists("unknown-event")) && !(await exists("by-id-held")) && !(await exists("event-hold")), "with no hold and no possible open event, they go");
   assert(!(await exists("newer-delivered")), "once the older bounce is gone the later status goes too");
+  assert(!(await exists("lost-reminder")), "with no hold and no possible open event, a reminder with a lost entry goes");
+  assert(!(await exists("cycle-copy")) && !(await exists("cycle-original")), "an original and its bounced copy delivered out of order do not wait for each other");
+  const tie = await row("tie-bounced");
+  assert(tie.subjectSnapshot === REMOVED_MESSAGE_SUBJECT && tie.recipientEmail === address("tie"), "a tie keeps the bounce");
+  assert((await row("tie-delivered")).bodyTextSnapshot === "", "and nothing of either message");
   assert(!(await fileExists("no-event")) && (await fileExists("registration-pdf")), "a registration PDF is never deleted");
   assert((await prisma.messageProviderEvent.count({ where: { providerEventId: `${P}:unmatched` } })) === 0 && (await prisma.messageProviderEvent.count({ where: { providerEventId: `${P}:unmatched-recent` } })) === 1, "old unmatched provider notices are deleted");
 
@@ -243,6 +269,19 @@ async function main() {
   await message("batch-1", { eventId: null });
   await message("batch-2", { eventId: null });
   assert((await run(1)).messages === 1 && (await run(1)).messages === 1, "each run takes at most one batch");
+
+  // A large outbox: one run finishes well inside the transaction's time limit.
+  await prisma.$executeRaw`INSERT INTO "MessageOutbox" ("id", "templateKey", "recipientKind", "recipientEmail", "senderNameSnapshot", "subjectSnapshot",
+      "bodyTextSnapshot", "idempotencyKey", "correlationId", "status", "createdAt", "updatedAt", "sentAt", "providerDeliveryStatus", "providerStatusAt")
+    SELECT ${`${P}_many_`} || n, 'CUSTOM_MESSAGE', 'REGISTRANT', 'many' || (n % 20000) || ${`@${P}.example.test`}, 'Verify', 'Many', 'Many',
+      ${`${P}:many:`} || n, ${`${P}:many`}, 'SENT', ${OLD}, ${OLD}, ${OLD}, 'DELIVERED', ${OLD}
+    FROM generate_series(1, ${MANY}) AS n`;
+  const started = Date.now();
+  assert((await previewExpiredMessageHistory(now)).messages >= MANY, "the preview counts a large outbox");
+  assert((await run()).messages === 500, "a run over a large outbox takes one batch");
+  const seconds = (Date.now() - started) / 1000;
+  assert(seconds < 20, `a preview and a run over ${MANY} rows finish quickly (took ${seconds}s)`);
+  console.log(`Preview and one run over ${MANY} delivered rows took ${seconds}s.`);
 
   const audits = await prisma.auditLog.findMany({ where: { action: "MESSAGE_HISTORY_EXPIRED" } });
   assert(audits.length > 0 && !JSON.stringify(audits).includes(`${P}.example.test`) && !JSON.stringify(audits).includes("Subject "), "the audit holds counts only");

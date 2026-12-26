@@ -20,8 +20,8 @@ list of a finished scheduled email; the club's own copy of a club message.
 private file link that has not expired; the do-not-send and unsubscribe lists; the audit log; invoices, their PDFs and
 payments; drafts and templates. Community posts and club group chat have their own rules.
 While any hold is active, provider notices that were never matched to a message stay, and so do stored files that can't
-be tied to an event (all of them under a hold on a person). The latest delivery status of an address stays until an older
-bounce or complaint for it is gone. Team advancement notices can't be sent again for an event over a year past.
+be tied to an event (all of them under a hold on a person). The row with an address's latest delivery status keeps the
+address, status and time, without its content, until an older bounce or complaint for it is gone. Team advancement notices can't be sent again for an event over a year past.
 
 **Kept with the content removed:** the record of who an invoice email went to (the address is removed), the only record
 of a bounced or spam-marked address that the do-not-send list does not cover (the address stays), and the held parent

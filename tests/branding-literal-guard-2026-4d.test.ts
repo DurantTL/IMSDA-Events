@@ -88,7 +88,7 @@ allow("a key-derivation label written with a dot", /^imsda\.dataKeyring$/, "lib/
 allow("a placeholder token swapped out of a page before it is sent", /^__IMSDA_PRIVATE_MANAGE_(LINK|API)__$/, "modules/communications/manage-link.ts");
 allow("the prefix of an id sent to the payment provider: stored ids keep matching", /^imsda(link)?_$/, "modules/payments/square-domain.ts");
 allow("a database session setting a trigger reads (`set_config('imsda.…')`)", /set_config\('imsda\.[a-z_]+', 'on', true\)/,
-  "modules/events/deletion-repository.ts", "modules/health-records/snapshot-repository.ts", "modules/security/sealed-column-store.ts",
+  "modules/communications/message-retention.ts", "modules/events/deletion-repository.ts", "modules/health-records/snapshot-repository.ts", "modules/security/sealed-column-store.ts",
 );
 allow("passwords made of the product's own technical names are refused", /^imsda(events?)?$/, "modules/access/password-denylist.ts");
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { isRemovedMessage, MESSAGE_RETENTION_NOTE } from "@/modules/communications/message-retention-domain";
+import { isRemovedMessage, MESSAGE_RETENTION_NOTE, REMOVED_CONTENT_NOTE } from "@/modules/communications/message-retention-domain";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { writeAddressParams } from "@/components/search-as-you-type";
@@ -158,7 +158,7 @@ export function RegistrationCommunicationsPanel({
               </summary>
               <div className="registration-message-body">
                 {message.bodyText !== null
-                  ? <p>{message.bodyText}</p>
+                  ? <p>{isRemovedMessage(message) ? REMOVED_CONTENT_NOTE : message.bodyText}</p>
                   : <p className={styles.withheld}>This message is about a health record, so its subject and text are shown only to staff who can view health information.</p>}
                 <dl className={styles.facts}>
                   <div><dt>Message type</dt><dd>{message.messageType}</dd></div>

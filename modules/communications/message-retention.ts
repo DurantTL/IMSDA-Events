@@ -1,6 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@prisma/client";
+import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
 import { effectiveEventEnd, eventEndSelect } from "@/modules/attendee-event-retention/event-end";
 import { recentlyRedated } from "@/modules/attendee-event-retention/sweep";
@@ -85,7 +86,7 @@ async function keptByHolds(db: Db, held: HeldRecords): Promise<Kept> {
     ...contacts.map((row) => row.email),
     ...youth.map((row) => row.parentEmail),
   ].flatMap((email) => (email?.trim() ? [email.trim().toLowerCase()] : [])))];
-  kept.names = [...new Set(held.people.flatMap((person) => person.names.map((name) => `${name.firstName} ${name.lastName}`.trim().replace(/\s+/g, " ").toLowerCase())))]
+  kept.names = [...new Set(held.people.flatMap((person) => person.names.map((name) => formatPersonName(name).replace(/\s+/g, " ").toLowerCase())))]
     .filter((name) => name !== "");
   return kept;
 }
@@ -149,8 +150,14 @@ const messageEventIds = Prisma.sql`(array_remove(ARRAY[
 ]::text[], NULL) || ARRAY(SELECT jsonb_array_elements_text(
   CASE WHEN jsonb_typeof(m."metadata"->'eventIds') = 'array' THEN m."metadata"->'eventIds' ELSE '[]'::jsonb END)))`;
 
+/** A deadline reminder whose batch or calendar entry is gone: whether it was about an event can no longer be told. */
+const lostReminderEntry = Prisma.sql`(m."metadata"->>'deadlineReminderBatchId' IS NOT NULL AND NOT EXISTS (
+  SELECT 1 FROM "DeadlineReminderBatch" d JOIN "CalendarEntry" c ON c."id" = d."calendarEntryId"
+  WHERE d."id" = m."metadata"->>'deadlineReminderBatchId'))`;
+
 const unknownEvent = Prisma.sql`(
-  (m."templateKey"::text IN (${list(EVENT_EMAIL_TEMPLATE_KEYS)}) OR COALESCE(m."metadata"->>'trigger', '') IN (${list(EVENT_EMAIL_TRIGGERS)}))
+  (m."templateKey"::text IN (${list(EVENT_EMAIL_TEMPLATE_KEYS)}) OR COALESCE(m."metadata"->>'trigger', '') IN (${list(EVENT_EMAIL_TRIGGERS)})
+    OR ${lostReminderEntry})
   AND cardinality(${messageEventIds}) = 0)`;
 
 /**
@@ -162,7 +169,17 @@ function messageEventsOver(open: OpenEvents) {
     AND NOT (${unknownEvent} AND ${open.oldestCreatedAt ? Prisma.sql`m."createdAt" >= ${open.oldestCreatedAt}` : Prisma.sql`FALSE`})`;
 }
 
-const messageFrom = Prisma.sql`FROM "MessageOutbox" m LEFT JOIN "Registration" r ON r."id" = m."registrationId"`;
+/**
+ * Each address's latest delivery status time and earliest stored bounce or complaint, as `a`. Grouped once for the whole
+ * run: looked up row by row, a large outbox takes minutes. Rows whose address was removed are no one's.
+ */
+const messageFrom = Prisma.sql`FROM "MessageOutbox" m
+  LEFT JOIN "Registration" r ON r."id" = m."registrationId"
+  LEFT JOIN (SELECT lower(o."recipientEmail") AS "address", max(o."providerStatusAt") AS "latestAt",
+      min(o."providerStatusAt") FILTER (WHERE o."providerDeliveryStatus"::text IN ('BOUNCED', 'COMPLAINED')) AS "bouncedAt"
+    FROM "MessageOutbox" o
+    WHERE o."providerDeliveryStatus" IS NOT NULL AND o."providerStatusAt" IS NOT NULL AND o."recipientEmail" <> ${REMOVED_RECIPIENT}
+    GROUP BY 1) a ON a."address" = lower(m."recipientEmail")`;
 
 function messageNotHeld(kept: Kept) {
   const parts: Prisma.Sql[] = [sqlTrue];
@@ -187,14 +204,12 @@ const invoiceRecord = Prisma.sql`EXISTS (SELECT 1 FROM "InvoiceDeliveryRecipient
 
 /**
  * The latest bounce or complaint for an address that the do-not-send list does not already cover. Sending audiences read
- * it from this row, so the address, the status and its time stay.
+ * it from this row, so the address, the status and its time stay. Needs `a` from `messageFrom`.
  */
-const onlyBounceRecord = Prisma.sql`(
-  COALESCE(m."providerDeliveryStatus"::text, '') IN ('BOUNCED', 'COMPLAINED') AND m."providerStatusAt" IS NOT NULL
+const onlyBounceRecord = Prisma.sql`COALESCE(
+  m."providerDeliveryStatus"::text IN ('BOUNCED', 'COMPLAINED') AND m."providerStatusAt" >= a."latestAt"
   AND NOT EXISTS (SELECT 1 FROM "EmailAddressSuppression" s WHERE s."normalizedEmail" = lower(m."recipientEmail")
-    AND (s."reenabledAt" IS NULL OR s."reenabledAt" >= m."providerStatusAt"))
-  AND NOT EXISTS (SELECT 1 FROM "MessageOutbox" n WHERE lower(n."recipientEmail") = lower(m."recipientEmail")
-    AND n."providerDeliveryStatus" IS NOT NULL AND n."providerStatusAt" > m."providerStatusAt"))`;
+    AND (s."reenabledAt" IS NULL OR s."reenabledAt" >= m."providerStatusAt")), FALSE)`;
 
 /** The held sign-up notice is found by its row, so it stays while its event still has sign-ups that would raise it. */
 const heldSignupNotice = Prisma.sql`(
@@ -204,16 +219,18 @@ const heldSignupNotice = Prisma.sql`(
 
 /**
  * The row with an address's latest delivery status, while an older bounce or complaint for it is still stored. Removing
- * it first would make the old bounce the latest one and hold the address back, so the older row goes first.
+ * it would make the old bounce the latest one and hold the address back, so it stays until the older row has gone.
  */
-const hidesOlderBounce = Prisma.sql`(
-  m."providerDeliveryStatus" IS NOT NULL AND m."providerDeliveryStatus"::text NOT IN ('BOUNCED', 'COMPLAINED') AND m."providerStatusAt" IS NOT NULL
-  AND EXISTS (SELECT 1 FROM "MessageOutbox" o WHERE lower(o."recipientEmail") = lower(m."recipientEmail") AND o."id" <> m."id"
-    AND COALESCE(o."providerDeliveryStatus"::text, '') IN ('BOUNCED', 'COMPLAINED') AND o."providerStatusAt" <= m."providerStatusAt")
-  AND NOT EXISTS (SELECT 1 FROM "MessageOutbox" n WHERE lower(n."recipientEmail") = lower(m."recipientEmail")
-    AND n."providerDeliveryStatus" IS NOT NULL AND n."providerStatusAt" > m."providerStatusAt"))`;
+const hidesOlderBounce = Prisma.sql`COALESCE(
+  m."providerDeliveryStatus"::text NOT IN ('BOUNCED', 'COMPLAINED') AND m."providerStatusAt" >= a."latestAt"
+  AND a."bouncedAt" <= m."providerStatusAt", FALSE)`;
 
-const mustStay = Prisma.sql`(${invoiceRecord} OR ${onlyBounceRecord} OR ${heldSignupNotice})`;
+/** Rows that lose their content and stay. */
+const mustStay = Prisma.sql`(${invoiceRecord} OR ${onlyBounceRecord} OR ${heldSignupNotice} OR ${hidesOlderBounce})`;
+
+/** Already blanked and with nothing more to remove. An invoice row that kept its address while waiting loses it later. */
+const settled = Prisma.sql`(m."subjectSnapshot" = ${REMOVED_MESSAGE_SUBJECT} AND (${onlyBounceRecord} OR ${heldSignupNotice}
+  OR ${hidesOlderBounce} OR (${invoiceRecord} AND m."recipientEmail" = ${REMOVED_RECIPIENT})))`;
 
 /** A message that is past its keep time. `m` and `r` are joined by `messageFrom`. */
 function expiredMessage(cutoffDay: string, kept: Kept, open: OpenEvents, now: Date) {
@@ -223,7 +240,7 @@ function expiredMessage(cutoffDay: string, kept: Kept, open: OpenEvents, now: Da
     AND ${messageEventsOver(open)}
     AND NOT EXISTS (SELECT 1 FROM "MessageOutboxFile" f WHERE f."messageOutboxId" = m."id" AND f."linkExpiresAt" > ${now})
     AND ${messageNotHeld(kept)}
-    AND NOT (m."subjectSnapshot" = ${REMOVED_MESSAGE_SUBJECT} AND ${mustStay})`;
+    AND NOT ${settled}`;
 }
 
 /**
@@ -231,12 +248,11 @@ function expiredMessage(cutoffDay: string, kept: Kept, open: OpenEvents, now: Da
  * failed original is never left looking unsent because its later copy went first.
  */
 async function removeMessages(db: Db, cutoffDay: string, kept: Kept, open: OpenEvents, now: Date, batch: number, counts: MessageRetentionCounts) {
-  const rows = await db.$queryRaw<Array<{ id: string; invoice: boolean; bounce: boolean; notice: boolean; eventIds: string[]; trigger: string | null }>>(Prisma.sql`
-    SELECT m."id", ${invoiceRecord} AS "invoice", ${onlyBounceRecord} AS "bounce", ${heldSignupNotice} AS "notice",
-      ${messageEventIds} AS "eventIds", m."metadata"->>'trigger' AS "trigger"
+  const rows = await db.$queryRaw<Array<{ id: string; invoice: boolean; bounce: boolean; notice: boolean; waits: boolean; eventIds: string[]; trigger: string | null; reminderBatchId: string | null }>>(Prisma.sql`
+    SELECT m."id", ${invoiceRecord} AS "invoice", ${onlyBounceRecord} AS "bounce", ${heldSignupNotice} AS "notice", ${hidesOlderBounce} AS "waits",
+      ${messageEventIds} AS "eventIds", m."metadata"->>'trigger' AS "trigger", m."metadata"->>'deadlineReminderBatchId' AS "reminderBatchId"
     ${messageFrom}
     WHERE ${expiredMessage(cutoffDay, kept, open, now)}
-      AND NOT ${hidesOlderBounce}
       AND (m."retryOfMessageId" IS NULL OR EXISTS (SELECT 1 FROM "MessageOutbox" o
         WHERE o."id" = m."retryOfMessageId" AND o."subjectSnapshot" = ${REMOVED_MESSAGE_SUBJECT}))
     ORDER BY m."createdAt", m."id"
@@ -247,20 +263,20 @@ async function removeMessages(db: Db, cutoffDay: string, kept: Kept, open: OpenE
   counts.providerEvents += (await db.messageProviderEvent.deleteMany({ where: { messageOutboxId: { in: ids } } })).count;
   counts.deliveryAttempts += (await db.messageDeliveryAttempt.deleteMany({ where: { messageOutboxId: { in: ids } } })).count;
 
-  const blank = rows.filter((row) => row.invoice || row.bounce || row.notice);
+  const blank = rows.filter((row) => row.invoice || row.bounce || row.notice || row.waits);
   const blankIds = blank.map((row) => row.id);
   if (blankIds.length > 0) {
     await db.messageOutboxFile.deleteMany({ where: { messageOutboxId: { in: blankIds } } });
     for (const row of blank) {
       // Only the event and the kind of email stay, so the row keeps its event's clock and holds.
-      const metadata = JSON.stringify({ ...(row.eventIds.length ? { eventIds: [...new Set(row.eventIds)] } : {}), ...(row.trigger ? { trigger: row.trigger } : {}) });
+      const metadata = JSON.stringify({ ...(row.eventIds.length ? { eventIds: [...new Set(row.eventIds)] } : {}), ...(row.trigger ? { trigger: row.trigger } : {}), ...(row.reminderBatchId ? { deadlineReminderBatchId: row.reminderBatchId } : {}) });
       // Written in SQL so `updatedAt` stays: blanking must not bring an old bounce back to the top of a problem list.
-      // A blanked row must never be retried. Only a bounce record needs the address. An invoice keeps its own attachment.
+      // A blanked row must never be retried. Only the delivery status of an address needs it. An invoice keeps its own attachment.
       await db.$executeRaw`UPDATE "MessageOutbox" SET
         "subjectSnapshot" = ${REMOVED_MESSAGE_SUBJECT}, "bodyTextSnapshot" = '', "bodyHtmlSnapshot" = NULL, "preheaderSnapshot" = NULL,
         "recipientName" = NULL, "lastError" = NULL, "metadata" = ${metadata}::jsonb,
         "status" = CASE WHEN "status" = 'FAILED' THEN 'CANCELLED'::"MessageOutboxStatus" ELSE "status" END,
-        "recipientEmail" = CASE WHEN ${row.bounce} THEN "recipientEmail" ELSE ${REMOVED_RECIPIENT} END,
+        "recipientEmail" = CASE WHEN ${row.bounce || row.waits} THEN "recipientEmail" ELSE ${REMOVED_RECIPIENT} END,
         "attachmentId" = CASE WHEN ${row.invoice} THEN "attachmentId" ELSE NULL END
         WHERE "id" = ${row.id}`;
     }
