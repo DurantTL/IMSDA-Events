@@ -54,6 +54,8 @@ export const publicRoutePatterns: readonly RoutePattern[] = [
   route("/manage/[link]", `/manage/${seg}`),
   route("/pay/[method]/[link]", `/pay/${seg}/.+`),
   route("/recover-registration", "/recover-registration"),
+  route("/course/[link]", `/course/${seg}`),
+  route("/quiz/[link]", `/quiz/${seg}`),
   route("/parent-signup/[link]", `/parent-signup/${seg}`),
   route("/parent-signup/invite/[link]", `/parent-signup/invite/${seg}`),
   route("/parent-signup/status/[link]", `/parent-signup/status/${seg}`),
