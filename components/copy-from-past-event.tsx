@@ -1,5 +1,6 @@
 "use client";
 
+import { ExactNames } from "@/components/exact-value";
 import { useState, type ReactNode } from "react";
 import { postJson } from "@/lib/post-json";
 import type { ClonePlan } from "@/modules/event-clones/domain";
@@ -67,7 +68,7 @@ function digits(value: string) {
 }
 
 type ReviewedInputProps = {
-  label: string;
+  label: React.ReactNode;
   type: "date" | "number";
   entry: Reviewed;
   noneLabel: string;
@@ -400,12 +401,12 @@ export function CopyFromPastEvent({ sources, intro }: CopyFromPastEventProps) {
                 const title = `${offering.honorName}${offering.sessionName ? ` (${offering.sessionName})` : ""}`;
                 return (
                   <div key={offering.offeringId} className="form-grid two-column clone-review-group">
-                    <label>Class capacity: {title}
+                    <label><span>Class capacity: <ExactNames names={[offering.honorName]} text={title} /></span>
                       <input inputMode="numeric" value={capacities[offering.offeringId] ?? ""} onChange={(event) => setCapacities((current) => ({ ...current, [offering.offeringId]: digits(event.target.value) }))} />
                       <small>Last time: {offering.sourceCapacity}. Minimum age carries over: {offering.minimumAge ?? "none"}.</small>
                     </label>
                     <ReviewedInput
-                      label={`Per-club limit: ${title}`}
+                      label={<span>Per-club limit: <ExactNames names={[offering.honorName]} text={title} /></span>}
                       type="number"
                       entry={perClubLimits[offering.offeringId] ?? blank}
                       noneLabel="No per-club limit"

@@ -28,6 +28,11 @@ describe("honor names are not translated (#2055)", () => {
     expect(renderToStaticMarkup(createElement(ExactNames, { names: [], text: "Saved." }))).toBe("Saved.");
   });
 
+  it("does not mark a name found inside a longer word", () => {
+    expect(renderToStaticMarkup(createElement(ExactNames, { names: ["Art"], text: "Start Art, then Arts." })))
+      .toBe('Start <span translate="no">Art</span>, then Arts.');
+  });
+
   const places: Array<[string, string]> = [
     ["components/auto-event-info-cards.tsx", '<strong translate="no">{entry.honorName}</strong>'],
     ["components/honor-pill-list.tsx", '<span className="honor-pill-text" translate="no">{honor.honorName}</span>'],

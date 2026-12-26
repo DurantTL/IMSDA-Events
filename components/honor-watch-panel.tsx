@@ -78,7 +78,7 @@ function WatchHonorSearch({ catalog, focused, honorIds, onAdd, onFocus }: {
           {matches.map((honor) => (
             <li key={honor.id}>
               <button className="text-button" onClick={() => { onAdd(honor.id); search.setValue(""); }} style={{ minHeight: 44 }} type="button">
-                <Plus aria-hidden="true" size={14} /> <span translate="no">{honor.name}</span> ({honor.code})
+                <Plus aria-hidden="true" size={14} /> <span><span translate="no">{honor.name}</span> ({honor.code})</span>
               </button>
             </li>
           ))}
