@@ -160,7 +160,7 @@ export function sendAgainRefusal(message: {
   if (message.recipientEmail.trim().toLowerCase() !== message.currentContactEmail.trim().toLowerCase()) {
     return "The registration's contact email has changed since this email. Send a new email instead.";
   }
-  if (message.hasLaterSameType && REPLACED_BY_LATER_KEYS.has(message.templateKey)) return "A newer email of this kind has already gone to this address. Send a new email instead.";
+  if (message.hasLaterSameType && REPLACED_BY_LATER_KEYS.has(message.templateKey)) return "There is a newer email of this kind to this address. Use that one or send a new email.";
   const statuses = SEND_AGAIN_STATUSES[message.templateKey];
   if (statuses && !statuses.includes(message.registrationStatus)) {
     return "The registration has changed since this email, so it is out of date. Send a new email instead.";
