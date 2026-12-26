@@ -390,14 +390,14 @@ Never place real attendee exports, medical details, production identifiers, or c
 - `POST /api/events/:eventId/attendees/:attendeeId/check-in` records or safely retries an arrival using a strict client UUID idempotency key; `DELETE` explicitly undoes the active arrival while online.
 - `GET|POST /api/events/:eventId/announcements` lists announcements or creates a draft.
 - `PATCH /api/events/:eventId/announcements/:announcementId` publishes a draft; eligible all-attendee notices appear on the public event landing feed after their publication time.
-- `PATCH /api/events/:eventId/messaging-settings` updates local-capture mode, sender/reply-to details, and internal notification recipients.
+- `PATCH /api/events/:eventId/messaging-settings` updates local-capture mode, sender/reply-to details, and internal notification recipients. Changing the recipients also needs `VIEW_SENSITIVE_DATA` and `MANAGE_REGISTRATION`.
 - `PUT /api/events/:eventId/message-templates/:templateId` validates and publishes a new immutable template version.
 - `POST /api/events/:eventId/message-templates/:templateId/test` renders and captures a fictitious test message locally.
 - `POST /api/events/:eventId/messages/process-local` claims pending outbox rows and records local capture attempts.
 - `POST /api/events/:eventId/messages/process` claims committed outbox rows for local capture or the configured external email provider with retry/backoff.
 - `POST /api/events/:eventId/messages/:messageId/retry` requires a stable client UUID and server-issued request fingerprint, then idempotently creates and post-commit processes one audited immutable copy.
 - `GET|POST /api/events/:eventId/balance-reminders` previews the exact current balance audience or idempotently creates the reviewed batch without silently sending external email.
-- `POST /api/events/:eventId/messages/:messageId/resend-confirmation` creates an audited immutable confirmation copy, optionally to one corrected destination without changing the contact record.
+- `POST /api/events/:eventId/messages/:messageId/resend-confirmation` creates an audited immutable confirmation copy, optionally to one corrected destination without changing the contact record. A corrected destination also needs `VIEW_SENSITIVE_DATA` and `MANAGE_REGISTRATION`.
 - `GET /api/events/:eventId/exports/registrations` downloads a formula-safe CSV roster and balance report.
 - `GET|POST /api/events/:eventId/memberships` lists or creates staff assignments for event administrators.
 - `PATCH /api/events/:eventId/memberships/:membershipId` changes a staff role or active status while preserving at least one active event administrator.

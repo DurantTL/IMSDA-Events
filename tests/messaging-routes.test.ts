@@ -14,7 +14,8 @@ const mocks = vi.hoisted(() => ({
   messagingApiError: vi.fn(() => Response.json({ error: "FAILED" }, { status: 500 })),
 }));
 
-vi.mock("@/modules/access/authorization", () => ({
+vi.mock("@/modules/access/authorization", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/modules/access/authorization")>(),
   requirePermission: mocks.requirePermission,
 }));
 vi.mock("@/modules/access/current-session", () => ({
@@ -203,6 +204,10 @@ describe("message processing routes", () => {
   });
 
   it("validates and authorizes an optional corrected confirmation destination", async () => {
+    mocks.requirePermission.mockResolvedValue({
+      user: { id: "user-1", globalRole: null },
+      membership: { id: "m-1", role: "EVENT_ADMIN", status: "ACTIVE", permissions: [] },
+    });
     const response = await resendConfirmation(new Request(
       "https://events.imsda.test/api/events/event-1/messages/message-1/resend-confirmation",
       {

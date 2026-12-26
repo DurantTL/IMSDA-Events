@@ -1,4 +1,4 @@
-import { requirePermission } from "@/modules/access/authorization";
+import { AccessDeniedError, effectivePermissions, requirePermission } from "@/modules/access/authorization";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { messagingApiError } from "@/modules/communications/api-errors";
@@ -25,6 +25,17 @@ async function postHandler(
       findActiveMembership,
     );
     const input = confirmationResendInputSchema.parse(await request.json());
+    // A copy to a different address carries the registration's details, so it also needs the right to read and change it.
+    if (input.correctedRecipientEmail) {
+      const permissions = effectivePermissions(access.user, access.membership);
+      if (!permissions.includes("VIEW_SENSITIVE_DATA") || !permissions.includes("MANAGE_REGISTRATION")) {
+        throw new AccessDeniedError(
+          "Sending a copy to a different address also needs permission to view sensitive data and manage registrations. Leave the corrected email blank to use the original recipient.",
+          403,
+          "PERMISSION_DENIED",
+        );
+      }
+    }
     const operation = await resendRegistrationConfirmation(
       eventId,
       messageId,

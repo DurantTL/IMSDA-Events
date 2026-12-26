@@ -128,7 +128,7 @@ export default async function CommunicationsPage({
       initialAnnouncements={announcements}
       initialMessaging={messaging}
       canManage={canManage}
-      canTestRegistration={permissions.includes("VIEW_SENSITIVE_DATA") && permissions.includes("MANAGE_REGISTRATION")}
+      canUseRegistrationDetails={permissions.includes("VIEW_SENSITIVE_DATA") && permissions.includes("MANAGE_REGISTRATION")}
       canMarkEssential={canManage || permissions.includes("CONFIGURE_EVENT")}
       announcementOptOuts={optOuts}
       initialView={initialView}

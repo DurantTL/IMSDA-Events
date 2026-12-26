@@ -1,4 +1,4 @@
-import { requirePermission } from "@/modules/access/authorization";
+import { effectivePermissions, requirePermission } from "@/modules/access/authorization";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { messagingApiError } from "@/modules/communications/api-errors";
@@ -22,7 +22,10 @@ async function patchHandler(
       findActiveMembership,
     );
     const input = messagingSettingsInputSchema.parse(await request.json());
-    const messaging = await updateMessagingSettings(eventId, input, access.user.id);
+    const permissions = effectivePermissions(access.user, access.membership);
+    const messaging = await updateMessagingSettings(eventId, input, access.user.id, {
+      canChangeRecipients: permissions.includes("VIEW_SENSITIVE_DATA") && permissions.includes("MANAGE_REGISTRATION"),
+    });
     return Response.json({ messaging });
   } catch (error) {
     return messagingApiError(error, "Updating message settings");

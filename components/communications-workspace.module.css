@@ -18,3 +18,25 @@
 .panel > * {
   min-width: 0;
 }
+
+/* The registration notice recipients, shown to staff who may see the list but not change it. */
+.recipientList {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--text-helper-min);
+}
+
+.recipientList h3 {
+  margin: 0;
+  font-weight: 800;
+  color: var(--ink);
+  font-size: var(--text-helper-min);
+}
+
+.recipientList p,
+.recipientList ul { margin: 0; }
+
+.recipientList ul { padding: 0; list-style: none; }
+
+.recipientList li { overflow-wrap: anywhere; }
