@@ -1,5 +1,6 @@
 "use client";
 
+import { CLUB_MESSAGE_RETENTION_NOTE } from "@/modules/communications/message-retention-domain";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { Eye, Send } from "lucide-react";
@@ -195,6 +196,7 @@ export function ClubMessages({ organizationId, history, sentToday, clubKind }: {
         </section>
       ) : null}
       <h3 className={styles.previewHeading} id="club-message-history-heading">Sent messages</h3>
+      <p className={styles.help}>{CLUB_MESSAGE_RETENTION_NOTE}</p>
       {history.length === 0 ? <p className={styles.none}>Your club hasn&apos;t sent a message yet.</p> : (
         <ul aria-labelledby="club-message-history-heading" className={styles.history}>
           {history.map((row) => (

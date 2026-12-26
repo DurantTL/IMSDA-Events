@@ -1,5 +1,6 @@
 "use client";
 
+import { isRemovedMessage, MESSAGE_RETENTION_NOTE, REMOVED_CONTENT_NOTE } from "@/modules/communications/message-retention-domain";
 import { useBranding } from "@/components/branding-provider";
 import { Money } from "@/components/exact-value";
 import { EventSetupHelp } from "@/components/event-setup-help";
@@ -322,6 +323,7 @@ function canResendConfirmation(message: MessageOutboxRecord | null) {
     && message.registration
     && message.retryOfMessageId === null
     && confirmationTemplateKeys.has(message.templateKey)
+    && !isRemovedMessage(message)
     && message.status !== "PENDING"
     && message.status !== "PROCESSING",
   );
@@ -2285,7 +2287,7 @@ export function CommunicationsWorkspace({
           </section>
           <section className="panel message-delivery-panel">
             <div className="message-delivery-toolbar">
-              <div><h2>Delivery log</h2><p>Local preview, provider acceptance, and final delivery events are kept as separate facts.</p></div>
+              <div><h2>Delivery log</h2><p>Local preview, provider acceptance, and final delivery events are kept as separate facts. {MESSAGE_RETENTION_NOTE}</p></div>
               <div className="message-delivery-actions">
                 <button className="secondary-button" type="button" onClick={refreshDeliveries} disabled={refreshingDeliveries}>
                   <RefreshCw className={refreshingDeliveries ? "spin" : ""} size={16} aria-hidden="true" /> Refresh
@@ -2408,45 +2410,49 @@ export function CommunicationsWorkspace({
                         </ul>
                       </div>
                     )}
-                    <p className="message-body-note">The private link and pass image below are stand-ins. Delivery mints a fresh one-per-message link that is never stored here.</p>
-                    {selectedMessage.bodyHtml ? (
-                      <iframe
-                        className="message-body-html"
-                        title="Captured message"
-                        sandbox=""
-                        srcDoc={renderEmailHtmlDocument({
-                          title: selectedMessage.subject,
-                          preheader: selectedMessage.preheader ? withPreviewLinks(selectedMessage.preheader) : null,
-                          // The fragment stored at enqueue, shown as-is. Re-rendering
-                          // the text here would re-parse registrant values as Markdown
-                          // long after the safe render already decided they were not.
-                          bodyHtml: withPreviewImages(withPreviewLinks(selectedMessage.bodyHtml)),
-                          ...emailPreviewLayout(emailLayoutSettings, selectedMessage.templateKey, selectedMessage.replyToEmail ?? null, selectedMessage.recipientEmail, selectedMessage.clubLinked),
-                          // The look stamped on this message when it was first attempted; none stamped means the platform layout unless it is still queued (#283).
-                          eventLook: messageEmailLook(selectedMessage),
-                        })}
-                      />
-                    ) : (
-                      <iframe
-                        className="message-body-html"
-                        title="Captured message"
-                        sandbox=""
-                        // Written from the text as plain paragraphs, as delivery does. The preview's stand-in manage link counts
-                        // as the site's own address, so the same lines become buttons here as in the sent email.
-                        srcDoc={renderEmailHtmlDocument({
-                          title: selectedMessage.subject,
-                          preheader: selectedMessage.preheader ? withPreviewLinks(selectedMessage.preheader) : null,
-                          bodyHtml: plainTextToEmailBodyHtml(withPreviewLinks(selectedMessage.bodyText), { buttonOrigins: PREVIEW_ORIGINS, productName: emailLayoutSettings.productName }),
-                          ...emailPreviewLayout(emailLayoutSettings, selectedMessage.templateKey, selectedMessage.replyToEmail ?? null, selectedMessage.recipientEmail, selectedMessage.clubLinked),
-                          // The look stamped on this message when it was first attempted; none stamped means the platform layout unless it is still queued (#283).
-                          eventLook: messageEmailLook(selectedMessage),
-                        })}
-                      />
+                    {isRemovedMessage(selectedMessage) ? <p className="quiet-copy">{REMOVED_CONTENT_NOTE}</p> : (
+                      <>
+                      <p className="message-body-note">The private link and pass image below are stand-ins. Delivery mints a fresh one-per-message link that is never stored here.</p>
+                      {selectedMessage.bodyHtml ? (
+                        <iframe
+                          className="message-body-html"
+                          title="Captured message"
+                          sandbox=""
+                          srcDoc={renderEmailHtmlDocument({
+                            title: selectedMessage.subject,
+                            preheader: selectedMessage.preheader ? withPreviewLinks(selectedMessage.preheader) : null,
+                            // The fragment stored at enqueue, shown as-is. Re-rendering
+                            // the text here would re-parse registrant values as Markdown
+                            // long after the safe render already decided they were not.
+                            bodyHtml: withPreviewImages(withPreviewLinks(selectedMessage.bodyHtml)),
+                            ...emailPreviewLayout(emailLayoutSettings, selectedMessage.templateKey, selectedMessage.replyToEmail ?? null, selectedMessage.recipientEmail, selectedMessage.clubLinked),
+                            // The look stamped on this message when it was first attempted; none stamped means the platform layout unless it is still queued (#283).
+                            eventLook: messageEmailLook(selectedMessage),
+                          })}
+                        />
+                      ) : (
+                        <iframe
+                          className="message-body-html"
+                          title="Captured message"
+                          sandbox=""
+                          // Written from the text as plain paragraphs, as delivery does. The preview's stand-in manage link counts
+                          // as the site's own address, so the same lines become buttons here as in the sent email.
+                          srcDoc={renderEmailHtmlDocument({
+                            title: selectedMessage.subject,
+                            preheader: selectedMessage.preheader ? withPreviewLinks(selectedMessage.preheader) : null,
+                            bodyHtml: plainTextToEmailBodyHtml(withPreviewLinks(selectedMessage.bodyText), { buttonOrigins: PREVIEW_ORIGINS, productName: emailLayoutSettings.productName }),
+                            ...emailPreviewLayout(emailLayoutSettings, selectedMessage.templateKey, selectedMessage.replyToEmail ?? null, selectedMessage.recipientEmail, selectedMessage.clubLinked),
+                            // The look stamped on this message when it was first attempted; none stamped means the platform layout unless it is still queued (#283).
+                            eventLook: messageEmailLook(selectedMessage),
+                          })}
+                        />
+                      )}
+                      <details className="message-body-plain">
+                        <summary>Plain-text fallback</summary>
+                        <pre className="message-body-snapshot">{withPreviewLinks(selectedMessage.bodyText)}</pre>
+                      </details>
+                      </>
                     )}
-                    <details className="message-body-plain">
-                      <summary>Plain-text fallback</summary>
-                      <pre className="message-body-snapshot">{withPreviewLinks(selectedMessage.bodyText)}</pre>
-                    </details>
                     <h3>Attempts</h3>
                     <div className="message-attempts">
                       {selectedMessage.attempts.map((attempt) => (
@@ -2541,7 +2547,7 @@ export function CommunicationsWorkspace({
                         </button>
                       </form>
                     )}
-                    {!canResendConfirmation(selectedMessage) && (
+                    {!canResendConfirmation(selectedMessage) && !isRemovedMessage(selectedMessage) && (
                       <button
                         className="secondary-button"
                         type="button"

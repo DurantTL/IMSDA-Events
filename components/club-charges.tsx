@@ -308,6 +308,7 @@ export function ClubCharges({ organizationId, page }: { organizationId: string; 
     if (email.state === "UNDELIVERED") {
       return open ? <p className="inline-notice error">{`The ${what === "Link" ? "link" : "reminder"} email couldn't be delivered. Use Email link to send it to another address. To change the address for later payments, cancel the unpaid payments and make a new plan.`}</p> : null;
     }
+    if (email.state === "NOT_RECORDED") return <p className={styles.meta}>{`${what} email of ${day(email.at)}: delivery no longer recorded`}</p>;
     return <p className={styles.meta}>{email.state === "QUEUED" ? `${what} email queued` : `${what} emailed ${day(email.at)}`}</p>;
   };
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { isRemovedMessage, MESSAGE_RETENTION_NOTE, REMOVED_CONTENT_NOTE } from "@/modules/communications/message-retention-domain";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { writeAddressParams } from "@/components/search-as-you-type";
@@ -18,9 +19,10 @@ const confirmationTemplateKeys = new Set([
 ]);
 
 /** The original confirmation, not a resend copy and not one still being delivered: the only row that offers "Resend confirmation". */
-export function canResendConfirmationMessage(record: Pick<RegistrationTimelineRow, "templateKey" | "retryOfMessageId" | "status">) {
+export function canResendConfirmationMessage(record: Pick<RegistrationTimelineRow, "templateKey" | "retryOfMessageId" | "status"> & { subject?: string }) {
   return confirmationTemplateKeys.has(record.templateKey)
     && record.retryOfMessageId === null
+    && !isRemovedMessage(record)
     && record.status !== "PENDING"
     && record.status !== "PROCESSING";
 }
@@ -122,7 +124,7 @@ export function RegistrationCommunicationsPanel({
     <section className="registration-related-panel" aria-labelledby="registration-email-history">
       <header>
         <span><Mail aria-hidden="true" size={17} /></span>
-        <div><p className="eyebrow">Communication</p><h3 id="registration-email-history">Email history</h3></div>
+        <div><p className="eyebrow">Communication</p><h3 id="registration-email-history">Email history</h3><p className="quiet-copy">{MESSAGE_RETENTION_NOTE}</p></div>
         <strong>{state.status === "ready" ? rows.length : ""}</strong>
       </header>
       {(types.length > 0 || query !== "") && (
@@ -156,7 +158,7 @@ export function RegistrationCommunicationsPanel({
               </summary>
               <div className="registration-message-body">
                 {message.bodyText !== null
-                  ? <p>{message.bodyText}</p>
+                  ? <p>{isRemovedMessage(message) ? REMOVED_CONTENT_NOTE : message.bodyText}</p>
                   : <p className={styles.withheld}>This message is about a health record, so its subject and text are shown only to staff who can view health information.</p>}
                 <dl className={styles.facts}>
                   <div><dt>Message type</dt><dd>{message.messageType}</dd></div>

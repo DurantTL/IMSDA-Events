@@ -132,7 +132,7 @@ export async function createVisitingClubInvite(
       },
       select: { id: true },
     });
-    const messageId = await queueVisitingInviteEmail(tx, { inviteId: invite.id, email, name, eventName: event.name, days: VISITING_CLUB_INVITE_LIFETIME_DAYS });
+    const messageId = await queueVisitingInviteEmail(tx, { inviteId: invite.id, eventId: event.id, email, name, eventName: event.name, days: VISITING_CLUB_INVITE_LIFETIME_DAYS });
     if (!messageId) {
       throw new VisitingClubError("EMAIL_NOT_CONFIGURED", "Account email isn't set up on this server, so the link can't be sent yet.");
     }
@@ -667,6 +667,7 @@ export async function decideVisitingClubRequest(
       }, tx);
       const messageIds = await queueVisitingDeclinedEmail(tx, {
         requestId: request.id,
+        eventId: request.eventId,
         email: request.directorEmail,
         directorName: request.directorName,
         clubName: request.clubName,
@@ -722,6 +723,7 @@ export async function decideVisitingClubRequest(
     }, tx);
     const messageIds = await queueVisitingApprovedEmail(tx, {
       requestId: request.id,
+      eventId: request.eventId,
       email: request.directorEmail,
       directorName: request.directorName,
       clubName: request.clubName,

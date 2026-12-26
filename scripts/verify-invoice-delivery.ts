@@ -48,6 +48,8 @@ import {
   setInvoicePaymentInstructions,
   voidInvoicePayment,
 } from "@/modules/invoices/ledger-repository";
+import { deleteExpiredMessageHistory } from "@/modules/communications/message-retention";
+import { REMOVED_MESSAGE_SUBJECT } from "@/modules/communications/message-retention-domain";
 import { InvoiceError, createInvoiceDrafts, finalizeInvoiceVersion, reviseInvoice } from "@/modules/invoices/repository";
 import type { InvoiceSnapshot } from "@/modules/invoices/domain";
 import { toCsv } from "@/modules/reporting/csv";
@@ -557,6 +559,20 @@ async function main() {
   for (const secret of [...Object.values(EMAIL), "Tina Treasurer", "Sam Successor", "Carl Clerk", "Dana Director", "Dev Director"]) {
     assert(!audits.includes(secret), `no audit row holds ${secret.includes("@") ? "an email address" : secret}`);
   }
+
+  // Message history retention (#179): an invoice email's send record stays after its content is removed. The event and its
+  // messages are dated far back and the clock is 2019, so only these rows are old enough.
+  const long = new Date("2015-03-01T12:00:00Z");
+  await prisma.event.update({ where: { id: ids.eventA }, data: { startsAt: long, endsAt: long } });
+  await prisma.messageOutbox.updateMany({ where: { eventId: ids.eventA }, data: { createdAt: long, sentAt: null, capturedAt: null, failedAt: null } });
+  const recordedBefore = await prisma.invoiceDeliveryRecipient.count({ where: { delivery: { eventId: ids.eventA } } });
+  const settled = { eventId: ids.eventA, templateKey: "INVOICE_DELIVERY" as const, status: { notIn: ["PENDING" as const, "PROCESSING" as const] } };
+  const settledCount = await prisma.messageOutbox.count({ where: settled });
+  const pdfs = await prisma.messageAttachment.count({ where: { eventId: ids.eventA } });
+  for (let run = 0; run < 3; run += 1) await deleteExpiredMessageHistory(new Date("2019-06-15T12:00:00Z"));
+  assert(recordedBefore > 0 && (await prisma.invoiceDeliveryRecipient.count({ where: { delivery: { eventId: ids.eventA } } })) === recordedBefore, "the record of who each invoice email went to stays");
+  assert(settledCount > 0 && (await prisma.messageOutbox.count({ where: { ...settled, subjectSnapshot: REMOVED_MESSAGE_SUBJECT, bodyTextSnapshot: "" } })) === settledCount, "old invoice emails keep their row with the content removed");
+  assert((await prisma.messageAttachment.count({ where: { eventId: ids.eventA } })) === pdfs, "the invoice PDF stays with the invoice");
 
   // Deleting the actor keeps the names; deleting the event removes everything, including the stored PDFs.
   await prisma.user.delete({ where: { id: ids.clerk } });

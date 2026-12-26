@@ -211,7 +211,7 @@ async function queueInviteEmail(tx: Prisma.TransactionClient, instructor: { id: 
       subjectSnapshot: content.subject,
       bodyTextSnapshot: content.bodyText,
       bodyHtmlSnapshot: content.bodyHtml,
-      metadata: { trigger: "HONOR_INSTRUCTOR_INVITED", accountEmail: true, realDelivery: true, honorInstructorId: instructor.id },
+      metadata: { trigger: "HONOR_INSTRUCTOR_INVITED", accountEmail: true, realDelivery: true, honorInstructorId: instructor.id, eventId: instructor.eventId },
       idempotencyKey: `honor-instructor-invite:${instructor.id}:${randomUUID()}`,
       correlationId: randomUUID(),
       status: "PENDING",

@@ -40,7 +40,7 @@ export default async function ClubMessagesPage({ params }: { params: Promise<{ o
         <p className="quiet-copy">
           Write to your club&apos;s parents or guardians and club staff. Your club can send one message a day. You see how many people it reaches, never their addresses.
           People who opted out of announcements, or whose address can&apos;t receive email, are left out. Replies come to you.
-          {" "}You can turn this off in <a href={`${base}/club-info#club-optional-features`}>Club settings</a>; the history is kept.
+          {" "}You can turn this off in <a href={`${base}/club-info#club-optional-features`}>Club settings</a>; messages already sent stay until they are a year old.
         </p>
         <p className="quiet-copy">
           New: <a href={`${base}/messages/drafts`}>build an email from blocks</a>. You can save drafts, preview them and send a test to yourself. Sending a block email to your club comes next.

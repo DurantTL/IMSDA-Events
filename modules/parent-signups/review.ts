@@ -304,6 +304,7 @@ export async function decideSubmission(
       if (decision.decision === "DECLINE" && settled.count === 1) {
         messageIds.push(await queueParentDeclinedEmail(tx, {
           submissionId: submission.id,
+          eventId: submission.eventId,
           revision: decision.revision,
           email: submission.parentEmail,
           name: submission.parentName,

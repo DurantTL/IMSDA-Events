@@ -48,7 +48,7 @@ async function inBatches(kind: string, size: number, run: Batch) {
 }
 
 /** Events whose dates staff changed, in settings or from the calendar, since the grace cutoff. */
-async function recentlyRedated(tx: Client, eventIds: string[], now: Date) {
+export async function recentlyRedated(tx: Client, eventIds: string[], now: Date) {
   const rows = await tx.auditLog.findMany({
     where: { eventId: { in: eventIds }, action: { in: ["EVENT_SETTINGS_UPDATED", "CALENDAR_EVENT_DATES_UPDATED"] }, createdAt: { gt: dateChangeGraceCutoff(now) } },
     select: { eventId: true, action: true, metadata: true },

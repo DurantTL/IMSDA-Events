@@ -1,4 +1,5 @@
 import { ClearFiltersLink } from "@/components/clear-filters-link";
+import { MESSAGE_RETENTION_NOTE } from "@/modules/communications/message-retention-domain";
 import { CommunicationFilterFields } from "@/components/communication-filter-fields";
 import { ExportLink } from "@/components/export-link";
 import { GetFilterForm } from "@/components/get-filter-form";
@@ -40,13 +41,13 @@ export function PersonCommunicationsSection({
       <h2 id="person-communications-heading">Communication history</h2>
       {communications === null ? (
         <>
-          <p className={styles.note}>Emails sent to this person, or about registrations they hold, across all events. Opening it is recorded in the audit log; reloading the same list within 15 minutes is not recorded again. Message text is never shown here.</p>
+          <p className={styles.note}>Emails sent to this person, or about registrations they hold, across all events. Opening it is recorded in the audit log; reloading the same list within 15 minutes is not recorded again. Message text is never shown here. {MESSAGE_RETENTION_NOTE}</p>
           <a className={styles.open} href={openHref}>Show communication history</a>
         </>
       ) : (
         <>
           <p className={styles.note}>
-            Across all events. This view is recorded in the audit log. Only details are shown, never message text.
+            Across all events. This view is recorded in the audit log. Only details are shown, never message text. {MESSAGE_RETENTION_NOTE}
             {communications.mergedRecordCount > 0 ? ` It includes messages from ${communications.mergedRecordCount === 1 ? "1 merged record" : `${communications.mergedRecordCount} merged records`}.` : ""}
           </p>
           {communications.types.length > 0 || query !== "" ? (

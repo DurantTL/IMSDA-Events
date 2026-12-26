@@ -174,7 +174,7 @@ function checkedBirthDate(birthDate: string, now: Date) {
 const RESEND_WAIT_MS = 10 * 60_000;
 
 /** Sends the private status link again, only to the email already on the sign-up, and not more than every ten minutes. */
-async function resendStatusLink(row: { id: string; parentEmail: string; parentName: string; statusMessageId: string | null }, names: { clubName: string; eventName: string }) {
+async function resendStatusLink(row: { id: string; parentEmail: string; parentName: string; statusMessageId: string | null }, names: { clubName: string; eventName: string; eventId?: string }) {
   const last = row.statusMessageId
     ? await getPrisma().messageOutbox.findUnique({ where: { id: row.statusMessageId }, select: { createdAt: true } })
     : null;
@@ -211,7 +211,7 @@ export async function submitParentSignup(token: string, raw: unknown, now = new 
   });
   const same = existing.find((row) => row.sealedBirthDate && openBirthDate(row.sealedBirthDate) === birthDate);
   if (same) {
-    await resendStatusLink(same, { clubName: context.clubName, eventName: context.event.name });
+    await resendStatusLink(same, { clubName: context.clubName, eventName: context.event.name, eventId: intake.eventId });
     return { ok: true };
   }
   if (await getPrisma().clubParentSubmission.count({ where: { intakeId: intake.id, status: "PENDING" } }) >= MAX_WAITING) {
@@ -239,7 +239,7 @@ export async function submitParentSignup(token: string, raw: unknown, now = new 
         answersSuppliedAt: now,
       },
     });
-    const queued = await queueParentReceivedEmail(tx, { submissionId: id, email: input.parentEmail, name: input.parentName, clubName: context.clubName, eventName: context.event.name });
+    const queued = await queueParentReceivedEmail(tx, { submissionId: id, eventId: intake.eventId, email: input.parentEmail, name: input.parentName, clubName: context.clubName, eventName: context.event.name });
     if (queued) await tx.clubParentSubmission.update({ where: { id }, data: { statusMessageId: queued } });
     // Ids only: no name, birth date or answer.
     await writeAuditLog({
@@ -337,7 +337,7 @@ export async function submitParentInvitation(token: string, raw: unknown, now = 
         answersSuppliedAt: now,
       },
     });
-    const queued = await queueParentReceivedEmail(tx, { submissionId: id, email: input.parentEmail, name: input.parentName, clubName: context.clubName, eventName: context.event.name });
+    const queued = await queueParentReceivedEmail(tx, { submissionId: id, eventId: invitation.eventId, email: input.parentEmail, name: input.parentName, clubName: context.clubName, eventName: context.event.name });
     if (queued) await tx.clubParentSubmission.update({ where: { id }, data: { statusMessageId: queued } });
     await writeAuditLog({
       eventId: invitation.eventId,

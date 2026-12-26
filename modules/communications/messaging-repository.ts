@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isRemovedMessage } from "@/modules/communications/message-retention-domain";
 import { AccessDeniedError } from "@/modules/access/authorization";
 import { registrationPdfHoldUntil } from "@/modules/registration-pdf/hold";
 import {
@@ -2840,6 +2841,9 @@ export async function resendRegistrationConfirmation(
           "That confirmation message is no longer available.",
         );
       }
+      if (isRemovedMessage(source)) {
+        throw new MessagingError("MESSAGE_NOT_RESENDABLE", "This message is older than one year and its content was removed.");
+      }
       if (
         source.recipientKind !== "REGISTRANT"
         || !registrationConfirmationTemplateKeys.has(source.templateKey)
@@ -3230,6 +3234,9 @@ export async function retryMessage(
           "MESSAGE_NOT_FOUND",
           "That message is no longer available.",
         );
+      }
+      if (isRemovedMessage(source)) {
+        throw new MessagingError("MESSAGE_NOT_RETRYABLE", "This message is older than one year and its content was removed.");
       }
       // An invoice email is resent only from Finance, which records the delivery against a FINALIZED version (#168).
       if (source.templateKey === "INVOICE_DELIVERY") {

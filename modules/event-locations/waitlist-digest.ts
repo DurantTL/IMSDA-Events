@@ -259,6 +259,7 @@ export async function sendDueLocationWaitlistDigests(
           metadata: {
             trigger: "LOCATION_WAITLIST_DIGEST",
             digestDate: window.dateKey,
+            eventIds: [...recipient.changes.keys()],
             accountEmail: true,
             realDelivery: true,
             changeCount: [...recipient.changes.values()].reduce((sum, perLocation) => sum + [...perLocation.values()].reduce((n, list) => n + list.length, 0), 0),

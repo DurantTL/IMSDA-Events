@@ -286,6 +286,10 @@ jobs:
       # same request id returns the first result and queues nothing more, another club and the next day are not limited, an
       # opted-out and a suppressed address are left out, and the audit entry holds ids and counts only.
       - run: npm run test:club-messages
+      # Real-database check of message history retention (#179): one year, each event on its own clock, waiting messages and
+      # legal holds kept, a copy never deleted before its original, bounce records kept without content, stored files deleted
+      # only once nothing uses them, and nothing done twice.
+      - run: npm run test:message-retention
       # Real-database check of parent sign-up with director approval (#485): off by default, the link and key work for one club
       # and event only, waiting sign-ups take no seat and bill nothing, approval into a draft or a submitted registration,
       # parent changes, and a conference override with a reason.

@@ -440,7 +440,7 @@ export async function handOffStaffDraft(eventId: string, draftId: string, actorU
         replyToEmailSnapshot: sender.replyTo,
         subjectSnapshot: content.subject,
         bodyTextSnapshot: content.bodyText,
-        metadata: { trigger: STAFF_DRAFT_LINK_TEMPLATE_KEY, accountEmail: true, realDelivery: true, staffRegistrationDraftId: draftId },
+        metadata: { trigger: STAFF_DRAFT_LINK_TEMPLATE_KEY, accountEmail: true, realDelivery: true, staffRegistrationDraftId: draftId, eventId: event.id },
         idempotencyKey: `staff-registration-draft-link:${draftId}:${randomUUID()}`,
         correlationId: randomUUID(),
         status: "PENDING",

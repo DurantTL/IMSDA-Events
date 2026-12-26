@@ -46,6 +46,8 @@ vi.mock("@/modules/communications/outbox-sweep", () => ({
   isAuthorizedSweepRequest: mocks.isAuthorizedSweepRequest,
   sweepOutbox: mocks.sweepOutbox,
 }));
+const messageRetention = vi.hoisted(() => vi.fn(async () => ({ messages: 0, messagesBlanked: 0, deliveryAttempts: 0, providerEvents: 0, attachments: 0, scheduledRecipients: 0, clubMessages: 0 })));
+vi.mock("@/modules/communications/message-retention", () => ({ deleteExpiredMessageHistory: messageRetention }));
 vi.mock("@/modules/parent-signups/retention", () => ({ deleteExpiredParentSignups: async () => ({ deleted: 0, events: 0 }) }));
 vi.mock("@/modules/club-chat/retention", () => ({ deleteExpiredClubChatMessages: async () => ({ chatMessages: 0, chatReports: 0 }) }));
 vi.mock("@/modules/community/repository", () => ({ pruneExpiredCommunityContent: mocks.pruneExpiredCommunityContent }));
@@ -393,7 +395,7 @@ describe("the sweep records every remaining step for the System report (#1377)",
     expect(recorded()).toContainEqual(["club-draft-reminders", "SUCCEEDED", { status: "RAN", events: 2, reminded: 4, noRecipient: 1, skippedEmailOff: 1, failed: 0, delivered: 7 }]);
     expect(recorded()).toContainEqual(["club-calendar-reminders", "SUCCEEDED", { status: "RAN", clubs: 2, reminded: 3, noRecipient: 1, failed: 0, delivered: 9 }]);
     expect(recorded()).toContainEqual(["health-snapshot-sweep", "SUCCEEDED", { enabled: true, taken: 6, sealFailed: 1, deleted: 4, heldSkipped: 2 }]);
-    expect(recorded()).toContainEqual(["retention-cleanup", "SUCCEEDED", { community: 5, alertFeed: 6, analytics: 7, formUploads: 2, clubFormFiles: 0, eventPhotos: 4, sharedCards: 0, meetings: 0, profiles: 0, reports: 0, chatMessages: 0, chatReports: 0, parentSignups: 0 }]);
+    expect(recorded()).toContainEqual(["retention-cleanup", "SUCCEEDED", { community: 5, alertFeed: 6, analytics: 7, formUploads: 2, clubFormFiles: 0, eventPhotos: 4, sharedCards: 0, meetings: 0, profiles: 0, reports: 0, chatMessages: 0, chatReports: 0, parentSignups: 0, messageHistory: 0 }]);
     expect(JSON.stringify(recorded())).not.toContain("secret-key-name");
   });
 
@@ -460,5 +462,19 @@ describe("the sweep records every remaining step for the System report (#1377)",
     expect(await thrown.json()).toEqual(baseline);
     expect(mocks.logError).toHaveBeenCalledWith(expect.stringContaining("Could not record the alert scan run"), expect.any(Error));
     expect(mocks.recordSweepHeartbeat).toHaveBeenCalledWith("SUCCEEDED");
+  });
+});
+
+describe("the sweep and message history retention (#179)", () => {
+  it("runs after sending and reports counts, and a failure there does not fail the sweep", async () => {
+    const response = await POST(request());
+    expect((await response.json()).messageRetention).toMatchObject({ messages: 0 });
+    expect(mocks.sweepOutbox.mock.invocationCallOrder[0]!).toBeLessThan(messageRetention.mock.invocationCallOrder[0]!);
+
+    messageRetention.mockRejectedValueOnce(new Error("synthetic database fault"));
+    const failed = await POST(request());
+    expect(failed.status).toBe(200);
+    expect((await failed.json()).messageRetention).toBeNull();
+    expect(mocks.recordJobRun).toHaveBeenCalledWith("retention-cleanup", "FAILED", undefined);
   });
 });
