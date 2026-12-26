@@ -8,33 +8,20 @@ import { paginate } from "@/lib/pagination";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
-import {
-  eventPhotoChildrenChoices,
-  eventPhotoChildrenLabels,
-  eventPhotoTakedownLabels,
-  eventPhotoTakedownReasons,
-  MAX_EVENT_PHOTO_CAPTION_LENGTH,
-  MAX_EVENT_PHOTOS_PER_PERSON,
-  type EventPhotoChildrenChoice,
-} from "@/modules/event-photos/domain";
-import { ADULT_CONFIRMATION_TEXT, OWN_CHILDREN_PERMISSION_TEXT, photoTakedownByEmailText } from "@/modules/event-photos/wording";
+import { EventPhotoUploadForm, eventPhotoUploadIntro, sendEventPhotoRequest as send } from "@/components/event-photo-upload-form";
+import { eventPhotoTakedownLabels, eventPhotoTakedownReasons } from "@/modules/event-photos/domain";
+import { photoTakedownByEmailText } from "@/modules/event-photos/wording";
 import type { AttendeeEventPhoto, OwnEventPhoto } from "@/modules/event-photos/repository";
 import styles from "@/components/attendee-event-photos.module.css";
 
-const stateLabels: Record<OwnEventPhoto["state"], string> = {
+export const eventPhotoStateLabels: Record<OwnEventPhoto["state"], string> = {
   WAITING: "Waiting for event staff to review it",
   SHARED: "Shared with people registered for this event",
   HIDDEN: "Hidden while event staff check it",
   NOT_APPROVED: "Not approved. Only you can see this notice.",
 };
 
-async function send(url: string, init: RequestInit) {
-  const response = await fetch(url, { ...init, cache: "no-store" });
-  const result = await response.json().catch(() => ({})) as { message?: string };
-  if (!response.ok) throw new Error(result.message ?? "That did not work. Please try again.");
-}
-
-function altText(photo: AttendeeEventPhoto) {
+export function eventPhotoAltText(photo: AttendeeEventPhoto) {
   return photo.caption || `Event photo shared by ${photo.uploaderName}`;
 }
 
@@ -50,13 +37,12 @@ type Props = {
 const PHOTOS_PER_PAGE = 24;
 
 /** Where a result is shown: beside what the person just used. */
-type Notice = { at: "upload" | "mine" | "shared"; photoId?: string; tone: "success" | "error"; text: string };
+type Notice = { at: "mine" | "shared"; photoId?: string; tone: "success" | "error"; text: string };
 
 export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, registered, helpEmail }: Props) {
   const endpoint = `/api/attendee/events/${encodeURIComponent(eventId)}/photos`;
   const fileUrl = (photoId: string, size: "thumb" | "full") => `${endpoint}/${encodeURIComponent(photoId)}/file?size=${size}`;
   const [page, setPage] = useState(1);
-  const [childrenShown, setChildrenShown] = useState<EventPhotoChildrenChoice | "">("");
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -84,17 +70,6 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
       setDeleting(null);
       setBusy(false);
     }
-  }
-
-  function upload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const body = new FormData(form);
-    void run({ at: "upload" }, "Sent for review.", () => send(endpoint, { method: "POST", body }), () => {
-      form.reset();
-      setChildrenShown("");
-      setUploadDirty(false);
-    });
   }
 
   function takedown(event: FormEvent<HTMLFormElement>, photoId: string) {
@@ -125,7 +100,7 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
       <a href={fileUrl(photo.id, "full")} rel="noopener noreferrer" target="_blank">
         {/* Private, authorized files: the image optimizer must not copy them. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img alt={altText(photo)} loading="lazy" src={fileUrl(photo.id, "thumb")} />
+        <img alt={eventPhotoAltText(photo)} loading="lazy" src={fileUrl(photo.id, "thumb")} />
       </a>
     );
   }
@@ -136,44 +111,9 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
         <section aria-labelledby="share_photo_title" className="public-manage-card">
           <div className="public-manage-card-heading">
             <h2 id="share_photo_title">Share a photo</h2>
-            <p>
-              JPG, PNG or WebP, up to 10 MB and {MAX_EVENT_PHOTOS_PER_PERSON} photos. Event staff check every photo before
-              anyone else sees it. Only people registered for this event can see it.
-            </p>
+            <p>{eventPhotoUploadIntro}</p>
           </div>
-          <form className={styles.form} onChange={() => setUploadDirty(true)} onSubmit={upload}>
-            <label className={styles.field}>
-              <span>Photo</span>
-              <input accept="image/jpeg,image/png,image/webp" name="file" required type="file" />
-            </label>
-            <label className={styles.field}>
-              <span>Describe the photo (optional, read aloud to people who cannot see it)</span>
-              <input maxLength={MAX_EVENT_PHOTO_CAPTION_LENGTH} name="caption" type="text" />
-            </label>
-            <fieldset className={styles.choices}>
-              <legend>Are children shown?</legend>
-              {eventPhotoChildrenChoices.map((choice) => (
-                <label className={styles.choice} key={choice}>
-                  <input checked={childrenShown === choice} name="childrenShown" onChange={() => setChildrenShown(choice)} required type="radio" value={choice} />
-                  <span>{eventPhotoChildrenLabels[choice]}</span>
-                </label>
-              ))}
-            </fieldset>
-            {childrenShown === "OWN_ONLY" && (
-              <label className={styles.choice}>
-                <input name="ownChildrenPermission" required type="checkbox" value="yes" />
-                <span>{OWN_CHILDREN_PERMISSION_TEXT}</span>
-              </label>
-            )}
-            <label className={styles.choice}>
-              <input name="adultConfirmed" required type="checkbox" value="yes" />
-              <span>{ADULT_CONFIRMATION_TEXT}</span>
-            </label>
-            <div className={styles.actions}>
-              <button className="primary-button" disabled={busy} type="submit">{busy ? "Sending…" : "Send for review"}</button>
-            </div>
-            {message("upload")}
-          </form>
+          <EventPhotoUploadForm eventId={eventId} onDirtyChange={setUploadDirty} />
         </section>
       )}
 
@@ -186,7 +126,7 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
               <li className={styles.card} key={photo.id}>
                 {photo.state !== "NOT_APPROVED" && picture(photo)}
                 {photo.caption && <p>{photo.caption}</p>}
-                <p><strong>{stateLabels[photo.state]}</strong></p>
+                <p><strong>{eventPhotoStateLabels[photo.state]}</strong></p>
                 <div className={styles.actions}>
                   <button className="secondary-button" disabled={busy} onClick={() => setDeleting(photo.id)} type="button">Delete photo</button>
                 </div>

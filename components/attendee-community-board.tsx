@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, CheckCircle2, Flag, Heart, Lock, MessageCircle, Pencil, Pin, Send, ShieldCheck, Trash2 } from "lucide-react";
-import { InitialsAvatar } from "@/components/initials-avatar";
+import { CommunityRecentPhotos, CommunitySharePhoto, type CommunityPhotos } from "@/components/community-event-photos";
+import { initialsFor, InitialsAvatar } from "@/components/initials-avatar";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { useDebouncedCallback, useSearchTicket } from "@/components/search-as-you-type";
@@ -73,12 +74,8 @@ function dateTime(value: string) {
   return formatInConferenceTime(value, { dateStyle: "medium", timeStyle: "short" });
 }
 
-function initials(name: string) {
-  return name.trim().split(/\s+/).map((part) => part[0]?.toUpperCase() ?? "").slice(0, 2).join("") || "?";
-}
-
 function Avatar({ name, small = false }: { name: string; small?: boolean }) {
-  return <InitialsAvatar initials={initials(name)} name={name} small={small} />;
+  return <InitialsAvatar initials={initialsFor(name)} name={name} small={small} />;
 }
 
 /** Replaces one post or reply by id. */
@@ -96,6 +93,7 @@ export function AttendeeCommunityBoard({
   previewPath,
   side,
   lead,
+  photos,
 }: {
   community: AttendeeCommunityBoardData;
   initialTopic?: CommunityTopic | null;
@@ -105,6 +103,8 @@ export function AttendeeCommunityBoard({
   side: ReactNode;
   /** Shown above the feed on narrow screens only, where the side column falls below it. */
   lead?: ReactNode;
+  /** Set when event photos are on and this viewer may open them. Nothing of it shows in the staff preview. */
+  photos?: CommunityPhotos;
 }) {
   const preview = Boolean(previewPath);
   // The action in progress, so only the button that started it changes its label (B10).
@@ -129,7 +129,12 @@ export function AttendeeCommunityBoard({
   // A post or reply with typed text that is not sent yet (B6, #1468). The drafts also stay on this device, so the
   // reload after an action never asks.
   const hasUnsentDraft = Object.values(drafts).some((body) => body.trim() !== "");
-  const allowNavigation = useUnsavedChangesGuard(hasUnsentDraft, "You have a post or reply that is not sent. Leave this page and discard it?");
+  // A chosen photo or typed description is not kept on the device, so the reload after an action asks about it.
+  const [photoDirty, setPhotoDirty] = useState(false);
+  const allowNavigation = useUnsavedChangesGuard(
+    hasUnsentDraft || photoDirty,
+    photoDirty ? "You have a photo that is not sent. Leave this page and discard it?" : "You have a post or reply that is not sent. Leave this page and discard it?",
+  );
   const endpoint = `/api/attendee/events/${encodeURIComponent(community.eventId)}/community`;
   const draftPrefix = `imsda-community-draft:${community.eventId}:`;
   const noticeKey = `imsda-community-notice:${community.eventId}`;
@@ -217,7 +222,7 @@ export function AttendeeCommunityBoard({
     try {
       await send(body);
       onSuccess?.();
-      allowNavigation();
+      if (!photoDirty) allowNavigation();
       window.location.reload();
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "The community action failed.";
@@ -639,6 +644,11 @@ export function AttendeeCommunityBoard({
                 </div>
               </form>
             )}
+
+            {!preview && photos?.canUpload && <CommunitySharePhoto eventId={photos.eventId} onDirtyChange={setPhotoDirty} />}
+
+            {/* A strip of its own, so the paged, pinned-first order of the posts stays as it is. */}
+            {!preview && photos && !topic && !searchResults && <CommunityRecentPhotos photos={photos} />}
 
             <section aria-busy={loadingFeed} aria-label={`${topicLabel(topic)} conversations`} className={styles.posts}>
               {posts.map((post) => renderPost(post))}

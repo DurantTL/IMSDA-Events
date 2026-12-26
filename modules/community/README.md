@@ -15,6 +15,18 @@ access and conduct checks as posting. Staff can pin a visible top-level post;
 pinned posts lead the first page and are left out of the dated pages. Hiding,
 removing or deleting a post unpins it.
 
+Two extras sit on the attendee page, each only when its own module is on, and
+both reuse that module's rules; the community adds none. "Who is coming" is the
+networking page's people list (docs/NETWORKING.md): names are listed only once
+the viewer has joined networking, and someone who may not take part sees
+nothing of it. Event photos (docs/decisions/0023) appear as a "Recent photos"
+strip of the newest 12 the photos page would show, in All topics only and not
+in search results, with that page's upload form for sharing. The strip is
+separate from the posts so their pinned-first order and paging stay unchanged.
+Deleting and removal requests stay on the photos page. Neither appears in the
+staff preview, and the strip and upload show only while the viewer can use the
+feed.
+
 The community closes `closeAfterDays` (default 30) after the event ends. From
 then on attendees get no posts, replies, notifications or search results and
 every write, including deleting their own post, is refused. Staff moderation is

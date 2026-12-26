@@ -71,3 +71,18 @@ export function changedPhotoAnswers(
     .filter((child) => (ticked[child.attendeeId] ?? false) !== (child.answer === true))
     .map((child) => [child.attendeeId, { granted: ticked[child.attendeeId] ?? false, previousAnswerId: child.answerId }]));
 }
+
+export const RECENT_EVENT_PHOTOS = 12;
+
+/**
+ * The newest photos the viewer's photos page already shows (#314), for the community: approved ones from others and the
+ * viewer's own, except ones not approved. It only reorders what `getAttendeePhotoPage` allowed.
+ */
+export function recentEventPhotos<
+  Shared extends { id: string; createdAt: string },
+  Own extends { id: string; createdAt: string; state: string },
+>(view: { shared: readonly Shared[]; mine: readonly Own[] }): Array<Shared | Own> {
+  return [...view.shared, ...view.mine.filter((photo) => photo.state !== "NOT_APPROVED")]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+    .slice(0, RECENT_EVENT_PHOTOS);
+}

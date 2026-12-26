@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import sharp from "sharp";
+import { recentEventPhotos } from "../modules/event-photos/domain";
 import { assertLocalDatabase } from "./support/local-only-guard";
 import { fillBlankSyntheticEnv } from "./support/synthetic-env";
 
@@ -128,18 +129,22 @@ async function main() {
     assert(!bytes.includes("synthetic-owner-marker"), "no owner text survives");
   }
 
-  // Visibility.
+  // Visibility. The community shows the same page's photos (recentEventPhotos).
+  const inCommunity = async () => recentEventPhotos((await repo.getAttendeePhotoPage(other.account, P))!).some((photo) => photo.id === first.id);
+  assert(!(await inCommunity()), "a pending photo is not in another attendee's community");
   await refused(() => repo.attendeePhotoFile(other.account, ids.event, first.id, "full"), "NOT_FOUND", "a pending photo is not shown to others");
   await repo.attendeePhotoFile(parent.account, ids.event, first.id, "thumb");
   const seen = async () => (await repo.getStaffEventPhotos(ids.event))!.withdrawalsSeen;
   await repo.approveEventPhoto(ids.event, ids.staff, { photoId: first.id, childrenConfirmed: false, withdrawalsSeen: await seen() });
   await repo.attendeePhotoFile(other.account, ids.event, first.id, "full");
+  assert(await inCommunity(), "an approved photo is in the community");
   await refused(() => repo.attendeePhotoFile(stranger, ids.event, first.id, "full"), "NOT_FOUND", "an unregistered account sees nothing");
   await refused(() => repo.deleteOwnEventPhoto(other.account, ids.event, first.id), "NOT_FOUND", "nobody else can delete it as the uploader");
 
   // Takedown.
   await repo.requestEventPhotoTakedown(other.account, ids.event, first.id, { reason: "COPYRIGHT", detail: "synthetic" });
   await refused(() => repo.attendeePhotoFile(other.account, ids.event, first.id, "full"), "NOT_FOUND", "a takedown request hides the photo at once");
+  assert(!(await inCommunity()), "a taken-down photo leaves the community");
   const queue = await repo.getStaffEventPhotos(ids.event);
   assert(queue?.takedowns.length === 1, "staff see the request");
   await repo.dismissEventPhotoTakedown(ids.event, ids.staff, queue.takedowns[0]!.takedowns[0]!.id);

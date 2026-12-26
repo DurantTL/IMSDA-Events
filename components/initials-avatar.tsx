@@ -9,6 +9,11 @@ function tintFor(name: string) {
   return tints[sum % tints.length];
 }
 
+/** The first letters of up to two words of a name, or "?". */
+export function initialsFor(name: string) {
+  return name.trim().split(/\s+/).map((part) => part[0]?.toUpperCase() ?? "").slice(0, 2).join("") || "?";
+}
+
 /** The colored initials the community and club groups share. `tile` is the rounded square used for groups. */
 export function InitialsAvatar({ name, initials, small = false, tile = false }: { name: string; initials: string; small?: boolean; tile?: boolean }) {
   const classes = [styles.avatar, tintFor(name), small ? styles.small : "", tile ? styles.tile : ""].filter(Boolean).join(" ");
