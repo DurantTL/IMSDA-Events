@@ -4,6 +4,8 @@ import { StaffInstallCardRestore } from "@/components/staff-install-card";
 import { SavedAppGuide } from "@/components/saved-app-guide";
 import { StaffPageHeader } from "@/components/staff-page-header";
 import { helpPageTitle, withCurrentEvent } from "@/components/staff-navigation";
+import { getCurrentSession } from "@/modules/access/current-session";
+import { supportScopeFor } from "@/modules/support/support-access";
 import { loadHelpViewer } from "@/modules/help/viewer";
 import { visibleGuides } from "@/modules/help/visibility";
 import { HelpSearch } from "./help-search";
@@ -20,6 +22,9 @@ export const dynamic = "force-dynamic";
 export default async function HelpPage({ searchParams }: { searchParams: Promise<{ event?: string }> }) {
   const { event: requested } = await searchParams;
   const viewer = await loadHelpViewer(requested);
+  const { user } = await getCurrentSession();
+  // The youth director and Clubs Administrator reach their requests from here (and from the email).
+  const supportTeams = user && user.globalRole !== "SYSTEM_ADMIN" ? await supportScopeFor(user) : null;
   const guides = visibleGuides(viewer).map(({ id, title, summary, workspace, keywords }) => ({ id, title, summary, workspace, keywords }));
 
   return (
@@ -37,6 +42,7 @@ export default async function HelpPage({ searchParams }: { searchParams: Promise
         <div className={styles.glossaryLinkRow}>
           <Link className="secondary-button" href={withCurrentEvent("/help/glossary", viewer.selectedEventId)}>Open the glossary</Link>
           <Link className="secondary-button" href="/support">Ask, report or suggest</Link>
+          {supportTeams && <Link className="secondary-button" href="/admin/problem-reports">Support requests for you</Link>}
         </div>
       </div>
     </section>

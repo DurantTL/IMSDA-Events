@@ -58,7 +58,7 @@ async function postHandler(request: Request) {
     const viewer = await loadSupportViewer();
     const release = getReleaseIdentity();
     const details = input.details ? storedProblemReportDetails(input.details, release.sha?.slice(0, 12) ?? release.buildId) : null;
-    const created = await createProblemReport({ message: input.message, email: input.email ?? null, userId: viewer.userId, attendeeAccountId: viewer.accountId, kind: input.kind, details });
+    const created = await createProblemReport({ message: input.message, email: input.email ?? null, userId: viewer.userId, attendeeAccountId: viewer.accountId, kind: input.kind, team: input.team, details });
     // #1715: a copy goes to whoever gave an email, signed in or not, but only for a request whose Security check token was
     // verified (not the #1480 fallback, not a deployment with the check off). Never throws; the report is already saved.
     const copy = !securityCheckVerified ? "skipped" : await sendProblemReportCopy(request, {

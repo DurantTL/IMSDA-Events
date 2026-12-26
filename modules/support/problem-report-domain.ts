@@ -27,6 +27,18 @@ export const supportKindText: Record<SupportKind, { choice: string; label: strin
   IDEA: { choice: "Suggest a feature", label: "Feature idea", prompt: "What would help you?", send: "Send idea" },
 };
 
+/** Who a request is for. The youth director and Clubs Administrator see only what is for them. */
+export const SUPPORT_TEAMS = ["SYSTEM", "YOUTH", "CLUBS"] as const;
+export type SupportTeam = (typeof SUPPORT_TEAMS)[number];
+
+export const supportTeamText: Record<SupportTeam, { choice: string; label: string }> = {
+  SYSTEM: { choice: "The website or app", label: "Website or app" },
+  YOUTH: { choice: "Youth ministry (youth director)", label: "Youth director" },
+  CLUBS: { choice: "Clubs (Clubs Administrator)", label: "Clubs Administrator" },
+};
+
+export const supportTeamInputSchema = z.object({ team: z.enum(SUPPORT_TEAMS) });
+
 /** A reply or follow-up on a support request. */
 export const supportReplyInputSchema = z.object({
   message: z.string().trim().min(2, "Write your reply first.").max(2000, "Keep it under 2000 characters."),
@@ -97,6 +109,7 @@ export type ProblemReportDetails = z.infer<typeof problemReportDetailsSchema> & 
 
 export const problemReportInputSchema = z.object({
   kind: z.enum(SUPPORT_KINDS).default("PROBLEM").catch("PROBLEM"),
+  team: z.enum(SUPPORT_TEAMS).default("SYSTEM").catch("SYSTEM"),
   message: z.string().trim().min(PROBLEM_REPORT_MESSAGE_MIN, PROBLEM_REPORT_MESSAGE_REQUIRED_TEXT).max(PROBLEM_REPORT_MESSAGE_MAX, `Keep it under ${PROBLEM_REPORT_MESSAGE_MAX} characters.`),
   email: z.preprocess(
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),

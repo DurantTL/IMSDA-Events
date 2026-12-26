@@ -80,3 +80,16 @@ export function supportReplyEmailContent(input: { reference: string; reply: stri
   ].join("\n");
   return { subject: `Reply to your request ${input.reference}`, bodyText, bodyHtml };
 }
+
+/** Tells a youth director or Clubs Administrator that a request is waiting. It holds none of the sender's words. */
+export function supportAssignedEmailContent(input: { reference: string; productName: string; link: string }) {
+  const intro = `A support request for you is waiting: ${input.reference}.`;
+  const bodyText = ["Hello,", "", intro, "", "Sign in to read and answer it:", input.link, "", input.productName].join("\n");
+  const bodyHtml = [
+    `<p style="${PARAGRAPH}">Hello,</p>`,
+    `<p style="${PARAGRAPH}">${escapeHtml(intro)}</p>`,
+    `<p style="${PARAGRAPH}"><a href="${escapeHtml(input.link)}">Sign in to read and answer it</a></p>`,
+    `<p style="${PARAGRAPH}">${escapeHtml(input.productName)}</p>`,
+  ].join("\n");
+  return { subject: `A support request is waiting: ${input.reference}`, bodyText, bodyHtml };
+}

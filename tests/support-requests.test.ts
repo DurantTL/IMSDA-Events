@@ -20,7 +20,12 @@ const mocks = vi.hoisted(() => ({
   dispatchUnsuppressedAlert: vi.fn(),
   sendReply: vi.fn(),
   switchable: vi.fn(),
+  youth: vi.fn(),
+  clubs: vi.fn(),
+  notify: vi.fn(),
 }));
+vi.mock("@/modules/access/admin-roles", () => ({ isActiveYouthAdministrator: mocks.youth, isActiveClubsAdministrator: mocks.clubs }));
+vi.mock("@/modules/support/support-team-email", () => ({ notifySupportTeam: mocks.notify }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getCurrentAttendee, findSwitchableAttendeeAccountForStaff: mocks.switchable }));
 vi.mock("@/modules/attendee-accounts/sign-in-gate", () => ({ accountNeedsSignInStep: mocks.accountNeedsSignInStep }));
@@ -43,6 +48,8 @@ import { POST as followUp } from "@/app/api/support/problem-reports/[reportId]/r
 import { POST as teamReply } from "@/app/api/admin/problem-reports/[reportId]/replies/route";
 import { listOwnSupportRequests } from "@/modules/support/problem-reports";
 import { supportReplyEmailContent } from "@/modules/support/problem-report-copy-content";
+import { PATCH as passOn } from "@/app/api/admin/problem-reports/[reportId]/team/route";
+import { listProblemReports } from "@/modules/support/problem-reports";
 import { loadSupportViewer } from "@/modules/support/support-viewer";
 
 const context = { params: Promise.resolve({ reportId: "pr-1" }) };
@@ -144,13 +151,13 @@ describe("the team's reply", () => {
     expect((await teamReply(post({ message: "Hello" }), context)).status).toBe(401);
     mocks.getCurrentSession.mockResolvedValue({ user: { id: "u", globalRole: null } });
     expect((await teamReply(post({ message: "Hello" }), context)).status).toBe(403);
-    expect(mocks.findUnique).not.toHaveBeenCalled();
+    expect(mocks.findFirst).not.toHaveBeenCalled();
     expect(mocks.createReply).not.toHaveBeenCalled();
   });
 
   it("saves the reply, completes the request and emails the sender's own address", async () => {
     mocks.getCurrentSession.mockResolvedValue({ user: { id: "admin-1", globalRole: "SYSTEM_ADMIN" } });
-    mocks.findUnique.mockResolvedValue({ number: 7, email: null, userId: null, attendeeAccountId: "acc-1", status: "OPEN" });
+    mocks.findFirst.mockResolvedValue({ number: 7, email: null, userId: null, attendeeAccountId: "acc-1", status: "OPEN" });
     mocks.accountEmail.mockResolvedValue({ email: "director@example.test" });
     const response = await teamReply(post({ message: "Fixed it.", complete: true }), context);
     expect(response.status).toBe(201);
@@ -169,5 +176,43 @@ describe("the emailed reply", () => {
     expect(anonymous.bodyHtml).not.toContain("<a ");
     expect(anonymous.bodyText).toContain("> <img src=x>\n> Second line");
     expect(supportReplyEmailContent({ ...base, link: "https://events.imsda.test/support" }).bodyText).toContain("https://events.imsda.test/support");
+  });
+});
+
+describe("requests for the youth director and Clubs Administrator", () => {
+  const youthDirector = () => {
+    mocks.getCurrentSession.mockResolvedValue({ user: { id: "yd", globalRole: null } });
+    mocks.youth.mockResolvedValue(true);
+    mocks.clubs.mockResolvedValue(false);
+  };
+
+  it("lists only that team's requests, without technical details", async () => {
+    mocks.findMany.mockResolvedValue([{ id: "pr-1", number: 1, kind: "QUESTION", team: "YOUTH", message: "Hi", email: null, userId: null, attendeeAccountId: null, replies: [], status: "OPEN", createdAt: new Date(), resolvedAt: null, details: { path: "/x", appVersion: "v1" } }]);
+    const [report] = await listProblemReports(["YOUTH"]);
+    expect(mocks.findMany.mock.calls[0][0].where).toEqual({ team: { in: ["YOUTH"] } });
+    expect(report.details).toBeNull();
+    expect(report.appVersion).toBeUndefined();
+  });
+
+  it("cannot reply to another team's request", async () => {
+    youthDirector();
+    mocks.findFirst.mockResolvedValue(null);
+    expect((await teamReply(post({ message: "Hello" }), context)).status).toBe(404);
+    expect(mocks.findFirst.mock.calls[0][0].where).toEqual({ id: "pr-1", team: { in: ["YOUTH"] } });
+    expect(mocks.createReply).not.toHaveBeenCalled();
+  });
+
+  it("cannot pass a request on", async () => {
+    youthDirector();
+    expect((await passOn(post({ team: "CLUBS" }), context)).status).toBe(403);
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("lets a system administrator pass one on and tells that team", async () => {
+    mocks.getCurrentSession.mockResolvedValue({ user: { id: "admin-1", globalRole: "SYSTEM_ADMIN" } });
+    mocks.findUnique.mockResolvedValue({ number: 7, team: "SYSTEM" });
+    expect((await passOn(post({ team: "CLUBS" }), context)).status).toBe(200);
+    expect(mocks.update.mock.calls[0][0].data).toMatchObject({ team: "CLUBS" });
+    expect(mocks.notify).toHaveBeenCalledWith({ team: "CLUBS", reportId: "pr-1", reference: "P-7" });
   });
 });
