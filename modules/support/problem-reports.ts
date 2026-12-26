@@ -210,7 +210,7 @@ export async function addTeamReply(input: { reportId: string; actorUserId: strin
       reference: problemReportReference(report.number),
       recipient,
       // Replies on a youth director request are checked for a sender under 18.
-      youthCheck: report.team === "YOUTH" ? { accountId: report.attendeeAccountId, email: report.email } : null,
+      youthCheck: report.team === "YOUTH" ? { accountId: report.attendeeAccountId, email: recipient } : null,
       canReadOnline: Boolean(report.userId || report.attendeeAccountId),
     };
   });

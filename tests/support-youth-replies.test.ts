@@ -18,81 +18,149 @@ vi.mock("@/modules/communications/account-email", () => ({
 const processQueue = vi.fn();
 vi.mock("@/modules/communications/email-delivery", () => ({ processAccountEmailQueue: (input: unknown) => processQueue(input) }));
 vi.mock("@/modules/system-admin/branding", () => ({ loadBranding: async () => ({ productName: "IMAdventist" }) }));
+// Birth dates are plain in this test; the sealing has its own tests.
+vi.mock("@/modules/club-rosters/birth-dates", () => ({ openBirthDateOrNull: (value: string | null) => value }));
 const matched = vi.fn();
-vi.mock("@/modules/youth-accounts/roster-match", () => ({ matchedMinorRows: () => matched() }));
-const minor = vi.fn();
-vi.mock("@/modules/youth-accounts/gate", () => ({ isMinorYouth: () => minor() }));
+vi.mock("@/modules/youth-accounts/roster-match", async (original) => ({
+  ...await original<typeof import("@/modules/youth-accounts/roster-match")>(),
+  matchedMinorRows: () => matched(),
+}));
 
 const { sendSupportReplyEmail } = await import("@/modules/support/support-reply-email");
+const { clubYearFor } = await import("@/modules/club-rosters/domain");
 
-const account = (youth: object | null) => ({ id: "a1", email: "kid@example.test", displayName: "Sam Sample", youthMatchClearedAt: null, linkedUser: null, youthAccount: youth });
-const youthRow = { sealedBirthDate: "sealed", parentEmail: "parent@example.test", personId: "p1", organizationId: "o1" };
-const reply = (youthCheck: { accountId: string | null; email: string | null } | null) => sendSupportReplyEmail({
-  reportId: "r1", replyId: "y1", reference: "P-1", reply: "See you Sunday.", completed: false,
-  recipient: "kid@example.test", canReadOnline: true, youthCheck,
+const thisYear = clubYearFor(new Date());
+const lastYear = clubYearFor(new Date(Date.now() - 365 * 86_400_000));
+const child = "2014-01-01";
+const account = (youth: object | null, extra: object = {}) => ({ id: "a1", email: "kid@example.test", displayName: "Sam Sample", youthMatchClearedAt: null, linkedUser: null, youthAccount: youth, ...extra });
+const youthRow = { sealedBirthDate: child, parentEmail: "parent@example.test", approvedAt: new Date(), declinedAt: null, personId: "p1", organizationId: "o1" };
+const rosterRow = (extra: object = {}) => ({
+  clubYear: thisYear, personId: "p1", organizationId: "o1", attendeeType: "YOUTH", sealedBirthDate: child,
+  contact: { email: "kid@example.test" }, parents: [] as { email: string }[], guardians: [] as { email: string }[], ...extra,
 });
+const directors = (...emails: string[]) => prisma.clubDirectorGrant.findMany.mockResolvedValue(emails.map((email) => ({ attendeeAccount: { email } })));
+const reply = (youthCheck: { accountId: string | null; email: string | null } | null, recipient = "kid@example.test") => sendSupportReplyEmail({
+  reportId: "r1", replyId: "y1", reference: "P-1", reply: "See you Sunday.", completed: false, recipient, canReadOnline: true, youthCheck,
+});
+const signedIn = () => reply({ accountId: "a1", email: "kid@example.test" });
+const signedOut = (email = "kid@example.test") => reply({ accountId: null, email }, email);
 const sentTo = () => prisma.messageOutbox.create.mock.calls.map(([input]) => input.data.recipientEmail);
 const bodies = () => prisma.messageOutbox.create.mock.calls.map(([input]) => input.data.bodyTextSnapshot as string);
+const held = { email: "held", copiedTo: null };
 
 beforeEach(() => {
   vi.clearAllMocks();
   let next = 0;
   prisma.messageOutbox.create.mockImplementation(async () => ({ id: `m${++next}` }));
+  prisma.messageOutbox.findUnique.mockResolvedValue({ status: "PENDING" });
   processQueue.mockImplementation(async ({ messageIds }: { messageIds: string[] }) => ({ sentIds: messageIds, failedIds: [] }));
   prisma.attendeeAccount.findUnique.mockResolvedValue(account(youthRow));
   prisma.attendeeAccount.findFirst.mockResolvedValue(null);
   prisma.clubRosterMember.findMany.mockResolvedValue([]);
   prisma.clubDirectorGrant.findMany.mockResolvedValue([]);
   matched.mockResolvedValue([]);
-  minor.mockReturnValue(true);
 });
 
 describe("youth director replies to someone under 18", () => {
-  it("copies the parent first and tells the sender", async () => {
-    await expect(reply({ accountId: "a1", email: null })).resolves.toEqual({ email: "sent", copiedTo: "parent" });
+  it("copies the approved parent first and tells the sender", async () => {
+    await expect(signedIn()).resolves.toEqual({ email: "sent", copiedTo: "parent" });
     expect(sentTo()).toEqual(["parent@example.test", "kid@example.test"]);
     expect(bodies()[0]).toContain("Sam Sample is under 18");
     expect(bodies()[0]).toContain("> See you Sunday.");
-    expect(bodies()[1]).toContain("also went to your parent or guardian");
+    expect(bodies()[1]).toContain("also being sent to your parent or guardian");
   });
 
-  it("copies the club director when no parent address is on file", async () => {
-    prisma.attendeeAccount.findUnique.mockResolvedValue(account({ ...youthRow, parentEmail: null }));
-    prisma.clubDirectorGrant.findMany.mockResolvedValue([{ attendeeAccount: { email: "director@example.test" } }]);
-    await expect(reply({ accountId: "a1", email: null })).resolves.toEqual({ email: "sent", copiedTo: "director" });
+  it("does not use a parent address that was never approved", async () => {
+    prisma.attendeeAccount.findUnique.mockResolvedValue(account({ ...youthRow, approvedAt: null }));
+    directors("director@example.test");
+    await expect(signedIn()).resolves.toEqual({ email: "sent", copiedTo: "director" });
     expect(sentTo()).toEqual(["director@example.test", "kid@example.test"]);
+  });
+
+  it("uses this year's roster parent, never one only on last year's", async () => {
+    prisma.attendeeAccount.findUnique.mockResolvedValue(account({ ...youthRow, parentEmail: null }));
+    prisma.clubRosterMember.findMany.mockResolvedValue([
+      rosterRow({ parents: [{ email: "new@example.test" }] }),
+      rosterRow({ clubYear: lastYear, organizationId: "o0", parents: [{ email: "old@example.test" }] }),
+    ]);
+    await expect(signedIn()).resolves.toEqual({ email: "sent", copiedTo: "parent" });
+    expect(sentTo()).toEqual(["new@example.test", "kid@example.test"]);
+  });
+
+  it("asks only for the current club's director", async () => {
+    prisma.attendeeAccount.findUnique.mockResolvedValue(account({ ...youthRow, parentEmail: null, organizationId: "stale" }));
+    prisma.clubRosterMember.findMany.mockResolvedValue([rosterRow(), rosterRow({ clubYear: lastYear, organizationId: "o0" })]);
+    directors("director@example.test");
+    await signedIn();
+    expect(prisma.clubDirectorGrant.findMany.mock.calls[0][0].where.organizationId).toEqual({ in: ["o1"] });
   });
 
   it("emails nothing when no adult can be copied", async () => {
     prisma.attendeeAccount.findUnique.mockResolvedValue(account({ ...youthRow, parentEmail: null }));
-    await expect(reply({ accountId: "a1", email: null })).resolves.toEqual({ email: "held", copiedTo: null });
+    await expect(signedIn()).resolves.toEqual(held);
     expect(prisma.messageOutbox.create).not.toHaveBeenCalled();
   });
 
   it("holds the sender's email when the adult's copy fails", async () => {
     processQueue.mockImplementation(async ({ messageIds }: { messageIds: string[] }) => ({ sentIds: [], failedIds: messageIds }));
-    await expect(reply({ accountId: "a1", email: null })).resolves.toEqual({ email: "held", copiedTo: null });
+    await expect(signedIn()).resolves.toEqual(held);
+    expect(sentTo()).toEqual(["parent@example.test"]);
+  });
+
+  it("goes ahead when the adult's copy is only queued", async () => {
+    processQueue.mockResolvedValue({ sentIds: [], failedIds: [] });
+    await expect(signedIn()).resolves.toEqual({ email: "queued", copiedTo: "parent" });
+  });
+
+  it("needs no copy when the reply is already going to the approved parent", async () => {
+    await expect(reply({ accountId: "a1", email: "parent@example.test" }, "parent@example.test")).resolves.toEqual({ email: "sent", copiedTo: null });
     expect(sentTo()).toEqual(["parent@example.test"]);
   });
 
   it("emails nothing when the age check fails", async () => {
     prisma.attendeeAccount.findUnique.mockRejectedValue(new Error("down"));
-    await expect(reply({ accountId: "a1", email: null })).resolves.toEqual({ email: "held", copiedTo: null });
+    await expect(signedIn()).resolves.toEqual(held);
     expect(prisma.messageOutbox.create).not.toHaveBeenCalled();
   });
 
   it("recognizes a youth on a roster without a youth account", async () => {
     prisma.attendeeAccount.findUnique.mockResolvedValue(account(null));
-    matched.mockResolvedValue([{ personId: "p1", organizationId: "o1" }]);
-    prisma.clubRosterMember.findMany.mockResolvedValue([{ organizationId: "o1", parents: [{ email: "mum@example.test" }], guardians: [] }]);
-    await expect(reply({ accountId: "a1", email: null })).resolves.toEqual({ email: "sent", copiedTo: "parent" });
+    matched.mockResolvedValue([rosterRow({ parents: [{ email: "mum@example.test" }] })]);
+    await expect(signedIn()).resolves.toEqual({ email: "sent", copiedTo: "parent" });
     expect(sentTo()).toEqual(["mum@example.test", "kid@example.test"]);
   });
 
-  it("sends an adult only their own reply", async () => {
-    minor.mockReturnValue(false);
-    await expect(reply({ accountId: "a1", email: null })).resolves.toEqual({ email: "sent", copiedTo: null });
-    expect(sentTo()).toEqual(["kid@example.test"]);
+  it("recognizes a signed-in youth whose account name differs from the roster", async () => {
+    prisma.attendeeAccount.findUnique.mockResolvedValue(account(null));
+    prisma.clubRosterMember.findMany.mockResolvedValue([rosterRow({ personId: null, parents: [{ email: "mum@example.test" }] })]);
+    await expect(signedIn()).resolves.toEqual({ email: "sent", copiedTo: "parent" });
+    expect(bodies()[0]).toContain("address listed for a young person");
+    expect(bodies()[0]).not.toContain("Sam Sample");
+  });
+
+  it.each([
+    ["an under-age staff row", "kid@example.test", { attendeeType: "UNDERAGE" }],
+    ["last year's roster", "kid@example.test", { clubYear: lastYear }],
+    ["a tagged address", "kid+club@example.test", {}],
+  ])("recognizes a signed-out youth from %s", async (_name, email, extra) => {
+    prisma.clubRosterMember.findMany.mockResolvedValue([rosterRow({ personId: null, parents: [{ email: "mum@example.test" }], ...extra })]);
+    await expect(signedOut(email)).resolves.toEqual({ email: "sent", copiedTo: "parent" });
+  });
+
+  it.each([
+    ["a birth date shows an adult", { sealedBirthDate: "1990-01-01" }],
+    ["the address is a parent's", { parents: [{ email: "kid@example.test" }] }],
+  ])("sends only the reply when %s", async (_name, extra) => {
+    prisma.clubRosterMember.findMany.mockResolvedValue([rosterRow(extra)]);
+    await expect(signedOut()).resolves.toEqual({ email: "sent", copiedTo: null });
+  });
+
+  it("does not check the roster for an account staff cleared", async () => {
+    prisma.attendeeAccount.findFirst.mockResolvedValue({ id: "a1" });
+    prisma.attendeeAccount.findUnique.mockResolvedValue(account(null, { youthMatchClearedAt: new Date() }));
+    prisma.clubRosterMember.findMany.mockResolvedValue([rosterRow()]);
+    await expect(signedOut()).resolves.toEqual({ email: "sent", copiedTo: null });
+    await expect(signedIn()).resolves.toEqual({ email: "sent", copiedTo: null });
   });
 
   it("does not check requests for other teams", async () => {

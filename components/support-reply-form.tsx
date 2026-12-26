@@ -15,8 +15,8 @@ const EMAIL_RESULT: Record<string, string> = {
 };
 
 const COPIED: Record<string, string> = {
-  parent: " A copy went to a parent.",
-  director: " A copy went to their club director.",
+  parent: " A copy is being sent to a parent.",
+  director: " A copy is being sent to their club director.",
 };
 
 /**

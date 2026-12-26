@@ -59,7 +59,7 @@ type Member = {
 };
 
 /** Under 18 by the roster. A youth with no readable birth date counts; anyone else needs a date that shows it. */
-function memberIsMinor(member: Omit<Member, "organizationId">, now: Date) {
+export function memberIsMinor(member: Omit<Member, "organizationId">, now: Date) {
   let birthDate: string | null = null;
   try {
     birthDate = openBirthDateOrNull(member.sealedBirthDate);
@@ -84,7 +84,7 @@ export function rosterMemberMatches(member: Omit<Member, "organizationId">, acco
 }
 
 /** This club year and the one before, so nobody drops off while directors carry rosters forward. */
-function rosterWhere(now: Date) {
+export function rosterWhere(now: Date) {
   const lastYear = new Date(now);
   lastYear.setUTCFullYear(lastYear.getUTCFullYear() - 1);
   return { clubYear: { in: [clubYearFor(now), clubYearFor(lastYear)] }, status: "ACTIVE" as const };
