@@ -68,7 +68,7 @@ export function AutoEventInfoCards({ cards }: { cards: EventInfoCards }) {
                   <ul className="auto-info-class-list">
                     {session.classes.map((entry) => (
                       <li className={`auto-info-class is-${entry.kind.toLowerCase()}`} key={entry.id}>
-                        <strong>{entry.honorName}</strong>
+                        <strong translate="no">{entry.honorName}</strong>
                         {entry.teacherName && <small>{entry.teacherName}</small>}
                         <small>
                           {entry.capacity > 0 ? `${entry.capacity} spots` : null}

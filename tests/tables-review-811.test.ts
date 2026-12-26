@@ -32,7 +32,7 @@ describe("honor pills (#811)", () => {
     expect(html).toContain('<span class="honor-pill-status">In progress</span>');
     expect(html).toContain('<span class="honor-pill-status">Completed</span>');
     // The name span holds the name only.
-    expect(html).not.toMatch(/honor-pill-text">[^<]*(In progress|Completed)/);
+    expect(html).not.toMatch(/honor-pill-text"[^>]*>[^<]*(In progress|Completed)/);
   });
 
   it("leaves the status out where the roster-style compact form is used", () => {

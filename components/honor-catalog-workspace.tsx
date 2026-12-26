@@ -264,7 +264,7 @@ export function HonorCatalogWorkspace({ initialHonors, showEventLink = false }: 
                       <tr key={honor.id} role="row">
                         <td {...cardCell("Code")}><code>{honor.code}</code></td>
                         <th role="rowheader" scope="row">
-                          <strong className={styles.name}><Link href={`/admin/honors/${encodeURIComponent(honor.id)}`}>{honor.name}</Link></strong>
+                          <strong className={styles.name} translate="no"><Link href={`/admin/honors/${encodeURIComponent(honor.id)}`}>{honor.name}</Link></strong>
                           {honor.description && <small className={styles.detail}>{honor.description}</small>}
                           <HonorLabels approvalAuthority={honor.approvalAuthority} catalogNumber={honor.catalogNumber} kind={honor.kind} />
                         </th>
@@ -316,7 +316,7 @@ export function HonorCatalogWorkspace({ initialHonors, showEventLink = false }: 
             <div className="modal-head">
               <div>
                 <p className="eyebrow">{editing ? "Edit honor" : "New honor"}</p>
-                <h2 id="honor-editor-title">{editing ? editing.name : "Add an honor"}</h2>
+                <h2 id="honor-editor-title">{editing ? <span translate="no">{editing.name}</span> : "Add an honor"}</h2>
               </div>
               <button aria-label="Close honor editor" className="icon-button modal-close-button" disabled={saving} onClick={() => void closeEditor()} type="button">
                 <X aria-hidden="true" size={18} />

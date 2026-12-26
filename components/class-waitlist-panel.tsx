@@ -1,5 +1,6 @@
 "use client";
 
+import { ExactNames } from "@/components/exact-value";
 import { useMemo, useState } from "react";
 import { useConfirm } from "@/components/use-confirm";
 import { ListPlus } from "lucide-react";
@@ -76,11 +77,11 @@ export function ClassWaitlistPanel({
     const verb = offered ? "Decline" : "Leave";
     const subject = offered ? `the seat in ${where}` : `the waitlist for ${where}`;
     if (!(await confirm({
-      title: `${verb} ${subject}?`,
+      title: <ExactNames names={[where]} text={`${verb} ${subject}?`} />,
       body: <p>{offered
         ? `The seat goes to the next youth in line and can't be held back for ${name}.`
         : `${name}'s place in line goes to the next youth and can't be held back.`}</p>,
-      confirmLabel: `${verb} ${subject}`,
+      confirmLabel: <ExactNames names={[where]} text={`${verb} ${subject}`} />,
       destructive: true,
     }))) return;
     void call(`${endpoint}/${encodeURIComponent(entryId)}`, { method: "DELETE" }, offered ? "The seat was declined and goes to the next youth in line." : `${name} is off the waitlist.`);
@@ -125,6 +126,7 @@ export function ClassWaitlistPanel({
   }
 
   if (!waitlist) return null;
+  const classNames = workspace.offerings.map((offering) => offering.honorName);
   const canJoin = workspace.open && waitlist.open && fullClasses.length > 0 && workspace.attendees.some((person) => person.consumesSeat);
   if (entries.length === 0 && !canJoin) return null;
 
@@ -142,8 +144,8 @@ export function ClassWaitlistPanel({
     <div className={`class-waitlist ${styles.panel}`} role="region" aria-label="Class waitlists">
       {confirmDialog}
       <h3>Class waitlists</h3>
-      {notice && <div className="inline-notice success" role="status">{notice}</div>}
-      {error && <div className="inline-notice error" role="alert">{error}</div>}
+      {notice && <div className="inline-notice success" role="status"><ExactNames names={classNames} text={notice} /></div>}
+      {error && <div className="inline-notice error" role="alert"><ExactNames names={classNames} text={error} /></div>}
       {entries.length > 0 && (
         <ul className={`class-waitlist-entries ${styles.entries}`}>
           {entries.map((entry) => {
@@ -214,14 +216,14 @@ export function ClassWaitlistPanel({
             <select disabled={!attendee} onChange={(event) => { setOffering(event.target.value); setConfirmed(false); setReason(""); }} value={offeringId}>
               <option value="">{attendee && choices.length === 0 ? "No full class to wait for" : "Choose a class"}</option>
               {choices.map((offering) => (
-                <option key={offering.id} value={offering.id}>{offering.honorName}{offering.sessionName ? ` (${offering.sessionName})` : ""}</option>
+                <option key={offering.id} translate="no" value={offering.id}>{offering.honorName}{offering.sessionName ? ` (${offering.sessionName})` : ""}</option>
               ))}
             </select>
           </label>
           {chosen && needsConfirmation && (
             <label className="checkbox-row">
               <input checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} type="checkbox" />
-              <span>{gaps.filter((gap) => gap.confirmable).map((gap) => gap.message).join(" ")} I confirm they meet it.</span>
+              <span><ExactNames names={[...classNames, ...(chosen?.prerequisiteHonors ?? []).map((honor) => honor.name)]} text={gaps.filter((gap) => gap.confirmable).map((gap) => gap.message).join(" ")} /> I confirm they meet it.</span>
             </label>
           )}
           {chosen && needsOverride && (

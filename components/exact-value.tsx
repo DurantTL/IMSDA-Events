@@ -27,6 +27,17 @@ export function ExactValue({
   return <Tag className={className} translate="no">{children}</Tag>;
 }
 
+/**
+ * A sentence built as one string that contains exact names (an honor name, #2055): the text is unchanged, and each
+ * name in it is marked, so the words around it still translate.
+ */
+export function ExactNames({ text, names }: { text: string; names: readonly (string | null | undefined)[] }) {
+  const found = [...new Set(names.filter((name): name is string => Boolean(name)))].sort((a, b) => b.length - a.length);
+  if (found.length === 0) return <>{text}</>;
+  const pattern = new RegExp(`(${found.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`);
+  return <>{text.split(pattern).map((part, index) => (index % 2 === 1 ? <span key={index} translate="no">{part}</span> : part))}</>;
+}
+
 /** A dollar amount from whole cents, printed by `formatCents` and never translated. */
 export function Money({
   as,

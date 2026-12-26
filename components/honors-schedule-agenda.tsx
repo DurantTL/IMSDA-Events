@@ -49,7 +49,7 @@ export function HonorsScheduleAgenda({ eventId, section, clashes, busy, onOpenMo
                   const people = card.instructors.map((instructor) => instructor.name);
                   return (
                     <li className={styles.item} key={card.id}>
-                      <strong>{card.title}</strong>
+                      <strong translate="no">{card.title}</strong>
                       <div className={styles.meta}>
                         <span translate={room ? "no" : undefined}>{room ? room.name : "No room yet"}</span>
                         <span><Users aria-hidden="true" size={14} /> {card.seatsTaken} / {card.capacity} seats</span>
@@ -105,7 +105,7 @@ export function HonorsMoveDialog({ card, sections, targetProblem, busy, onMove, 
     <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }} role="presentation">
       <section aria-labelledby={titleId} aria-modal="true" className="modal-card" ref={dialogRef} role="dialog" tabIndex={-1}>
         <div className="modal-head">
-          <h2 id={titleId}>Move {card.title}</h2>
+          <h2 id={titleId}>Move <span translate="no">{card.title}</span></h2>
           <button aria-label="Close" className="icon-button modal-close-button" onClick={onClose} type="button">
             <X aria-hidden="true" size={18} />
           </button>

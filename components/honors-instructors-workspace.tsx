@@ -153,7 +153,7 @@ export function HonorsInstructorsWorkspace({
               {classes.map((option) => (
                 <label className="checkbox-row" key={option.id}>
                   <input checked={draft.offeringIds.includes(option.id)} onChange={() => setDraft({ ...draft, offeringIds: toggle(draft.offeringIds, option.id) })} type="checkbox" />
-                  {option.label}
+                  <span translate="no">{option.label}</span>
                 </label>
               ))}
             </fieldset>
@@ -206,7 +206,7 @@ export function HonorsInstructorsWorkspace({
                     {classes.map((option) => (
                       <label className="checkbox-row" key={option.id}>
                         <input checked={selected.includes(option.id)} onChange={() => setEdits({ ...edits, [instructor.id]: toggle(selected, option.id) })} type="checkbox" />
-                        {option.label}
+                        <span translate="no">{option.label}</span>
                       </label>
                     ))}
                   </fieldset>

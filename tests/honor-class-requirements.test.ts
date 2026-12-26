@@ -145,7 +145,7 @@ describe("what the class picker shows (#832)", () => {
     }));
     expect(html).toContain("I confirm");
     expect(html).toContain("class level Ranger or higher");
-    expect(html).toContain("Knots, Birds completed");
+    expect(html).toContain('<span translate="no">Knots</span>, <span translate="no">Birds</span> completed');
     expect(html).not.toContain("Reason staff are placing");
   });
 

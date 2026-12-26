@@ -24,6 +24,9 @@ export function cancelUnlessBusy(busy: boolean, onCancel: () => void) {
   if (!busy) onCancel();
 }
 
+/** The button is a flex row, so a label with a marked name in it is kept together as one item (#2055). */
+const oneItem = (label: React.ReactNode) => (typeof label === "string" ? label : <span>{label}</span>);
+
 export function ConfirmDialog({
   busy = false,
   busyLabel,
@@ -45,7 +48,7 @@ export function ConfirmDialog({
   children: React.ReactNode;
   /** Keeps Confirm disabled (e.g. until a review has loaded) without making the dialog busy. */
   confirmDisabled?: boolean;
-  confirmLabel: string;
+  confirmLabel: React.ReactNode;
   destructive?: boolean;
   error?: string;
   /** Where focus lands on open (default: the first focusable element); e.g. a reason field. */
@@ -53,7 +56,7 @@ export function ConfirmDialog({
   onCancel: () => void;
   onConfirm: () => void;
   open: boolean;
-  title: string;
+  title: React.ReactNode;
 }) {
   const titleId = useId();
   const dialogRef = useAccessibleDialog<HTMLElement>(open, () => cancelUnlessBusy(busy, onCancel), { initialFocus });
@@ -92,7 +95,7 @@ export function ConfirmDialog({
             ref={confirmRef}
             type="button"
           >
-            {busy ? (busyLabel ?? confirmLabel) : confirmLabel}
+            {oneItem(busy ? (busyLabel ?? confirmLabel) : confirmLabel)}
           </button>
         </div>
       </section>

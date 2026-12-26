@@ -1,5 +1,6 @@
 "use client";
 
+import { ExactNames } from "@/components/exact-value";
 import { ExportLink } from "@/components/export-link";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { HonorCombobox } from "@/components/honor-combobox";
@@ -201,6 +202,8 @@ export function ClubOrderWorkspace({
   const [busy, setBusy] = useState(false);
   const focusHonorId = useRef<string | null>(null);
   const [notice, setNotice] = useState("");
+  // Honor names a notice may mention; marked so browser translation leaves them alone (#2055).
+  const [noticeHonor, setNoticeHonor] = useState("");
   const [error, setError] = useState("");
   // The line just taken off the list and the quantity to put back, for Undo (B9, #1448, #1455); cleared by the next action.
   type UndoRemove = { key: string; quantity: number | null; name: string };
@@ -354,6 +357,7 @@ export function ClubOrderWorkspace({
   async function addHonorLine(honor: { honorId: string; name: string; members: number }) {
     // The button is replaced by "On the list" once saved, so focus moves there instead of falling to the page.
     focusHonorId.current = honor.honorId;
+    setNoticeHonor(honor.name);
     if (!await setQuantity(`${HONOR_PICK_PREFIX}${honor.honorId}`, honor.members, `Added ${honor.name} to the list, quantity ${honor.members}.`)) focusHonorId.current = null;
   }
 
@@ -503,7 +507,7 @@ export function ClubOrderWorkspace({
       <div id="club-order-message-slot" ref={messageSlot} tabIndex={-1}>
         {error
           ? <FormMessage message={error} tone="error" undo={undoRemove ? { busy, onUndo: () => void undoRemoveLine() } : undefined} />
-          : <FormMessage message={notice} tone="success" undo={undoRemove ? { busy, onUndo: () => void undoRemoveLine() } : undefined} />}
+          : <FormMessage message={notice ? <ExactNames names={[noticeHonor]} text={notice} /> : ""} tone="success" undo={undoRemove ? { busy, onUndo: () => void undoRemoveLine() } : undefined} />}
       </div>
 
       {showPrompt && (
