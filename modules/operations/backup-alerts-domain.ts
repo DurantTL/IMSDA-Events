@@ -2,7 +2,7 @@ import type { Alert } from "@/modules/operations/alerting";
 import type { BackupStatus } from "@/modules/operations/backup-status";
 import type { OffsiteDatabaseStatus } from "@/modules/operations/offsite-backups";
 
-/** Keys start with `system.backup.` so the alert scan clears them, and says "back to normal", when the condition ends. */
+/** Keys start with `system.backup.` and are listed below, so the alert scan clears them, and says "back to normal", when the condition ends. */
 export const BACKUP_ALERT_KEY_PREFIX = "system.backup.";
 
 /**
@@ -90,6 +90,12 @@ const BACK_TO_NORMAL: Record<string, string> = {
   "system.backup.rehearsal-failed": "The automatic restore check is passing again.",
   "system.backup.rehearsal-overdue": "The automatic restore check has run again.",
 };
+
+/**
+ * The conditions the alert scan checks itself, and so the only ones it may clear and call back to normal. A new scan
+ * alert needs its words above.
+ */
+export const SCAN_OWNED_ALERT_KEYS: readonly string[] = Object.keys(BACK_TO_NORMAL);
 
 /** The "back to normal" words for a cleared alert key. A fixed sentence, never the stored text. */
 export function backToNormalSummary(key: string): string {

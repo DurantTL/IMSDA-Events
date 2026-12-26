@@ -146,7 +146,7 @@ describe("dispatching", () => {
     expect(dependencies.logWarn).toHaveBeenCalled();
   });
 
-  it("still logs, and counts as sent, with no webhook configured", async () => {
+  it("still logs and keeps it open, but never as sent, with nowhere to send it", async () => {
     dependencies.getServerEnv.mockReturnValue({
       ALERT_WEBHOOK_URL: undefined,
       ALERT_REPEAT_MINUTES: 60,
@@ -156,13 +156,47 @@ describe("dispatching", () => {
     const result = await dispatchAlerts([urgent], { now });
 
     // Nothing to deliver to, but the log line is what an aggregator matches on.
-    expect(result.sent).toEqual([urgent]);
+    expect(result).toEqual({ sent: [], suppressed: [], undelivered: [], noDestination: [urgent] });
     expect(dependencies.logError).toHaveBeenCalledWith(
       "ALERT Email delivery is falling behind",
       expect.anything(),
       expect.objectContaining({ alertKey: "system.outbox.backed-up", severity: "URGENT" }),
     );
     expect(upserts).toHaveLength(1);
+    expect(upserts[0]).toMatchObject({ create: { sendCount: 0 }, update: { sendCount: 0 } });
+  });
+
+  it("sends a never-sent condition once a destination exists, without waiting out the window", async () => {
+    const { upserts } = prismaFixture({ id: "a", lastSentAt: new Date(now.getTime() - 60_000), resolvedAt: null, sendCount: 0 });
+    const fetchImpl = okFetch();
+
+    const result = await dispatchAlerts([urgent], { now, fetchImpl });
+
+    expect(result.sent).toEqual([urgent]);
+    expect(upserts[0]).toMatchObject({ update: { sendCount: { increment: 1 } } });
+    // It was already logged inside this window.
+    expect(dependencies.logError).not.toHaveBeenCalled();
+  });
+
+  it("does not log or rewrite a never-sent condition again inside the window", async () => {
+    dependencies.getServerEnv.mockReturnValue({ ALERT_WEBHOOK_URL: undefined, ALERT_REPEAT_MINUTES: 60 });
+    const { upserts } = prismaFixture({ id: "a", lastSentAt: new Date(now.getTime() - 60_000), resolvedAt: null, sendCount: 0 });
+
+    const result = await dispatchAlerts([urgent], { now });
+
+    expect(result.noDestination).toEqual([urgent]);
+    expect(upserts).toHaveLength(0);
+    expect(dependencies.logError).not.toHaveBeenCalled();
+  });
+
+  it("posts once when the same event arrives many times at once", async () => {
+    prismaFixture(null);
+    const fetchImpl = okFetch();
+
+    const results = await Promise.all(Array.from({ length: 10 }, () => dispatchAlerts([urgent], { now, fetchImpl })));
+
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(results.flatMap((result) => result.suppressed)).toHaveLength(9);
   });
 
   it("logs a watch-level alert as a warning rather than an error", async () => {
@@ -323,13 +357,13 @@ describe("recording alert webhook deliveries (#1377)", () => {
     const { upserts } = prismaFixture();
     dependencies.recordJobRun.mockRejectedValue(new Error("synthetic database fault"));
     const result = await dispatchAlerts([urgent], { now, fetchImpl: okFetch() });
-    expect(result).toEqual({ sent: [urgent], suppressed: [], undelivered: [] });
+    expect(result).toEqual({ sent: [urgent], suppressed: [], undelivered: [], noDestination: [] });
     expect(upserts).toHaveLength(1);
     expect(dependencies.logError).toHaveBeenCalledWith("Could not record the alert webhook delivery", expect.any(Error));
 
     const failedFetch = vi.fn(async () => new Response("no", { status: 500 }));
     const undelivered = await dispatchAlerts([urgent], { now, fetchImpl: failedFetch });
-    expect(undelivered).toEqual({ sent: [], suppressed: [], undelivered: [urgent] });
+    expect(undelivered).toEqual({ sent: [], suppressed: [], undelivered: [urgent], noDestination: [] });
   });
 });
 

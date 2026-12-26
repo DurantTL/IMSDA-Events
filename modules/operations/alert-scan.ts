@@ -4,6 +4,7 @@ import { getPrisma } from "@/lib/prisma";
 import {
   dispatchAlerts,
   resolveAlertsExceptWithDetails,
+  resolveQuietEventAlerts,
   type Alert,
   type AlertDispatchResult,
 } from "@/modules/operations/alerting";
@@ -14,7 +15,7 @@ import {
 } from "@/modules/communications/outbox-sweep";
 import { PAYMENT_STUCK_AFTER_MINUTES } from "@/modules/operations/operational-health";
 import { readBackupAlerts } from "@/modules/operations/backup-alerts";
-import { BACKUP_ALERT_KEY_PREFIX, backToNormalSummary } from "@/modules/operations/backup-alerts-domain";
+import { BACKUP_ALERT_KEY_PREFIX, backToNormalSummary, SCAN_OWNED_ALERT_KEYS } from "@/modules/operations/backup-alerts-domain";
 import { postToDiscord } from "@/modules/operations/discord-alert-settings";
 import { discordGroupForAlertKey, ONCE_ONLY_REPEAT_MINUTES } from "@/modules/operations/discord-alerts-domain";
 import { logWarn } from "@/lib/logger";
@@ -36,6 +37,8 @@ export const ALERT_WINDOW_MINUTES = 60;
 /** Terminally failed messages in the window before it is urgent. */
 export const FAILED_MESSAGE_ALERT_THRESHOLD = 1;
 export const ALERT_KEY_PREFIX = "system.";
+/** How long an event-raised alert stays open after it was last sent. */
+export const EVENT_ALERT_OPEN_HOURS = 24;
 
 export type SystemAlertSignals = {
   outbox: OutboxQueueSnapshot;
@@ -166,6 +169,13 @@ export async function runAlertScan(
     now,
     // A backup read that failed says nothing about whether the problem is gone: keep those alerts as they are.
     backups.keepPrefixes,
+    SCAN_OWNED_ALERT_KEYS,
+  );
+  await resolveQuietEventAlerts(
+    ALERT_KEY_PREFIX,
+    SCAN_OWNED_ALERT_KEYS,
+    new Date(now.getTime() - EVENT_ALERT_OPEN_HOURS * 60 * 60 * 1000),
+    now,
   );
   const dispatched = await dispatchAlerts(alerts, { now, fetchImpl: options.fetchImpl });
   // One-time notices (a restore check passed) are sent once each, never repeated.

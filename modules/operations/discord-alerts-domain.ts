@@ -19,7 +19,7 @@ export type DiscordGroup = (typeof DISCORD_GROUPS)[number];
 export const DISCORD_GROUP_LABELS: Record<DiscordGroup, { label: string; help: string }> = {
   "site-health": {
     label: "Site health and errors",
-    help: "Email falling behind, failed messages, failed or stuck card payments, and a message when each one is back to normal.",
+    help: "Email falling behind, failed messages, failed or stuck card payments (with a message when each is back to normal), rejected payment or email notices, and club card payments that need a look.",
   },
   deploys: {
     label: "Deploys",
