@@ -336,6 +336,14 @@ export function PeopleWorkspace({
   const [emailingSelection, setEmailingSelection] = useState(false);
   const [resendingMessageId, setResendingMessageId] = useState<string | null>(null);
   const [timelineRefresh, setTimelineRefresh] = useState(0);
+  // The location links (#413) keep this mounted, so keyboard focus, the search box and the status filter stay. The rows
+  // are held in state, so take the new location's rows here; ticks from the old location are dropped.
+  const [shownLocationId, setShownLocationId] = useState(locationId);
+  if (shownLocationId !== locationId) {
+    setShownLocationId(locationId);
+    setRegistrations(initialRegistrations);
+    setSelectedIds(new Set());
+  }
   const dialogRef = useAccessibleDialog<HTMLElement>(Boolean(modal), closeModal);
   const router = useRouter();
   const pathname = usePathname();

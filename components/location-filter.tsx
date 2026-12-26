@@ -32,7 +32,7 @@ export function LocationFilter({
   return (
     <nav aria-label="Filter by location" className="location-filter tab-chips">
       <span className="location-filter-label"><MapPin aria-hidden="true" size={14} /> Location</span>
-      <Link aria-current={selectedId === null ? "page" : undefined} href={href(null)}>
+      <Link aria-current={selectedId === null ? "page" : undefined} href={href(null)} scroll={false}>
         All locations
       </Link>
       {locations.map((location) => (
@@ -40,6 +40,7 @@ export function LocationFilter({
           aria-current={selectedId === location.id ? "page" : undefined}
           href={href(location.id)}
           key={location.id}
+          scroll={false}
         >
           {location.name}{location.isActive === false ? " (inactive)" : ""}
         </Link>

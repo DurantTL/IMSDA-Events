@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { MapPin } from "lucide-react";
+import { deskLocationLabel } from "@/modules/event-locations/label";
 
 const subscribeNever = () => () => {};
 
@@ -30,11 +31,6 @@ export function isSelectStepKey(key: string, modifiers: { altKey?: boolean; meta
   // Alt/Meta/Ctrl combinations (Alt+ArrowDown, F4 open the list) do not step the value: a pick made in the open list must submit.
   if (modifiers.altKey || modifiers.metaKey || modifiers.ctrlKey || key === "F4") return false;
   return ["ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(key) || (key.length === 1 && key !== " ");
-}
-
-/** A location's name, with inactive ones marked the way LocationFilter marks them. */
-export function deskLocationLabel(location: DeskLocation) {
-  return `${location.name}${location.isActive === false ? " (inactive)" : ""}`;
 }
 
 /**
