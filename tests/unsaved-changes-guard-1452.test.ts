@@ -40,6 +40,7 @@ const allowlist: Record<string, string> = {
   "components/club-form-alert-recipients.tsx": "one field",
   "components/block-builder-drafts.tsx": "one field",
   "components/desk-location-select.tsx": "saves instantly / autosave",
+  "components/event-photo-upload-form.tsx": "guarded by its parent: reports typed input to the photos page and the community board, which mount the guard",
   "components/event-website-panel.tsx": "reports its unsaved state to EventContentWorkspace, whose guard covers both",
   "components/forms-create/forms-create-section.tsx": "navigation only: picks an event, nothing is saved",
   "components/event-website-pages-panel.tsx": "guarded by its parent: reports typed input to event-content-workspace, which mounts the guard",

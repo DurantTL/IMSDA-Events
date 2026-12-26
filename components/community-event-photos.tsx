@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Camera, ImageIcon } from "lucide-react";
+import { Camera, ChevronDown, ImageIcon } from "lucide-react";
 import { eventPhotoAltText, eventPhotoStateLabels } from "@/components/attendee-event-photos";
 import { EventPhotoUploadForm, eventPhotoUploadIntro } from "@/components/event-photo-upload-form";
 import { photoTakedownByEmailText } from "@/modules/event-photos/wording";
@@ -20,7 +20,7 @@ export type CommunityPhotos = {
 export function CommunitySharePhoto({ eventId, onDirtyChange }: { eventId: string; onDirtyChange: (dirty: boolean) => void }) {
   return (
     <details className={styles.share}>
-      <summary><Camera size={18} aria-hidden="true" /> Share a photo</summary>
+      <summary><Camera size={18} aria-hidden="true" /> Share a photo<ChevronDown aria-hidden="true" className={styles.chevron} size={18} /></summary>
       <p className={styles.fine}>{eventPhotoUploadIntro}</p>
       <EventPhotoUploadForm eventId={eventId} onDirtyChange={onDirtyChange} />
     </details>

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, CheckCircle2, Flag, Heart, Lock, MessageCircle, Pencil, Pin, Send, ShieldCheck, Trash2 } from "lucide-react";
 import { CommunityRecentPhotos, CommunitySharePhoto, type CommunityPhotos } from "@/components/community-event-photos";
@@ -131,6 +132,13 @@ export function AttendeeCommunityBoard({
   const hasUnsentDraft = Object.values(drafts).some((body) => body.trim() !== "");
   // A chosen photo or typed description is not kept on the device, so the reload after an action asks about it.
   const [photoDirty, setPhotoDirty] = useState(false);
+  // Read after a save returns, so a photo chosen while it was saving also counts.
+  const photoDirtyNow = useRef(false);
+  const router = useRouter();
+  const changePhotoDirty = (dirty: boolean) => {
+    photoDirtyNow.current = dirty;
+    setPhotoDirty(dirty);
+  };
   const allowNavigation = useUnsavedChangesGuard(
     hasUnsentDraft || photoDirty,
     photoDirty ? "You have a photo that is not sent. Leave this page and discard it?" : "You have a post or reply that is not sent. Leave this page and discard it?",
@@ -222,13 +230,35 @@ export function AttendeeCommunityBoard({
     try {
       await send(body);
       onSuccess?.();
-      if (!photoDirty) allowNavigation();
+      if (photoDirtyNow.current) {
+        refreshInPlace();
+        return;
+      }
+      allowNavigation();
       window.location.reload();
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "The community action failed.";
       setError(body.action === "CREATE_POST" ? `${message} Your draft is still saved on this device.` : message);
       setWorking(null);
     }
+  }
+
+  /** A reload would drop a chosen photo, so the feed and the page's data are read again instead. */
+  function refreshInPlace() {
+    let saved: string | null = null;
+    try {
+      saved = window.sessionStorage.getItem(noticeKey);
+      window.sessionStorage.removeItem(noticeKey);
+    } catch {
+      // See the confirmation note above.
+    }
+    setNotice(saved ?? "Your change is saved.");
+    // A new post under another topic's filter has already moved the address to its topic.
+    const next = parseCommunityTopic(new URL(window.location.href).searchParams.get("topic"));
+    setTopic(next);
+    void loadFeed(next);
+    router.refresh();
+    setWorking(null);
   }
 
   /** Amen updates in place, so the reader keeps their spot; a refusal puts the count back. */
@@ -645,7 +675,7 @@ export function AttendeeCommunityBoard({
               </form>
             )}
 
-            {!preview && photos?.canUpload && <CommunitySharePhoto eventId={photos.eventId} onDirtyChange={setPhotoDirty} />}
+            {!preview && photos?.canUpload && <CommunitySharePhoto eventId={photos.eventId} onDirtyChange={changePhotoDirty} />}
 
             {/* A strip of its own, so the paged, pinned-first order of the posts stays as it is. */}
             {!preview && photos && !topic && !searchResults && <CommunityRecentPhotos photos={photos} />}

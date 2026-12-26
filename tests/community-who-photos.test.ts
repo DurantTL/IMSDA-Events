@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -46,6 +46,7 @@ vi.mock("@/modules/event-photos/age", () => ({ accountIsKnownMinor: async () => 
 vi.mock("@/modules/system-admin/branding", () => ({ loadBranding: async () => ({ generalHelpEmail: "help@example.org" }) }));
 vi.mock("@/modules/event-adults/repository", () => ({ findAdultSelvesAtEvent: mocks.adults }));
 
+import { AttendeeCommunityBoard } from "@/components/attendee-community-board";
 import AttendeeCommunityPage from "@/app/(public)/account/events/[eventSlug]/community/page";
 import { recentEventPhotos, RECENT_EVENT_PHOTOS } from "@/modules/event-photos/domain";
 
@@ -71,6 +72,13 @@ const row = (photo: Photo) => ({
 const render = async () => renderToStaticMarkup((await AttendeeCommunityPage({
   params: Promise.resolve({ eventSlug: "sample-retreat" }), searchParams: Promise.resolve({}),
 })) as ReactElement);
+
+/** What the page hands the board, which also travels to the browser. */
+async function boardProps() {
+  const page = (await AttendeeCommunityPage({ params: Promise.resolve({ eventSlug: "sample-retreat" }), searchParams: Promise.resolve({}) })) as ReactElement<{ children: unknown[] }>;
+  const board = page.props.children.find((child) => (child as ReactElement | null)?.type === AttendeeCommunityBoard) as ReactElement<ComponentProps<typeof AttendeeCommunityBoard>>;
+  return board.props;
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -106,15 +114,18 @@ beforeEach(() => {
 describe("who is coming", () => {
   it("lists the networking page's people, without anyone blocked, and counts only them", async () => {
     const html = await render();
-    for (const text of ["Who is coming", "Blake Example", "Loves hiking", "Sample Church", "1 person to meet in networking.", "/account/networking/event-1"]) expect(html).toContain(text);
+    for (const text of ["Who is coming", "Blake Example", "Loves hiking", "Sample Church", "1 in networking", "See everyone", "/account/networking/event-1"]) expect(html).toContain(text);
     expect(html).not.toContain("Casey");
-    expect(html).not.toContain("2 people");
+    expect(html).not.toContain("2 in networking");
+    expect(html).not.toContain("Join networking");
   });
 
   it("lists nobody until the viewer has joined", async () => {
     db.networkingProfile.findFirst.mockResolvedValue(null);
     const html = await render();
     expect(html).toContain("Join networking to see other adults");
+    expect(html).toContain(">Join networking</a>");
+    expect(html).not.toContain("See everyone");
     expect(html).not.toContain("Blake Example</strong>");
   });
 
@@ -161,6 +172,13 @@ describe("event photos in the community", () => {
     const html = await render();
     expect(html).not.toContain("Share a photo");
     expect(html).not.toContain("Recent photos");
+    expect((await boardProps()).photos).toMatchObject({ recent: [], canUpload: false, href: "/account/events/sample-retreat/photos" });
+  });
+
+  it("passes the board the photos while the feed is usable", async () => {
+    const { photos: passed } = await boardProps();
+    expect(passed!.canUpload).toBe(true);
+    expect(passed!.recent.map((photo) => photo.id).sort()).toEqual(["shared", "waiting-own"]);
   });
 
   it("leaves the page up when photos cannot be read", async () => {

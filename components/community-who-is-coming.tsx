@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ChevronDown } from "lucide-react";
 import { InitialsAvatar, initialsFor } from "@/components/initials-avatar";
 import styles from "@/components/community-who-is-coming.module.css";
 
@@ -13,7 +14,7 @@ export type WhoIsComing = {
 
 /** "Who is coming" on the community (#87): a side card, or a closed block above the feed on narrow screens. */
 export function CommunityWhoIsComing({ who, compact = false }: { who: WhoIsComing; compact?: boolean }) {
-  const count = who.total > 0 ? `${who.total} ${who.total === 1 ? "person" : "people"}` : "";
+  const count = who.total > 0 ? `${who.total} in networking` : "";
   const body = (
     <>
       {!who.joined
@@ -22,7 +23,7 @@ export function CommunityWhoIsComing({ who, compact = false }: { who: WhoIsComin
           ? <p className={styles.fine}>Nobody else has joined networking yet.</p>
           : (
             <>
-              <p className={styles.fine}>{`${count} to meet in networking.`}</p>
+              <p className={styles.fine}>{`${count}.`}</p>
               <ul className={styles.list}>
                 {who.people.map((person) => (
                   <li key={person.id}>
@@ -37,12 +38,12 @@ export function CommunityWhoIsComing({ who, compact = false }: { who: WhoIsComin
               </ul>
             </>
           )}
-      <Link className={`secondary-button ${styles.link}`} href={who.href}>See everyone / add yourself</Link>
+      <Link className={`secondary-button ${styles.link}`} href={who.href}>{who.joined ? "See everyone" : "Join networking"}</Link>
     </>
   );
   return compact ? (
     <details className={`${styles.card} ${styles.compact}`}>
-      <summary>Who is coming{count && <span className={styles.badge}>{count}</span>}</summary>
+      <summary>Who is coming{count && <span className={styles.badge}>{count}</span>}<ChevronDown aria-hidden="true" className={styles.chevron} size={18} /></summary>
       {body}
     </details>
   ) : (

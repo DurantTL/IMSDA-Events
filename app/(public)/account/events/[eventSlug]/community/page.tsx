@@ -29,8 +29,11 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false, nocache: true },
 };
 
-/** What the photos page would show this account (#314), or nothing when it would show no page. */
-async function loadPhotos(account: Parameters<typeof getAttendeePhotoPage>[0], eventSlug: string): Promise<CommunityPhotos | undefined> {
+/**
+ * What the photos page would show this account (#314), or nothing when it would show no page. While the viewer cannot
+ * use the feed, only the link to that page is passed on.
+ */
+async function loadPhotos(account: Parameters<typeof getAttendeePhotoPage>[0], eventSlug: string, feedUsable: boolean): Promise<CommunityPhotos | undefined> {
   try {
     const view = await getAttendeePhotoPage(account, eventSlug);
     if (!view) return undefined;
@@ -38,8 +41,8 @@ async function loadPhotos(account: Parameters<typeof getAttendeePhotoPage>[0], e
       eventId: view.event.id,
       href: `/account/events/${encodeURIComponent(eventSlug)}/photos`,
       helpEmail: view.helpEmail,
-      canUpload: view.canUpload,
-      recent: recentEventPhotos(view),
+      canUpload: feedUsable && view.canUpload,
+      recent: feedUsable ? recentEventPhotos(view) : [],
     };
   } catch (error) {
     logError("Could not load event photos for the community", error);
@@ -105,7 +108,9 @@ export default async function AttendeeCommunityPage({
     const account = attendeeSession.account;
     // Extras: a failure in either leaves it out and keeps the community up.
     [photos, who] = await Promise.all([
-      attendeeSession.via === "attendee" ? loadPhotos(account, hub.event.slug) : undefined,
+      attendeeSession.via === "attendee"
+        ? loadPhotos(account, hub.event.slug, community.settings.isEnabled && !community.closed && community.participation.conductAccepted)
+        : undefined,
       loadWhoIsComing(account, community.eventId),
     ]);
   }

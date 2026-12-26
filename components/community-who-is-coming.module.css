@@ -5,6 +5,8 @@
 .compact summary { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 44px; cursor: pointer; color: var(--imsda-navy); font-size: var(--type-public-body); font-weight: 800; }
 .compact[open] { padding-bottom: 18px; }
 .compact[open] > :not(summary) { margin-top: 10px; }
+.chevron { margin-left: auto; transition: transform 120ms; }
+.compact[open] .chevron { transform: rotate(180deg); }
 .badge { border-radius: var(--radius-pill); background: var(--imsda-navy-soft); padding: 2px 10px; font-size: var(--type-public-label); }
 .list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .list li { display: flex; gap: 10px; align-items: flex-start; min-width: 0; }
