@@ -845,9 +845,10 @@ household members are the keep-together groups of #199 (registration, responsibl
 
 **Bringing a household together.** On a room card the household button reads "Place the whole household here" while nobody
 in the household has a room elsewhere. Once someone does, it reads "Move the whole household here": staff see who is
-already placed, and where, and confirm before anything changes. Moved members keep the nights they had; members with no
+already placed, and where (building and room), and who else is coming, and confirm before anything changes. Moved members keep the nights they had; members with no
 room get the nights they asked for; anyone already in the room is left as they are. The whole set is saved together, so a
-room that cannot take everyone changes nothing.
+room that cannot take everyone changes nothing. (As for any single registration, more people than beds is accepted with
+the extra-bedding warning when nobody from another registration is in the room.)
 
 ### Proposal and CSV import (preview first)
 
