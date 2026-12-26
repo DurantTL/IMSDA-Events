@@ -29,6 +29,11 @@ export function calendarHref(params: CalendarHrefParams, hash?: string) {
   return `${query ? `/calendar?${query}` : "/calendar"}${hash ? `#${hash}` : ""}`;
 }
 
+/** `rel` for a calendar link: one with a query is one of unlimited filter and date views, so crawlers are asked not to follow it. */
+export function calendarLinkRel(href: string): "nofollow" | undefined {
+  return href.includes("?") ? "nofollow" : undefined;
+}
+
 /**
  * Whether a link goes to the public calendar page (#1212). The calendar has its own Content-Security-Policy (it shows
  * map tiles), which only a full page load picks up, so links into it from other pages render a plain `<a>`.

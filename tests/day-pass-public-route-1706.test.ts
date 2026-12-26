@@ -6,7 +6,10 @@ const mocks = vi.hoisted(() => ({
   release: vi.fn(),
   exists: vi.fn(),
   create: vi.fn(),
+  count: vi.fn(),
 }));
+
+vi.mock("@/modules/public-metrics/record", () => ({ countPublicMetric: mocks.count }));
 
 vi.mock("@/modules/rate-limit/service", () => ({ checkDayPassAttemptRateLimit: mocks.attempts, reserveDayPassPlacedOrder: mocks.reserve }));
 vi.mock("@/modules/security/turnstile", () => ({ requireTurnstile: vi.fn(async () => null), TURNSTILE_ACTIONS: { registration: "registration" } }));
@@ -67,6 +70,17 @@ describe("public day pass order route limits (#1706)", () => {
     mocks.create.mockRejectedValue(new Error("boom"));
     expect((await call()).status).toBe(500);
     expect(mocks.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts a new order once by event, and never a resent or failed one (#111)", async () => {
+    await call();
+    expect(mocks.count.mock.calls.map(([, metric, dimension]) => [metric, dimension])).toEqual([["REGISTRATION_COMPLETE", "spring"]]);
+    mocks.count.mockClear();
+    mocks.create.mockResolvedValue({ replayed: true, confirmationCode: "DP-ABC234" });
+    await call();
+    mocks.create.mockRejectedValue(new Error("boom"));
+    await call();
+    expect(mocks.count).not.toHaveBeenCalled();
   });
 
   it("still places the order when the limit store fails", async () => {

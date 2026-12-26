@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
-import { DeskLocationSelect, deskLocationHref, deskLocationLabel, isSelectStepKey } from "@/components/desk-location-select";
+import { DeskLocationSelect, deskLocationHref, isSelectStepKey } from "@/components/desk-location-select";
+import { deskLocationLabel } from "@/modules/event-locations/label";
 
 /** Check-in desk location control (#413). Synthetic names and ids only. */
 const locations = [

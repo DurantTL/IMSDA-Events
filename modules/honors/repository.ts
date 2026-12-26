@@ -770,6 +770,7 @@ export type NewHonorOffering = Omit<HonorOfferingInput, "minimumClassLevel" | "p
 
 export async function createHonorOffering(eventId: string, rawInput: NewHonorOffering, actorUserId: string) {
   const input: HonorOfferingInput = { ...rawInput, minimumClassLevel: rawInput.minimumClassLevel ?? null, prerequisiteHonorIds: rawInput.prerequisiteHonorIds ?? [] };
+  let createdOfferingId: string | undefined;
   try {
     await serializable(async (tx) => {
       await requireEvent(tx, eventId);
@@ -820,6 +821,7 @@ export async function createHonorOffering(eventId: string, rawInput: NewHonorOff
           isActive: details.isActive,
         },
       });
+      createdOfferingId = offering.id;
       await writeHonorRows(tx, offering.id, eventId, honorIds);
       await writePrerequisiteRows(tx, offering.id, prerequisiteHonorIds);
       await writeAuditLog({
@@ -848,7 +850,8 @@ export async function createHonorOffering(eventId: string, rawInput: NewHonorOff
     }
     throw error;
   }
-  return getEventHonorSetup(eventId);
+  // The new class's id, so the class form can act on exactly the class it just added.
+  return { ...(await getEventHonorSetup(eventId)), createdOfferingId };
 }
 
 export async function updateHonorOffering(

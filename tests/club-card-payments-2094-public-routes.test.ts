@@ -59,7 +59,9 @@ describe("the club webhook route", () => {
       expect((await webhookRoute(hook(body, signature))).status).toBe(403);
     }
     expect(mocks.processClubCardWebhook).not.toHaveBeenCalled();
-    expect(mocks.dispatchAlerts).toHaveBeenCalled();
+    expect(mocks.dispatchAlerts).toHaveBeenCalledWith([
+      expect.objectContaining({ key: "system.club-payments.webhook-rejected", group: "site-health" }),
+    ]);
   });
 
   it("rejects a body changed after signing", async () => {

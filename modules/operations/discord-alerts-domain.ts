@@ -19,7 +19,7 @@ export type DiscordGroup = (typeof DISCORD_GROUPS)[number];
 export const DISCORD_GROUP_LABELS: Record<DiscordGroup, { label: string; help: string }> = {
   "site-health": {
     label: "Site health and errors",
-    help: "Email falling behind, failed messages, failed or stuck card payments, and a message when each one is back to normal.",
+    help: "Email falling behind, failed messages, failed or stuck card payments (with a message when each is back to normal), rejected payment or email notices, and club card payments that need a look.",
   },
   deploys: {
     label: "Deploys",
@@ -48,6 +48,10 @@ export const ALL_DISCORD_GROUPS_ON: DiscordGroupSwitches = {
 export const NOTICE_KEY_PREFIX = "notice.";
 /** Bookkeeping rows: Discord already got this alert while another destination is being retried. Never shown as an alert. */
 export const DISCORD_PENDING_KEY_PREFIX = "discord-pending.";
+/** Bookkeeping rows: a delivery failed a moment ago, so the next attempt waits. Never shown as an alert. */
+export const RETRY_HOLD_KEY_PREFIX = "retry-hold.";
+/** Minutes between attempts after a failed delivery. Shorter than the sweep interval, so each sweep can try again. */
+export const RETRY_HOLD_MINUTES = 4;
 /** The condition for "open alerts": not resolved, and not a one-time notice. */
 export const OPEN_ALERT_WHERE = { resolvedAt: null, NOT: { key: { startsWith: NOTICE_KEY_PREFIX } } } as const;
 

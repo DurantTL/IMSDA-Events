@@ -132,9 +132,10 @@ async function postHandler(request: Request, context: { params: Promise<{ eventS
     });
     if (securityCheckFailure) return applyRateLimitHeaders(securityCheckFailure, rateLimit);
     let confirmation;
+    let replayed = false;
     try {
       // The user agent goes in only as a one-way hash, as approved acknowledgment evidence metadata (#150).
-      confirmation = await submitPublicRegistration(eventSlug, formSlug, input, undefined, undefined, { userAgent: request.headers.get("user-agent"), ipAddress: trustedClientIpAddress(request) });
+      confirmation = await submitPublicRegistration(eventSlug, formSlug, input, undefined, undefined, { userAgent: request.headers.get("user-agent"), ipAddress: trustedClientIpAddress(request) }, undefined, () => { replayed = true; });
     } catch (error) {
       // A roommate lookup that found nobody rolled the submission back, so it is audited here, by the hashed client and
       // the form only: never the typed name or code.
@@ -151,7 +152,8 @@ async function postHandler(request: Request, context: { params: Promise<{ eventS
       throw error;
     }
     // Counted per public event only, with no registration or person attached (#111).
-    countPublicMetric(request, "REGISTRATION_COMPLETE", eventSlug);
+    // A resent submission was counted the first time.
+    if (!replayed) countPublicMetric(request, "REGISTRATION_COMPLETE", eventSlug);
     return applyRateLimitHeaders(
       Response.json({ confirmation }, { status: 201, headers: noStoreHeaders }),
       rateLimit

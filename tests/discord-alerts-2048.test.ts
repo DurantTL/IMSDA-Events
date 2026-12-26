@@ -341,7 +341,7 @@ describe("dispatching alerts to Discord", () => {
     // With the env webhook delivering, the Discord failure does not count against the alert.
     mocks.getServerEnv.mockReturnValue({ SECRET_ENCRYPTION_KEY: "a-synthetic-sign-in-key-of-adequate-length", ALERT_WEBHOOK_URL: "https://hooks.test/imsda", ALERT_REPEAT_MINUTES: 60 });
     const mixed = vi.fn(async (url: string) => new Response(null, { status: url === ADDRESS ? 500 : 200 }));
-    const second = await dispatchAlerts([alert], { now, fetchImpl: mixed as unknown as typeof fetch });
+    const second = await dispatchAlerts([alert], { now: new Date(now.getTime() + 5 * 60_000), fetchImpl: mixed as unknown as typeof fetch });
     expect(second.sent).toEqual([alert]);
   });
 

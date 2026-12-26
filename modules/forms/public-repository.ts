@@ -2304,6 +2304,8 @@ export async function submitPublicRegistration(
   requestContext?: SubmissionRequestContext,
   /** Staff finishing a draft for the registrant (#1510); absent on every public, club and group submission. */
   staff?: StaffSubmitContext,
+  /** Told when this call only replayed an earlier submission (same key), so it is not counted twice (#111). */
+  onReplay?: () => void,
 ) {
   const prisma = getPrisma();
   // Read before any transaction opens (#1016): a read inside one would need a second pool connection.
@@ -2370,6 +2372,7 @@ export async function submitPublicRegistration(
       ));
       bulk?.report?.({ replayed: result.replayed, waitlisted: result.confirmation.registrationStatus === "WAITLISTED" });
       if (bulk) bulk.registered?.(result.registrationId);
+      if (result.replayed) onReplay?.();
       return {
         ...result.confirmation,
         // The submitter's own registration, for the profile review on the confirmation (#1512); ownership is still checked by sign-in.

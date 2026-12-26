@@ -122,7 +122,7 @@ describe("public calendar compact month page (#1249)", () => {
   it("defaults to Main events: Schools, Meetings and closures are out, and the URL carries no filter", async () => {
     const markup = await render({ month: "2026-03" });
     expect(markup).not.toContain("Office closed day");
-    expect(markup).toContain('aria-current="page" href="/calendar?month=2026-03">Main events');
+    expect(markup).toContain('aria-current="page" rel="nofollow" href="/calendar?month=2026-03">Main events');
     expect(markup).toContain('href="/calendar?month=2026-03&amp;filter=ministry-1"');
     expect(markup).toContain('href="/calendar?month=2026-03&amp;filter=everything"');
   });

@@ -3,6 +3,7 @@ import "server-only";
 import { getActiveEmailProviderName, getEmailAvailability } from "@/integrations/email/provider";
 import { getPrisma } from "@/lib/prisma";
 import { isAlertDeliveryConfigured } from "@/modules/operations/alerting";
+import { isDiscordGroupActive } from "@/modules/operations/discord-alert-settings";
 import { getSquareConfiguration } from "@/modules/payments/square-config";
 import {
   emailNoticeFields,
@@ -120,7 +121,7 @@ export function buildNoticeProviders(define: typeof defineProvider): SignalProvi
         return { squareRejectedAt: at(SQUARE_REJECTED_KEY), resendRejectedAt: at(EMAIL_REJECTED_KEY) };
       });
       const config = await activeEmail(ctx);
-      const alertDelivery = await ctx.once("notices:alert-delivery", async () => isAlertDeliveryConfigured());
+      const alertDelivery = await ctx.once("notices:alert-delivery", async () => isAlertDeliveryConfigured() || (await isDiscordGroupActive("site-health")));
       rows.push(!rejected.ok
         ? triedRow("rejected-notices", rejected.readAt)
         : !config.ok

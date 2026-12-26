@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PublicDayPassesForm } from "@/components/public-day-passes-form";
 import styles from "@/components/public-day-passes-form.module.css";
+import { PublicMetricsBeacon } from "@/components/public-metrics-beacon";
 import { PublicSiteBar } from "@/components/public-site-bar";
 import { getPublicDayPasses } from "@/modules/day-passes/repository";
 import { securityCheckConfigForPage } from "@/modules/security/security-check-config";
@@ -27,6 +28,8 @@ export default async function PublicDayPassesPage({ params }: Props) {
   return (
     <>
       <PublicSiteBar />
+      {/* A start in the registration funnel, only while the order form is shown (#111). */}
+      {passes.open && <PublicMetricsBeacon hits={[{ metric: "REGISTRATION_START", dimension: passes.event.slug }]} />}
       <main className={styles.page}>
         <h1 className={styles.title}>Day passes for {passes.event.name}</h1>
         {passes.open ? (

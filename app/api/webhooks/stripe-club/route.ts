@@ -48,6 +48,7 @@ async function postHandler(request: Request) {
     await dispatchAlerts([{
       key: "system.club-payments.stripe-webhook-rejected",
       severity: "URGENT",
+      group: "site-health",
       summary: "A club Stripe webhook failed signature verification",
       detail: "Confirm STRIPE_CONNECT_WEBHOOK_SECRET matches the signing secret of the Stripe endpoint for connected accounts exactly. Until it does, no club Stripe payment is being confirmed.",
     }]).catch(() => undefined);

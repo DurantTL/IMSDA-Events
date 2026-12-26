@@ -61,6 +61,16 @@ describe.each(routes)("$name registration route counts", ({ post, submit }) => {
     expect(mocks.recordPublicMetric.mock.calls).toEqual([["REGISTRATION_COMPLETE", "honors-weekend"]]);
   });
 
+  it("a resent submission is not counted again", async () => {
+    submit.mockImplementationOnce(async (...args: unknown[]) => {
+      (args[2] as { onReplay?: () => void }).onReplay?.();
+      return { confirmationCode: "REG-1" };
+    });
+    expect((await post(request(submission), ctx)).status).toBe(201);
+    await flush();
+    expect(mocks.recordPublicMetric).not.toHaveBeenCalled();
+  });
+
   it("nothing under Global Privacy Control, and the answer is the same", async () => {
     const response = await post(request(submission, { "sec-gpc": "1" }), ctx);
     expect(response.status).toBe(201);

@@ -49,6 +49,7 @@ async function postHandler(request: Request) {
       await dispatchAlerts([{
         key: "system.email.webhook-rejected",
         severity: "WATCH",
+        group: "site-health",
         summary: "A Resend webhook failed verification",
         detail: "Check RESEND_WEBHOOK_SECRET. Until it matches, delivery, bounce, and complaint results are being discarded.",
       }]).catch(() => undefined);

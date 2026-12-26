@@ -61,6 +61,7 @@ async function postHandler(request: Request) {
         await dispatchAlerts([{
           key: "system.club-payments.paypal-credentials-rejected",
           severity: "URGENT",
+          group: "site-health",
           summary: "PayPal refused the conference's club payment sign-in",
           detail: "Confirm PAYPAL_PARTNER_CLIENT_ID and PAYPAL_PARTNER_CLIENT_SECRET are the live or sandbox pair that matches PAYPAL_PARTNER_ENVIRONMENT. Until they are, no club PayPal payment is being confirmed.",
         }]).catch(() => undefined);
@@ -74,6 +75,7 @@ async function postHandler(request: Request) {
     await dispatchAlerts([{
       key: "system.club-payments.paypal-webhook-rejected",
       severity: "URGENT",
+      group: "site-health",
       summary: "A club PayPal webhook failed verification",
       detail: "Confirm PAYPAL_PARTNER_WEBHOOK_ID is the id of the PayPal webhook for this exact address, in the same environment (sandbox or live) as the platform credentials. Until it is, no club PayPal payment is being confirmed.",
     }]).catch(() => undefined);
