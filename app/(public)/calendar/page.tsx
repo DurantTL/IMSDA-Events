@@ -50,7 +50,7 @@ import {
   type CalendarItem,
   type CalendarTone,
 } from "@/modules/calendar/domain";
-import { calendarHref, parseCalendarView, type CalendarHrefParams } from "@/modules/calendar/calendar-href";
+import { calendarHref, calendarLinkRel, parseCalendarView, type CalendarHrefParams } from "@/modules/calendar/calendar-href";
 import { filterByGroup, resolveCalendarFilter } from "@/modules/calendar/filter-groups";
 import { loadCalendarFilterGroups } from "@/modules/calendar/public-filters";
 import { conferenceToday, listPublicCalendarItems } from "@/modules/calendar/repository";
@@ -65,13 +65,15 @@ import styles from "./calendar-page.module.css";
 
 export const dynamic = "force-dynamic";
 
-export async function generateMetadata(): Promise<Metadata> {
+export async function generateMetadata({ searchParams }: { searchParams: SearchParams }): Promise<Metadata> {
+  // Any query (view, month, filter, date) is a variant of one page: only the plain calendar is indexed.
+  const hasQuery = Object.keys(await searchParams).length > 0;
   const branding = await loadBranding();
   return {
     title: "Conference calendar",
     description: `Upcoming ${branding.shortName} events, camps, and ministry dates.`,
     alternates: { canonical: "/calendar" },
-    robots: { index: true, follow: true },
+    robots: { index: !hasQuery, follow: true },
   };
 }
 
@@ -225,6 +227,7 @@ export default async function PublicCalendarPage({ searchParams }: { searchParam
                             aria-label={`${formatWeekdayDate(date)}, ${calendarCountLabel(dayItems.length)}`}
                             className="calendar-day-link"
                             href={dayHrefFor(date)}
+                            rel={calendarLinkRel(dayHrefFor(date))}
                           >
                             <span className="calendar-day-number">{Number(date.slice(8))}</span>
                           </CalendarDayLink>
@@ -255,6 +258,7 @@ export default async function PublicCalendarPage({ searchParams }: { searchParam
                           className={`calendar-bar calendar-bar-row-${bar.row} calendar-tone-${calendarItemTone(item, toneMap)} calendar-status-${item.status.toLowerCase()}${bar.continuesBefore ? " continues-before" : ""}${bar.continuesAfter ? " continues-after" : ""}`}
                           data-calendar-key={item.key}
                           href={dayHrefFor(bar.segmentStart)}
+                          rel={calendarLinkRel(dayHrefFor(bar.segmentStart))}
                           key={item.key}
                           style={{ gridColumn: `${bar.startCol} / span ${bar.span}`, gridRow: bar.row + 2, "--cal-delay": `${calendarBarIntroDelay(weekIndex, bar.startCol, bar.row)}ms` } as CSSProperties}
                         >
@@ -271,6 +275,7 @@ export default async function PublicCalendarPage({ searchParams }: { searchParam
                         aria-label={`${hidden} more ${hidden === 1 ? "event" : "events"} on ${formatWeekdayDate(week[index])}`}
                         className="calendar-more-link"
                         href={dayHrefFor(week[index])}
+                        rel={calendarLinkRel(dayHrefFor(week[index]))}
                         key={`more-${week[index]}`}
                         style={{ gridColumn: index + 1, gridRow: 1 }}
                       >
@@ -295,9 +300,9 @@ export default async function PublicCalendarPage({ searchParams }: { searchParam
                   <ul className="calendar-panel-list" key={selectedDate}>{sortCalendarItems(selectedItems).map((item, index) => <CalendarPanelItem index={index} item={item} key={item.key} toneMap={toneMap} transitionName={panelNames.get(item.key)} />)}</ul>
                 )}
                 <div className="calendar-day-actions">
-                  <Link className="secondary-button" href={calendarHref({ view: "month", month: monthKey(month), filter, category }, `calendar-day-${selectedDate}`)}>Show all of {monthName}</Link>
+                  <Link className="secondary-button" href={calendarHref({ view: "month", month: monthKey(month), filter, category }, `calendar-day-${selectedDate}`)} rel="nofollow">Show all of {monthName}</Link>
                   {filter !== "everything" && (
-                    <Link className="text-button" href={calendarHref({ view: "month", month: monthKey(month), filter: "everything", date: selectedDate })}>Show everything</Link>
+                    <Link className="text-button" href={calendarHref({ view: "month", month: monthKey(month), filter: "everything", date: selectedDate })} rel="nofollow">Show everything</Link>
                   )}
                 </div>
               </section>

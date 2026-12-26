@@ -31,6 +31,7 @@ export const publicRoutePatterns: readonly RoutePattern[] = [
   route("/", "/"),
   route("/events", "/events"),
   route("/events/[slug]", `/events/${seg}`),
+  route("/events/[slug]/day-passes", `/events/${seg}/day-passes`),
   route("/events/[slug]/forms/[form]", `/events/${seg}/forms/${seg}`),
   route("/events/[slug]/pages/[page]", `/events/${seg}/pages/${seg}`),
   route("/calendar", "/calendar"),
@@ -53,6 +54,14 @@ export const publicRoutePatterns: readonly RoutePattern[] = [
   route("/manage/[link]", `/manage/${seg}`),
   route("/pay/[method]/[link]", `/pay/${seg}/.+`),
   route("/recover-registration", "/recover-registration"),
+  route("/parent-signup/[link]", `/parent-signup/${seg}`),
+  route("/parent-signup/invite/[link]", `/parent-signup/invite/${seg}`),
+  route("/parent-signup/status/[link]", `/parent-signup/status/${seg}`),
+  route("/youth-approval/[link]", `/youth-approval/${seg}`),
+  route("/youth-approval/[link]/groups/[group]", `/youth-approval/${seg}/groups/${seg}`),
+  route("/support", "/support"),
+  route("/event-site/[address]", `/event-site/${seg}`),
+  route("/event-site/[address]/pages/[page]", `/event-site/${seg}/pages/${seg}`),
   route("/staff-invite/[link]", `/staff-invite/${seg}`),
   route("/unsubscribe/[link]", `/unsubscribe/${seg}`),
   route("/verify", "/verify"),
@@ -116,8 +125,11 @@ export const isUnmatchedRoute = (routePattern: string) => routePattern.endsWith(
 
 /* ------------------------------------------------------------------ Bots */
 
-/** "bot" at the end of a word (Googlebot, bingbot), but not the CUBOT phone brand. */
-const botWords = /\b(?!cubot\b)[a-z]*bot\b|crawl|spider|slurp|headless|lighthouse|pagespeed|preview|monitor|uptime|curl\/|wget|python|java\/|go-http|axios|node-fetch|okhttp|httpclient|scrapy|facebookexternalhit|whatsapp|telegram|discord|slack|archive\.org/i;
+/**
+ * "bot" at the end of a word (Googlebot, bingbot, MJ12bot), but not the CUBOT phone brand, then other crawler and tool
+ * names. Chat apps are matched by their link previewers only, so their in-app browsers still count as people.
+ */
+const botWords = /\b(?!cubot\b)[a-z0-9]*bot\b|crawl|spider|slurp|headless|lighthouse|pagespeed|preview|monitor|uptime|dashboard-check|meta-(?:webindexer|externalagent|externalfetcher)|perplexity-user|(?:chatgpt|claude)-user|googleother|google-inspectiontool|mediapartners-google|libwww-perl|curl\/|wget|python|java\/|go-http|axios|node-fetch|okhttp|httpclient|scrapy|facebookexternalhit|^whatsapp\/|slack-imgproxy|archive\.org/i;
 
 /** A simple rule, nothing cleverer: no user agent, a known crawler or tool word, or an automation flag from the browser. The agent is read once and never kept. */
 export function looksLikeBot(userAgent: string | null | undefined, automated = false): boolean {

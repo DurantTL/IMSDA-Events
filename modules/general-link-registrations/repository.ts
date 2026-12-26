@@ -684,7 +684,7 @@ function unsupportedFieldProblem(definition: RegistrationFormDefinition, input: 
 export async function submitGeneralLinkRegistration(
   eventSlug: string,
   input: PublicRegistrationInput,
-  options: { locationId?: string | null; teamName?: string | null; requestContext?: SubmissionRequestContext } = {},
+  options: { locationId?: string | null; teamName?: string | null; requestContext?: SubmissionRequestContext; onReplay?: () => void } = {},
   now = new Date(),
 ): Promise<GeneralLinkConfirmation> {
   const prisma = getPrisma();
@@ -719,6 +719,7 @@ export async function submitGeneralLinkRegistration(
     if (existing.requestHash !== hash) {
       throw new PublicRegistrationError("IDEMPOTENCY_CONFLICT", "This submission key was already used for different answers. Refresh the form before trying again.");
     }
+    options.onReplay?.();
     return replayConfirmation(existing, experience.pricingDate, typedNames(definition, input, teamSettings, event), received);
   }
   // Two POSTs with one key at the same moment: the one that lost the race answers with what the winner stored.
@@ -727,7 +728,10 @@ export async function submitGeneralLinkRegistration(
       where: { eventId_idempotencyKey: { eventId: event.id, idempotencyKey: input.idempotencyKey } },
       select: submissionRowSelect,
     });
-    if (winner && winner.requestHash === hash) return replayConfirmation(winner, experience.pricingDate, typedNames(definition, input, teamSettings, event), received);
+    if (winner && winner.requestHash === hash) {
+      options.onReplay?.();
+      return replayConfirmation(winner, experience.pricingDate, typedNames(definition, input, teamSettings, event), received);
+    }
     throw error;
   };
 
@@ -775,7 +779,7 @@ export async function submitGeneralLinkRegistration(
     return submitMatched({
       event, form, input, organizationId: picked.id, clubName: picked.name, team: teamIdentity, locationId, hash, now,
       pricingDate: experience.pricingDate, attendeeNames, requestContext: options.requestContext, teams, received,
-      director: { email: directorEmail, name: directorName },
+      director: { email: directorEmail, name: directorName }, onReplay: options.onReplay,
     }).catch(answerFromWinner);
   }
   return createPending({
@@ -789,6 +793,7 @@ export async function submitGeneralLinkRegistration(
     allowMultipleTeams: teamSettings?.allowMultipleTeams === true,
     teams,
     received,
+    onReplay: options.onReplay,
   }).catch(answerFromWinner);
 }
 
@@ -815,6 +820,7 @@ async function submitMatched(input: {
   received: string;
   /** Only a team attached straight away (the director's email matched) is submitted now, so only it can carry the request's IP. */
   requestContext?: SubmissionRequestContext;
+  onReplay?: () => void;
 }): Promise<GeneralLinkConfirmation> {
   const submissionId = randomUUID();
   // The reference the screen shows and the email repeats: the same format as a waiting team's, so the screen never differs.
@@ -822,6 +828,7 @@ async function submitMatched(input: {
   await submitPublicRegistration(input.event.slug, input.form.slug, input.input, input.now, {
     ...clubContext({ organizationId: input.organizationId, team: input.team, locationId: input.locationId, seed: input.input.idempotencyKey }),
     auditMetadata: { generalLinkSubmissionId: submissionId, matchBasis: "DIRECTOR_EMAIL" },
+    report: ({ replayed }) => { if (replayed) input.onReplay?.(); },
     // One email to the director: the ordinary confirmation, with the club the team was attached to as its first line. A team
     // that lands on the event's waitlist gets the ordinary waitlist notice instead, which never says "attached".
     confirmationNote: ({ waitlisted }) => matchedConfirmationNote({ teamName: input.team?.name ?? "your team", clubName: input.clubName, confirmationCode: reference, waitlisted, teams: input.teams }),
@@ -900,6 +907,7 @@ async function createPending(input: {
   allowMultipleTeams: boolean;
   teams: boolean;
   received: string;
+  onReplay?: () => void;
 }): Promise<GeneralLinkConfirmation> {
   // Read before the transaction opens (#1016): a read inside one would need a second pool connection.
   const notifyStaff = await isNotificationEnabled("GROUP_REGISTRATION_APPROVAL_DIGEST");
@@ -1012,6 +1020,7 @@ async function createPending(input: {
         return { row: created, created: true };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: locationTransactionTimeoutMs });
       if (row.created) await sendAfterCommit(noticeIds);
+      else input.onReplay?.();
       return receivedConfirmation({
         received: input.received,
         reference: row.row.confirmationCode,

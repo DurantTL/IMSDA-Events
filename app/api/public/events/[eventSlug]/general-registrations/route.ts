@@ -59,9 +59,11 @@ async function postHandler(request: Request, context: Context) {
       fallback: { kind: "public-form", email: emailFromRegistrationResponses(input.responses) },
     });
     if (securityCheckFailure) return applyRateLimitHeaders(securityCheckFailure, rateLimit);
-    const confirmation = await submitGeneralLinkRegistration(eventSlug, input, { locationId: locationId ?? null, teamName: teamName ?? null, requestContext: { userAgent: request.headers.get("user-agent"), ipAddress: trustedClientIpAddress(request) } });
+    let replayed = false;
+    const confirmation = await submitGeneralLinkRegistration(eventSlug, input, { locationId: locationId ?? null, teamName: teamName ?? null, requestContext: { userAgent: request.headers.get("user-agent"), ipAddress: trustedClientIpAddress(request) }, onReplay: () => { replayed = true; } });
     // Counted per public event only, with no registration or person attached (#111).
-    countPublicMetric(request, "REGISTRATION_COMPLETE", eventSlug);
+    // A resent submission was counted the first time.
+    if (!replayed) countPublicMetric(request, "REGISTRATION_COMPLETE", eventSlug);
     return applyRateLimitHeaders(Response.json({ confirmation }, { status: 201, headers: noStoreHeaders }), rateLimit);
   } catch (error) {
     const response = generalLinkApiError(error, "Submitting the team registration");

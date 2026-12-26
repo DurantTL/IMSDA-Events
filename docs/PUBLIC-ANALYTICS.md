@@ -9,8 +9,8 @@ One row per day, metric and dimension (`PublicMetricDaily`), incremented atomica
 | Metric | Dimension | Recorded by |
 | --- | --- | --- |
 | `EVENT_PAGE_VIEW` | event slug (public, published events only) | browser beacon |
-| `REGISTRATION_START` | event slug (same rule) | browser beacon, on the individual, group and general-link registration pages |
-| `REGISTRATION_COMPLETE` | event slug (same rule) | server, at a successful individual, group or general-link submit |
+| `REGISTRATION_START` | event slug (same rule) | browser beacon, on the individual, group and general-link registration pages, and the day pass order page while its form is shown |
+| `REGISTRATION_COMPLETE` | event slug (same rule) | server, at a successful individual, group or general-link submit, or a new day pass order (placed, paid or not); a resent submission is not counted again |
 | `DIRECTORY_SEARCH` | none: that a search was used, never the text (a search with no results is `SEARCH_NO_RESULTS`, below) | browser beacon |
 | `DIRECTORY_FILTER` | `category`, `audience`, `location` or `date`: the filter's name, never its value | browser beacon |
 | `LOGIN_SUCCESS`, `LOGIN_FAILURE` | the sign-in method: `staff-password`, `staff-mfa`, `staff-passkey`, `attendee-password`, `attendee-passkey`, `unified-password`, `unified-passkey` | server, in the sign-in routes |
@@ -37,13 +37,23 @@ A staff password sign-in that hands off to two-step verification counts nothing 
 
 The staff workspace is never measured: its page speed, missing pages and images are ignored. Web vitals are reported once per page load by one component in the root layout.
 
+## What is not counted
+
+- Registrations a club makes in the club portal, and ones staff enter. No start is recorded for them (signed-in pages are not measured for the funnel), so counting only their completions would push "completed of started" above what happened. Club activity is on Club portal usage (ADR 0021), from the portal's own records.
+- Anything on an event website's own address: it records no page views, visits or registration starts. Registration links there go to the main site, where a start and completion count as usual.
+- Beacons from obvious crawlers and tools (`looksLikeBot`) are dropped by `/api/public-metrics`; the page counts below keep them apart as bot views.
+
 ## What is never stored or logged
 
-IP addresses, user agents, user, account, attendee or registration ids, emails, names, filter values, full URLs, paths or query strings, cookies, session ids. The only free text kept is the three normalized values above: a referring site's host, utm campaign tags and a search that found nothing. The beacon route reads no session or cookie and logs nothing about the request. A metric that fails to save is swallowed with a warning that holds no request data, so a metric can never change a response.
+IP addresses, user agents, user, account, attendee or registration ids, emails, names, filter values, full URLs, paths or query strings, cookies, session ids. The only free text kept is the three normalized values above: a referring site's host, utm campaign tags and a search that found nothing. The beacon route reads no session or cookie and logs nothing about the request; it reads the user agent once to drop obvious crawlers and keeps nothing of it. A metric that fails to save is swallowed with a warning that holds no request data, so a metric can never change a response.
 
 ## Private events
 
 An event slug is counted only when that event is published, shown on the calendar and not archived. Otherwise the hit is dropped and `/api/public-metrics` still answers `204`, the same as for a counted hit, so the response says nothing about which events exist.
+
+## Crawlers and the calendar
+
+The calendar's view, month and filter links make unlimited addresses. `robots.txt` disallows `/calendar?`, those links carry `rel="nofollow"`, and a calendar page with any query is `noindex`.
 
 ## Opting out
 
@@ -70,11 +80,11 @@ The Events table, "Which event pages lead to registrations" (#1560), has one row
 
 A second pair of tables holds page-level counts; see `docs/decisions/0020-public-analytics-privacy.md` for the reasoning. Page: `/admin/analytics/site` (system administrators, same 30 days, 90 days or 12 months choice).
 
-- `PublicPageDaily`: one row per day, route pattern and bot flag, with views, visits (the first page of a page load), pages not found, server errors, timed loads in five buckets (under 0.2 s, 0.5 s, 1 s, 2 s, 2 s or more) and the last time a missing page or error was seen.
+- `PublicPageDaily`: one row per day, route pattern and bot flag, with views, visits (the first page of a full page load other than a reload or back/forward; not a person), pages not found, server errors, timed loads in five buckets (under 0.2 s, 0.5 s, 1 s, 2 s, 2 s or more) and the last time a missing page or error was seen.
 - `PublicErrorDaily`: one row per day, route pattern and error label, with a count and the last time seen.
 - **Recorded by:** the page beacon (`/api/public-metrics/page`, sent from the root layout on each page shown; path only) and Next's `onRequestError` hook in `instrumentation.ts` (server errors). Both skip the staff workspace and API, and visitors who send Global Privacy Control or Do Not Track.
 - **Route patterns:** `normalizePublicRoute` in `modules/public-metrics/pages-domain.ts`. An unmatched path becomes `/word/…` (plain letters only) or `other`; the signed-in club area is one bucket.
-- **Bots:** `looksLikeBot`, a simple user-agent rule applied once and never stored.
+- **Bots:** `looksLikeBot`, a simple user-agent rule applied once and never stored. Bot views are only the recognised ones that run the page script (or cause a server error); a crawler that runs no script is not counted, and one that looks like an ordinary browser counts as a person.
 - **Batching:** counts are tallied in memory and written together every 5 seconds (or at 200 pending rows); the request never waits on the database. The known pages, the signed-in area bucket and "other" are always counted. Only the free-form `/word/…` routes have a budget (100 a day), and at most 100 error labels a day; a new one beyond its budget is dropped, both in memory and when written. At most one write waits behind the running one.
 - **Error labels:** only the error type (for example `TypeError`) plus, when present, a code from a small allowlist (a Prisma code such as `P2002`, or an operating-system code such as `ECONNRESET`). The message text is never stored.
 - **Missing pages:** counted once, as not found; the view is not sent for them.

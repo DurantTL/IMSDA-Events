@@ -72,7 +72,9 @@ export default async function PublicSitePagesPage({ searchParams }: { searchPara
           <StaffViewStrip choice label="Time period" views={analyticsPeriods.map((period) => ({ key: String(period), label: periodLabels[period], href: period === 30 ? "/admin/analytics/site" : `/admin/analytics/site?days=${period}`, current: period === days }))} />
           <p className={`field-help ${styles.help}`}>
             Daily counts for each kind of page, such as /events/[slug], never a person, a device, a web address or a link with a private code.
-            A visit is a page load that started a browsing session, so one person can make several. Views from obvious crawlers and tools are counted apart as bot views.
+            A visit is one full page load (not a reload or back and forward), not a person, so one person can make several; moving between pages inside the site adds page views only.
+            Bot views are the obvious crawlers and tools that run the page&apos;s script, counted apart. Ones that do not run it are not counted at all, and ones that look like an ordinary browser are counted as people.
+            Visits to an event website&apos;s own address record nothing.
             Visitors who send a Global Privacy Control or Do Not Track signal are not counted, and the staff workspace and the signed-in club area are not broken down. Counts are kept {Math.round(pageRetentionDays / 30.4)} months.
             Referring sites, searches with no results and the registration funnel for each event are on <Link href="/admin/analytics">Public analytics</Link>.
           </p>

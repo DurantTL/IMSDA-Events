@@ -8,6 +8,8 @@ export default function robots(): MetadataRoute.Robots {
       allow: ["/$", "/events/", "/calendar"],
       disallow: [
         "/api/",
+        // The calendar's filter, month and date links are unlimited; the plain page and event pages stay open.
+        "/calendar?",
         "/check-in",
         "/club-forms/",
         "/club-made-forms/",

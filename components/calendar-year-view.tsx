@@ -74,7 +74,7 @@ export function CalendarYearView({
         {year.months.map((month) => (
           <div className="calendar-year-month" key={month.key}>
             <h3>
-              <Link href={monthHref(month)}>
+              <Link href={monthHref(month)} rel="nofollow">
                 {month.name}<span className="sr-only"> {month.year}, open the month view</span>
               </Link>
             </h3>
@@ -99,6 +99,7 @@ export function CalendarYearView({
                       aria-label={`${formatWeekdayDate(day.date)}, ${calendarItemCountLabel(day.count)}`}
                       className={`${classes} has-items`}
                       href={dayHref(day.date)}
+                      rel="nofollow"
                       key={day.date}
                     >
                       <span className="calendar-year-number">{day.day}</span>
@@ -119,7 +120,7 @@ export function CalendarYearView({
           const more = month.items.length - names.length;
           return (
             <li key={month.key}>
-              <Link aria-label={`${month.label}, ${calendarItemCountLabel(month.items.length)}`} className="calendar-year-row" href={monthHref(month, "calendar-month-list")}>
+              <Link aria-label={`${month.label}, ${calendarItemCountLabel(month.items.length)}`} className="calendar-year-row" href={monthHref(month, "calendar-month-list")} rel="nofollow">
                 <span className="calendar-year-row-name">{month.name}</span>
                 <span aria-hidden="true" className="calendar-year-strip">
                   {month.days.map((day) => {
@@ -154,9 +155,9 @@ export function CalendarYearView({
             </ul>
           )}
           <div className="calendar-day-actions">
-            <Link className="secondary-button" href={calendarHref({ view: "year", year: String(year.year), filter, category }, "calendar-year-detail")}>Back to the year&apos;s list</Link>
+            <Link className="secondary-button" href={calendarHref({ view: "year", year: String(year.year), filter, category }, "calendar-year-detail")} rel="nofollow">Back to the year&apos;s list</Link>
             {filter !== "everything" && (
-              <Link className="text-button" href={calendarHref({ view: "year", year: String(year.year), filter: "everything", date: selectedDate }, "calendar-year-detail")}>Show everything</Link>
+              <Link className="text-button" href={calendarHref({ view: "year", year: String(year.year), filter: "everything", date: selectedDate }, "calendar-year-detail")} rel="nofollow">Show everything</Link>
             )}
           </div>
         </section>
