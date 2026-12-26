@@ -7,8 +7,7 @@ import { getPrisma } from "@/lib/prisma";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { supportReplyCopyContent, supportReplyEmailContent, type CopiedAdult } from "@/modules/support/problem-report-copy-content";
-import { findSupportYouth } from "@/modules/support/support-youth";
-import { canonicalEmail } from "@/modules/youth-accounts/domain";
+import { findSupportYouth, supportCopyRefusal } from "@/modules/support/support-youth";
 import { loadBranding } from "@/modules/system-admin/branding";
 
 export type SupportReplyEmailResult = { email: "sent" | "queued" | "failed" | "skipped" | "held"; copiedTo: CopiedAdult | null };
@@ -102,9 +101,8 @@ export async function sendSupportReplyEmail(input: {
       let recognized = false;
       if (chosen) {
         // A choice stands alone: it never falls back to the adult the replier chose to leave out.
-        const own = canonicalEmail(chosen) === canonicalEmail(address);
+        if (await supportCopyRefusal({ accountId: input.youthCheck.accountId, email: address }, chosen)) return { email: "held", copiedTo: null };
         const youth = await findSupportYouth(input.youthCheck, new Date(), { everyAdult: true });
-        if (own || await findSupportYouth({ accountId: null, email: chosen })) return { email: "held", copiedTo: null };
         name = youth?.name ?? null;
         recognized = Boolean(youth);
         adults = [{ email: chosen, relation: youth?.adults.find((adult) => adult.email === chosen)?.relation ?? "adult" }];

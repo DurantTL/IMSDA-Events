@@ -243,6 +243,12 @@ describe("youth director replies to someone under 18", () => {
     expect(bodies()[0]).not.toContain("Sam Sample");
   });
 
+  it("accepts a parent on file whose address is also the child's roster contact", async () => {
+    prisma.attendeeAccount.findUnique.mockResolvedValue(account({ ...youthRow, parentEmail: "mum@example.test" }));
+    prisma.clubRosterMember.findMany.mockResolvedValue([rosterRow({ contact: { email: "mum@example.test" } })]);
+    await expect(chose("mum@example.test")).resolves.toEqual({ email: "sent", copiedTo: "parent" });
+  });
+
   it("does not check requests for other teams", async () => {
     await expect(reply(null)).resolves.toEqual({ email: "sent", copiedTo: null });
     expect(prisma.attendeeAccount.findUnique).not.toHaveBeenCalled();

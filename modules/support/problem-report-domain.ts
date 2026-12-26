@@ -44,7 +44,8 @@ export const supportReplyInputSchema = z.object({
   message: z.string().trim().min(2, "Write your reply first.").max(2000, "Keep it under 2000 characters."),
   complete: z.boolean().optional().catch(false),
   /** Youth director requests: the adult the replier chose to copy instead of the parent or club director. */
-  copyTo: z.email("Enter a full email address for the adult.").max(254).optional(),
+  // "automatic" goes back to the parent or club director; left out, the earlier choice stands.
+  copyTo: z.union([z.literal("automatic"), z.email().max(254)], { error: "Enter a full email address for the adult." }).optional(),
 });
 
 /** "P-1234": the reference the person is given and the IT team searches for. */

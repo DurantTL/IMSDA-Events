@@ -163,3 +163,15 @@ export async function findSupportYouth(sender: { accountId: string | null; email
   const replyTo = sender.email && !own.includes(canonicalEmail(sender.email)) ? sender.email : null;
   return { name: youth.name, adults: await adultsFor(youth, [...childEmails, ...(youth.ownEmail ? [youth.ownEmail] : [])].filter((email) => canonicalEmail(email) !== parent), everyAdult ? null : replyTo, now, everyAdult) };
 }
+
+/**
+ * Why a chosen address cannot be the copy: it is the address the reply goes to, or a young person's. An adult already
+ * on file for the sender is accepted, even when that address is also a child's roster contact.
+ */
+export async function supportCopyRefusal(sender: { accountId: string | null; email: string | null }, chosen: string, now = new Date()) {
+  const address = chosen.trim().toLowerCase();
+  if (sender.email && canonicalEmail(sender.email) === canonicalEmail(address)) return "That is the address the reply goes to. Enter a different adult's.";
+  const youth = await findSupportYouth(sender, now, { everyAdult: true });
+  if (youth?.adults.some((adult) => adult.email === address)) return null;
+  return await findSupportYouth({ accountId: null, email: address }, now) ? "That address is listed for a young person. Enter an adult's." : null;
+}

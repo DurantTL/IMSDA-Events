@@ -104,8 +104,12 @@ p.error {
 }
 
 .copyPicker summary {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
+  padding: 12px 0;
+  line-height: 20px;
   cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.copyPicker > div + div {
+  margin-top: 12px;
 }

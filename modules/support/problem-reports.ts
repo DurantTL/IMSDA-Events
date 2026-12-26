@@ -14,7 +14,7 @@ import {
 } from "@/modules/support/problem-report-domain";
 import type { SupportScope } from "@/modules/support/support-access";
 import { notifySupportTeam } from "@/modules/support/support-team-email";
-import { findSupportYouth } from "@/modules/support/support-youth";
+import { findSupportYouth, supportCopyRefusal } from "@/modules/support/support-youth";
 
 /**
  * Support requests: problems (#1483), questions and feature ideas, with replies. Stored in the database, listed for system administrators (and the team each is for), and announced to the IT team through
@@ -104,6 +104,7 @@ export async function listProblemReports(scope: SupportScope) {
     reference: problemReportReference(row.number),
     kind: row.kind,
     team: row.team,
+    copyTo: row.supportCopyTo,
     message: row.message,
     email: row.email,
     signedIn: Boolean(row.userId || row.attendeeAccountId),
@@ -173,14 +174,17 @@ export async function listOwnSupportRequests(owner: SupportOwner) {
  * The team's answer, and optionally "completed". Returns null when there is no such request. `recipient` is where the
  * emailed reply goes: the address given with the request, else the sender's own sign-in address.
  */
-export async function addTeamReply(input: { reportId: string; actorUserId: string; scope: SupportScope; message: string; complete: boolean; choseAdult?: boolean; now?: Date }) {
+export async function addTeamReply(input: { reportId: string; actorUserId: string; scope: SupportScope; message: string; complete: boolean; copyTo?: string; now?: Date }) {
   const now = input.now ?? new Date();
   return getPrisma().$transaction(async (tx) => {
     const report = await tx.problemReport.findFirst({
       where: { id: input.reportId, ...inScope(input.scope) },
-      select: { number: true, email: true, userId: true, attendeeAccountId: true, status: true, team: true },
+      select: { number: true, email: true, userId: true, attendeeAccountId: true, status: true, team: true, supportCopyTo: true },
     });
     if (!report) return null;
+    // The choice is kept on the request, so a later reply never goes back to the adult who was left out.
+    const chosen = report.team === "YOUTH" ? input.copyTo : undefined;
+    const copyTo = chosen === undefined ? report.supportCopyTo : chosen === "automatic" ? null : chosen.trim().toLowerCase();
     const reply = await tx.problemReportReply.create({
       data: { reportId: input.reportId, fromTeam: true, authorUserId: input.actorUserId, message: input.message, createdAt: now },
       select: { id: true },
@@ -188,7 +192,7 @@ export async function addTeamReply(input: { reportId: string; actorUserId: strin
     const completed = input.complete && report.status === "OPEN";
     await tx.problemReport.update({
       where: { id: input.reportId },
-      data: { lastActivityAt: now, ...(completed ? { status: "RESOLVED" as const, resolvedAt: now, resolvedByUserId: input.actorUserId } : {}) },
+      data: { lastActivityAt: now, ...(chosen === undefined ? {} : { supportCopyTo: copyTo }), ...(completed ? { status: "RESOLVED" as const, resolvedAt: now, resolvedByUserId: input.actorUserId } : {}) },
     });
     await writeAuditLog({
       actorUserId: input.actorUserId,
@@ -197,7 +201,7 @@ export async function addTeamReply(input: { reportId: string; actorUserId: strin
       entityId: input.reportId,
       summary: completed ? "Replied to a support request and marked it completed." : "Replied to a support request.",
       // Whether an adult was picked, never the address.
-      metadata: { reportId: input.reportId, replyId: reply.id, completed, ...(input.choseAdult && report.team === "YOUTH" ? { choseAdult: true } : {}) },
+      metadata: { reportId: input.reportId, replyId: reply.id, completed, ...(chosen === undefined ? {} : { choseAdult: chosen !== "automatic" }) },
     }, tx);
     let recipient = report.email;
     if (!recipient && report.attendeeAccountId) {
@@ -213,23 +217,40 @@ export async function addTeamReply(input: { reportId: string; actorUserId: strin
       recipient,
       // Replies on a youth director request are checked for a sender under 18.
       youthCheck: report.team === "YOUTH" ? { accountId: report.attendeeAccountId, email: recipient } : null,
+      copyTo,
       canReadOnline: Boolean(report.userId || report.attendeeAccountId),
     };
   });
 }
 
-/** What a replier may pick from on a youth director request: every adult on file for the sender. Null when not found. */
-export async function listSupportCopyAdults(input: { reportId: string; scope: SupportScope }) {
-  const report = await getPrisma().problemReport.findFirst({
-    where: { id: input.reportId, ...inScope(input.scope) },
+/** Who sent a youth director request and where the reply goes. Null when it is not one in this viewer's scope. */
+async function youthSenderOf(reportId: string, scope: SupportScope) {
+  const prisma = getPrisma();
+  const report = await prisma.problemReport.findFirst({
+    where: { id: reportId, ...inScope(scope) },
     select: { team: true, email: true, userId: true, attendeeAccountId: true },
   });
   if (!report || report.team !== "YOUTH") return null;
   const email = report.email
-    ?? (report.attendeeAccountId ? (await getPrisma().attendeeAccount.findUnique({ where: { id: report.attendeeAccountId }, select: { email: true } }))?.email : null)
+    ?? (report.attendeeAccountId ? (await prisma.attendeeAccount.findUnique({ where: { id: report.attendeeAccountId }, select: { email: true } }))?.email : null)
+    ?? (report.userId ? (await prisma.user.findUnique({ where: { id: report.userId }, select: { email: true } }))?.email : null)
     ?? null;
-  const youth = await findSupportYouth({ accountId: report.attendeeAccountId, email }, new Date(), { everyAdult: true });
+  return { accountId: report.attendeeAccountId, email };
+}
+
+/** What a replier may pick from on a youth director request: every adult on file for the sender. */
+export async function listSupportCopyAdults(input: { reportId: string; scope: SupportScope }) {
+  const sender = await youthSenderOf(input.reportId, input.scope);
+  if (!sender) return null;
+  const youth = await findSupportYouth(sender, new Date(), { everyAdult: true });
   return { under18: Boolean(youth), adults: youth?.adults ?? [] };
+}
+
+/** Why a chosen adult cannot be copied, checked before the reply is saved. Null when it can, or does not apply. */
+export async function refusedSupportCopy(input: { reportId: string; scope: SupportScope; copyTo: string | undefined }) {
+  if (!input.copyTo || input.copyTo === "automatic") return null;
+  const sender = await youthSenderOf(input.reportId, input.scope);
+  return sender ? supportCopyRefusal(sender, input.copyTo) : null;
 }
 
 /** The sender's follow-up on their own request. It goes back to waiting (Submitted). False when it is not theirs. */

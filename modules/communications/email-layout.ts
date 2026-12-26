@@ -282,7 +282,7 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
   CONFERENCE_CLUB_ORDER_CONFIRMATION: "You got this because you are the director of a club that ordered patches and pins from the conference.",
   PROBLEM_REPORT_COPY: "You got this because this address was given when a question, problem or idea was sent to us.",
   SUPPORT_REQUEST_ASSIGNED: "You got this because you are the youth director or Clubs Administrator and a support request is for you.",
-  SUPPORT_REQUEST_REPLY: "You got this because a question, problem or idea was sent with this address or from your account and our team replied, or because you are the parent or club director of a sender under 18.",
+  SUPPORT_REQUEST_REPLY: "You got this because a question, problem or idea was sent with this address or from your account and our team replied, or because our team copied you, as an adult, on a reply to a young person.",
   BLOCK_EMAIL_TEST: "You got this because a staff member sent a test of an email draft to this address. It went to this one address only.",
   STERLING_REMINDER: "You got this because you are a club director, or a volunteer with a club, and conference staff sent a Sterling Volunteers reminder.",
   MONTHLY_RECORD_REMINDER: "You got this because you are the director or deputy of a club whose Monthly Record for last month is not submitted yet. The conference Clubs Administrator can turn these reminders off.",
