@@ -4,16 +4,21 @@ import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, Eye } from "lucide-react";
 import { AttendeeCommunityBoard } from "@/components/attendee-community-board";
 import { BrandLink } from "@/components/brand-link";
+import type { CommunityPhotos } from "@/components/community-event-photos";
+import { CommunityWhoIsComing, type WhoIsComing } from "@/components/community-who-is-coming";
 import { EventAnnouncements } from "@/components/event-announcements";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { getAttendeeEventHub, getStaffEventHubPreview, type AttendeeEventHub } from "@/modules/attendee-accounts/event-hub-repository";
 import { requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-second-step";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
+import { logError } from "@/lib/logger";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { parseCommunityTopic } from "@/modules/community/domain";
 import { getAttendeeCommunity, getStaffCommunityPreview } from "@/modules/community/repository";
-import { eventPhotosEventId } from "@/modules/event-photos/access";
+import { recentEventPhotos } from "@/modules/event-photos/domain";
+import { getAttendeePhotoPage } from "@/modules/event-photos/repository";
+import { loadNetworking } from "@/modules/networking/account-repository";
 import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 import styles from "./community-page.module.css";
 
@@ -23,6 +28,44 @@ export const metadata: Metadata = {
   title: "Event community",
   robots: { index: false, follow: false, nocache: true },
 };
+
+/**
+ * What the photos page would show this account (#314), or nothing when it would show no page. While the viewer cannot
+ * use the feed, only the link to that page is passed on.
+ */
+async function loadPhotos(account: Parameters<typeof getAttendeePhotoPage>[0], eventSlug: string, feedUsable: boolean): Promise<CommunityPhotos | undefined> {
+  try {
+    const view = await getAttendeePhotoPage(account, eventSlug);
+    if (!view) return undefined;
+    return {
+      eventId: view.event.id,
+      href: `/account/events/${encodeURIComponent(eventSlug)}/photos`,
+      helpEmail: view.helpEmail,
+      canUpload: feedUsable && view.canUpload,
+      recent: feedUsable ? recentEventPhotos(view) : [],
+    };
+  } catch (error) {
+    logError("Could not load event photos for the community", error);
+    return undefined;
+  }
+}
+
+/** The networking page's own people list (#87), only for someone who may take part there now. */
+async function loadWhoIsComing(account: Parameters<typeof loadNetworking>[0], eventId: string): Promise<WhoIsComing | null> {
+  try {
+    const view = await loadNetworking(account, eventId);
+    if (!view || !view.open || view.removed) return null;
+    return {
+      href: `/account/networking/${encodeURIComponent(eventId)}`,
+      joined: Boolean(view.profile),
+      total: view.profile ? view.people.total : 0,
+      people: view.profile ? view.people.items.slice(0, 8) : [],
+    };
+  } catch (error) {
+    logError("Could not load networking people for the community", error);
+    return null;
+  }
+}
 
 /** The event's attendee community (ADR 0004). Verified accounts with an active registration; never public. */
 export default async function AttendeeCommunityPage({
@@ -43,7 +86,8 @@ export default async function AttendeeCommunityPage({
   const eventPath = `/account/events/${encodeURIComponent(eventSlug)}`;
   let hub: AttendeeEventHub;
   let community: NonNullable<Awaited<ReturnType<typeof getAttendeeCommunity>>>;
-  let photos = false;
+  let photos: CommunityPhotos | undefined;
+  let who: WhoIsComing | null = null;
   if (staffPreview && staffSession.user) {
     const preview = await getStaffEventHubPreview(staffSession.user, eventSlug);
     if (!preview) notFound();
@@ -61,7 +105,14 @@ export default async function AttendeeCommunityPage({
     if (!attendeeHub || !view) notFound();
     hub = attendeeHub;
     community = view;
-    photos = attendeeSession.via === "attendee" && Boolean(await eventPhotosEventId(hub.event.slug));
+    const account = attendeeSession.account;
+    // Extras: a failure in either leaves it out and keeps the community up.
+    [photos, who] = await Promise.all([
+      attendeeSession.via === "attendee"
+        ? loadPhotos(account, hub.event.slug, community.settings.isEnabled && !community.closed && community.participation.conductAccepted)
+        : undefined,
+      loadWhoIsComing(account, community.eventId),
+    ]);
   }
 
   const rulesShown = community.settings.isEnabled && !community.closed;
@@ -101,16 +152,19 @@ export default async function AttendeeCommunityPage({
         initialTopic={topic}
         key={staffPreview ? topic ?? "all" : "attendee"}
         previewPath={staffPreview ? `${eventPath}/community?preview=staff` : undefined}
-        lead={published.length > 0
+        photos={photos}
+        lead={published.length > 0 || who
           ? (
             <>
               {pressing.length > 0 && <section aria-label="Pinned and urgent announcements"><EventAnnouncements announcements={pressing} /></section>}
+              {who && <CommunityWhoIsComing compact who={who} />}
               {published.length > pressing.length && <a className="secondary-button" href="#community-announcements">{`All announcements (${published.length})`}</a>}
             </>
           )
           : undefined}
         side={(
           <>
+            {who && <CommunityWhoIsComing who={who} />}
             <section className={styles.sideCard} id="community-announcements">
               <h2>Announcements</h2>
               <EventAnnouncements announcements={hub.announcements} />

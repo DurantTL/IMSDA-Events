@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, CheckCircle2, Flag, Heart, Lock, MessageCircle, Pencil, Pin, Send, ShieldCheck, Trash2 } from "lucide-react";
-import { InitialsAvatar } from "@/components/initials-avatar";
+import { CommunityRecentPhotos, CommunitySharePhoto, type CommunityPhotos } from "@/components/community-event-photos";
+import { initialsFor, InitialsAvatar } from "@/components/initials-avatar";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { useDebouncedCallback, useSearchTicket } from "@/components/search-as-you-type";
@@ -73,12 +75,8 @@ function dateTime(value: string) {
   return formatInConferenceTime(value, { dateStyle: "medium", timeStyle: "short" });
 }
 
-function initials(name: string) {
-  return name.trim().split(/\s+/).map((part) => part[0]?.toUpperCase() ?? "").slice(0, 2).join("") || "?";
-}
-
 function Avatar({ name, small = false }: { name: string; small?: boolean }) {
-  return <InitialsAvatar initials={initials(name)} name={name} small={small} />;
+  return <InitialsAvatar initials={initialsFor(name)} name={name} small={small} />;
 }
 
 /** Replaces one post or reply by id. */
@@ -96,6 +94,7 @@ export function AttendeeCommunityBoard({
   previewPath,
   side,
   lead,
+  photos,
 }: {
   community: AttendeeCommunityBoardData;
   initialTopic?: CommunityTopic | null;
@@ -105,6 +104,8 @@ export function AttendeeCommunityBoard({
   side: ReactNode;
   /** Shown above the feed on narrow screens only, where the side column falls below it. */
   lead?: ReactNode;
+  /** Set when event photos are on and this viewer may open them. Nothing of it shows in the staff preview. */
+  photos?: CommunityPhotos;
 }) {
   const preview = Boolean(previewPath);
   // The action in progress, so only the button that started it changes its label (B10).
@@ -129,7 +130,21 @@ export function AttendeeCommunityBoard({
   // A post or reply with typed text that is not sent yet (B6, #1468). The drafts also stay on this device, so the
   // reload after an action never asks.
   const hasUnsentDraft = Object.values(drafts).some((body) => body.trim() !== "");
-  const allowNavigation = useUnsavedChangesGuard(hasUnsentDraft, "You have a post or reply that is not sent. Leave this page and discard it?");
+  // A chosen photo or typed description is not kept on the device, so the reload after an action asks about it.
+  const [photoDirty, setPhotoDirty] = useState(false);
+  // Changes after an in-place save, so the post cards start fresh as they would after a reload.
+  const [feedVersion, setFeedVersion] = useState(0);
+  // Read after a save returns, so a photo chosen while it was saving also counts.
+  const photoDirtyNow = useRef(false);
+  const router = useRouter();
+  const changePhotoDirty = (dirty: boolean) => {
+    photoDirtyNow.current = dirty;
+    setPhotoDirty(dirty);
+  };
+  const allowNavigation = useUnsavedChangesGuard(
+    hasUnsentDraft || photoDirty,
+    photoDirty ? "You have a photo that is not sent. Leave this page and discard it?" : "You have a post or reply that is not sent. Leave this page and discard it?",
+  );
   const endpoint = `/api/attendee/events/${encodeURIComponent(community.eventId)}/community`;
   const draftPrefix = `imsda-community-draft:${community.eventId}:`;
   const noticeKey = `imsda-community-notice:${community.eventId}`;
@@ -217,6 +232,10 @@ export function AttendeeCommunityBoard({
     try {
       await send(body);
       onSuccess?.();
+      if (photoDirtyNow.current) {
+        await refreshInPlace();
+        return;
+      }
       allowNavigation();
       window.location.reload();
     } catch (caught) {
@@ -224,6 +243,27 @@ export function AttendeeCommunityBoard({
       setError(body.action === "CREATE_POST" ? `${message} Your draft is still saved on this device.` : message);
       setWorking(null);
     }
+  }
+
+  /** A reload would drop a chosen photo, so the feed and the page's data are read again instead. */
+  async function refreshInPlace() {
+    let saved: string | null = null;
+    try {
+      saved = window.sessionStorage.getItem(noticeKey);
+      window.sessionStorage.removeItem(noticeKey);
+    } catch {
+      // See the confirmation note above.
+    }
+    setNotice(saved ?? "Your change is saved.");
+    // A new post under another topic's filter has already moved the address to its topic.
+    const next = parseCommunityTopic(new URL(window.location.href).searchParams.get("topic"));
+    setTopic(next);
+    // Search results would keep the old words, and an open Edit box its old text.
+    clearSearch();
+    router.refresh();
+    await loadFeed(next);
+    setFeedVersion((version) => version + 1);
+    setWorking(null);
   }
 
   /** Amen updates in place, so the reader keeps their spot; a refusal puts the count back. */
@@ -413,7 +453,7 @@ export function AttendeeCommunityBoard({
     const parentVisible = !parent || (parent.status === "PUBLISHED" && !parent.authorDeleted);
     const kind = parent ? "reply" : "post";
     return (
-      <article className={parent ? styles.reply : `${styles.card} ${styles.post}`} id={`post-${post.id}`} key={post.id}>
+      <article className={parent ? styles.reply : `${styles.card} ${styles.post}`} id={`post-${post.id}`} key={`${post.id}:${feedVersion}`}>
         <header className={styles.postHeader}>
           <Avatar name={post.authorName} small={Boolean(parent)} />
           <div className={styles.postWho}>
@@ -639,6 +679,11 @@ export function AttendeeCommunityBoard({
                 </div>
               </form>
             )}
+
+            {!preview && photos?.canUpload && <CommunitySharePhoto eventId={photos.eventId} onDirtyChange={changePhotoDirty} />}
+
+            {/* A strip of its own, so the paged, pinned-first order of the posts stays as it is. */}
+            {!preview && photos && !topic && !searchResults && <CommunityRecentPhotos photos={photos} />}
 
             <section aria-busy={loadingFeed} aria-label={`${topicLabel(topic)} conversations`} className={styles.posts}>
               {posts.map((post) => renderPost(post))}
