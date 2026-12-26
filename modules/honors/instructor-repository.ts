@@ -304,7 +304,7 @@ export async function inviteHonorInstructor(eventId: string, input: InstructorIn
     await tx.honorInstructorClass.createMany({ data: offeringIds.map((offeringId) => ({ instructorId: instructor.id, offeringId })), skipDuplicates: true });
     if (tracks.length > 0) await tx.honorInstructorTrack.createMany({ data: trackRows(instructor.id, tracks), skipDuplicates: true });
     // The same cooldown as Resend: an open invite emailed a moment ago is not emailed again.
-    const messageId = instructor.email && canSend && await claimInviteSend(tx, instructor.id, now)
+    const messageId = instructor.email && !(input.withoutInvite && !typedEmail) && canSend && await claimInviteSend(tx, instructor.id, now)
       ? await queueInviteEmail(tx, { ...instructor, email: instructor.email })
       : null;
     await writeAuditLog({
@@ -346,10 +346,14 @@ export async function addHonorInstructorEmail(eventId: string, instructorId: str
     });
     const madeForThis = Boolean(current && !current.normalizedEmail && current._count.clubRosterMemberships === 0
       && current._count.registrationEvents === 0 && current._count.honorInstructorRoles === 1);
-    if (madeForThis && found) personId = found.id;
-    else if (madeForThis) await tx.person.update({ where: { id: personId }, data: { normalizedEmail: email } });
-    await tx.honorInstructor.update({ where: { id: instructor.id }, data: { email, emailFromRoster: false, personId } });
-    if (personId !== instructor.personId) await tx.person.delete({ where: { id: instructor.personId } });
+    // The name-only person is re-pointed away from, never deleted: it may have history this check doesn't see.
+    if (madeForThis && found) {
+      if (await tx.honorInstructor.count({ where: { eventId, personId: found.id, revokedAt: null, id: { not: instructor.id } } })) {
+        throw new HonorInstructorError("INSTRUCTOR_EMAIL_CONFLICT", "That person is already listed as an instructor for this event.");
+      }
+      personId = found.id;
+    } else if (madeForThis) await tx.person.update({ where: { id: personId }, data: { normalizedEmail: email } });
+    await tx.honorInstructor.update({ where: { id: instructor.id }, data: { email, emailFromRoster: false, personId, sentAt: null } });
     const emailQueued = canSend && await claimInviteSend(tx, instructor.id, now)
       ? Boolean(await queueInviteEmail(tx, { ...instructor, email }))
       : false;

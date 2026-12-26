@@ -873,20 +873,20 @@ async function removeRosterMemberRow(organizationId: string, memberId: string, a
       // An instructor's address copied from this roster record goes with it, unless they already signed in with it.
       await tx.honorInstructor.updateMany({
         where: { personId: member.personId, emailFromRoster: true, acceptedAt: null },
-        data: { email: null, emailFromRoster: false },
+        data: { email: null, emailFromRoster: false, sentAt: null },
       });
       if (person) {
-        const { heldRegistrations, registrationEvents, healthSnapshots, ...others } = person._count;
+        const { heldRegistrations, registrationEvents, healthSnapshots, honorInstructorRoles, ...others } = person._count;
         const otherUses = Object.values(others).reduce((sum, count) => sum + count, 0) + openElsewhere + anonymizationRecords + networkingReports;
         const sealedCopies = healthSnapshots ?? 0;
-        if (otherUses === 0 && heldRegistrations === 0 && registrationEvents === 0 && orderedNeeds === 0 && sealedCopies === 0) {
+        if (otherUses === 0 && heldRegistrations === 0 && registrationEvents === 0 && orderedNeeds === 0 && sealedCopies === 0 && !honorInstructorRoles) {
           await blankTransferText(tx, member.personId);
           const erased = await tx.memberHonorEntry.deleteMany({ where: { personId: member.personId } });
           honorEntriesErased = erased.count;
           await tx.person.delete({ where: { id: member.personId } });
           personDeleted = true;
         } else if (otherUses === 0 && heldRegistrations === 0 && registrationEvents === 0) {
-          // Ordered items or a sealed health copy (#924) are the only reason left: erase every personal field
+          // Ordered items, a sealed health copy (#924) or a class instructor listing (#833) are the only reason left: erase every personal field
           // but the name (§6), and the free text on settled transfer records.
           await blankTransferText(tx, member.personId, { keepPending: true });
           await tx.person.update({ where: { id: member.personId }, data: { normalizedEmail: null, phone: null } });

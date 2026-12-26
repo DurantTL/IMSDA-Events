@@ -17,7 +17,7 @@
 .addEmail label {
   display: grid;
   gap: 6px;
-  width: min(100%, 28rem);
+  justify-self: stretch;
 }
 
 .full p {

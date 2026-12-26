@@ -68,7 +68,12 @@ function emailOnFile(row: CandidateRow) {
  * (a birth date that can be read, or a reported age); the Adult roster type is 18 or older by its own rule.
  */
 function isAdult(row: CandidateRow, eventDate: string) {
-  const age = row.sealedBirthDate && openBirthDateOrLocked(row.sealedBirthDate).locked ? null : rosterAgeOn(row, eventDate);
+  let age: number | null = null;
+  try {
+    if (!row.sealedBirthDate || !openBirthDateOrLocked(row.sealedBirthDate).locked) age = rosterAgeOn(row, eventDate);
+  } catch {
+    // A birth date that can't be read at all is an unknown age, never a failed search.
+  }
   return age === null ? row.attendeeType === "ADULT" : age >= 18;
 }
 
@@ -79,7 +84,8 @@ function isAdult(row: CandidateRow, eventDate: string) {
 async function sharedAddress(tx: Prisma.TransactionClient, email: string, personId: string) {
   const [contacts, accounts] = await Promise.all([
     tx.clubRosterMemberContact.count({
-      where: { email: { equals: email, mode: "insensitive" }, rosterMember: { OR: [{ personId: null }, { personId: { not: personId } }] } },
+      // Adults only: a child's row listing a parent's address is expected, not a shared inbox.
+      where: { email: { equals: email, mode: "insensitive" }, rosterMember: { attendeeType: { in: ["ADULT", "STAFF"] }, OR: [{ personId: null }, { personId: { not: personId } }] } },
     }),
     tx.attendeeAccount.count({
       where: { email: { equals: email, mode: "insensitive" }, personLink: { is: { personId: { not: personId } } } },
