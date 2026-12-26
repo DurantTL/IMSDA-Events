@@ -1,6 +1,7 @@
 import { EnglishContent } from "@/components/i18n/page-language";
 import { getPageLanguage } from "@/modules/i18n/server";
 import { AccountContent } from "@/components/account-content";
+import { PageUseBeacon } from "@/components/page-use-beacon";
 import { AccountWorkspaceMenuProvider } from "@/components/account-workspace-menu-context";
 import { redirect } from "next/navigation";
 import { AccountShellBar } from "@/components/account-shell-bar";
@@ -158,6 +159,7 @@ export default async function AccountPortalLayout({ children }: { children: Reac
           {/* Published event announcements, a thin dismissible strip under the bar on every account page (family, club, coordinator). */}
           {chromeAccount && <EnglishContent language={language}><AccountAnnouncementBanner accountId={chromeAccount.id} announcements={bannerAnnouncements} className={shellStyles.strip} /></EnglishContent>}
           <AccountContent>{children}</AccountContent>
+          <PageUseBeacon />
         </AccountWorkspaceMenuProvider>
       </AccountPortalTabsProvider>
     </main>

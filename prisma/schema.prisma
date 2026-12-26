@@ -4239,6 +4239,20 @@ model PublicPageDaily {
   @@index([day])
 }
 
+/// Signed-in page use: one row per day, area (staff or portal), route pattern and broad role group. No user, account,
+/// club, event, session or device identifiers. Kept 13 months.
+model InternalPageDaily {
+  day       DateTime @db.Date
+  area      String
+  route     String
+  roleGroup String
+  views     Int      @default(0)
+  slowLoads Int      @default(0)
+  errors    Int      @default(0)
+
+  @@id([day, area, route, roleGroup])
+}
+
 /// Server errors on public pages (#1560): the route pattern and a redacted one-line message (type and first line, no
 /// addresses, ids, numbers or quoted values), counted per day. Capped per day. Kept 25 months.
 model PublicErrorDaily {

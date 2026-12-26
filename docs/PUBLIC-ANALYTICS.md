@@ -35,7 +35,7 @@ Every other dimension is checked against a fixed list on the server (`modules/pu
 
 A staff password sign-in that hands off to two-step verification counts nothing at the password step: it counts as worked (`staff-mfa`) only when the code is accepted, and as failed (`staff-mfa`) when the code is refused. A passkey failure counts only when the passkey itself fails verification, not for a malformed request or a server error.
 
-The staff workspace is never measured: its page speed, missing pages and images are ignored. Web vitals are reported once per page load by one component in the root layout.
+Public analytics never measure the staff workspace: its page speed, missing pages and images are ignored. Signed-in page counts are separate (see the last section). Web vitals are reported once per page load by one component in the root layout.
 
 ## What is not counted
 
@@ -89,3 +89,16 @@ A second pair of tables holds page-level counts; see `docs/decisions/0020-public
 - **Error labels:** only the error type (for example `TypeError`) plus, when present, a code from a small allowlist (a Prisma code such as `P2002`, or an operating-system code such as `ECONNRESET`). The message text is never stored.
 - **Missing pages:** counted once, as not found; the view is not sent for them.
 - **Retention:** 25 months, deleted in `prunePublicMetrics`. A `/word/…` route seen fewer than 5 times in total is deleted once its row is older than 30 days.
+
+## Signed-in page use (separate from public analytics)
+
+The rule is: measure page use, never what named people do. Page: `/admin/analytics/usage` (system administrators only; last 30 days, 90 days or 12 months).
+
+- `InternalPageDaily`: one row per day, area (`staff` or `portal`), route pattern and role group, with views, slow loads (a full page load whose first byte took 1 second or more) and errors (the "This page couldn't load" screen was shown). No user, account, club, event, session or device id, and no address or user agent.
+- **Separate beacon:** `/api/page-use`, sent only from the signed-in layouts and pages. It reads the session only to pick the role group and keeps nothing else. The public beacons above still read no session.
+- **Route patterns:** the list in `modules/page-use/routes.ts`, checked against the app's pages by `tests/page-use.test.ts`. A signed-in path that matches none is `other`.
+- **Excluded entirely:** pages about health, emergencies and incidents, medical information, background checks, baptism follow-up, youth accounts and the youth directory, kitchen and dietary reports, the scholarship fund and the check-in book (`isSensitivePath`).
+- **Role groups:** staff (every staff role, including system administrators), club and area leaders, and families and other account holders. A staff member viewing the portal, or acting as a club role, is not counted.
+- **Small counts:** a page with fewer than 5 views in a period (for one role group) is left out; a slow-load or error count under 5 is not shown. This is applied on the server.
+- **Opting out:** Global Privacy Control and Do Not Track, as above. **Same origin only.** Hits are batched in memory and written every 5 seconds; the keys come from a fixed list, so memory and rows are bounded. As with the public counts, there is no per-person limit.
+- **Retention:** 13 months, deleted by the outbox sweep.

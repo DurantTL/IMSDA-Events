@@ -166,6 +166,7 @@ export default async function PublicAnalyticsPage({ searchParams }: { searchPara
             Visits to an event website&apos;s own address record nothing, and counts from obvious crawlers and tools are dropped.
           </p>
           <p><Link className="secondary-button" href="/admin/analytics/site">Public site pages and problems</Link></p>
+          <p><Link className="secondary-button" href="/admin/analytics/usage">Signed-in page use</Link></p>
           <p className={`field-help ${styles.help}`}>Looking for club numbers? <Link className="text-button" href="/admin/analytics/community">Open Community health</Link> for club participation year over year.</p>
         </section>
 
