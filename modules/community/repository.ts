@@ -40,6 +40,7 @@ export class CommunityError extends Error {
       | "COMMUNITY_DISABLED"
       | "COMMUNITY_CLOSED"
       | "COMMUNITY_CLOSES_AFTER_RETENTION"
+      | "COMMUNITY_CONDUCT_LOCKED"
       | "COMMUNITY_CONDUCT_REQUIRED"
       | "COMMUNITY_POSTS_DISABLED"
       | "COMMUNITY_REPLIES_DISABLED"
@@ -122,7 +123,7 @@ async function attendeeEventAccess(account: AttendeeIdentity, eventIdOrSlug: {
 async function openCommunityAccess(account: AttendeeIdentity, eventId: string) {
   const event = await attendeeEventAccess(account, { id: eventId });
   const settings = settingsRecord(event.communitySettings);
-  if (isCommunityClosed(event.endsAt, settings.closeAfterDays)) {
+  if (isCommunityClosed(event.endsAt, settings)) {
     throw new CommunityError("COMMUNITY_CLOSED", "This community has closed to new posts.", 409);
   }
   return { event, settings };
@@ -305,7 +306,7 @@ export async function getAttendeeCommunity(
     throw error;
   }
   const settings = settingsRecord(event.communitySettings);
-  const closed = settings.isEnabled && isCommunityClosed(event.endsAt, settings.closeAfterDays);
+  const closed = settings.isEnabled && isCommunityClosed(event.endsAt, settings);
   const expired = settings.isEnabled && isCommunityExpired(event.endsAt, settings.retentionDays);
   // A closed community is still read, by the same people, until its posts are deleted.
   const readable = settings.isEnabled && !expired;
@@ -338,13 +339,14 @@ export async function getAttendeeCommunity(
     eventName: event.name,
     closed,
     expired,
-    closesAt: communityClosesAt(event.endsAt, settings.closeAfterDays).toISOString(),
+    closesAt: communityClosesAt(event.endsAt, settings).toISOString(),
     deletesAt: communityDeletesAt(event.endsAt, settings.retentionDays).toISOString(),
     settings,
     participation: {
       conductAccepted,
       notificationPreference: participation?.notificationPreference ?? "REPLIES",
     },
+    photosOn: Boolean(photosOn),
     posts: feed.posts,
     nextPostCursor: feed.nextPostCursor,
     notifications: notifications.map((notification) => ({
@@ -373,7 +375,7 @@ export async function getAttendeeCommunitySummary(account: AttendeeIdentity, eve
   }
   const settings = settingsRecord(event.communitySettings);
   if (!settings.isEnabled) return null;
-  const closed = isCommunityClosed(event.endsAt, settings.closeAfterDays);
+  const closed = isCommunityClosed(event.endsAt, settings);
   if (isCommunityExpired(event.endsAt, settings.retentionDays)) return { closed: true, unreadCount: 0, readableUntil: null };
   const participation = await getPrisma().communityParticipation.findUnique({
     where: { eventId_accountId: { eventId: event.id, accountId: account.id } },
@@ -398,7 +400,7 @@ export async function getStaffCommunitySummary(eventId: string) {
   const expired = isCommunityExpired(event.endsAt, settings.retentionDays);
   return {
     isEnabled: settings.isEnabled,
-    closed: settings.isEnabled && isCommunityClosed(event.endsAt, settings.closeAfterDays),
+    closed: settings.isEnabled && isCommunityClosed(event.endsAt, settings),
     readableUntil: expired ? null : communityDeletesAt(event.endsAt, settings.retentionDays).toISOString(),
   };
 }
@@ -411,7 +413,7 @@ export async function getStaffCommunityPreview(eventId: string, topic?: Communit
   });
   if (!event) return null;
   const settings = settingsRecord(event.communitySettings);
-  const closed = settings.isEnabled && isCommunityClosed(event.endsAt, settings.closeAfterDays);
+  const closed = settings.isEnabled && isCommunityClosed(event.endsAt, settings);
   const expired = settings.isEnabled && isCommunityExpired(event.endsAt, settings.retentionDays);
   const feed = settings.isEnabled && !expired
     ? await loadCommunityFeed(event.id, "", { topic })
@@ -421,10 +423,11 @@ export async function getStaffCommunityPreview(eventId: string, topic?: Communit
     eventName: event.name,
     closed,
     expired,
-    closesAt: communityClosesAt(event.endsAt, settings.closeAfterDays).toISOString(),
+    closesAt: communityClosesAt(event.endsAt, settings).toISOString(),
     deletesAt: communityDeletesAt(event.endsAt, settings.retentionDays).toISOString(),
     settings,
     participation: { conductAccepted: true, notificationPreference: "REPLIES" as const },
+    photosOn: settings.isEnabled && !expired && await readyEventPhotoVisibility(event.id),
     posts: feed.posts,
     nextPostCursor: feed.nextPostCursor,
     notifications: [],
@@ -806,7 +809,7 @@ export async function createPhotoPost(
 }
 
 /**
- * On a photo's first approval its post takes that moment as its place in the feed, and the people who asked to hear
+ * On a photo's first approval, while the community is open, its post takes that moment as its place in the feed, and the people who asked to hear
  * about all new posts are told. Nothing was sent while it waited.
  */
 export async function publishPhotoPost(tx: Prisma.TransactionClient, eventId: string, photoId: string, now: Date) {
@@ -820,9 +823,11 @@ export async function publishPhotoPost(tx: Prisma.TransactionClient, eventId: st
     },
   });
   if (!post) return;
-  await tx.communityPost.update({ where: { id: post.id }, data: { createdAt: now } });
   const settings = settingsRecord(post.event.communitySettings);
-  if (post.status !== "PUBLISHED" || !settings.isEnabled || isCommunityClosed(post.event.endsAt, settings.closeAfterDays, now)) return;
+  // Approved after closing, it keeps its place from when it was shared, and nobody is told of new activity.
+  if (isCommunityClosed(post.event.endsAt, settings, now)) return;
+  await tx.communityPost.update({ where: { id: post.id }, data: { createdAt: now } });
+  if (post.status !== "PUBLISHED" || !settings.isEnabled) return;
   const recipients = await tx.communityParticipation.findMany({
     where: { eventId, accountId: { not: post.authorAccountId }, notificationPreference: "ALL" },
     select: { accountId: true },
@@ -1070,9 +1075,19 @@ export async function updateCommunitySettings(
   if (input.isEnabled && closeAfterDays > input.retentionDays) {
     throw new CommunityError("COMMUNITY_CLOSES_AFTER_RETENTION", closeAfterRetentionMessage(input.retentionDays));
   }
-  const conductChanged = Boolean(
-    existing && existing.conductText !== settingsInput.conductText,
-  );
+  const textChanged = settingsInput.conductText.trim() !== (existing?.conductText ?? defaultCommunityConduct).trim();
+  // Nobody can accept a new version once the community has closed, so a change would take reading away.
+  if (textChanged) {
+    const event = await getPrisma().event.findUnique({ where: { id: eventId }, select: { endsAt: true } });
+    if (event && isCommunityClosed(event.endsAt, { closeAfterDays, retentionDays: input.retentionDays })) {
+      throw new CommunityError(
+        "COMMUNITY_CONDUCT_LOCKED",
+        "The community has closed, so the conduct agreement cannot be changed: nobody could accept the new version. Put the saved text back to save your other changes.",
+        409,
+      );
+    }
+  }
+  const conductChanged = Boolean(existing) && textChanged;
   return getPrisma().$transaction(async (tx) => {
     const settings = await tx.eventCommunitySettings.upsert({
       where: { eventId },

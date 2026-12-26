@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, CheckCircle2, Flag, Heart, Lock, MessageCircle, Pencil, Pin, Send, ShieldCheck, Trash2 } from "lucide-react";
+import { EVENT_PHOTO_RETENTION_DAYS } from "@/modules/event-photos/domain";
 import { CommunityRecentPhotos, CommunitySharePhoto, type CommunityPhotos } from "@/components/community-event-photos";
 import { initialsFor, InitialsAvatar } from "@/components/initials-avatar";
 import { useConfirm } from "@/components/use-confirm";
@@ -43,6 +44,8 @@ export type AttendeeCommunityBoardData = {
   expired: boolean;
   closesAt: string;
   deletesAt: string;
+  /** Event photos are on, so the feed can hold photo posts. */
+  photosOn?: boolean;
   settings: {
     isEnabled: boolean;
     allowNewPosts: boolean;
@@ -672,7 +675,10 @@ export function AttendeeCommunityBoard({
           <section className={`${styles.card} ${styles.state}`}>
             <Lock size={28} aria-hidden="true" />
             <h2>This community is read-only</h2>
-            <p>{`It closed on ${closedOn}. You can read it until ${formatInConferenceTime(community.deletesAt, { dateStyle: "long" })}, when its posts are deleted. No new posts, replies or Amen. You can still report a post or remove your own.`}</p>
+            <p>{`It closed on ${closedOn}. ${preview ? "Attendees" : "You"} can read it until ${formatInConferenceTime(community.deletesAt, { dateStyle: "long" })}, when its posts are deleted. No new posts, replies or Amen.${preview ? "" : " You can still report a post or remove your own."}`}</p>
+            {community.photosOn && (
+              <p>{`${community.settings.retentionDays > EVENT_PHOTO_RETENTION_DAYS ? `Photo posts are removed sooner, ${EVENT_PHOTO_RETENTION_DAYS} days after the event. ` : ""}Photos shared before it closed may still appear once staff approve them.`}</p>
+            )}
           </section>
         )}
 
@@ -682,7 +688,7 @@ export function AttendeeCommunityBoard({
             <h2>This community has closed</h2>
             <p>{community.expired
               ? `It closed on ${closedOn}. Thank you for being part of it. Your event page still has the official updates.`
-              : `It closed on ${closedOn}. Only people who had accepted the community agreement can still read it. Your event page still has the official updates.`}</p>
+              : `It closed on ${closedOn}. It can be read only by people who had accepted the latest community agreement by then. Your event page still has the official updates.`}</p>
           </section>
         ) : !community.settings.isEnabled ? (
           <section className={`${styles.card} ${styles.state}`}>

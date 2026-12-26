@@ -14,6 +14,7 @@ vi.mock("@/lib/prisma", () => ({
     eventCommunitySettings: {
       findUnique: mocks.findSettings,
     },
+    event: { findUnique: async () => ({ endsAt: new Date("2099-01-01T00:00:00Z") }) },
     $transaction: mocks.transaction,
   }),
 }));

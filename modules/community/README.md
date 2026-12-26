@@ -56,8 +56,9 @@ nobody new gets in. Reporting a post, asking for a photo to be removed,
 deleting your own post or photo and marking notifications read still work.
 From the deletion date attendees get nothing and those are refused too.
 Turning the community off still hides it at once; pausing new posts or replies
-changes nothing once it is closed. Changing the conduct text after closing
-hides the posts from attendees, who can no longer accept it. "Who is coming"
+changes nothing once it is closed. The conduct text cannot be
+changed once closed, since nobody could accept a new version. A photo approved
+after closing keeps its place from when it was shared and sends nothing. "Who is coming"
 keeps the networking rules. Staff moderation is unchanged, and so is retention
 pruning. A save cannot set the community to stay open longer than posts are
 kept.

@@ -37,9 +37,20 @@ describe("community page body", () => {
     for (const text of ["Start a conversation", "Reply", "Edit", "lucide-heart", "All new activity", "Post reply"]) expect(html).not.toContain(text);
   });
 
+  it("says what still changes on photos, and offers the staff preview no report or delete", () => {
+    const closed = { closed: true, photosOn: true, settings: { ...community.settings, retentionDays: 365 } };
+    const html = render(closed);
+    expect(html).toContain("Photo posts are removed sooner, 90 days after the event.");
+    expect(html).toContain("may still appear once staff approve them");
+    expect(render({ ...closed, photosOn: false })).not.toContain("may still appear");
+    const staff = render(closed, "/account/events/synthetic/community?preview=staff");
+    expect(staff).toContain("Attendees can read it until");
+    expect(staff).not.toContain("report a post");
+  });
+
   it.each([
     ["the posts are due for deletion", { expired: true }, "Thank you for being part of it"],
-    ["the agreement was never accepted", { participation: { conductAccepted: false, notificationPreference: "REPLIES" as const } }, "Only people who had accepted"],
+    ["the agreement was never accepted", { participation: { conductAccepted: false, notificationPreference: "REPLIES" as const } }, "accepted the latest community agreement"],
   ])("shows only the closed state once closed and %s", (_label, over, text) => {
     const html = render({ closed: true, posts: [], ...over });
     expect(html).toContain("This community has closed");
