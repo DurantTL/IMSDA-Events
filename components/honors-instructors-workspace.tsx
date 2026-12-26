@@ -4,7 +4,8 @@ import { ExactValue } from "@/components/exact-value";
 import { useConfirm } from "@/components/use-confirm";
 import { StaffPageHeader } from "@/components/staff-page-header";
 import styles from "./honors-instructors-workspace.module.css";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useDebouncedSearch, useSearchTicket } from "@/components/search-as-you-type";
 import { Ban, Save, Send, UserPlus } from "lucide-react";
 import { savedMessage } from "@/components/form-message";
 import { INSTRUCTOR_EDIT_GRACE_DAYS } from "@/modules/honors/instructor-domain";
@@ -16,7 +17,9 @@ type TrackOption = { value: string; label: string };
 type Instructor = {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
+  emailFromClubRecord: boolean;
+  hasEmail: boolean;
   status: "INVITED" | "ACCEPTED" | "REMOVED";
   sentAt: string | null;
   sterlingCurrent: boolean;
@@ -25,7 +28,9 @@ type Instructor = {
   tracks: string[];
   classChangeEmails: "DAILY" | "IMMEDIATE" | "OFF";
 };
-type ListResponse = { instructors?: Instructor[]; classes?: ClassOption[]; tracks?: TrackOption[]; emailQueued?: boolean; message?: string };
+type ListResponse = { instructors?: Instructor[]; classes?: ClassOption[]; tracks?: TrackOption[]; emailQueued?: boolean; hasEmail?: boolean; sharedEmail?: boolean; message?: string };
+type Candidate = { memberId: string; name: string; clubName: string; role: string; hasEmail: boolean };
+type SearchResponse = { scope?: "ALL_CLUBS" | "EVENT_CLUBS"; candidates?: Candidate[]; more?: boolean; message?: string };
 
 const statusLabels = { INVITED: "Invited", ACCEPTED: "Accepted", REMOVED: "Removed" } as const;
 const statusTone = { INVITED: "gold", ACCEPTED: "green", REMOVED: "coral" } as const;
@@ -57,6 +62,13 @@ export function HonorsInstructorsWorkspace({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState({ firstName: "", lastName: "", email: "", offeringIds: [] as string[], tracks: [] as string[] });
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState<(SearchResponse & { query: string }) | null>(null);
+  const ticket = useSearchTicket();
+  const settledQuery = useDebouncedSearch(query.trim());
+  const [picked, setPicked] = useState<Candidate | null>(null);
+  const [withoutInvite, setWithoutInvite] = useState(false);
+  const [addedEmails, setAddedEmails] = useState<Record<string, string>>({});
   const [edits, setEdits] = useState<Record<string, string[]>>({});
   const [trackEdits, setTrackEdits] = useState<Record<string, string[]>>({});
   const trackPicks = (instructor: Instructor) => trackEdits[instructor.id] ?? instructor.tracks;
@@ -74,9 +86,33 @@ export function HonorsInstructorsWorkspace({
   const classesChanged = (instructor: Instructor) => differs(edits[instructor.id] ?? instructor.offeringIds, instructor.offeringIds)
     || differs(trackPicks(instructor), instructor.tracks);
   useUnsavedChangesGuard(
-    draft.firstName.trim() !== "" || draft.lastName.trim() !== "" || draft.email.trim() !== "" || draft.offeringIds.length > 0 || draft.tracks.length > 0
+    draft.firstName.trim() !== "" || draft.lastName.trim() !== "" || draft.email.trim() !== "" || draft.offeringIds.length > 0 || draft.tracks.length > 0 || picked !== null
+    || Object.values(addedEmails).some((value) => value.trim() !== "")
     || instructors.some(classesChanged),
   );
+
+  // Club staff are searched as the name is typed (#1431); an older answer never replaces a newer one.
+  const searchUrl = `/api/events/${encodeURIComponent(eventId)}/honors/instructors/candidates`;
+  useEffect(() => {
+    const current = ticket.next();
+    if (settledQuery.length < 3) return;
+    fetch(`${searchUrl}?q=${encodeURIComponent(settledQuery)}`, { cache: "no-store" })
+      .then(async (response) => {
+        const result = await response.json().catch(() => ({})) as SearchResponse;
+        if (!response.ok) throw new Error(result.message ?? "The search could not be completed.");
+        if (ticket.isCurrent(current)) setSearch({ ...result, query: settledQuery });
+      })
+      .catch((caught) => {
+        if (ticket.isCurrent(current)) setError(caught instanceof Error ? caught.message : "The search could not be completed.");
+      });
+  }, [searchUrl, settledQuery, ticket]);
+  const found = search && search.query === query.trim() ? search : null;
+  // Debounced by `useDebouncedSearch` above; Enter must not submit the whole add form.
+  const inputProps = {
+    value: query,
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => setQuery(event.target.value),
+    onKeyDown: (event: React.KeyboardEvent) => { if (event.key === "Enter") event.preventDefault(); },
+  };
 
   async function refresh() {
     const response = await fetch(base, { cache: "no-store" });
@@ -113,8 +149,28 @@ export function HonorsInstructorsWorkspace({
 
   async function invite(event: React.FormEvent) {
     event.preventDefault();
-    const ok = await call(base, "POST", draft, (result) => (result.emailQueued ? "Invite emailed." : "Instructor added. Account email isn't set up, so no email was sent yet."));
-    if (ok) setDraft({ firstName: "", lastName: "", email: "", offeringIds: [], tracks: [] });
+    const { firstName, lastName, ...rest } = draft;
+    const body = picked ? { ...rest, rosterMemberId: picked.memberId, ...(withoutInvite ? { withoutInvite: true } : {}) } : { ...rest, firstName, lastName };
+    const ok = await call(base, "POST", body, (result) => (result.emailQueued
+      ? "Invite emailed."
+      : result.sharedEmail
+        ? "Instructor added, but the email on their club record is shared with someone else, so no invite was sent. Add their own email."
+        : result.hasEmail === false
+        ? "Instructor added without an email, so no invite was sent. You can add an email later."
+        : emailConfigured ? "Instructor saved. No new email was sent." : "Instructor added. Account email isn't set up, so no email was sent yet."));
+    if (ok) {
+      setDraft({ firstName: "", lastName: "", email: "", offeringIds: [], tracks: [] });
+      setPicked(null);
+      setWithoutInvite(false);
+      setSearch(null);
+      setQuery("");
+    }
+  }
+
+  async function addEmail(instructor: Instructor, event: React.FormEvent) {
+    event.preventDefault();
+    const ok = await call(`${base}/${encodeURIComponent(instructor.id)}/email`, "POST", { email: addedEmails[instructor.id] ?? "" }, (result) => (result.emailQueued ? "Email added and invite sent." : "Email added. No invite was sent yet."));
+    if (ok) setAddedEmails((current) => ({ ...current, [instructor.id]: "" }));
   }
 
   const current = (instructor: Instructor) => edits[instructor.id] ?? instructor.offeringIds;
@@ -125,11 +181,11 @@ export function HonorsInstructorsWorkspace({
       {confirmDialog}
       <StaffPageHeader
         description={trackOnly ? <>
-          Choose who teaches each training track and invite them by email. After accepting from their own account, a teacher
+          Choose who teaches each training track, from club staff or by name, and invite them by email. After accepting from their own account, a teacher
           sees only their own tracks: each person&apos;s name and club, nothing else, until {INSTRUCTOR_EDIT_GRACE_DAYS} days after
           the event ends. A &quot;!&quot; beside their name means their Sterling Volunteers check isn&apos;t current.
         </> : <>
-          Choose who teaches each class and invite them by email. After accepting from their own account, an instructor sees
+          Choose who teaches each class, from club staff or by name, and invite them by email. After accepting from their own account, an instructor sees
           only their own classes: each person&apos;s name and club, nothing else. They can mark attendance and completion
           until {INSTRUCTOR_EDIT_GRACE_DAYS} days after the event ends, and an instructor whose Sterling Volunteers check isn&apos;t current still sees the roster, with a warning; a &quot;!&quot; beside their name tells you to follow up.
           Completed honors go into members&apos; honor records; staff can void one from the honor record if it was a mistake.
@@ -141,11 +197,58 @@ export function HonorsInstructorsWorkspace({
       {error && <div className="inline-notice error" role="alert">{error}</div>}
 
       <section className="panel">
-        <div className="section-heading"><div><h2>Invite an instructor</h2></div></div>
+        <div className="section-heading"><div><h2>Add an instructor</h2></div></div>
         <form className={`form-grid ${styles.inviteForm}`} onSubmit={invite}>
-          <label>First name<input autoComplete="off" maxLength={100} onChange={(event) => setDraft({ ...draft, firstName: event.target.value })} required value={draft.firstName} /></label>
-          <label>Last name<input autoComplete="off" maxLength={100} onChange={(event) => setDraft({ ...draft, lastName: event.target.value })} required value={draft.lastName} /></label>
-          <label>Email<input autoComplete="off" maxLength={254} onChange={(event) => setDraft({ ...draft, email: event.target.value })} required type="email" value={draft.email} /></label>
+          {picked ? (
+            <div className={styles.full}>
+              <p><strong translate="no">{picked.name}</strong> · <span translate="no">{picked.clubName}</span></p>
+              <button className="secondary-button" onClick={() => { setPicked(null); setWithoutInvite(false); }} type="button">Choose someone else</button>
+            </div>
+          ) : (
+            <div className={styles.full}>
+              <label>
+                Find club staff
+                <input autoComplete="off" maxLength={100} type="search" {...inputProps} />
+              </label>
+              <p className={`field-help ${styles.note}`}>Type at least 3 letters of a name.</p>
+              <div role="status">
+                {found?.candidates?.length === 0 && <p>No club staff found. Enter their name below.</p>}
+                {found?.more && <p>More people match. Type more of the name.</p>}
+                {found?.scope === "EVENT_CLUBS" && <p className={`field-help ${styles.note}`}>Only staff of clubs registered for this event are searched.</p>}
+              </div>
+              {found?.candidates && found.candidates.length > 0 && (
+                <ul className={styles.results}>
+                  {found.candidates.map((candidate) => (
+                    <li key={candidate.memberId}>
+                      <span>
+                        <strong translate="no">{candidate.name}</strong>
+                        <small><span translate="no">{[candidate.clubName, candidate.role].filter(Boolean).join(" · ")}</span>{candidate.hasEmail ? "" : " · No email on file"}</small>
+                      </span>
+                      <button aria-label={`Choose ${candidate.name}, ${candidate.clubName}`} className="secondary-button" onClick={() => setPicked(candidate)} type="button">Choose</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+          {!picked && <p className={styles.full}>Not on a club&apos;s staff? Enter their name.</p>}
+          {!picked && <label>First name<input autoComplete="off" maxLength={100} onChange={(event) => setDraft({ ...draft, firstName: event.target.value })} value={draft.firstName} /></label>}
+          {!picked && <label>Last name<input autoComplete="off" maxLength={100} onChange={(event) => setDraft({ ...draft, lastName: event.target.value })} value={draft.lastName} /></label>}
+          <label>
+            {picked?.hasEmail ? "A different email (optional)" : "Email (optional)"}
+            <input autoComplete="off" maxLength={254} onChange={(event) => setDraft({ ...draft, email: event.target.value })} type="email" value={draft.email} />
+          </label>
+          {picked?.hasEmail && draft.email.trim() === "" && (
+            <label className={`checkbox-row ${styles.full}`}>
+              <input checked={withoutInvite} onChange={(event) => setWithoutInvite(event.target.checked)} type="checkbox" />
+              List them without sending an invite
+            </label>
+          )}
+          <p className={`field-help ${styles.note}`}>
+            {picked?.hasEmail
+              ? "Leave it blank to invite them at the email on their club record."
+              : "Without an email they are listed as the teacher, but get no invite and can't see rosters."}
+          </p>
           {!trackOnly && (
             <fieldset>
               <legend>Classes they teach</legend>
@@ -170,8 +273,8 @@ export function HonorsInstructorsWorkspace({
               ))}
             </fieldset>
           )}
-          <button className="primary-button" disabled={busy || draft.offeringIds.length + draft.tracks.length === 0} type="submit">
-            <UserPlus aria-hidden="true" size={15} /> Invite
+          <button className="primary-button" disabled={busy || draft.offeringIds.length + draft.tracks.length === 0 || (!picked && (!draft.firstName.trim() || !draft.lastName.trim()))} type="submit">
+            <UserPlus aria-hidden="true" size={15} /> Add instructor
           </button>
         </form>
       </section>
@@ -189,9 +292,9 @@ export function HonorsInstructorsWorkspace({
               <li key={instructor.id}>
                 <span>
                   <strong><ExactValue>{instructor.name}</ExactValue>{!instructor.sterlingCurrent && <span role="img" aria-label="Sterling Volunteers check not current" title="Sterling Volunteers check not current"> !</span>}</strong>
-                  <small translate="no">{instructor.email}</small>
+                  {instructor.email ? <small translate="no">{instructor.email}</small> : <small>{instructor.hasEmail ? "Email from their club record" : "No email yet"}</small>}
                 </span>
-                <span className={`status-chip ${statusTone[instructor.status]}`}>{statusLabels[instructor.status]}</span>
+                <span className={`status-chip ${instructor.hasEmail ? statusTone[instructor.status] : "gold"}`}>{instructor.hasEmail ? statusLabels[instructor.status] : "Listed, not invited"}</span>
                 <span className={`status-chip ${instructor.sterlingCurrent ? "green" : "gold"}`}>
                   {instructor.sterlingCurrent
                     ? "Sterling Volunteers check current"
@@ -222,11 +325,20 @@ export function HonorsInstructorsWorkspace({
                     ))}
                   </fieldset>
                 )}
+                {!instructor.hasEmail && (
+                  <form className={styles.addEmail} onSubmit={(event) => void addEmail(instructor, event)}>
+                    <label>
+                      Email for {instructor.name}
+                      <input autoComplete="off" maxLength={254} onChange={(event) => setAddedEmails({ ...addedEmails, [instructor.id]: event.target.value })} required type="email" value={addedEmails[instructor.id] ?? ""} />
+                    </label>
+                    <button className="secondary-button" disabled={busy} type="submit"><Send aria-hidden="true" size={13} /> Add email and invite</button>
+                  </form>
+                )}
                 <span className="club-invite-actions">
                   <button className="secondary-button" disabled={busy || !changed || selected.length + picks.length === 0} onClick={() => void call(`${base}/${encodeURIComponent(instructor.id)}`, "PATCH", { offeringIds: selected, ...(options.length > 0 ? { tracks: picks } : {}) }, () => savedMessage())} type="button">
                     <Save aria-hidden="true" size={13} /> {trackOnly ? "Save tracks" : "Save classes"}
                   </button>
-                  {instructor.status === "INVITED" && (
+                  {instructor.status === "INVITED" && instructor.hasEmail && (
                     <button className="secondary-button" disabled={busy || !emailConfigured} onClick={() => void call(`${base}/${encodeURIComponent(instructor.id)}/resend`, "POST", undefined, () => "Invite resent.")} type="button">
                       <Send aria-hidden="true" size={13} /> Resend
                     </button>

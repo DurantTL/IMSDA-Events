@@ -16,7 +16,13 @@ const mocks = vi.hoisted(() => ({
   resendHonorInstructorInvite: vi.fn(),
   setInstructorClassChangeEmails: vi.fn(),
   attendeeSecondStepPending: vi.fn(),
+  addHonorInstructorEmail: vi.fn(),
+  searchInstructorCandidates: vi.fn(),
+  checkStaffSearchRateLimit: vi.fn(),
 }));
+
+vi.mock("@/modules/honors/instructor-candidates", () => ({ searchInstructorCandidates: mocks.searchInstructorCandidates }));
+vi.mock("@/modules/rate-limit/service", () => ({ checkStaffSearchRateLimit: mocks.checkStaffSearchRateLimit }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: mocks.rejectCrossOriginRequest }));
@@ -36,6 +42,7 @@ vi.mock("@/modules/honors/instructor-repository", async () => {
     removeHonorInstructor: mocks.removeHonorInstructor,
     resendHonorInstructorInvite: mocks.resendHonorInstructorInvite,
     setInstructorClassChangeEmails: mocks.setInstructorClassChangeEmails,
+    addHonorInstructorEmail: mocks.addHonorInstructorEmail,
   };
 });
 
@@ -45,6 +52,8 @@ import { POST as marks } from "@/app/api/attendee/honor-instructor/classes/[offe
 import { GET as staffList, POST as staffInvite } from "@/app/api/events/[eventId]/honors/instructors/route";
 import { PATCH as staffClasses, DELETE as staffRemove } from "@/app/api/events/[eventId]/honors/instructors/[instructorId]/route";
 import { PUT as classEmails } from "@/app/api/attendee/honor-instructor/preferences/[instructorId]/route";
+import { GET as staffCandidates } from "@/app/api/events/[eventId]/honors/instructors/candidates/route";
+import { POST as staffAddEmail } from "@/app/api/events/[eventId]/honors/instructors/[instructorId]/email/route";
 import { POST as staffResend } from "@/app/api/events/[eventId]/honors/instructors/[instructorId]/resend/route";
 import { AccessDeniedError } from "@/modules/access/authorization";
 import { HonorInstructorError } from "@/modules/honors/instructor-repository";
@@ -225,7 +234,7 @@ describe("staff instructor routes (#833)", () => {
     const invite = { firstName: "Ada", lastName: "Sample", email: "Ada@Example.test", offeringIds: ["off-1"] };
     const response = await staffInvite(post(invite), eventContext);
     expect(response.status).toBe(201);
-    expect(mocks.inviteHonorInstructor).toHaveBeenCalledWith("site-b", { ...invite, email: "ada@example.test" }, "staff-1");
+    expect(mocks.inviteHonorInstructor).toHaveBeenCalledWith("site-b", { ...invite, email: "ada@example.test" }, "staff-1", undefined, undefined);
   });
 
   it("refuses an invite with no classes or an unknown field", async () => {
@@ -329,5 +338,42 @@ describe("how an instructor hears about class list changes (#1098)", () => {
       .map((file) => readFileSync(path.join(__dirname, "..", file), "utf8")).join("\n");
     expect(staffSources).not.toContain("setInstructorClassChangeEmails");
     expect(staffSources).not.toContain("classChangeEmails");
+  });
+});
+
+describe("club staff search and adding an email (staff)", () => {
+  const search = () => new Request("https://events.imsda.test/api/x?q=Ada");
+
+  beforeEach(() => {
+    mocks.requireHonorPermission.mockReset().mockResolvedValue({ user: { id: "staff-1", globalRole: "USER" } });
+    mocks.rejectCrossOriginRequest.mockReset().mockReturnValue(null);
+    mocks.checkStaffSearchRateLimit.mockReset().mockResolvedValue({ allowed: true });
+    mocks.searchInstructorCandidates.mockReset().mockResolvedValue({ scope: "EVENT_CLUBS", candidates: [], more: false });
+    mocks.addHonorInstructorEmail.mockReset().mockResolvedValue({ emailQueued: true });
+  });
+
+  it("refuses both without the event permission", async () => {
+    mocks.requireHonorPermission.mockRejectedValue(new AccessDeniedError("No.", 403, "PERMISSION_DENIED"));
+    expect((await staffCandidates(search(), eventContext)).status).toBe(403);
+    expect((await staffAddEmail(post({ email: "ada@example.test" }), staffInstructorContext)).status).toBe(403);
+    expect(mocks.searchInstructorCandidates).not.toHaveBeenCalled();
+    expect(mocks.addHonorInstructorEmail).not.toHaveBeenCalled();
+  });
+
+  it("searches as the signed-in user, for this event, without caching", async () => {
+    const response = await staffCandidates(search(), eventContext);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(mocks.requireHonorPermission).toHaveBeenCalledWith("site-b");
+    expect(mocks.searchInstructorCandidates).toHaveBeenCalledWith("site-b", { id: "staff-1", globalRole: "USER" }, "Ada");
+  });
+
+  it("adds an email on this event's instructor only, and refuses a bad address or another site", async () => {
+    expect((await staffAddEmail(post({ email: "not-an-address" }), staffInstructorContext)).status).toBe(400);
+    mocks.rejectCrossOriginRequest.mockReturnValueOnce(new Response(null, { status: 403 }));
+    expect((await staffAddEmail(post({ email: "ada@example.test" }), staffInstructorContext)).status).toBe(403);
+    expect(mocks.addHonorInstructorEmail).not.toHaveBeenCalled();
+    expect((await staffAddEmail(post({ email: " Ada@Example.test " }), staffInstructorContext)).status).toBe(200);
+    expect(mocks.addHonorInstructorEmail).toHaveBeenCalledWith("site-b", "ins-1", "ada@example.test", "staff-1");
   });
 });

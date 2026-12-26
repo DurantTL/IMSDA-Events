@@ -353,7 +353,7 @@ async function main() {
   console.log("ok  copy: no room off the board for a class with no site at an event that has sites");
 
   const board = await getScheduleBoard(eventId);
-  assert(board.rooms.length > 0 && board.cards.every((card) => card.instructors.length === 0), "without instructor data (#833) cards carry no instructors");
+  assert(board.rooms.length > 0 && board.cards.every((card) => card.instructors.length === 0), "with no instructor assigned, cards carry no instructors");
 
   await cleanup();
   console.log("Honor schedule board checks passed.");

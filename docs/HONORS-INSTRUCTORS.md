@@ -43,6 +43,17 @@ Data: `HonorInstructor` (one per event and email, tied to a `Person` so the
 Sterling Volunteers check can be matched), `HonorInstructorClass` (the classes
 they teach), `HonorEnrollmentMark` (their attended and completed marks).
 
+## Adding from club staff, and without an email
+
+- **Find club staff** searches this club year's active Staff and Adult roster rows, adults only (staff need a birth
+  date or age on file). A system, Clubs or Union Administrator searches every conference club; other event
+  administrators only clubs registered for the event. Results show name, club and role.
+- An email is optional. The address on a club record is used but never shown to event staff, and is not used when it
+  is also someone else's. Without one, the person is listed as the teacher (schedule board included) with no invite
+  and no sign-in; staff add an email later from their row.
+- Nothing on a roster record is changed. Removing a member from a roster drops an address copied from it unless the
+  instructor already accepted.
+
 ## What an instructor sees
 
 Name and club, nothing else: no contact, health, guardian or birth-date data,
