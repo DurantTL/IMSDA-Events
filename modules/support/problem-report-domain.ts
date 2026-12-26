@@ -14,7 +14,7 @@ export const PROBLEM_REPORT_MESSAGE_MIN = 5;
 export const PROBLEM_REPORT_EMAIL_MAX = 254;
 
 export const PROBLEM_REPORT_MESSAGE_REQUIRED_TEXT = "Tell us what happened, in a few words.";
-export const PROBLEM_REPORT_FAILED_TEXT = "The report could not be sent. Try again, or email the help address above.";
+export const PROBLEM_REPORT_FAILED_TEXT = "Your message could not be sent. Try again in a moment.";
 
 /** What a support request is. Old reports are all problems. */
 export const SUPPORT_KINDS = ["PROBLEM", "QUESTION", "IDEA"] as const;

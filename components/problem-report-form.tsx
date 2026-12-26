@@ -51,7 +51,7 @@ export function readBrowserFacts(): BrowserFacts {
 
 type Config = { siteKey: string | null; email: string | null; signedIn?: boolean; contact?: FormsHelpContact };
 
-function ProblemReportForm({ config, emailDefault, onSent }: { config: Config | null; emailDefault: string; onSent?: () => void }) {
+function ProblemReportForm({ config, emailDefault, idPrefix, onSent }: { config: Config | null; emailDefault: string; idPrefix: string; onSent?: () => void }) {
   const check = useRef<SecurityCheckHandle>(null);
   const [kind, setKind] = useState<SupportKind>("PROBLEM");
   const [message, setMessage] = useState("");
@@ -71,13 +71,13 @@ function ProblemReportForm({ config, emailDefault, onSent }: { config: Config | 
   const [focusRequest, setFocusRequest] = useState<{ field: "message" | "email"; n: number } | null>(null);
   useEffect(() => {
     if (!focusRequest) return;
-    (focusRequest.field === "message" ? messageRef.current : document.getElementById("problem-report-email"))?.focus();
-  }, [focusRequest]);
+    (focusRequest.field === "message" ? messageRef.current : document.getElementById(`${idPrefix}-email`))?.focus();
+  }, [focusRequest, idPrefix]);
   const focusField = (field: "message" | "email") => setFocusRequest((current) => ({ field, n: (current?.n ?? 0) + 1 }));
   const [reference, setReference] = useState("");
   const [copySent, setCopySent] = useState(false);
   // B6: a typed, unsent report is not lost by leaving the page. The email is prefilled, so only the description counts.
-  useUnsavedChangesGuard(message.trim() !== "" && reference === "", "You have typed a problem report that has not been sent. Leave this page and discard it?");
+  useUnsavedChangesGuard(message.trim() !== "" && reference === "", "You have typed a message that has not been sent. Leave this page and discard it?");
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -89,7 +89,7 @@ function ProblemReportForm({ config, emailDefault, onSent }: { config: Config | 
     setMessageError("");
     setEmailError("");
     if (message.trim().length < PROBLEM_REPORT_MESSAGE_MIN) {
-      setMessageError(PROBLEM_REPORT_MESSAGE_REQUIRED_TEXT);
+      setMessageError(kind === "PROBLEM" ? PROBLEM_REPORT_MESSAGE_REQUIRED_TEXT : "Write a few words first.");
       focusField("message");
       return;
     }
@@ -142,6 +142,7 @@ function ProblemReportForm({ config, emailDefault, onSent }: { config: Config | 
 
           <p className={styles.thanks} role="status">
             Thanks — reference <span className={styles.reference} translate="no">{reference}</span>. The IT team has it.
+            {" "}<button className="text-button" onClick={() => setReference("")} type="button">Send another</button>
             {copySent ? " We emailed a copy to the email you gave. If we need more, we will write there." : email ? " If we need more, we will write to the email you gave." : ""}
           </p>
     );
@@ -159,10 +160,10 @@ function ProblemReportForm({ config, emailDefault, onSent }: { config: Config | 
               ))}
             </fieldset>
             <div className={styles.label}>
-              <label htmlFor="problem-report-message">{supportKindText[kind].prompt}</label>
+              <label htmlFor={`${idPrefix}-message`}>{supportKindText[kind].prompt}</label>
               <textarea
-                {...fieldErrorProps("problem-report-message-error", messageError, "problem-report-count")}
-                id="problem-report-message"
+                {...fieldErrorProps(`${idPrefix}-message-error`, messageError, `${idPrefix}-count`)}
+                id={`${idPrefix}-message`}
                 maxLength={PROBLEM_REPORT_MESSAGE_MAX}
                 name="message"
                 onChange={(event) => { setMessage(event.target.value); setMessageError(""); }}
@@ -170,14 +171,14 @@ function ProblemReportForm({ config, emailDefault, onSent }: { config: Config | 
                 required
                 value={message}
               />
-              <FieldError id="problem-report-message-error">{messageError}</FieldError>
-              <span className={`${styles.hint} ${styles.count}`} id="problem-report-count">{message.length} of {PROBLEM_REPORT_MESSAGE_MAX}</span>
+              <FieldError id={`${idPrefix}-message-error`}>{messageError}</FieldError>
+              <span className={`${styles.hint} ${styles.count}`} id={`${idPrefix}-count`}>{message.length} of {PROBLEM_REPORT_MESSAGE_MAX}</span>
             </div>
             <div className={styles.label}>
-              <label htmlFor="problem-report-email">Email (optional, so we can follow up)</label>
+              <label htmlFor={`${idPrefix}-email`}>Email (optional, so we can follow up)</label>
               <EmailInput
                 error={emailError}
-                id="problem-report-email"
+                id={`${idPrefix}-email`}
                 label="Email"
                 maxLength={PROBLEM_REPORT_EMAIL_MAX}
                 name="email"
@@ -227,7 +228,7 @@ export function SupportRequestForm() {
   const router = useRouter();
   const { config, load } = useProblemReportConfig();
   useEffect(() => { void load(); }, [load]);
-  return <ProblemReportForm config={config} emailDefault={config?.email ?? ""} onSent={() => router.refresh()} />;
+  return <ProblemReportForm config={config} emailDefault={config?.email ?? ""} idPrefix="support-request" onSent={() => router.refresh()} />;
 }
 
 export function ProblemReportSection() {
@@ -236,7 +237,7 @@ export function ProblemReportSection() {
     <details className={formsHelpStyles.section} onToggle={(event) => { if (event.currentTarget.open) void load(); }}>
       <summary>Ask, report or suggest</summary>
       <div className={formsHelpStyles.body}>
-        <ProblemReportForm config={config} emailDefault={config?.email ?? ""} />
+        <ProblemReportForm config={config} emailDefault={config?.email ?? ""} idPrefix="problem-report" />
         {config?.signedIn && <p><a href="/support">See what you have sent and our replies</a></p>}
       </div>
     </details>

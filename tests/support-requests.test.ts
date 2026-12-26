@@ -19,9 +19,10 @@ const mocks = vi.hoisted(() => ({
   writeAuditLog: vi.fn(),
   dispatchUnsuppressedAlert: vi.fn(),
   sendReply: vi.fn(),
+  switchable: vi.fn(),
 }));
 vi.mock("@/modules/access/current-session", () => ({ getCurrentSession: mocks.getCurrentSession }));
-vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getCurrentAttendee }));
+vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getCurrentAttendee, findSwitchableAttendeeAccountForStaff: mocks.switchable }));
 vi.mock("@/modules/attendee-accounts/sign-in-gate", () => ({ accountNeedsSignInStep: mocks.accountNeedsSignInStep }));
 vi.mock("@/modules/rate-limit/service", () => ({ checkProblemReportRateLimit: mocks.checkRateLimit }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
@@ -79,6 +80,23 @@ describe("a person's own requests", () => {
     mocks.getCurrentAttendee.mockResolvedValue({ account, via: "attendee", sessionId: "s1" });
     mocks.accountNeedsSignInStep.mockResolvedValue("EMAIL_CODE");
     expect(await loadSupportViewer()).toMatchObject({ accountId: null, email: null, stepPending: true });
+  });
+});
+
+describe("two sign-ins on one browser", () => {
+  beforeEach(() => {
+    mocks.getCurrentSession.mockResolvedValue({ user: { id: "staff-a", email: "staff@example.test" } });
+    mocks.getCurrentAttendee.mockResolvedValue({ account, via: "attendee", sessionId: "s1" });
+  });
+
+  it("owns nothing when they are different people", async () => {
+    mocks.switchable.mockResolvedValue({ id: "acc-other" });
+    expect(await loadSupportViewer()).toMatchObject({ userId: null, accountId: null, email: null, mixed: true });
+  });
+
+  it("uses both when they are one person", async () => {
+    mocks.switchable.mockResolvedValue({ id: "acc-1" });
+    expect(await loadSupportViewer()).toMatchObject({ userId: "staff-a", accountId: "acc-1", mixed: false });
   });
 });
 

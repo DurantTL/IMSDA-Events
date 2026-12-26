@@ -83,7 +83,7 @@ export async function createProblemReport(input: {
 
 export async function listProblemReports() {
   const rows = await getPrisma().problemReport.findMany({
-    orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+    orderBy: [{ status: "asc" }, { lastActivityAt: "desc" }],
     take: LIST_LIMIT,
     include: { replies: { orderBy: { createdAt: "asc" } } },
   });
@@ -172,9 +172,10 @@ export async function addTeamReply(input: { reportId: string; actorUserId: strin
       select: { id: true },
     });
     const completed = input.complete && report.status === "OPEN";
-    if (completed) {
-      await tx.problemReport.update({ where: { id: input.reportId }, data: { status: "RESOLVED", resolvedAt: now, resolvedByUserId: input.actorUserId } });
-    }
+    await tx.problemReport.update({
+      where: { id: input.reportId },
+      data: { lastActivityAt: now, ...(completed ? { status: "RESOLVED" as const, resolvedAt: now, resolvedByUserId: input.actorUserId } : {}) },
+    });
     await writeAuditLog({
       actorUserId: input.actorUserId,
       action: "SUPPORT_REQUEST_ANSWERED",
@@ -205,10 +206,21 @@ export async function addSenderFollowUp(input: { reportId: string; owner: Suppor
   const own = ownedBy(input.owner);
   if (own.length === 0) return false;
   const report = await getPrisma().$transaction(async (tx) => {
-    const found = await tx.problemReport.findFirst({ where: { id: input.reportId, OR: own }, select: { number: true } });
+    const found = await tx.problemReport.findFirst({ where: { id: input.reportId, OR: own }, select: { number: true, status: true } });
     if (!found) return null;
     await tx.problemReportReply.create({ data: { reportId: input.reportId, fromTeam: false, message: input.message } });
-    await tx.problemReport.update({ where: { id: input.reportId }, data: { status: "OPEN", resolvedAt: null, resolvedByUserId: null } });
+    await tx.problemReport.update({ where: { id: input.reportId }, data: { status: "OPEN", resolvedAt: null, resolvedByUserId: null, lastActivityAt: new Date() } });
+    if (found.status === "RESOLVED") {
+      // Ids only. The sender may have no staff account, so the actor is the staff user when there is one.
+      await writeAuditLog({
+        actorUserId: input.owner.userId ?? undefined,
+        action: "SUPPORT_REQUEST_REOPENED",
+        entityType: "ProblemReport",
+        entityId: input.reportId,
+        summary: "A follow-up from the sender reopened a support request.",
+        metadata: { reportId: input.reportId },
+      }, tx);
+    }
     return found;
   });
   if (!report) return false;

@@ -14617,6 +14617,8 @@ model ProblemReport {
   resolvedAt       DateTime?
   createdAt        DateTime            @default(now())
   replies          ProblemReportReply[]
+  /// When it was sent or last replied to; the team list is ordered by it.
+  lastActivityAt   DateTime             @default(now())
 
   @@index([status, createdAt])
   @@index([userId])

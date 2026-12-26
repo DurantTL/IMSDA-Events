@@ -4,8 +4,14 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
-import { useProblemReportAnnouncer } from "@/components/problem-reports-status";
 import styles from "@/components/problem-report-form.module.css";
+
+const EMAIL_RESULT: Record<string, string> = {
+  sent: "The email was sent.",
+  queued: "The email is waiting to be sent.",
+  failed: "The email could not be delivered.",
+  skipped: "No email was sent.",
+};
 
 /**
  * The reply box on one support request: the team's answer (System management) or the sender's follow-up (/support).
@@ -13,7 +19,6 @@ import styles from "@/components/problem-report-form.module.css";
  */
 export function SupportReplyForm({ id, reference, team, open }: { id: string; reference: string; team: boolean; open: boolean }) {
   const router = useRouter();
-  const announce = useProblemReportAnnouncer();
   const [message, setMessage] = useState("");
   const [complete, setComplete] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -42,9 +47,8 @@ export function SupportReplyForm({ id, reference, team, open }: { id: string; re
       });
       const body = await response.json().catch(() => ({})) as { message?: string; email?: string };
       if (!response.ok) throw new Error(body.message ?? "The reply could not be sent.");
-      const done = !team ? "Reply sent." : body.email === "sent" ? "Reply saved and emailed." : "Reply saved. No email was sent.";
+      const done = !team ? "Reply sent." : `Reply saved. ${EMAIL_RESULT[body.email ?? "skipped"] ?? EMAIL_RESULT.skipped}`;
       setResult(done);
-      announce(`${reference}: ${done}`);
       setMessage("");
       setComplete(false);
       router.refresh();

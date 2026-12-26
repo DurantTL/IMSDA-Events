@@ -11,7 +11,7 @@ import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
  * Email one reply to the one person who sent the request. A system administrator wrote it, so there is no public rate
- * limit. Best-effort: the reply is already saved, and the result says whether an email was queued.
+ * limit. Best-effort: the reply is already saved, and the result says what happened to the email.
  */
 export async function sendSupportReplyEmail(input: {
   reportId: string;
@@ -21,7 +21,7 @@ export async function sendSupportReplyEmail(input: {
   completed: boolean;
   recipient: string | null;
   canReadOnline: boolean;
-}): Promise<"sent" | "skipped"> {
+}): Promise<"sent" | "queued" | "failed" | "skipped"> {
   const address = input.recipient?.trim().toLowerCase();
   if (!address) return "skipped";
   try {
@@ -54,11 +54,14 @@ export async function sendSupportReplyEmail(input: {
       select: { id: true },
     });
     try {
-      await processAccountEmailQueue({ messageIds: [message.id], limit: 1 });
+      const result = await processAccountEmailQueue({ messageIds: [message.id], limit: 1 });
+      if (result.sentIds.includes(message.id)) return "sent";
+      return result.failedIds.includes(message.id) ? "failed" : "queued";
     } catch (error) {
+      // Saved in the outbox; the sweep tries again.
       logError("A support reply could not be delivered now.", error, { reference: input.reference });
+      return "queued";
     }
-    return "sent";
   } catch (error) {
     logError("A support reply could not be queued.", error, { reference: input.reference });
     return "skipped";

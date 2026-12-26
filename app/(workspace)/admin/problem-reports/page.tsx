@@ -69,7 +69,7 @@ export default async function ProblemReportsPage() {
                 </div>
                 <p className={styles.message}>{report.message}</p>
                 <dl className={styles.facts}>
-                  <dt>Email</dt><dd translate="no">{report.email ?? "Not given"}</dd>
+                  <dt>Email</dt><dd translate="no">{report.email ?? (report.signedIn ? "Not given (a reply goes to their sign-in address)" : "Not given")}</dd>
                   {report.details ? (
                     <>
                       {report.details.path && <><dt>Page</dt><dd translate="no">{report.details.path}</dd></>}

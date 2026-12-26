@@ -3,6 +3,8 @@ CREATE TYPE "SupportRequestKind" AS ENUM ('PROBLEM', 'QUESTION', 'IDEA');
 
 ALTER TABLE "ProblemReport" ADD COLUMN "kind" "SupportRequestKind" NOT NULL DEFAULT 'PROBLEM';
 ALTER TABLE "ProblemReport" ADD COLUMN "attendeeAccountId" TEXT;
+ALTER TABLE "ProblemReport" ADD COLUMN "lastActivityAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+UPDATE "ProblemReport" SET "lastActivityAt" = "createdAt";
 
 CREATE TABLE "ProblemReportReply" (
     "id" TEXT NOT NULL,

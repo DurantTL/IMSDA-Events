@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PublicSiteBar } from "@/components/public-site-bar";
 import { SupportRequestForm } from "@/components/problem-report-form";
-import { ProblemReportsStatusProvider } from "@/components/problem-reports-status";
 import { SupportReplyForm } from "@/components/support-reply-form";
 import { SupportThread } from "@/components/support-thread";
 import { logError } from "@/lib/logger";
@@ -43,7 +42,9 @@ export default async function SupportPage() {
         </section>
         <section className={`panel ${styles.panel}`} aria-labelledby="support-mine-heading">
           <h2 id="support-mine-heading">What you have sent</h2>
-          {!signedIn ? (
+          {viewer.mixed ? (
+            <p>This browser is signed in as two different people. Sign out of one, then reload to see your requests.</p>
+          ) : !signedIn ? (
             <p>
               <Link href={viewer.stepPending ? "/account/two-step" : "/account/sign-in"}>{viewer.stepPending ? "Finish signing in" : "Sign in"}</Link> to see what you have sent and our replies. You can send a message without signing in; give an email and we will reply there.
             </p>
@@ -52,7 +53,6 @@ export default async function SupportPage() {
           ) : requests.length === 0 ? (
             <p>Nothing yet. What you send while signed in is listed here.</p>
           ) : (
-            <ProblemReportsStatusProvider>
               <ul className={styles.list}>
                 {requests.map((request) => (
                   <li className={styles.item} key={request.id}>
@@ -68,7 +68,6 @@ export default async function SupportPage() {
                   </li>
                 ))}
               </ul>
-            </ProblemReportsStatusProvider>
           )}
         </section>
       </main>
