@@ -59,7 +59,7 @@ type Member = {
 };
 
 /** Under 18 by the roster. A youth with no readable birth date counts; anyone else needs a date that shows it. */
-function memberIsMinor(member: Member, now: Date) {
+function memberIsMinor(member: Omit<Member, "organizationId">, now: Date) {
   let birthDate: string | null = null;
   try {
     birthDate = openBirthDateOrNull(member.sealedBirthDate);
