@@ -25,22 +25,22 @@ beforeEach(() => {
 describe("sendSupportReplyEmail", () => {
   it("says sent, failed or queued from what delivery did", async () => {
     mocks.process.mockResolvedValue(result(["m-1"], []));
-    expect(await sendSupportReplyEmail(input)).toBe("sent");
+    expect((await sendSupportReplyEmail(input)).email).toBe("sent");
     mocks.process.mockResolvedValue(result([], ["m-1"]));
-    expect(await sendSupportReplyEmail(input)).toBe("failed");
+    expect((await sendSupportReplyEmail(input)).email).toBe("failed");
     mocks.process.mockResolvedValue(result([], []));
     mocks.findUnique.mockResolvedValue({ status: "PENDING" });
-    expect(await sendSupportReplyEmail(input)).toBe("queued");
+    expect((await sendSupportReplyEmail(input)).email).toBe("queued");
   });
 
   it("says failed for a suppressed address, which is never sent", async () => {
     mocks.process.mockResolvedValue(result([], []));
     mocks.findUnique.mockResolvedValue({ status: "SUPPRESSED" });
-    expect(await sendSupportReplyEmail(input)).toBe("failed");
+    expect((await sendSupportReplyEmail(input)).email).toBe("failed");
   });
 
   it("queues nothing without an address", async () => {
-    expect(await sendSupportReplyEmail({ ...input, recipient: null })).toBe("skipped");
+    expect((await sendSupportReplyEmail({ ...input, recipient: null })).email).toBe("skipped");
     expect(mocks.create).not.toHaveBeenCalled();
   });
 });

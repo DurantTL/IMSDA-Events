@@ -34,6 +34,7 @@ export function accountNames(account: MatchAccount, history: NameChange[]) {
 
 const memberSelect = {
   clubYear: true,
+  organizationId: true,
   personId: true,
   attendeeType: true,
   sealedBirthDate: true,
@@ -46,6 +47,7 @@ const memberSelect = {
 
 type Member = {
   clubYear: string;
+  organizationId: string;
   personId: string | null;
   attendeeType: string;
   sealedBirthDate: string | null;
@@ -57,7 +59,7 @@ type Member = {
 };
 
 /** Under 18 by the roster. A youth with no readable birth date counts; anyone else needs a date that shows it. */
-function memberIsMinor(member: Member, now: Date) {
+export function memberIsMinor(member: Omit<Member, "organizationId">, now: Date) {
   let birthDate: string | null = null;
   try {
     birthDate = openBirthDateOrNull(member.sealedBirthDate);
@@ -68,7 +70,7 @@ function memberIsMinor(member: Member, now: Date) {
   return isYouthMinor(birthDate, now);
 }
 
-export function rosterMemberMatches(member: Member, account: MatchAccount, now: Date, history: NameChange[] = []) {
+export function rosterMemberMatches(member: Omit<Member, "organizationId">, account: MatchAccount, now: Date, history: NameChange[] = []) {
   const person = member.person;
   if (!person) return false;
   const address = canonicalEmail(account.email);
@@ -82,7 +84,7 @@ export function rosterMemberMatches(member: Member, account: MatchAccount, now: 
 }
 
 /** This club year and the one before, so nobody drops off while directors carry rosters forward. */
-function rosterWhere(now: Date) {
+export function rosterWhere(now: Date) {
   const lastYear = new Date(now);
   lastYear.setUTCFullYear(lastYear.getUTCFullYear() - 1);
   return { clubYear: { in: [clubYearFor(now), clubYearFor(lastYear)] }, status: "ACTIVE" as const };
@@ -95,7 +97,7 @@ function latestRows(members: Member[], now: Date) {
 }
 
 /** Accounts a current role, a youth record or a staff decision already settles; the rest can be matched. */
-function matchableWhere(now: Date) {
+export function matchableWhere(now: Date) {
   return {
     youthAccount: { is: null },
     youthMatchClearedAt: null,
@@ -123,7 +125,8 @@ function lastNameGuesses(names: string[]) {
   }).filter(Boolean))];
 }
 
-async function matches(client: Client, account: MatchAccount, now: Date) {
+/** The under-18 roster places this account matches, whether or not youth accounts are switched on. */
+export async function matchedMinorRows(client: Client, account: MatchAccount, now: Date) {
   const history = await nameHistory(client, [account.id]);
   // By last name as well as address: a "+tag" or Gmail dots must not hide the roster address from the query.
   const members = await client.clubRosterMember.findMany({
@@ -137,7 +140,11 @@ async function matches(client: Client, account: MatchAccount, now: Date) {
     },
     select: memberSelect,
   });
-  return latestRows(members, now).some((member) => rosterMemberMatches(member, account, now, history));
+  return latestRows(members, now).filter((member) => rosterMemberMatches(member, account, now, history));
+}
+
+async function matches(client: Client, account: MatchAccount, now: Date) {
+  return (await matchedMinorRows(client, account, now)).length > 0;
 }
 
 export async function isRosterMatchedMinor(account: MatchAccount, now = new Date()) {

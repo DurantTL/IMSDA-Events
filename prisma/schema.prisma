@@ -14644,6 +14644,8 @@ model ProblemReport {
   attendeeAccountId String?
   kind             SupportRequestKind  @default(PROBLEM)
   team             SupportTeam         @default(SYSTEM)
+  /// The adult a replier chose to copy on a youth director request; null copies the parent or club director.
+  supportCopyTo String?
   status           ProblemReportStatus @default(OPEN)
   details          Json?
   resolvedByUserId String?

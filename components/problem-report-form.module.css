@@ -102,3 +102,14 @@ p.error {
   font-size: max(var(--type-staff-floor, 0px), 0.875rem);
   font-weight: 700;
 }
+
+.copyPicker summary {
+  padding: 12px 0;
+  line-height: 20px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.copyPicker > div + div {
+  margin-top: 12px;
+}

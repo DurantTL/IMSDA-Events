@@ -65,7 +65,7 @@ beforeEach(() => {
   mocks.accountNeedsSignInStep.mockResolvedValue("OK");
   mocks.checkRateLimit.mockResolvedValue({ allowed: true, decisions: [] });
   mocks.createReply.mockResolvedValue({ id: "reply-1" });
-  mocks.sendReply.mockResolvedValue("sent");
+  mocks.sendReply.mockResolvedValue({ email: "sent", copiedTo: null });
 });
 
 describe("a person's own requests", () => {
@@ -161,7 +161,7 @@ describe("the team's reply", () => {
     mocks.accountEmail.mockResolvedValue({ email: "director@example.test" });
     const response = await teamReply(post({ message: "Fixed it.", complete: true }), context);
     expect(response.status).toBe(201);
-    expect(await response.json()).toEqual({ id: "reply-1", email: "sent", completed: true });
+    expect(await response.json()).toEqual({ id: "reply-1", email: "sent", copiedTo: null, completed: true });
     expect(mocks.update.mock.calls[0][0].data).toMatchObject({ status: "RESOLVED", resolvedByUserId: "admin-1" });
     expect(mocks.sendReply.mock.calls[0][0]).toMatchObject({ recipient: "director@example.test", reference: "P-7", canReadOnline: true });
     expect(JSON.stringify(mocks.writeAuditLog.mock.calls)).not.toContain("Fixed it.");
