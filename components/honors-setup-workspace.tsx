@@ -1,5 +1,6 @@
 "use client";
 
+import { ClassTeacherField, type PickedTeacher } from "@/components/class-teacher-field";
 import { ExactNames } from "@/components/exact-value";
 import { StaffPageHeader } from "@/components/staff-page-header";
 import { useConfirm } from "@/components/use-confirm";
@@ -104,6 +105,10 @@ export function HonorsSetupWorkspace({
   // Cancel, or opening another row takes the form off the page and clears it (#1468).
   const edits = useEditedForms();
   const classForm = useRef<HTMLFormElement>(null);
+  // A club staff member picked in the Teacher box, linked as the class's instructor once the class is saved.
+  const pickedTeacher = useRef<PickedTeacher | null>(null);
+  const [teacherPicked, setTeacherPicked] = useState(false);
+  const [savedClasses, setSavedClasses] = useState(0);
   const { mark } = edits;
   // The span decides which site and session fields exist, so what is typed is read again after each render that changes it.
   useEffect(() => {
@@ -112,7 +117,7 @@ export function HonorsSetupWorkspace({
   const classPicksEdited = editing
     ? !sameIds(editHonorIds, editing.honorIds) || !sameIds(editPrerequisiteIds, editing.prerequisiteHonorIds) || editSpan !== editing.span
     : newHonorIds.length > 0 || newPrerequisiteIds.length > 0 || span !== newSpanBase;
-  useUnsavedChangesGuard(edits.dirty || classPicksEdited);
+  useUnsavedChangesGuard(edits.dirty || classPicksEdited || teacherPicked);
   const base = `/api/events/${encodeURIComponent(eventId)}/honors`;
 
   // Sites in the location's sort order, sessions ordered within each site (#589).
@@ -327,12 +332,43 @@ export function HonorsSetupWorkspace({
         ...details,
       }, "Class added.");
     if (result) {
+      // Only when the pick is still the name in the box (Cancel or another class drops it).
+      const teacher = pickedTeacher.current?.name === details.teacherName ? pickedTeacher.current : null;
+      pickedTeacher.current = null;
+      setSavedClasses((count) => count + 1);
+      const offeringId = editing?.id ?? (result as { createdOfferingId?: string }).createdOfferingId;
+      if (teacher && offeringId) {
+        // Stay busy until the link is done, so another save or edit can't start underneath it.
+        setSaving(true);
+        await linkTeacher(teacher, offeringId);
+        setSaving(false);
+      }
       setEditing(null);
       setNewHonorIds([]);
       setNewPrerequisiteIds([]);
       if (!editing) setNewSpanBase(span);
       formElement.reset();
       edits.clear("class");
+    }
+  }
+
+  /** The class is already saved; a link that fails is reported and can be redone on Instructors. */
+  async function linkTeacher(teacher: PickedTeacher, offeringId: string) {
+    try {
+      const response = await fetch(`${base}/instructors`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rosterMemberId: teacher.memberId, withoutInvite: true, offeringIds: [offeringId] }),
+      });
+      if (!response.ok) {
+        const failure = await response.json().catch(() => ({})) as { message?: string };
+        throw new Error(failure.message ?? "");
+      }
+      // Added to the save's own message, which may carry a warning about enrolled youth.
+      setNotice((saved) => `${saved} ${teacher.name} is linked as its instructor; no invite was sent.`);
+    } catch (caught) {
+      const reason = caught instanceof Error && caught.message ? ` ${caught.message}` : "";
+      setError(`The class was saved, but ${teacher.name} couldn't be linked as its instructor. Add them on Instructors.${reason}`);
     }
   }
 
@@ -655,11 +691,12 @@ export function HonorsSetupWorkspace({
             Per-club limit (optional)
             <input defaultValue={editing?.perClubLimit ?? ""} max={1000} min={1} name="perClubLimit" type="number" />
           </label>
-          <label>
-            Teacher (optional)
-            <input defaultValue={editing?.teacherName ?? ""} maxLength={120} name="teacherName" />
-            <span className="field-help">To link a club staff member to this class, use <a href={`/more/honors/instructors?event=${encodeURIComponent(eventId)}`}>Instructors</a>.</span>
-          </label>
+          <ClassTeacherField
+            defaultValue={editing?.teacherName ?? ""}
+            eventId={eventId}
+            key={`${editing?.id ?? "new"}-${savedClasses}`}
+            onPick={(teacher) => { pickedTeacher.current = teacher; setTeacherPicked(teacher !== null); }}
+          />
           <label>
             Location (optional)
             <input defaultValue={editing?.location ?? ""} maxLength={120} name="location" readOnly={Boolean(editing?.roomId)} />

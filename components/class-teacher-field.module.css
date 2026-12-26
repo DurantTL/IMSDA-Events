@@ -1,0 +1,31 @@
+/* The class form's Teacher box with club staff suggestions. */
+.field {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+
+.field label {
+  display: grid;
+  gap: 6px;
+}
+
+.help {
+  margin: 4px 0 0;
+}
+
+.results {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.results button {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  text-align: left;
+}
