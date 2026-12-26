@@ -56,3 +56,7 @@
   .list { display: block; }
   .card, .reviewItem { margin-bottom: 12px; border-color: var(--ink); break-inside: avoid; }
 }
+
+.nowrap {
+  white-space: nowrap;
+}

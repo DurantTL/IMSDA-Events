@@ -171,6 +171,10 @@ export async function createCourseLink(organizationId: string, courseId: string,
     });
     await writeAuditLog(audit(accountId, "TRAINING_COURSE_LINK_CREATED", created.id, "Gave a training course by link.", { organizationId, courseId, rosterMemberId }), tx);
     return created.id;
+  }).catch((error: unknown) => {
+    // The other of two requests made at the same moment: the unique key keeps only one link.
+    if ((error as { code?: string }).code === "P2002") throw new CourseError("CONFLICT", "A link for this person was just made. Reload the page and try again.");
+    throw error;
   });
   return { id, url: `${siteBaseUrl()}${courseLinkPath(token)}` };
 }
@@ -181,5 +185,32 @@ export async function deleteCourseLink(organizationId: string, courseId: string,
     const removed = await tx.trainingCourseLink.deleteMany({ where: { id: linkId, courseId, organizationId } });
     if (removed.count === 0) throw new CourseError("COURSE_NOT_FOUND", "That link could not be found. Reload the page.");
     await writeAuditLog(audit(accountId, "TRAINING_COURSE_LINK_REVOKED", linkId, "Turned off a course link.", { organizationId, courseId }), tx);
+  });
+}
+
+/**
+ * Removes a pass that should not be on record (the wrong person opened the link, say). The link it was passed from goes
+ * too, so it no longer reads as passed and the course can be given again.
+ */
+export async function deleteCourseCompletion(organizationId: string, completionId: string, accountId: string): Promise<void> {
+  await getPrisma().$transaction(async (tx) => {
+    const found = await tx.trainingCourseCompletion.findFirst({ where: { id: completionId, organizationId }, select: { personId: true, courseId: true, completedOn: true } });
+    const removed = found ? await tx.trainingCourseCompletion.deleteMany({ where: { id: completionId, organizationId } }) : { count: 0 };
+    if (!found || removed.count === 0) throw new CourseError("COURSE_NOT_FOUND", "That pass could not be found. Reload the page.");
+    if (found.courseId) {
+      const links = await tx.trainingCourseLink.findMany({
+        where: { organizationId, courseId: found.courseId, passedAt: { not: null }, rosterMember: { personId: found.personId } },
+        select: { id: true, passedAt: true },
+      });
+      const passedFrom = links.filter((link) => link.passedAt && conferenceToday(link.passedAt) === dateKey(found.completedOn)).map((link) => link.id);
+      if (passedFrom.length > 0) await tx.trainingCourseLink.deleteMany({ where: { id: { in: passedFrom }, organizationId } });
+    }
+    await writeAuditLog({
+      action: "TRAINING_COURSE_COMPLETION_DELETED",
+      entityType: "TrainingCourseCompletion",
+      entityId: completionId,
+      summary: "Removed a training course pass.",
+      metadata: { organizationId, personId: found.personId, ...(found.courseId ? { courseId: found.courseId } : {}), actorAttendeeAccountId: accountId },
+    }, tx);
   });
 }

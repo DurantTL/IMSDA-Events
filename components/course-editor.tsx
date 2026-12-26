@@ -143,11 +143,11 @@ export function CourseEditor({ course }: { course: CourseEdit | null }) {
   }
 
   function labelFor(id: string): string {
-    if (id === "course-title") return "Title";
-    if (id === "course-pass") return "Pass mark";
-    if (id === "course-months") return "Valid for";
+    if (id === "course-title") return "Course title";
+    if (id === "course-pass") return "Pass mark (percent)";
+    if (id === "course-months") return "Valid for months (optional)";
     const number = draft.lessons.findIndex((lesson) => id.startsWith(`lesson-${lesson.key}-`)) + 1;
-    if (number > 0) return `Lesson ${number}, ${id.endsWith("-title") ? "title" : "text"}`;
+    if (number > 0) return `Lesson ${id.endsWith("-title") ? "title" : "text"} for lesson ${number}`;
     return questionFieldLabel(draft.questions, id);
   }
 

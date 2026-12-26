@@ -6,8 +6,13 @@ import { Link2, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
 import { FormMessage, notSavedMessage, restoreFocusAfterSave } from "@/components/form-message";
+import { ListPager } from "@/components/list-pager";
 import { OneTimeLink } from "@/components/one-time-link";
 import { SubmitButton } from "@/components/submit-button";
+import { cardCell } from "@/components/table-card-labels";
+import { useTableSort, type SortSpec } from "@/components/use-table-sort";
+import { paginate } from "@/lib/pagination";
+import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { friendlyRequestError, quizPlural } from "@/modules/club-quizzes/domain";
 import { courseDateText } from "@/modules/training-courses/domain";
 import type { ClubCourseBoard, ClubCourseProgress } from "@/modules/training-courses/repository";
@@ -17,6 +22,15 @@ import styles from "./club-quizzes.module.css";
  * Giving one course and following it (#493), for the club's director and deputy. A new link's address is shown once (only
  * its hash is stored). Turning a link off asks first; the server checks the role again and records each change.
  */
+
+const PAGE_SIZE = 25;
+const when = (iso: string) => formatInConferenceTime(iso, { month: "short", day: "numeric", year: "numeric" });
+
+const PROGRESS_SORT = {
+  person: { label: "Person", value: (row) => row.person },
+  progress: { label: "Progress", kind: "number", value: (row) => (row.passedOn ? row.lessonCount + 1 : row.lessonsOpened) },
+  made: { label: "Link made", kind: "date", value: (row) => row.createdAt },
+} satisfies Record<string, SortSpec<ClubCourseProgress>>;
 
 function progressText(link: ClubCourseProgress): string {
   if (link.passedOn) return `Passed ${courseDateText(link.passedOn)}.`;
@@ -35,6 +49,9 @@ export function ClubCourseLinks({ organizationId, board }: { organizationId: str
   const focusAfterMake = useRef<"course-link-url" | "course-link-make" | null>(null);
   const [removing, setRemoving] = useState<{ id: string; person: string } | null>(null);
   const [removeError, setRemoveError] = useState("");
+  const [page, setPage] = useState(1);
+  const sorted = useTableSort(board.links, PROGRESS_SORT, "progress", { onChange: () => setPage(1) });
+  const slice = paginate(sorted.rows, page, PAGE_SIZE);
 
   useEffect(() => {
     if (busy || !focusAfterMake.current) return;
@@ -127,19 +144,37 @@ export function ClubCourseLinks({ organizationId, board }: { organizationId: str
         {board.links.length === 0
           ? <p className="inline-notice">{board.course.withdrawn ? "No links are left." : "Nobody has been given this course yet. Make a link above and send it to them."}</p>
           : (
-            <ul className={styles.list}>
-              {board.links.map((link) => (
-                <li className={styles.card} key={link.id}>
-                  <h4 className={styles.cardTitle} translate="no">{link.person}</h4>
-                  <p className={styles.meta}>{progressText(link)}</p>
-                  <div className={styles.actions}>
-                    <button className="secondary-button" disabled={busy} onClick={() => { setRemoveError(""); setRemoving({ id: link.id, person: link.person }); }} type="button">
-                      <Trash2 aria-hidden="true" size={16} /> Turn off<span className="sr-only">{` the link for ${link.person}`}</span>
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            <>
+              {sorted.note}
+              <div className="report-table-wrap card-box">
+                <table className="report-table table-cards" role="table">
+                  <caption className="sr-only">{`Progress for ${board.course.title}`}</caption>
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      {sorted.header("person", "Person")}
+                      {sorted.header("progress", "Progress")}
+                      {sorted.header("made", "Link made")}
+                      <th role="columnheader" scope="col"><span className="sr-only">Turn off</span></th>
+                    </tr>
+                  </thead>
+                  <tbody role="rowgroup">
+                    {slice.items.map((link) => (
+                      <tr key={link.id} role="row">
+                        <th role="rowheader" scope="row" translate="no">{link.person}</th>
+                        <td {...cardCell("Progress")}>{progressText(link)}</td>
+                        <td {...cardCell("Link made")}>{when(link.createdAt)}</td>
+                        <td {...cardCell(null)}>
+                          <button className={`secondary-button ${styles.nowrap}`} disabled={busy} onClick={() => { setRemoveError(""); setRemoving({ id: link.id, person: link.person }); }} type="button">
+                            <Trash2 aria-hidden="true" size={16} /> Turn off<span className="sr-only">{` the link for ${link.person}`}</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <ListPager label="Progress pages" noun="people" nounOne="person" onPage={setPage} slice={slice} />
+            </>
           )}
       </section>
       <ConfirmDialog

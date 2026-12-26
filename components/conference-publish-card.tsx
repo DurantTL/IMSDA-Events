@@ -65,7 +65,7 @@ export function ConferencePublishCard({ id, title, meta, published, url, editHre
       <p className={styles.meta}><span className={published ? "status-chip green" : "status-chip"}>{published ? "Published" : "Draft"}</span></p>
       <div className={styles.actions}>
         <button className="primary-button" disabled={busy} id={`publish-${id}`} onClick={() => void send("PATCH", { published: !published })} type="button">
-          {published ? <EyeOff aria-hidden="true" size={16} /> : <Eye aria-hidden="true" size={16} />} {published ? "Unpublish" : "Publish"}<span className="sr-only">{` ${title}`}</span>
+          {published ? <EyeOff aria-hidden="true" size={16} /> : <Eye aria-hidden="true" size={16} />} <span>{published ? "Unpublish" : "Publish"}</span><span className="sr-only">{` ${title}`}</span>
         </button>
         <Link className="secondary-button" href={editHref}>
           <PencilLine aria-hidden="true" size={16} /> Edit<span className="sr-only">{` ${title}`}</span>

@@ -92,13 +92,18 @@ export async function openPublicLesson(token: string, position: number, now = ne
   const { link, course } = await usable(token, now);
   const lesson = course.lessons[position];
   if (!lesson) throw changed();
-  const current = link.progressVersion?.getTime() === course.updatedAt.getTime();
-  const opened = current ? link.openedLessons : [];
-  if (!link.passedAt && !opened.includes(position)) {
-    await getPrisma().trainingCourseLink.updateMany({
-      where: { id: link.id, passedAt: null },
-      // Appending in the database keeps two lessons opened at once from overwriting each other.
-      data: { openedLessons: current ? { push: position } : [position], progressVersion: course.updatedAt },
+  if (!link.passedAt) {
+    await getPrisma().$transaction(async (tx) => {
+      // The row is locked while the list is read and written, so lessons opened at once are all kept, each one once.
+      await tx.$queryRaw`SELECT "id" FROM "TrainingCourseLink" WHERE "id" = ${link.id} FOR UPDATE`;
+      const row = await tx.trainingCourseLink.findUnique({ where: { id: link.id }, select: { openedLessons: true, progressVersion: true, passedAt: true } });
+      if (!row || row.passedAt) return;
+      const opened = row.progressVersion?.getTime() === course.updatedAt.getTime() ? row.openedLessons : [];
+      if (opened.includes(position)) return;
+      await tx.trainingCourseLink.updateMany({
+        where: { id: link.id, passedAt: null },
+        data: { openedLessons: [...new Set([...opened, position])].sort((a, b) => a - b), progressVersion: course.updatedAt },
+      });
     });
   }
   return { title: lesson.title, body: lesson.body };
@@ -123,7 +128,12 @@ export async function submitPublicCourseQuiz(token: string, answers: readonly Qu
   const completedOn = conferenceToday(now);
   await getPrisma().$transaction(async (tx) => {
     const claimed = await tx.trainingCourseLink.updateMany({ where: { id: link.id, passedAt: null }, data: { passedAt: now } });
-    if (claimed.count === 0) return;
+    if (claimed.count === 0) {
+      // Already passed by another request is still a pass; a link that was turned off or replaced records nothing.
+      const row = await tx.trainingCourseLink.findUnique({ where: { id: link.id }, select: { passedAt: true } });
+      if (!row?.passedAt) throw new PublicCourseError("LINK_UNAVAILABLE", 404, "This link doesn't work. Ask your club director for a new one.");
+      return;
+    }
     const created = await tx.trainingCourseCompletion.create({
       data: {
         organizationId: link.organizationId,

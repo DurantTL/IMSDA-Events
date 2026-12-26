@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Award, Link2 } from "lucide-react";
+import { Link2 } from "lucide-react";
 import { BackLink } from "@/components/back-link";
 import { clubAccessClosed } from "@/components/club-access-closed";
+import { ClubCoursePasses } from "@/components/club-course-passes";
 import styles from "@/components/club-quizzes.module.css";
 import { conferenceToday } from "@/modules/club-calendar/domain";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
 import { quizPlural } from "@/modules/club-quizzes/domain";
-import { canManageClubCourses, completionText } from "@/modules/training-courses/domain";
+import { canManageClubCourses } from "@/modules/training-courses/domain";
 import { loadClubCourseCompletions, loadPublishedCourses } from "@/modules/training-courses/repository";
 
 export const metadata: Metadata = { title: "Volunteer courses" };
@@ -66,26 +67,7 @@ export default async function ClubCoursesPage({ params }: { params: Promise<{ or
             )}
         </section>
         {leader ? (
-          <section aria-labelledby="courses-passed-heading" className={styles.section}>
-            <h3 className={styles.sectionTitle} id="courses-passed-heading">{`Passed (${completions.length})`}</h3>
-            {completions.length === 0
-              ? <p className="inline-notice">Nobody has passed a course yet. Choose Give and follow on a course to send someone their link.</p>
-              : (
-                <ul className={styles.list}>
-                  {completions.map((completion) => (
-                    <li className={styles.card} key={completion.id}>
-                      <h4 className={styles.cardTitle} translate="no">{completion.person}</h4>
-                      <p className={styles.meta}>{`${completion.courseTitle}. ${completionText(completion, today)}`}</p>
-                      <div className={styles.actions}>
-                        <Link className="secondary-button" href={`${base}/courses/certificates/${encodeURIComponent(completion.id)}`}>
-                          <Award aria-hidden="true" size={16} /> Certificate<span className="sr-only">{` for ${completion.courseTitle}, ${completion.person}`}</span>
-                        </Link>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-          </section>
+          <ClubCoursePasses completions={completions} organizationId={organizationId} today={today} />
         ) : <p className="inline-notice">Only the club&apos;s own director or deputy can give courses and see who passed. Ask them to open this page.</p>}
       </section>
     </>

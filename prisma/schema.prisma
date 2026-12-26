@@ -16653,8 +16653,8 @@ model TrainingCourseLink {
   course       TrainingCourse   @relation(fields: [courseId], references: [id], onDelete: Cascade)
   rosterMember ClubRosterMember @relation(fields: [rosterMemberId], references: [id], onDelete: Cascade)
 
+  @@unique([courseId, rosterMemberId])
   @@index([organizationId, courseId])
-  @@index([courseId])
   @@index([rosterMemberId])
 }
 

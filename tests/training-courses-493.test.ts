@@ -13,12 +13,13 @@ const mocks = vi.hoisted(() => ({
   rosterAccess: vi.fn(),
   prisma: {
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
     clubOptionalFeature: { findUnique: vi.fn() },
     trainingCourse: { findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn(), create: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
     trainingCourseLesson: { createMany: vi.fn(), deleteMany: vi.fn() },
     trainingCourseQuestion: { createMany: vi.fn(), deleteMany: vi.fn() },
     trainingCourseLink: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
-    trainingCourseCompletion: { create: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() },
+    trainingCourseCompletion: { create: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), deleteMany: vi.fn() },
     clubRosterMember: { findFirst: vi.fn(), findMany: vi.fn() },
   },
 }));
@@ -48,7 +49,7 @@ import { POST as ADMIN_CREATE } from "@/app/api/admin/club-courses/route";
 import { POST as GIVE } from "@/app/api/attendee/clubs/[organizationId]/courses/[courseId]/links/route";
 import { addMonths, completionText, passesCourse } from "@/modules/training-courses/domain";
 import { loadPublicCourseQuiz, openPublicLesson, readPublicCourse, submitPublicCourseQuiz } from "@/modules/training-courses/public";
-import { createCourseLink, hashCourseToken } from "@/modules/training-courses/repository";
+import { createCourseLink, deleteCourseCompletion, hashCourseToken } from "@/modules/training-courses/repository";
 
 const p = mocks.prisma;
 const NOW = new Date("2026-12-31T18:00:00.000Z");
@@ -123,6 +124,20 @@ describe("the public course link", () => {
     expect(p.trainingCourseLink.updateMany).toHaveBeenCalledWith({ where: { id: "link-1", passedAt: null }, data: { openedLessons: [1], progressVersion: VERSION } });
   });
 
+  it("merges a lesson into what was opened since the link was read, keeping each once", async () => {
+    p.trainingCourseLink.findUnique.mockResolvedValueOnce(link()).mockResolvedValueOnce({ openedLessons: [1], progressVersion: VERSION, passedAt: null });
+    await openPublicLesson(TOKEN, 0, NOW);
+    expect(p.$queryRaw).toHaveBeenCalled();
+    expect(p.trainingCourseLink.updateMany.mock.calls[0]![0].data.openedLessons).toEqual([0, 1]);
+  });
+
+  it("is not a pass when the link was turned off while the quiz was being scored", async () => {
+    p.trainingCourseLink.updateMany.mockResolvedValue({ count: 0 });
+    p.trainingCourseLink.findUnique.mockResolvedValueOnce(link()).mockResolvedValueOnce(null);
+    await expect(submitPublicCourseQuiz(TOKEN, [1, 0], VERSION.toISOString(), NOW)).rejects.toMatchObject({ code: "LINK_UNAVAILABLE" });
+    expect(p.trainingCourseCompletion.create).not.toHaveBeenCalled();
+  });
+
   it("sends the quiz without answers", async () => {
     const quiz = await loadPublicCourseQuiz(TOKEN, NOW);
     expect(JSON.stringify(quiz)).not.toContain("correctIndex");
@@ -145,6 +160,7 @@ describe("the public course link", () => {
 
   it("does not record a second time when another request already claimed the pass", async () => {
     p.trainingCourseLink.updateMany.mockResolvedValue({ count: 0 });
+    p.trainingCourseLink.findUnique.mockResolvedValueOnce(link()).mockResolvedValueOnce({ passedAt: NOW });
     await submitPublicCourseQuiz(TOKEN, [1, 0], VERSION.toISOString(), NOW);
     expect(p.trainingCourseCompletion.create).not.toHaveBeenCalled();
   });
@@ -164,6 +180,27 @@ describe("giving a course", () => {
     expect(JSON.stringify(p.trainingCourseLink.create.mock.calls)).not.toContain(token);
     expect(p.clubRosterMember.findFirst.mock.calls[0]![0].where).toMatchObject({ organizationId: "club-1", clubYear: "2026-27", status: "ACTIVE", attendeeType: { in: ["ADULT", "STAFF"] } });
     expect(mocks.audit.mock.calls[0]![0].metadata).toEqual({ organizationId: "club-1", courseId: "course-1", rosterMemberId: "member-1", actorAttendeeAccountId: "account-1" });
+  });
+
+  it("answers a second link made at the same moment as a conflict", async () => {
+    p.trainingCourseLink.create.mockRejectedValue(Object.assign(new Error("Unique constraint"), { code: "P2002" }));
+    await expect(createCourseLink("club-1", "course-1", "member-1", "account-1", NOW)).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("removes a wrong pass with the link it came from, audited with ids only", async () => {
+    p.trainingCourseCompletion.findFirst.mockResolvedValue({ personId: "person-1", courseId: "course-1", completedOn: new Date("2026-12-31T00:00:00.000Z") });
+    p.trainingCourseCompletion.deleteMany.mockResolvedValue({ count: 1 });
+    p.trainingCourseLink.findMany.mockResolvedValue([{ id: "link-1", passedAt: NOW }, { id: "link-2", passedAt: new Date("2026-01-05T18:00:00.000Z") }]);
+    await deleteCourseCompletion("club-1", "done-1", "account-1");
+    expect(p.trainingCourseCompletion.deleteMany).toHaveBeenCalledWith({ where: { id: "done-1", organizationId: "club-1" } });
+    expect(p.trainingCourseLink.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["link-1"] }, organizationId: "club-1" } });
+    expect(mocks.audit.mock.calls[0]![0].metadata).toEqual({ organizationId: "club-1", courseId: "course-1", personId: "person-1", actorAttendeeAccountId: "account-1" });
+  });
+
+  it("does not remove another club's pass", async () => {
+    p.trainingCourseCompletion.findFirst.mockResolvedValue(null);
+    await expect(deleteCourseCompletion("club-2", "done-1", "account-1")).rejects.toMatchObject({ code: "COURSE_NOT_FOUND" });
+    expect(p.trainingCourseCompletion.deleteMany).not.toHaveBeenCalled();
   });
 
   it.each([

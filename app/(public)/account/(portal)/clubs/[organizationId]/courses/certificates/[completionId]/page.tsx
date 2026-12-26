@@ -43,7 +43,7 @@ export default async function ClubCourseCertificatePage({ params }: { params: Pr
             </div>
             <div className={styles.body}>
               <p className={styles.lead}>This certifies that</p>
-              <p className={styles.name}>{certificate.name}</p>
+              <p className={styles.name} translate="no">{certificate.name}</p>
               <p className={styles.lead}>has completed the course</p>
               <p className={styles.what}>{certificate.courseTitle}</p>
               <p className={styles.when}>{courseDateText(certificate.completedOn)}</p>

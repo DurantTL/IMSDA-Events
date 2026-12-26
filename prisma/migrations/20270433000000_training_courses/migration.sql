@@ -83,7 +83,8 @@ CREATE UNIQUE INDEX "TrainingCourseLink_tokenHash_key" ON "TrainingCourseLink"("
 CREATE INDEX "TrainingCourseLink_organizationId_courseId_idx" ON "TrainingCourseLink"("organizationId", "courseId");
 
 -- CreateIndex
-CREATE INDEX "TrainingCourseLink_courseId_idx" ON "TrainingCourseLink"("courseId");
+-- One link for each course and roster row, so two requests at once cannot leave two that can each be passed.
+CREATE UNIQUE INDEX "TrainingCourseLink_courseId_rosterMemberId_key" ON "TrainingCourseLink"("courseId", "rosterMemberId");
 
 -- CreateIndex
 CREATE INDEX "TrainingCourseLink_rosterMemberId_idx" ON "TrainingCourseLink"("rosterMemberId");
