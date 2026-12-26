@@ -833,6 +833,19 @@ locks and the version bump are removed**.
 - Registrant choices (#199) are counted against the one shared rule below, which also counts what staff placed and what
   waits on the lodging waitlist.
 
+### Who is where on the Map
+
+Modelled on the old housing dashboard, for staff who can already open the Map. Above it: total guests, placed and still
+need a room, counted in people who are on an active registration. Each room has a colour stripe for every household in it
+(the Assignments colours) beside the names, and says "Household split" when a member is in another room or has none. A
+floor plan room card names the first two guests ("+2 more" after that), shows the busiest night's fill ("2 of 4"), the
+beds and a private bath; **Compact view** keeps name, status and fill so a whole floor fits on a screen. On the picture
+map the same details are in the building's room list.
+
+On the Requests page a lodging type is marked "Nearly full: N left" at five or fewer spots on its busiest night, and
+"Full" at none. Spots are counted as the registration form counts them. A type nobody has taken from is not marked, and
+registrants see no new label.
+
 ### The staff workspace
 
 Rebuilt from the legacy CM26 housing tool, on the server: building and floor choices and a **hall layout** (odd rooms

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { typeFillLabel } from "@/modules/lodging/nearly-full";
 import { isArchivedReadOnly } from "@/modules/events/archived-read-only";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
@@ -1347,7 +1348,7 @@ export type StaffLodgingRequestsView = {
   settings: { collectsPreferences: boolean; preferencesDeadline: string | null; effectiveDeadline: string; deadlinePassed: boolean; fullBehavior: FullBehavior };
   nights: string[];
   /** `requested` is rooms for a room-type category (`inRooms`) and people for any other. */
-  offered: Array<{ category: LodgingCategory; label: string; unitsInService: number; requested: number; inRooms: boolean; rate: LodgingRate | null }>;
+  offered: Array<{ category: LodgingCategory; label: string; unitsInService: number; requested: number; inRooms: boolean; rate: LodgingRate | null; fill: string | null }>;
   requests: StaffLodgingRequestView[];
   queue: Array<ReviewItem & { acknowledged: boolean }>;
   rules: Array<{ id: string; kind: LodgingRuleKind; personA: string; personB: string | null; reason: string; effectiveFrom: string | null; effectiveUntil: string | null; createdAt: string; ended: boolean; endReason: string | null; actorUserId: string | null }>;
@@ -1360,10 +1361,12 @@ export async function getStaffLodgingRequestsView(eventId: string, options: { ca
   const now = options.now ?? new Date();
   const context = await loadContext(client, eventId);
   const facts = await loadReviewFacts(client, context);
-  const [rates, versions, ruleEnds] = await Promise.all([
+  const [rates, versions, ruleEnds, demand] = await Promise.all([
     loadRates(client, context.eventLodgingId),
     client.eventLodgingRequestVersion.findMany({ where: { eventId }, orderBy: [{ requestId: "asc" }, { version: "asc" }] }),
     client.eventLodgingRule.findMany({ where: { eventId }, select: { id: true, endReason: true } }),
+    // What is taken, as the registration form counts it: requests, staff placements and the lodging waitlist's holds.
+    demandExcluding(client, eventId, context.nights, "__no_registration__", { now }),
   ]);
   const label = (registrationId: string) => facts.registrationFacts.get(registrationId)?.label ?? "Unknown registration";
   const personName = new Map(facts.people.map((person) => [person.personId, person.name]));
@@ -1439,6 +1442,7 @@ export async function getStaffLodgingRequestsView(eventId: string, options: { ca
         .filter((request) => request.category === category && facts.registrationFacts.get(request.registrationId)?.active)
         .reduce((total, request) => total + requestedQuantity(request, facts.capacity[category]?.roomBased === true), 0),
       inRooms: facts.capacity[category]?.roomBased === true,
+      fill: typeFillLabel(facts.capacity[category]!.perNight, demand.get(category), context.nights),
       rate: rateForCategory(rates, category),
     }));
   const queue = visibleItems(facts.items, options.canSeeSensitive).map((item) => ({ ...item, acknowledged: facts.acked.has(`${item.key}\u0000${item.fingerprint}`) }));
