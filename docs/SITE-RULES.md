@@ -148,7 +148,7 @@ this list (see `AGENTS.md` → Checks and `.agents/skills/imsda-review/`).
 
 | ID | Rule | Guard test | Browser test | Issue |
 | --- | --- | --- | --- | --- |
-| EP1 | Event photos are off until staff turn the module on for an event. Only people registered for that event see another person's photo, only after staff approve it, and never while a removal request or a permission re-check is open (`docs/decisions/0023`). | `tests/event-photos-314.test.ts`, `npm run test:event-photos` | none | #314 |
+| EP1 | Event photos are off until staff turn the module on for an event. Only people registered for that event see another person's photo, only after staff approve it, and never while a removal request or a permission re-check is open (`docs/decisions/0023`). A community post made with a photo follows the same rule, with its replies, counts, search results and notifications; only its author sees it while it waits or is hidden. | `tests/event-photos-314.test.ts`, `npm run test:event-photos` | none | #314 |
 | EP2 | A photo permission for a child is given only by an adult contact, never for themself. Unanswered means No, a No is always accepted, and cancelling or substituting the child withdraws a Yes. | `tests/event-photos-314.test.ts`, `npm run test:event-photos` | none | #314 |
 | EP3 | Deleting, removing and not approving a photo ask first. A result is shown beside what was used, and a chosen file or typed words elsewhere on the page are kept. | `tests/event-photos-314.test.ts` | none | #314 |
 

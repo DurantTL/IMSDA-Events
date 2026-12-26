@@ -6236,6 +6236,8 @@ model CommunityPost {
   eventId           String
   authorAccountId   String
   parentId          String?
+  /// The event photo a top-level post carries (#314). Its text is the photo's description, and it goes with the photo.
+  photoId           String?             @unique
   body              String
   status            CommunityPostStatus @default(PUBLISHED)
   /// Meaningful on top-level posts only; replies keep the default.
@@ -6253,6 +6255,7 @@ model CommunityPost {
   updatedAt         DateTime            @updatedAt
 
   event         Event                   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  photo         EventPhoto?             @relation(fields: [photoId], references: [id], onDelete: Cascade)
   author        AttendeeAccount         @relation("CommunityPostAuthor", fields: [authorAccountId], references: [id], onDelete: Cascade)
   parent        CommunityPost?          @relation("CommunityPostReplies", fields: [parentId], references: [id], onDelete: Cascade)
   replies       CommunityPost[]         @relation("CommunityPostReplies")
@@ -15508,7 +15511,8 @@ model EventPhoto {
   event     Event                @relation(fields: [eventId], references: [id], onDelete: Cascade)
   uploader  AttendeeAccount?     @relation(fields: [uploaderAccountId], references: [id], onDelete: SetNull)
   decidedBy User?                @relation("EventPhotoDecidedBy", fields: [decidedByUserId], references: [id], onDelete: SetNull)
-  takedowns EventPhotoTakedown[]
+  takedowns     EventPhotoTakedown[]
+  communityPost CommunityPost?
 
   @@index([eventId, status, createdAt])
   @@index([uploaderAccountId, eventId])

@@ -126,6 +126,7 @@ const csvResponseAllowlist: Record<string, string> = {};
 const exportLinkAllowlist: Record<string, string> = {
   "components/attendee-event-photos.tsx": "Opens one photo to look at, not an export (#314).",
   "components/community-event-photos.tsx": "Opens one photo to look at, not an export (#314).",
+  "components/attendee-community-board.tsx": "Opens one photo to look at, not an export (#314).",
   "components/event-photo-moderation.tsx": "Opens one photo to look at before deciding, not an export (#314).",
 };
 

@@ -7,6 +7,7 @@ import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { EmptyState } from "@/components/empty-state";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { closeAfterRetentionMessage, communityTopicLabels, type CommunityTopic } from "@/modules/community/domain";
+import type { EventPhotoState } from "@/modules/event-photos/visibility";
 import styles from "./community-moderation-workspace.module.css";
 
 type StaffCommunity = {
@@ -38,6 +39,7 @@ type StaffCommunity = {
     authorName: string;
     authorEmail: string;
     openReports: number;
+    photo: StaffPostPhoto;
     revisions: Array<{ body: string; createdAt: string }>;
     replies: Array<{
       id: string;
@@ -52,6 +54,7 @@ type StaffCommunity = {
       authorName: string;
       authorEmail: string;
       openReports: number;
+      photo: StaffPostPhoto;
       revisions: Array<{ body: string; createdAt: string }>;
     }>;
   }>;
@@ -68,8 +71,23 @@ type StaffCommunity = {
     authorEmail: string;
     postBody: string;
     postStatus: string;
+    postPhoto: StaffPostPhoto;
   }>;
 };
+
+type StaffPostPhoto = { state: EventPhotoState; photosOn: boolean } | null;
+
+const staffPhotoLabels: Record<EventPhotoState, string> = {
+  WAITING: "waiting for approval",
+  SHARED: "approved",
+  HIDDEN: "hidden while staff check it",
+  NOT_APPROVED: "not approved",
+};
+
+function PhotoNote({ photo }: { photo: StaffPostPhoto }) {
+  if (!photo) return null;
+  return <p><small>Has an event photo: {staffPhotoLabels[photo.state]}{photo.photosOn ? "" : " (event photos are off, so attendees do not see this post)"}.</small></p>;
+}
 
 function when(value: string) {
   return formatInConferenceTime(value, { dateStyle: "medium", timeStyle: "short" });
@@ -276,6 +294,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
           <article className="community-report-card" key={report.id}>
             <header><strong>{report.reason.toLowerCase()}</strong><time>{when(report.createdAt)}</time></header>
             <p className={styles.wrap}>“{report.postBody}”</p>
+            <PhotoNote photo={report.postPhoto} />
             <dl>
               <div><dt>Post author</dt><dd className={styles.wrap}>{report.authorName} · {report.authorEmail}</dd></div>
               <div><dt>Reported by</dt><dd className={styles.wrap}>{report.reporterName} · {report.reporterEmail}</dd></div>
@@ -309,6 +328,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
               <span className={`status-chip ${post.status === "PUBLISHED" ? "green" : "gold"}`}>{post.status.toLowerCase()}</span>
             </header>
             <p className={styles.wrap}>{post.body}</p>
+            <PhotoNote photo={post.photo} />
             <small>{when(post.createdAt)} · {communityTopicLabels[post.topic]}{post.pinnedAt ? " · pinned" : ""} · {post.amenCount} Amen · {post.openReports} open reports{post.authorDeletedAt ? ` · author deleted ${when(post.authorDeletedAt)}` : ""}{post.lastEditedAt ? ` · last edited ${when(post.lastEditedAt)}` : ""}</small>
             {post.revisions.length > 0 && (
               <details className="community-revision-history">

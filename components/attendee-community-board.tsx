@@ -8,9 +8,11 @@ import { CommunityRecentPhotos, CommunitySharePhoto, type CommunityPhotos } from
 import { initialsFor, InitialsAvatar } from "@/components/initials-avatar";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { eventPhotoStateLabels } from "@/components/attendee-event-photos";
 import { useDebouncedCallback, useSearchTicket } from "@/components/search-as-you-type";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { communityTopicLabels, communityTopics, parseCommunityTopic, type CommunityTopic } from "@/modules/community/domain";
+import type { EventPhotoState } from "@/modules/event-photos/visibility";
 import styles from "./attendee-community-board.module.css";
 
 export type AttendeeCommunityPost = {
@@ -28,6 +30,7 @@ export type AttendeeCommunityPost = {
   isReported: boolean;
   authorDeleted: boolean;
   editedAt: string | null;
+  photo: { id: string; state: EventPhotoState } | null;
   replies: AttendeeCommunityPost[];
 };
 
@@ -215,22 +218,22 @@ export function AttendeeCommunityBoard({
     }
   }
 
-  async function send(body: Record<string, unknown>) {
-    const response = await fetch(endpoint, {
-      method: "POST",
+  async function send(body: Record<string, unknown>, url = endpoint, method = "POST") {
+    const response = await fetch(url, {
+      method,
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+      ...(method === "DELETE" ? {} : { body: JSON.stringify(body) }),
     });
     const result = await response.json() as { message?: string };
     if (!response.ok) throw new Error(result.message ?? "The community action failed.");
   }
 
-  async function action(key: string, body: Record<string, unknown>, onSuccess?: () => void) {
+  async function action(key: string, body: Record<string, unknown>, onSuccess?: () => void, url?: string, method?: string) {
     setWorking(key);
     setError("");
     setNotice("");
     try {
-      await send(body);
+      await send(body, url, method);
       onSuccess?.();
       if (photoDirtyNow.current) {
         await refreshInPlace();
@@ -288,6 +291,18 @@ export function AttendeeCommunityBoard({
       amenInFlight.current.delete(post.id);
       setAmenPending(new Set(amenInFlight.current));
     }
+  }
+
+  /** A photo post goes with its photo: the photo's own delete removes both, and the post's replies, in one step. */
+  async function deletePhotoPost(post: AttendeeCommunityPost, photoId: string) {
+    if (!(await confirm({
+      title: "Delete your photo and post?",
+      body: <p>The photo, your post and any replies to it are deleted for good.</p>,
+      confirmLabel: "Delete photo and post",
+      destructive: true,
+    }))) return;
+    const url = `/api/attendee/events/${encodeURIComponent(community.eventId)}/photos/${encodeURIComponent(photoId)}`;
+    void action(`delete:${post.id}`, {}, undefined, url, "DELETE");
   }
 
   async function deleteOwn(id: string, kind: "post" | "reply") {
@@ -452,6 +467,12 @@ export function AttendeeCommunityBoard({
     const visible = post.status === "PUBLISHED" && !post.authorDeleted;
     const parentVisible = !parent || (parent.status === "PUBLISHED" && !parent.authorDeleted);
     const kind = parent ? "reply" : "post";
+    const photo = post.photo;
+    // A photo post that is still waiting or hidden is only its uploader's: no Amen or replies yet.
+    const open = !photo || photo.state === "SHARED";
+    const photoUrl = (size: "thumb" | "full") => photo
+      ? `/api/attendee/events/${encodeURIComponent(community.eventId)}/photos/${encodeURIComponent(photo.id)}/file?size=${size}`
+      : "";
     return (
       <article className={parent ? styles.reply : `${styles.card} ${styles.post}`} id={`post-${post.id}`} key={`${post.id}:${feedVersion}`}>
         <header className={styles.postHeader}>
@@ -466,13 +487,23 @@ export function AttendeeCommunityBoard({
             {!parent && <span className={`${styles.tag} ${styles.tagTopic}`}>{communityTopicLabels[post.topic]}</span>}
           </div>
         </header>
-        <p className={visible ? styles.body : `${styles.body} ${styles.tombstone}`}>{post.body}</p>
+        {photo && !open && <p className={styles.waiting}>{photo.state === "WAITING" ? "Waiting for approval" : eventPhotoStateLabels[photo.state]}</p>}
+        {post.body && <p className={visible ? styles.body : `${styles.body} ${styles.tombstone}`}>{post.body}</p>}
+        {photo && (preview ? (
+          <p className={styles.note}>This post has a photo. It is not shown in the preview.</p>
+        ) : (
+          <a className={styles.photo} href={photoUrl("full")} rel="noopener noreferrer" target="_blank">
+            {/* Private, authorized files: the image optimizer must not copy them. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img alt={post.body || `Event photo shared by ${post.authorName}`} loading="lazy" src={photoUrl("full")} />
+          </a>
+        ))}
         {post.editedAt && !post.authorDeleted && <p className={styles.note}>{`Edited ${dateTime(post.editedAt)}`}</p>}
         {visible && (preview ? (
           <p className={styles.note}>{`${post.amenCount} Amen`}</p>
         ) : (
           <div className={styles.actions}>
-            {parentVisible && (
+            {parentVisible && open && (
               <button
                 aria-pressed={post.hasAmen}
                 className={`secondary-button ${styles.pill} ${post.hasAmen ? styles.pillOn : ""}`}
@@ -483,7 +514,7 @@ export function AttendeeCommunityBoard({
                 <Heart size={16} aria-hidden="true" /> Amen <span className={styles.count}>{post.amenCount}</span>
               </button>
             )}
-            {!parent && community.settings.allowReplies && (
+            {!parent && open && community.settings.allowReplies && (
               <details className={styles.disclosure}>
                 <summary className={styles.pill}><MessageCircle size={16} aria-hidden="true" /> Reply</summary>
                 <form className={styles.form} onSubmit={(event) => submitPost(event, post.id)}>
@@ -501,7 +532,12 @@ export function AttendeeCommunityBoard({
                 </form>
               </details>
             )}
-            {post.isOwn && (
+            {post.isOwn && photo && (
+              <button className={`secondary-button ${styles.pill}`} disabled={busy} onClick={() => void deletePhotoPost(post, photo.id)} type="button">
+                <Trash2 size={16} aria-hidden="true" /> {working === `delete:${post.id}` ? "Deleting…" : "Delete photo and post"}
+              </button>
+            )}
+            {post.isOwn && !photo && (
               <>
                 <details className={styles.disclosure}>
                   <summary className={styles.pill}><Pencil size={16} aria-hidden="true" /> Edit</summary>
@@ -680,7 +716,9 @@ export function AttendeeCommunityBoard({
               </form>
             )}
 
-            {!preview && photos?.canUpload && <CommunitySharePhoto eventId={photos.eventId} onDirtyChange={changePhotoDirty} />}
+            {!preview && photos?.canUpload && community.settings.allowNewPosts && (
+              <CommunitySharePhoto eventId={photos.eventId} onDirtyChange={changePhotoDirty} onShared={() => void loadFeed(topic)} />
+            )}
 
             {/* A strip of its own, so the paged, pinned-first order of the posts stays as it is. */}
             {!preview && photos && !topic && !searchResults && <CommunityRecentPhotos photos={photos} />}

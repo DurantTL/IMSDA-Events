@@ -25,7 +25,13 @@ export async function sendEventPhotoRequest(url: string, init: RequestInit) {
  * The one way to share an event photo (#314), on the photos page and in the community: its fields, permission wording
  * and route. `onDirtyChange` tells the page that a chosen file or typed words have not been sent.
  */
-export function EventPhotoUploadForm({ eventId, onDirtyChange }: { eventId: string; onDirtyChange: (dirty: boolean) => void }) {
+export function EventPhotoUploadForm({ eventId, onDirtyChange, onShared, shareToCommunity = false }: {
+  eventId: string;
+  onDirtyChange: (dirty: boolean) => void;
+  onShared?: () => void;
+  /** The community's share box: the photo also becomes a community post. */
+  shareToCommunity?: boolean;
+}) {
   const router = useRouter();
   const [childrenShown, setChildrenShown] = useState<EventPhotoChildrenChoice | "">("");
   const [busy, setBusy] = useState(false);
@@ -36,6 +42,7 @@ export function EventPhotoUploadForm({ eventId, onDirtyChange }: { eventId: stri
     if (busy) return;
     const form = event.currentTarget;
     const body = new FormData(form);
+    if (shareToCommunity) body.set("shareToCommunity", "yes");
     setBusy(true);
     setNotice(null);
     try {
@@ -45,6 +52,7 @@ export function EventPhotoUploadForm({ eventId, onDirtyChange }: { eventId: stri
       onDirtyChange(false);
       setNotice({ tone: "success", text: savedMessage("Sent for review.") });
       router.refresh();
+      onShared?.();
     } catch (caught) {
       setNotice({ tone: "error", text: notSavedMessage(caught instanceof Error ? caught.message : "That did not work. Please try again.") });
     } finally {

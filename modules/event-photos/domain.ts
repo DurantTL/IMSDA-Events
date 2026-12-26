@@ -31,6 +31,8 @@ export const eventPhotoUploadFieldsSchema = z.object({
   caption: z.string().trim().max(MAX_EVENT_PHOTO_CAPTION_LENGTH, `Keep the description to ${MAX_EVENT_PHOTO_CAPTION_LENGTH} characters or fewer.`).default(""),
   adultConfirmed: z.literal("yes", { message: "Confirm that you are 18 or older." }),
   ownChildrenPermission: z.literal("yes").optional(),
+  /** Sent by the community's share box: the photo also becomes a community post. */
+  shareToCommunity: z.literal("yes").optional(),
 }).refine((value) => value.childrenShown !== "OWN_ONLY" || value.ownChildrenPermission === "yes", {
   message: "Tick the parent or guardian permission to share a photo of your own children.",
   path: ["ownChildrenPermission"],

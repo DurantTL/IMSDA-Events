@@ -31,6 +31,9 @@
 .tagPinned { background: var(--imsda-gold-soft); color: var(--gold-text); }
 .body { margin: 12px 0; overflow-wrap: anywhere; white-space: pre-wrap; font-size: var(--type-public-body); line-height: 1.55; }
 .tombstone { color: var(--muted); font-style: italic; }
+.waiting { display: inline-block; margin: 12px 0 0; border-radius: var(--radius-pill); background: var(--imsda-gold-soft); color: var(--gold-text); padding: 4px 12px; font-size: var(--type-public-label); font-weight: 700; }
+.photo { display: block; margin: 12px 0; }
+.photo img { display: block; max-width: 100%; max-height: 480px; margin: 0 auto; border-radius: var(--radius-element); object-fit: contain; }
 .note { display: flex; gap: 5px; align-items: center; margin: 0; color: var(--muted); font-size: var(--type-public-label); line-height: 1.5; }
 .empty { margin: 0; color: var(--muted); font-size: var(--type-public-body); line-height: 1.55; }
 

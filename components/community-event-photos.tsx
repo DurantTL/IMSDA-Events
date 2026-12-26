@@ -18,7 +18,11 @@ export type CommunityPhotos = {
   recent: Array<AttendeeEventPhoto | OwnEventPhoto>;
 };
 
-export function CommunitySharePhoto({ eventId, onDirtyChange }: { eventId: string; onDirtyChange: (dirty: boolean) => void }) {
+export function CommunitySharePhoto({ eventId, onDirtyChange, onShared }: {
+  eventId: string;
+  onDirtyChange: (dirty: boolean) => void;
+  onShared: () => void;
+}) {
   // If the form goes away, its chosen photo goes with it, so there is nothing left to warn about.
   const report = useRef(onDirtyChange);
   useEffect(() => { report.current = onDirtyChange; });
@@ -26,8 +30,8 @@ export function CommunitySharePhoto({ eventId, onDirtyChange }: { eventId: strin
   return (
     <details className={styles.share}>
       <summary><Camera size={18} aria-hidden="true" /> Share a photo<ChevronDown aria-hidden="true" className={styles.chevron} size={18} /></summary>
-      <p className={styles.fine}>{eventPhotoUploadIntro}</p>
-      <EventPhotoUploadForm eventId={eventId} onDirtyChange={onDirtyChange} />
+      <p className={styles.fine}>{eventPhotoUploadIntro} Once approved, it shows as a post under General.</p>
+      <EventPhotoUploadForm eventId={eventId} onDirtyChange={onDirtyChange} onShared={onShared} shareToCommunity />
     </details>
   );
 }

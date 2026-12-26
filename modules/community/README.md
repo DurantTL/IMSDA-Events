@@ -23,9 +23,23 @@ nothing of it. Event photos (docs/decisions/0023) appear as a "Recent photos"
 strip of the newest 12 the photos page would show, in All topics only and not
 in search results, with that page's upload form for sharing. The strip is
 separate from the posts so their pinned-first order and paging stay unchanged.
-Deleting and removal requests stay on the photos page. Neither appears in the
-staff preview, and the strip and upload show only while the viewer can use the
-feed.
+Removal requests stay on the photos page. The strip and upload show only while
+the viewer can use the feed, and neither appears in the staff preview.
+
+A photo shared from the community's share box also becomes a General post
+(`CommunityPost.photoId`) whose text is the photo's description; sharing from
+there follows the posting rules, and is off while new posts are paused. Photos
+uploaded on the photos page make no post. Others see a photo post, its replies,
+counts, search hits and notifications only while event photos would show them
+the photo (`modules/event-photos/visibility.ts`); every attendee read and write
+of posts goes through that. Its author sees it marked while it waits or is
+hidden, without Amen or replies. It takes its place in the feed, and sends
+"all new activity" notifications, at the photo's first approval. It cannot be
+edited. Its author's "Delete photo and post" deletes the photo, and the post
+goes with it; so it does on any other deletion of the photo, and when staff do
+not approve it. Hiding or removing the
+post in moderation leaves the photo on the photos page and in the strip. The
+staff preview says a post has a photo but does not show it.
 
 The community closes `closeAfterDays` (default 30) after the event ends. From
 then on attendees get no posts, replies, notifications or search results and

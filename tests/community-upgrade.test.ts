@@ -15,6 +15,11 @@ const db = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => db }));
+// Event photos off here; photo posts are covered in community-photo-posts.test.ts and `npm run test:event-photos`.
+vi.mock("@/modules/event-photos/visibility", async (original) => ({
+  ...await original<typeof import("@/modules/event-photos/visibility")>(),
+  readyEventPhotoVisibility: vi.fn(async () => false),
+}));
 vi.mock("@/modules/attendee-accounts/registrations-repository", () => ({
   matchingRegistrationIdsForVerifiedEmail: vi.fn(async () => ["registration-1"]),
 }));

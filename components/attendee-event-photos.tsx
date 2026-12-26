@@ -198,7 +198,7 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
         open={deleting !== null}
         title="Delete this photo?"
       >
-        <p>It is removed for everyone and cannot be brought back.</p>
+        <p>It is removed for everyone and cannot be brought back. A community post made with it is deleted too, with its replies.</p>
       </ConfirmDialog>
     </>
   );
