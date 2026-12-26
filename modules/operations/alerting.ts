@@ -186,7 +186,17 @@ async function writeMarker(key: string, summary: string, alert: Alert, now: Date
  */
 export async function dispatchAlerts(
   alerts: readonly Alert[],
-  options: { now?: Date; fetchImpl?: typeof fetch; repeatMinutes?: number; discordTimeoutMs?: number } = {},
+  options: {
+    now?: Date;
+    fetchImpl?: typeof fetch;
+    repeatMinutes?: number;
+    discordTimeoutMs?: number;
+    /**
+     * A later try of alerts already raised, not a new occurrence: nothing is logged again, and when there is nowhere
+     * to send, the row is left as it is so that it can still close.
+     */
+    retry?: boolean;
+  } = {},
 ): Promise<AlertDispatchResult> {
   const now = options.now ?? new Date();
   const repeatMinutes = options.repeatMinutes ?? getServerEnv().ALERT_REPEAT_MINUTES;
@@ -199,7 +209,7 @@ export async function dispatchAlerts(
     }
     inFlight.add(alert.key);
     try {
-      await dispatchOne(alert, result, { now, repeatMinutes, fetchImpl: options.fetchImpl, discordTimeoutMs: options.discordTimeoutMs });
+      await dispatchOne(alert, result, { ...options, now, repeatMinutes });
     } finally {
       inFlight.delete(alert.key);
     }
@@ -211,9 +221,9 @@ export async function dispatchAlerts(
 async function dispatchOne(
   alert: Alert,
   result: AlertDispatchResult,
-  options: { now: Date; repeatMinutes: number; fetchImpl?: typeof fetch; discordTimeoutMs?: number },
+  options: { now: Date; repeatMinutes: number; fetchImpl?: typeof fetch; discordTimeoutMs?: number; retry?: boolean },
 ) {
-  const { now, repeatMinutes } = options;
+  const { now, repeatMinutes, retry = false } = options;
   const existing = await getPrisma().alertNotification.findUnique({
     where: { key: alert.key },
     select: { id: true, lastSentAt: true, resolvedAt: true, sendCount: true },
@@ -263,7 +273,7 @@ async function dispatchOne(
   }
   const tried = webhook.attempted || discord.attempted || alreadyPosted;
   // A condition already sent once is not logged again when there is nowhere left to send it.
-  if (windowPassed && (tried || !sentBefore)) record(alert);
+  if (!retry && windowPassed && (tried || !sentBefore)) record(alert);
 
   const save = (sent: boolean) =>
     getPrisma().alertNotification.upsert({
@@ -298,12 +308,14 @@ async function dispatchOne(
     return;
   }
   if (alert.group) await getPrisma().alertNotification.deleteMany({ where: { key: pendingKey } });
-  if (hold) await getPrisma().alertNotification.deleteMany({ where: { key: holdKey } });
+  // Also one left from before the row was last closed, which would otherwise be taken for a pending retry.
+  await getPrisma().alertNotification.deleteMany({ where: { key: holdKey } });
 
   if (!tried) {
     result.noDestination.push(alert);
-    // Leave a sent row as it is, and a row already noted inside this window, so the next log line is due on time.
-    if (sentBefore || !windowPassed) return;
+    // Leave a sent row as it is, a row already noted inside this window (so the next log line is due on time),
+    // and any row on a retry.
+    if (retry || sentBefore || !windowPassed) return;
   }
 
   await save(tried);

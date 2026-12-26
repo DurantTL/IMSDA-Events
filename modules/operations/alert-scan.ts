@@ -210,7 +210,7 @@ export async function runAlertScan(
     now,
   );
   const scanned = await dispatchAlerts(alerts, { now, fetchImpl: options.fetchImpl });
-  const retried = await dispatchAlerts(await readUndeliveredEventAlerts(), { now, fetchImpl: options.fetchImpl });
+  const retried = await dispatchAlerts(await readUndeliveredEventAlerts(), { now, fetchImpl: options.fetchImpl, retry: true });
   const dispatched: AlertDispatchResult = {
     sent: [...scanned.sent, ...retried.sent],
     suppressed: [...scanned.suppressed, ...retried.suppressed],

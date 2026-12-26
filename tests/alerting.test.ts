@@ -53,6 +53,7 @@ function prismaFixture(existing: Record<string, unknown> | null = null) {
       }),
       findMany: vi.fn(async () => []),
       updateMany: vi.fn(async () => ({ count: 2 })),
+      deleteMany: vi.fn(async () => ({ count: 0 })),
     },
   };
   dependencies.getPrisma.mockReturnValue(prisma);

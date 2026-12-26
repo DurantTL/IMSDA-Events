@@ -5,14 +5,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   getPrisma: vi.fn(),
   getServerEnv: vi.fn(),
-  dispatchAlerts: vi.fn(),
-  verifySquare: vi.fn(),
+  logError: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: mocks.getPrisma }));
 vi.mock("@/lib/env", () => ({ getServerEnv: mocks.getServerEnv }));
-vi.mock("@/lib/logger", () => ({ logError: vi.fn(), logWarn: vi.fn(), logInfo: vi.fn() }));
+vi.mock("@/lib/logger", () => ({ logError: mocks.logError, logWarn: vi.fn(), logInfo: vi.fn() }));
 vi.mock("@/lib/request-context", () => ({ currentCorrelationId: () => "corr-1", withRequestContext: (handler: unknown) => handler }));
 vi.mock("@/modules/operations/sweep-heartbeat-repository", () => ({ recordJobRun: vi.fn(async () => undefined) }));
 vi.mock("@/modules/operations/backup-alerts", () => ({ readBackupAlerts: vi.fn(async () => ({ alerts: [], notices: [], keepPrefixes: [] })) }));
@@ -78,7 +77,7 @@ function database() {
     },
   };
   mocks.getPrisma.mockReturnValue(prisma);
-  return { rows };
+  return { rows, settings: platformSettings };
 }
 
 const okFetch = () => vi.fn(async () => new Response(null, { status: 204 }));
@@ -221,5 +220,67 @@ describe("an event-raised warning that cannot be delivered", () => {
 
     expect(posted(fetchImpl)).toHaveLength(1);
     expect(db.rows.get(rejected.key)?.sendCount).toBe(2);
+  });
+});
+
+describe("retries are not new occurrences", () => {
+  const alertLines = () => mocks.logError.mock.calls.filter(([message]) => String(message).startsWith("ALERT "));
+  const noDiscord = () => {
+    mocks.getServerEnv.mockReturnValue({ ALERT_WEBHOOK_URL: undefined, ALERT_REPEAT_MINUTES: 60 });
+  };
+  const sweeps = async (hours: number, fetchImpl: typeof fetch) => {
+    for (let hour = 1; hour <= hours; hour += 1) await runAlertScan({ now: later(hour), fetchImpl });
+  };
+
+  it("closes an alert with no destination after a day of scans, with its time unchanged", async () => {
+    const db = database();
+    noDiscord();
+    const fetchImpl = okFetch();
+    const ungrouped: Alert = { key: rejected.key, severity: "URGENT", summary: rejected.summary };
+    // A group whose Discord switch is off has nowhere to go either.
+    const settings = await db.settings.findUnique();
+    db.settings.findUnique.mockResolvedValue({ ...settings, discordAlertSiteHealth: false } as never);
+    await dispatchAlerts([ungrouped], { now, fetchImpl });
+
+    await sweeps(EVENT_ALERT_OPEN_HOURS - 1, fetchImpl);
+    expect(db.rows.get(rejected.key)).toMatchObject({ resolvedAt: null, sendCount: 0, lastSentAt: now });
+    await runAlertScan({ now: later(EVENT_ALERT_OPEN_HOURS + 1), fetchImpl });
+
+    expect(db.rows.get(rejected.key)?.resolvedAt).not.toBeNull();
+    expect(db.rows.get(rejected.key)?.lastSentAt).toEqual(now);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(alertLines()).toHaveLength(1);
+  });
+
+  it("logs a payment alert once on a site that only has Discord", async () => {
+    database();
+    const fetchImpl = okFetch();
+    await dispatchAlerts([{ key: "payments.duplicate-charge.synthetic", severity: "URGENT", summary: "A synthetic duplicate" }], { now, fetchImpl });
+
+    await sweeps(6, fetchImpl);
+
+    expect(alertLines()).toHaveLength(1);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("does not log a failing retry again", async () => {
+    database();
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 500 }));
+    await dispatchAlerts([rejected], { now, fetchImpl });
+
+    await sweeps(6, fetchImpl);
+
+    expect(fetchImpl.mock.calls.length).toBeGreaterThan(1);
+    expect(alertLines()).toHaveLength(1);
+  });
+
+  it("drops a leftover wait when a later send goes through", async () => {
+    const db = database();
+    await dispatchAlerts([rejected], { now, fetchImpl: vi.fn(async () => new Response(null, { status: 500 })) });
+    db.rows.get(rejected.key)!.resolvedAt = now;
+
+    await dispatchAlerts([rejected], { now: later(0.01), fetchImpl: okFetch() });
+
+    expect(db.rows.has(`retry-hold.${rejected.key}`)).toBe(false);
   });
 });
