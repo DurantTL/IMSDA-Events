@@ -49,7 +49,8 @@
 .chat .own .pill:focus-visible { outline-color: var(--focus-ring-on-dark); }
 
 .chat .pill, .chat .primary { width: auto; display: inline-flex; gap: 6px; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: 1px solid var(--line); border-radius: var(--radius-pill); cursor: pointer; background: var(--card); color: var(--imsda-navy); padding: 8px 14px; font-family: inherit; font-size: var(--type-button); font-weight: 700; transition: transform 90ms ease-out, background-color 120ms; }
-.chat .on { border-color: var(--imsda-gold); background: var(--imsda-gold-soft); color: var(--imsda-navy-deep); }
+.chat .on,
+.chat .on:hover:not(:disabled) { border-color: var(--imsda-gold); background: var(--imsda-gold-soft); color: var(--imsda-navy-deep); }
 .chat .primary, .chat .primary:hover:not(:disabled) { border-color: var(--imsda-gold); background: var(--imsda-gold); color: var(--imsda-navy-deep); }
 .chat .sendButton, .chat .sendButton:hover:not(:disabled) { border-color: var(--imsda-navy); background: var(--imsda-navy); color: var(--card); padding-inline: 24px; }
 .chat .pill:active:not(:disabled), .chat .primary:active:not(:disabled) { transform: scale(0.96); }
