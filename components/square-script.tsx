@@ -5,6 +5,44 @@ import { useEffect, useRef } from "react";
 
 export const SQUARE_LOAD_TIMEOUT_MS = 20_000;
 
+/**
+ * A time limit on one Square call. A call that never answers (a blocker or the network holding a frame open) is a
+ * failure, not a wait. Whatever arrives after the limit goes to `discard`, so a late card form never appears.
+ */
+export function squareCall<T>(call: T | PromiseLike<T>, discard?: (late: T) => void): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let expired = false;
+    const timer = window.setTimeout(() => {
+      expired = true;
+      reject(new Error("Square took too long to load."));
+    }, SQUARE_LOAD_TIMEOUT_MS);
+    Promise.resolve(call).then(
+      (value) => {
+        window.clearTimeout(timer);
+        if (expired) discard?.(value);
+        else resolve(value);
+      },
+      (error: unknown) => { window.clearTimeout(timer); reject(error); },
+    );
+  });
+}
+
+export function destroySquare(method: { destroy?(): unknown } | null) {
+  // Destroying something Square already tore down rejects; there is nothing to do about that.
+  if (method?.destroy) void Promise.resolve(method.destroy()).catch(() => undefined);
+}
+
+/** Attaches a card or wallet within the limit; one that fails or finishes late is destroyed. */
+export async function attachSquare<T extends { attach(selector: string): Promise<void>; destroy?(): unknown }>(method: T, selector: string) {
+  try {
+    await squareCall(method.attach(selector), () => destroySquare(method));
+  } catch (error) {
+    destroySquare(method);
+    throw error;
+  }
+  return method;
+}
+
 const squarePresent = () => typeof window !== "undefined" && Boolean((window as { Square?: unknown }).Square);
 
 /**

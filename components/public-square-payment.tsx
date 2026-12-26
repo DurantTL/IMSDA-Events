@@ -11,7 +11,7 @@ import {
 } from "react";
 import { SubmitRetryNotice } from "@/components/submit-retry-notice";
 import { useBranding } from "@/components/branding-provider";
-import { SquareScript, SQUARE_LOAD_TIMEOUT_MS } from "@/components/square-script";
+import { attachSquare, destroySquare, squareCall, SquareScript, SQUARE_LOAD_TIMEOUT_MS } from "@/components/square-script";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
 import { CreditCard, ExternalLink, LoaderCircle, ShieldCheck, TriangleAlert } from "lucide-react";
 import {
@@ -26,17 +26,6 @@ import {
 } from "@/modules/payments/hosted-return-presentation";
 import { squareTestModeNotice } from "@/modules/payments/square-sandbox-notice";
 
-
-/** A card form that never finishes attaching (a blocker holding a frame open) is a failure, not a wait. */
-function withTimeout<T>(promise: Promise<T>, milliseconds: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error("Square took too long to load.")), milliseconds);
-    promise.then(
-      (value) => { window.clearTimeout(timer); resolve(value); },
-      (error: unknown) => { window.clearTimeout(timer); reject(error); },
-    );
-  });
-}
 
 type SquareCheckout = {
   state:
@@ -171,10 +160,6 @@ function methodLabel(method: PaymentMethodKind) {
   return "card";
 }
 
-function destroyPaymentMethod(method: SquarePaymentMethod | null) {
-  if (method?.destroy) void method.destroy();
-}
-
 async function fetchCheckout(endpoint: string, kind: "BALANCE" | "DEPOSIT" | null = null) {
   const response = await fetch(kind ? `${endpoint}?kind=${kind}` : endpoint, {
     method: "GET",
@@ -285,6 +270,7 @@ export function PublicSquarePayment({
   const [sdkFailed, setSdkFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [cardReady, setCardReady] = useState(false);
+  const [cardFailed, setCardFailed] = useState(false);
   const [applePayReady, setApplePayReady] = useState(false);
   const [googlePayReady, setGooglePayReady] = useState(false);
   const [submittingMethod, setSubmittingMethod] = useState<
@@ -367,14 +353,12 @@ export function PublicSquarePayment({
     }
     let active = true;
     void (async () => {
-      let card: SquareCard | null = null;
-      let applePay: SquareWallet | null = null;
-      let googlePay: SquareGooglePay | null = null;
       try {
-        const payments = await window.Square!.payments(
+        const payments = await squareCall(window.Square!.payments(
           checkout.square!.applicationId,
           checkout.square!.locationId,
-        );
+        ));
+        if (!active) return;
         const request = payments.paymentRequest({
           countryCode: "US",
           currencyCode: "USD",
@@ -384,62 +368,42 @@ export function PublicSquarePayment({
           },
         });
 
-        const [cardResult, applePayResult, googlePayResult] =
-          await Promise.allSettled([
-            payments.card().then(async (nextCard) => {
-              try {
-                await withTimeout(nextCard.attach(`#${cardContainerId}`), SQUARE_LOAD_TIMEOUT_MS);
-              } catch (error) {
-                // A slow attach must not finish later and leave a second card form after Try again.
-                destroyPaymentMethod(nextCard);
-                throw error;
-              }
-              return nextCard;
-            }),
-            payments.applePay(request),
-            payments.googlePay(request).then(async (nextGooglePay) => {
-              try {
-                await withTimeout(nextGooglePay.attach(`#${googlePayContainerId}`), SQUARE_LOAD_TIMEOUT_MS);
-              } catch (error) {
-                destroyPaymentMethod(nextGooglePay);
-                throw error;
-              }
-              return nextGooglePay;
-            }),
-          ]);
-        card = cardResult.status === "fulfilled" ? cardResult.value : null;
-        applePay = applePayResult.status === "fulfilled"
-          ? applePayResult.value
-          : null;
-        googlePay = googlePayResult.status === "fulfilled"
-          ? googlePayResult.value
-          : null;
-
-        if (!active) {
-          destroyPaymentMethod(card);
-          destroyPaymentMethod(applePay);
-          destroyPaymentMethod(googlePay);
-          return;
-        }
-        cardRef.current = card;
-        applePayRef.current = applePay;
-        googlePayRef.current = googlePay;
-        setCardReady(Boolean(card));
-        setApplePayReady(Boolean(applePay));
-        setGooglePayReady(Boolean(googlePay));
-        if (!card && !applePay && !googlePay) {
-          setSdkFailed(true);
-        } else if (!card) {
-          setNotice({
-            tone: "pending",
-            message: "Card entry is unavailable in this browser, but an available wallet can still be used.",
-          });
-        }
+        // Each method is offered as soon as it is ready; a slow or silent one never holds up the others.
+        void (async () => {
+          try {
+            const card = await attachSquare(await squareCall(payments.card(), destroySquare), `#${cardContainerId}`);
+            if (!active) return destroySquare(card);
+            cardRef.current = card;
+            setCardReady(true);
+          } catch {
+            if (active) setCardFailed(true);
+          }
+        })();
+        void (async () => {
+          try {
+            const applePay = await squareCall(payments.applePay(request), destroySquare);
+            if (!active) return destroySquare(applePay);
+            applePayRef.current = applePay;
+            setApplePayReady(true);
+          } catch {
+            // Not offered in this browser.
+          }
+        })();
+        void (async () => {
+          try {
+            const googlePay = await attachSquare(
+              await squareCall(payments.googlePay(request), destroySquare),
+              `#${googlePayContainerId}`,
+            );
+            if (!active) return destroySquare(googlePay);
+            googlePayRef.current = googlePay;
+            setGooglePayReady(true);
+          } catch {
+            // Not offered in this browser.
+          }
+        })();
       } catch {
-        destroyPaymentMethod(card);
-        destroyPaymentMethod(applePay);
-        destroyPaymentMethod(googlePay);
-        if (active) setSdkFailed(true);
+        if (active) setCardFailed(true);
       }
     })();
     return () => {
@@ -450,12 +414,13 @@ export function PublicSquarePayment({
       cardRef.current = null;
       applePayRef.current = null;
       googlePayRef.current = null;
+      setCardFailed(false);
       setCardReady(false);
       setApplePayReady(false);
       setGooglePayReady(false);
-      destroyPaymentMethod(card);
-      destroyPaymentMethod(applePay);
-      destroyPaymentMethod(googlePay);
+      destroySquare(card);
+      destroySquare(applePay);
+      destroySquare(googlePay);
     };
   }, [cardContainerId, checkout, googlePayContainerId, sdkReady, loadAttempt, productName]);
 
@@ -469,6 +434,7 @@ export function PublicSquarePayment({
 
   function retrySquareLoad() {
     setSdkFailed(false);
+    setCardFailed(false);
     setNotice(null);
     // A script that already loaded only needs its card form built again; one that failed is requested again.
     setSdkReady(typeof window !== "undefined" && Boolean(window.Square));
@@ -954,7 +920,7 @@ export function PublicSquarePayment({
         }}
         onError={() => setSdkFailed(true)}
       />
-      {sdkFailed && (
+      {(sdkFailed || cardFailed) && (
         <div className="public-square-notice is-error" data-testid="square-load-failed" role="alert">
           <TriangleAlert size={18} aria-hidden="true" />
           <div>
@@ -963,6 +929,7 @@ export function PublicSquarePayment({
               Square. Your registration is saved.
             </span>
             <p>
+              {(applePayReady || googlePayReady) && "You can still use the wallet button below. "}
               {payLaterChoice && paymentChoice?.available && !paymentChoice.locked
                 ? "You can choose Pay later in the options above."
                 : "You can still pay another way: contact the event team."}
@@ -1038,6 +1005,9 @@ export function PublicSquarePayment({
       </div>
       {(applePayReady || googlePayReady) && (
         <div className="public-square-divider"><span>or enter a card</span></div>
+      )}
+      {!cardReady && !cardFailed && !sdkFailed && (
+        <p className="public-square-hosted-note" role="status">Loading secure card form…</p>
       )}
       <div id={cardContainerId} className="public-square-card-frame" />
       <button

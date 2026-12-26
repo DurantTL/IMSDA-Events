@@ -3,7 +3,7 @@
 import { LoaderCircle, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Money } from "@/components/exact-value";
-import { SquareScript } from "@/components/square-script";
+import { attachSquare, destroySquare, squareCall, SquareScript } from "@/components/square-script";
 import { merchandiseLines, PublicMerchandiseStep, type MerchandiseSelection } from "@/components/public-merchandise-step";
 import { submitJson, unavailableMessage } from "@/lib/submit-json";
 import type { MerchandiseCardView } from "@/modules/merchandise/card-payments";
@@ -55,6 +55,8 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
   const [sdkReady, setSdkReady] = useState(false);
   const [cardReady, setCardReady] = useState(false);
   const [cardFailed, setCardFailed] = useState(false);
+  const [scriptFailed, setScriptFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState<Unconfirmed | null>(null);
   const [notice, setNotice] = useState<{ tone: "success" | "error" | "pending"; message: string } | null>(null);
@@ -116,27 +118,34 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
   useEffect(() => {
     if (!cardNeeded || !sdkReady || !square || !window.Square || cardRef.current) return;
     let active = true;
-    let card: Card | null = null;
     void (async () => {
       try {
-        const payments = await window.Square!.payments(square.applicationId, square.locationId);
-        card = await payments.card() as unknown as Card;
-        await card.attach(`#${containerId}`);
-        if (!active) { void card.destroy?.(); return; }
+        const payments = await squareCall(window.Square!.payments(square.applicationId, square.locationId));
+        if (!active) return;
+        const card = await attachSquare(await squareCall(payments.card() as unknown as Promise<Card>, destroySquare), `#${containerId}`);
+        if (!active) { destroySquare(card); return; }
         cardRef.current = card;
         setCardReady(true);
       } catch {
-        void card?.destroy?.();
         if (active) setCardFailed(true);
       }
     })();
     return () => {
       active = false;
-      if (cardRef.current) void cardRef.current.destroy?.();
+      destroySquare(cardRef.current);
       cardRef.current = null;
       setCardReady(false);
+      setCardFailed(false);
     };
-  }, [cardNeeded, containerId, sdkReady, square]);
+  }, [cardNeeded, containerId, sdkReady, square, loadAttempt]);
+
+  function retryCardForm() {
+    setScriptFailed(false);
+    setCardFailed(false);
+    // A script that already loaded only needs its card form built again; one that failed is requested again.
+    setSdkReady(Boolean(window.Square));
+    setLoadAttempt((attempt) => attempt + 1);
+  }
 
   function resetAttempt() {
     attemptRef.current = { key: "", sourceId: null };
@@ -271,9 +280,22 @@ export function MerchandiseCardPurchase({ endpoint, nonce, headingLevel = 3 }: {
           <p className={styles.total}><span>Total to pay now</span><Money cents={target.totalCents} /></p>
           {!unconfirmed && (
             <>
-              <SquareScript src={view.square.scriptUrl} nonce={nonce} onReady={() => { setSdkReady(true); setCardFailed(false); }} onError={() => setCardFailed(true)} />
+              <SquareScript
+                key={loadAttempt}
+                // A fragment makes a retry a new script to the loader; the request is the same.
+                src={loadAttempt > 0 ? `${view.square.scriptUrl}#retry-${loadAttempt}` : view.square.scriptUrl}
+                nonce={nonce}
+                onReady={() => { setSdkReady(true); setScriptFailed(false); }}
+                onError={() => setScriptFailed(true)}
+              />
+              {!cardReady && !cardFailed && !scriptFailed && <p className={styles.note} role="status">Loading secure card form…</p>}
               <div id={containerId} className="public-square-card-frame" />
-              {cardFailed && <p className="form-error" role="alert">The secure card form could not load. Turn off any content blocker for this page, then reload.</p>}
+              {(cardFailed || scriptFailed) && (
+                <>
+                  <p className="form-error" role="alert">The secure card form could not load. Turn off any content blocker for this page, then try again.</p>
+                  <button type="button" className={`secondary-button ${styles.button}`} onClick={retryCardForm}>Try again</button>
+                </>
+              )}
             </>
           )}
           <button type="button" className="public-square-pay-button" disabled={(!unconfirmed && !cardReady) || busy} onClick={() => void pay()}>
