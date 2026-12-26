@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ListChecks, PencilLine, Play, Plus, Trash2 } from "lucide-react";
+import { ListChecks, PencilLine, Share2, Play, Plus, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FormMessage, notSavedMessage } from "@/components/form-message";
 import { QUIZZES_PER_CLUB_MAX, friendlyRequestError, quizPlural, timeLimitLabel } from "@/modules/club-quizzes/domain";
@@ -11,11 +11,11 @@ import type { ClubQuizList, ClubQuizSummary } from "@/modules/club-quizzes/repos
 import styles from "./club-quizzes.module.css";
 
 /**
- * The quizzes page (#1702): the club's quizzes, each with Practice, Edit and Delete. Practice only: nothing is scored for a
- * person or saved. The routes check the role and the feature again and record every change.
+ * The quizzes page (#1702): the club's quizzes, each with Practice, Edit and Delete, and the conference's published ones
+ * with Practice. A director or deputy also gets "Links and results". A practice run saves nothing. The routes check the role and the feature again and record every change.
  */
 
-function QuizCard({ base, page, quiz }: { base: string; page: string; quiz: ClubQuizSummary }) {
+function QuizCard({ base, page, quiz, own, share }: { base: string; page: string; quiz: ClubQuizSummary; own: boolean; share: boolean }) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -45,12 +45,21 @@ function QuizCard({ base, page, quiz }: { base: string; page: string; quiz: Club
         <Link className="primary-button" href={`${page}/${encodeURIComponent(quiz.id)}/practice`}>
           <Play aria-hidden="true" size={16} /> Practice<span className="sr-only">{` ${quiz.title}`}</span>
         </Link>
-        <Link className="secondary-button" href={`${page}/${encodeURIComponent(quiz.id)}`}>
-          <PencilLine aria-hidden="true" size={16} /> Edit<span className="sr-only">{` ${quiz.title}`}</span>
-        </Link>
-        <button className="secondary-button" disabled={busy} onClick={() => { setError(""); setConfirming(true); }} type="button">
-          <Trash2 aria-hidden="true" size={16} /> Delete<span className="sr-only">{` ${quiz.title}`}</span>
-        </button>
+        {share ? (
+          <Link className="secondary-button" href={`${page}/${encodeURIComponent(quiz.id)}/results`}>
+            <Share2 aria-hidden="true" size={16} /> Links and results<span className="sr-only">{` for ${quiz.title}`}</span>
+          </Link>
+        ) : null}
+        {own ? (
+          <>
+            <Link className="secondary-button" href={`${page}/${encodeURIComponent(quiz.id)}`}>
+              <PencilLine aria-hidden="true" size={16} /> Edit<span className="sr-only">{` ${quiz.title}`}</span>
+            </Link>
+            <button className="secondary-button" disabled={busy} onClick={() => { setError(""); setConfirming(true); }} type="button">
+              <Trash2 aria-hidden="true" size={16} /> Delete<span className="sr-only">{` ${quiz.title}`}</span>
+            </button>
+          </>
+        ) : null}
       </div>
       <ConfirmDialog
         busy={busy}
@@ -63,13 +72,13 @@ function QuizCard({ base, page, quiz }: { base: string; page: string; quiz: Club
         open={confirming}
         title={`Delete ${quiz.title}?`}
       >
-        <p>This deletes the quiz and all of its questions. The change is recorded.</p>
+        <p>This deletes the quiz, all of its questions, and its links and results. The change is recorded.</p>
       </ConfirmDialog>
     </li>
   );
 }
 
-export function ClubQuizzes({ organizationId, list }: { organizationId: string; list: ClubQuizList }) {
+export function ClubQuizzes({ organizationId, list, canShare }: { organizationId: string; list: ClubQuizList; canShare: boolean }) {
   const page = `/account/clubs/${encodeURIComponent(organizationId)}/quizzes`;
   const base = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/quizzes`;
   const full = list.quizzes.length >= QUIZZES_PER_CLUB_MAX;
@@ -89,8 +98,14 @@ export function ClubQuizzes({ organizationId, list }: { organizationId: string; 
         <h3 className={styles.sectionTitle} id="quizzes-list-heading" tabIndex={-1}>{`Quizzes (${list.quizzes.length})`}</h3>
         {list.quizzes.length === 0
           ? <p className="inline-notice"><ListChecks aria-hidden="true" size={16} /> No quizzes yet. Choose New quiz above to write your first one.</p>
-          : <ul className={styles.list}>{list.quizzes.map((quiz) => <QuizCard base={base} key={quiz.id} page={page} quiz={quiz} />)}</ul>}
+          : <ul className={styles.list}>{list.quizzes.map((quiz) => <QuizCard base={base} key={quiz.id} own page={page} quiz={quiz} share={canShare} />)}</ul>}
       </section>
+      {list.conference.length > 0 ? (
+        <section aria-labelledby="quizzes-conference-heading" className={styles.section}>
+          <h3 className={styles.sectionTitle} id="quizzes-conference-heading">{`From the conference (${list.conference.length})`}</h3>
+          <ul className={styles.list}>{list.conference.map((quiz) => <QuizCard base={base} key={quiz.id} own={false} page={page} quiz={quiz} share={canShare} />)}</ul>
+        </section>
+      ) : null}
     </>
   );
 }

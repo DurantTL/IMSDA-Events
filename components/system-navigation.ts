@@ -140,6 +140,7 @@ export const systemNavGroups: readonly SystemNavGroup[] = [
     items: [
       { href: "/admin/honors", label: "Honor catalog", description: "The honors clubs can earn.", icon: Award },
       { href: "/admin/club-supplies", label: "Club supply catalog", description: "Supplies clubs can order.", icon: Package },
+      { href: "/admin/club-quizzes", label: "Club quizzes", description: "Quizzes the conference writes for clubs.", icon: ListChecks },
       { href: "/admin/master-award-rules", label: "Master Award rules", description: "What it takes to earn a Master Award.", icon: Trophy },
       { href: "/admin/organizations/background-checks", label: "Sterling Volunteers", description: "Sterling Volunteers screening status for clubs.", icon: ShieldCheck },
       { href: "/admin/email", label: "Email", description: "The central sender, paused events, staff alerts, and email health.", icon: Bell, alsoActiveFor: ["/admin/notifications"] },
@@ -287,6 +288,9 @@ const systemTitleRules: readonly SystemTitleRule[] = [
   [/^\/admin\/club-forms(\/|$)/, "Club forms"],
   [/^\/admin\/club-supplies\/conference-orders(\/|$)/, "Conference club orders"],
   [/^\/admin\/club-supplies(\/|$)/, "Club supply catalog"],
+  [/^\/admin\/club-quizzes\/new(\/|$)/, "New conference quiz"],
+  [/^\/admin\/club-quizzes\/[^/]+(\/|$)/, "Edit conference quiz"],
+  [/^\/admin\/club-quizzes(\/|$)/, "Club quizzes"],
   [/^\/admin\/honors\/[^/]+(\/|$)/, "Honor requirements"],
   [/^\/admin\/honors(\/|$)/, "Honor catalog"],
   [/^\/admin\/master-award-rules(\/|$)/, "Master Award rules"],

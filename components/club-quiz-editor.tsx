@@ -28,7 +28,7 @@ import styles from "./club-quizzes.module.css";
 /**
  * The quiz editor (#1702): a title, an optional time limit and the questions, saved together. Each question has two to six
  * choices and one marked right. The club writes every word; nothing here is prefilled with quiz text. The route checks the
- * role and the feature again and records the save.
+ * role and the feature again and records the save. Staff use the same editor for conference quizzes.
  */
 
 type ChoiceDraft = { key: string; text: string };
@@ -50,7 +50,11 @@ function parseMinutes(value: string): number | null {
   return minutes >= QUIZ_TIME_LIMIT_MIN && minutes <= QUIZ_TIME_LIMIT_MAX ? minutes : null;
 }
 
-export function ClubQuizEditor({ organizationId, quiz }: { organizationId: string; quiz: ClubQuizEdit | null }) {
+export function ClubQuizEditor({ organizationId, quiz }: {
+  /** Null for a conference quiz, written by staff. */
+  organizationId: string | null;
+  quiz: ClubQuizEdit | null;
+}) {
   const router = useRouter();
   // Rows added on this page get keys from the counter, only ever read in event handlers; the first rows are keyed by place
   // so the server and the browser render the same ids.
@@ -94,8 +98,8 @@ export function ClubQuizEditor({ organizationId, quiz }: { organizationId: strin
     returnFocusRef.current = null;
     restoreFocusAfterSave(target);
   }, [busy]);
-  const apiBase = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/quizzes`;
-  const listHref = `/account/clubs/${encodeURIComponent(organizationId)}/quizzes`;
+  const apiBase = organizationId === null ? "/api/admin/club-quizzes" : `/api/attendee/clubs/${encodeURIComponent(organizationId)}/quizzes`;
+  const listHref = organizationId === null ? "/admin/club-quizzes" : `/account/clubs/${encodeURIComponent(organizationId)}/quizzes`;
 
   function edit(change: (current: Draft) => Draft, clearedId?: string) {
     setDraft(change);

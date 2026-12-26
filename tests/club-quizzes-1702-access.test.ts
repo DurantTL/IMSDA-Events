@@ -25,6 +25,9 @@ const mocks = vi.hoisted(() => ({
   replaceClubQuiz: vi.fn(),
   deleteClubQuiz: vi.fn(),
   scoreClubQuizPractice: vi.fn(),
+  createClubQuizShare: vi.fn(),
+  deleteClubQuizShare: vi.fn(),
+  loadClubQuizShareBoard: vi.fn(),
   loadClubQuizzes: vi.fn(),
   loadClubQuizForEdit: vi.fn(),
   loadClubQuizForPractice: vi.fn(),
@@ -60,6 +63,15 @@ vi.mock("@/modules/club-quizzes/repository", async () => {
   };
 });
 
+vi.mock("@/modules/club-quizzes/share", () => ({
+  createClubQuizShare: mocks.createClubQuizShare,
+  deleteClubQuizShare: mocks.deleteClubQuizShare,
+  loadClubQuizShareBoard: mocks.loadClubQuizShareBoard,
+}));
+
+import ClubQuizResultsPage from "@/app/(public)/account/(portal)/clubs/[organizationId]/quizzes/[quizId]/results/page";
+import { POST as LINK } from "@/app/api/attendee/clubs/[organizationId]/quizzes/[quizId]/links/route";
+import { DELETE as UNLINK } from "@/app/api/attendee/clubs/[organizationId]/quizzes/[quizId]/links/[shareId]/route";
 import ClubQuizzesPage, { metadata } from "@/app/(public)/account/(portal)/clubs/[organizationId]/quizzes/page";
 import NewClubQuizPage from "@/app/(public)/account/(portal)/clubs/[organizationId]/quizzes/new/page";
 import EditClubQuizPage from "@/app/(public)/account/(portal)/clubs/[organizationId]/quizzes/[quizId]/page";
@@ -80,7 +92,7 @@ const json = (method: string, path: string, body?: unknown) => new Request(`${ur
 const V = "2026-11-12T12:00:00.000Z";
 const quiz = { title: "Synthetic quiz", timeLimitMinutes: 10, questions: [{ prompt: "Synthetic question?", choices: ["A", "B", "C"], correctIndex: 1 }] };
 const scored = { correct: 1, total: 1, percent: 100, results: [{ chosenIndex: 1, correctIndex: 1, correct: true }] };
-const list = { quizzes: [{ id: "quiz-1", title: "Synthetic quiz", timeLimitMinutes: 10, questionCount: 1 }] };
+const list = { quizzes: [{ id: "quiz-1", title: "Synthetic quiz", timeLimitMinutes: 10, questionCount: 1 }], conference: [] };
 const editable = { id: "quiz-1", version: V, ...quiz };
 const practicable = { id: "quiz-1", version: V, title: "Synthetic quiz", timeLimitMinutes: 10, questions: [{ prompt: "Synthetic question?", choices: ["A", "B", "C"] }] };
 
@@ -357,3 +369,55 @@ describe("the pages", () => {
   });
 });
 
+
+describe("share links and results belong to the club's own director and deputy only", () => {
+  const shareParams = { params: Promise.resolve({ organizationId: "club-1", quizId: "quiz-1", shareId: "share-1" }) };
+  const make = () => LINK(json("POST", "/quiz-1/links", { rosterMemberId: "member-1" }), quizParams);
+  const remove = () => UNLINK(json("DELETE", "/quiz-1/links/share-1"), shareParams);
+  const board = { quiz: { id: "quiz-1", title: "Synthetic quiz" }, members: [], units: [], links: [], results: [{ id: "share-1", participant: "Synthetic Person", correct: 1, total: 2, submittedAt: V }] };
+
+  beforeEach(() => {
+    mocks.createClubQuizShare.mockResolvedValue({ id: "share-1", url: "https://events.imsda.test/quiz/x" });
+    mocks.deleteClubQuizShare.mockResolvedValue(undefined);
+    mocks.loadClubQuizShareBoard.mockResolvedValue(board);
+  });
+
+  it.each(["DIRECTOR", "DEPUTY"] as const)("lets a club %s make and remove a link and read results", async (role) => {
+    signedInAs(role);
+    expect((await make()).status).toBe(201);
+    expect(mocks.createClubQuizShare).toHaveBeenCalledWith("club-1", "quiz-1", { rosterMemberId: "member-1" }, "account-1");
+    expect((await remove()).status).toBe(200);
+    expect(mocks.deleteClubQuizShare).toHaveBeenCalledWith("club-1", "quiz-1", "share-1", "account-1");
+    expect(renderToStaticMarkup((await ClubQuizResultsPage(quizParams)) as ReactElement)).toContain("Synthetic Person");
+  });
+
+  it.each([
+    ["a registrar", () => signedInAs("REGISTRAR")],
+    ["a reporter", () => signedInAs("REPORTER")],
+    ["another club's director", () => signedInAs("DIRECTOR", "club-2")],
+    ["an Area Coordinator with no club role here", () => signedInAs(null)],
+    ["staff with no act-as", () => staffNotActing()],
+    ["staff acting as this club's director", () => actingAsDirector()],
+    ["a Clubs Administrator acting as this club's director", () => actingAsDirector("club-1", { viaClubsAdministrator: true })],
+    // The real loader answers null while the feature is off (the share tests cover that).
+    ["a club with quizzes off", () => { signedInAs("DIRECTOR"); mocks.isClubFeatureEnabled.mockResolvedValue(false); mocks.loadClubQuizShareBoard.mockResolvedValue(null); }],
+  ])("refuses %s on every one of them", async (_label, setUp) => {
+    setUp();
+    expect((await make()).status).toBeGreaterThanOrEqual(401);
+    expect((await remove()).status).toBeGreaterThanOrEqual(401);
+    let outcome: unknown = null;
+    try { outcome = await ClubQuizResultsPage(quizParams); } catch (error) { outcome = error; }
+    const html = outcome instanceof Error ? outcome.message : outcome === null ? "" : renderToStaticMarkup(outcome as ReactElement);
+    expect(html).not.toContain("Synthetic Person");
+    expect(mocks.createClubQuizShare).not.toHaveBeenCalled();
+    expect(mocks.deleteClubQuizShare).not.toHaveBeenCalled();
+    // A club with quizzes off may call the loader, which answers null; nobody else reaches it.
+    if (_label !== "a club with quizzes off") expect(mocks.loadClubQuizShareBoard).not.toHaveBeenCalled();
+  });
+
+  it.each([{}, { rosterMemberId: "m", unitId: "u" }, { name: "Someone" }])("answers 400 to a link for %j", async (body) => {
+    signedInAs("DIRECTOR");
+    expect((await LINK(json("POST", "/quiz-1/links", body), quizParams)).status).toBe(400);
+    expect(mocks.createClubQuizShare).not.toHaveBeenCalled();
+  });
+});
