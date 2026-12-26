@@ -33,12 +33,12 @@ beforeEach(() => {
   mocks.count.mockResolvedValue(0);
 });
 
-const row = { id: "pr-1", reference: "P-1", message: "It froze.", email: null, status: "OPEN", createdAt: new Date("2026-11-08T15:00:00Z"), resolvedAt: null, details: null, appVersion: undefined };
+const row = { id: "pr-1", reference: "P-1", kind: "PROBLEM", replies: [], signedIn: false, message: "It froze.", email: null, status: "OPEN", createdAt: new Date("2026-11-08T15:00:00Z"), resolvedAt: null, details: null, appVersion: undefined };
 
 describe("the Problem reports page", () => {
   it("says why the list is empty and offers the next step", async () => {
     const html = renderToStaticMarkup(await ProblemReportsPage());
-    expect(html).toContain("No problem reports yet");
+    expect(html).toContain("No support requests yet");
     expect(html).toContain("Help popup");
     expect(html).toMatch(/<a[^>]*href="\/admin\/system-report"[^>]*>Open the System report<\/a>/);
     expect(html).toContain("Nothing open");

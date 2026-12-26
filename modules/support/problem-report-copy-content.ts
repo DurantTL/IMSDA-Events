@@ -1,4 +1,5 @@
 import { escapeHtml } from "@/modules/communications/email-html";
+import type { SupportKind } from "@/modules/support/problem-report-domain";
 
 /**
  * The emailed copy of a problem report (#1715): our own short text, the reference, and the person's own words in ONE quoted
@@ -18,10 +19,17 @@ function normalizeMessage(message: string) {
   return message.replace(/\r\n?/g, "\n").trim();
 }
 
-export function problemReportCopyEmailContent(input: { reference: string; message: string; productName: string }) {
+const COPY_WORDS: Record<SupportKind, { thanks: string; subject: string; has: string }> = {
+  PROBLEM: { thanks: "telling us about a problem", subject: "Your problem report", has: "your report" },
+  QUESTION: { thanks: "your question", subject: "Your question", has: "your question" },
+  IDEA: { thanks: "your idea", subject: "Your feature idea", has: "your idea" },
+};
+
+export function problemReportCopyEmailContent(input: { reference: string; message: string; productName: string; kind?: SupportKind }) {
+  const kindWords = COPY_WORDS[input.kind ?? "PROBLEM"];
   const words = normalizeMessage(input.message);
-  const intro = `Thank you for telling us about a problem. Your reference number is ${input.reference}. Keep it if you write to us about this.`;
-  const outro = "The IT team has your report. If we need more, we will write to this address.";
+  const intro = `Thank you for ${kindWords.thanks}. Your reference number is ${input.reference}. Keep it if you write to us about this.`;
+  const outro = `The IT team has ${kindWords.has}. If we need more, we will write to this address.`;
   const bodyText = [
     "Hello,",
     "",
@@ -43,5 +51,32 @@ export function problemReportCopyEmailContent(input: { reference: string; messag
     `<p style="${PARAGRAPH}">${escapeHtml(outro)}</p>`,
     `<p style="${PARAGRAPH}">${escapeHtml(input.productName)}</p>`,
   ].join("\n");
-  return { subject: `Your problem report ${input.reference}`, bodyText, bodyHtml };
+  return { subject: `${kindWords.subject} ${input.reference}`, bodyText, bodyHtml };
+}
+
+/**
+ * The team's reply, emailed to the one person who sent the request. Same plain build as the copy above: our own short
+ * text and the reply in one quoted block, with no Markdown processing. The sender's own words are not repeated, so this
+ * can't be used to mail text to a stranger. `link` is given only to someone who can read the request while signed in.
+ */
+export function supportReplyEmailContent(input: { reference: string; reply: string; productName: string; completed: boolean; link: string | null }) {
+  const words = normalizeMessage(input.reply);
+  const intro = `We have replied about ${input.reference}.${input.completed ? " We have marked it completed." : ""}`;
+  const outro = input.link
+    ? "To answer, sign in and open your requests:"
+    : "To answer, write to the help address and include the reference above.";
+  const bodyText = [
+    "Hello,", "", intro, "",
+    ...words.split("\n").map((line) => (line ? `> ${line}` : ">")),
+    "", outro, ...(input.link ? [input.link] : []), "", input.productName,
+  ].join("\n");
+  const bodyHtml = [
+    `<p style="${PARAGRAPH}">Hello,</p>`,
+    `<p style="${PARAGRAPH}">${escapeHtml(intro)}</p>`,
+    `<blockquote style="margin:0 0 16px;padding:10px 14px;border:1px solid #c9d3d8;border-left:4px solid #8aa0ab;border-radius:6px;font-size:15px;line-height:1.5;color:${INK};white-space:normal;word-break:break-word;">${escapeHtml(words).replace(/\n/g, "<br>")}</blockquote>`,
+    `<p style="${PARAGRAPH}">${escapeHtml(outro)}</p>`,
+    ...(input.link ? [`<p style="${PARAGRAPH}"><a href="${escapeHtml(input.link)}">See your requests</a></p>`] : []),
+    `<p style="${PARAGRAPH}">${escapeHtml(input.productName)}</p>`,
+  ].join("\n");
+  return { subject: `Reply to your request ${input.reference}`, bodyText, bodyHtml };
 }
