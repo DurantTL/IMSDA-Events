@@ -53,7 +53,7 @@ An event slug is counted only when that event is published, shown on the calenda
 
 ## Crawlers and the calendar
 
-The calendar's view, month and filter links make unlimited addresses. `robots.txt` disallows `/calendar?`, those links carry `rel="nofollow"`, and a calendar page with any query is `noindex`.
+The calendar's view, month and filter links make unlimited addresses. `robots.txt` disallows `/calendar?`, those links carry `rel="nofollow"`, and a calendar page with any query is `noindex`, which only matters to crawlers that ignore `robots.txt`. A few links to calendar views from the home page are not marked; `robots.txt` covers them.
 
 ## Opting out
 
@@ -80,7 +80,7 @@ The Events table, "Which event pages lead to registrations" (#1560), has one row
 
 A second pair of tables holds page-level counts; see `docs/decisions/0020-public-analytics-privacy.md` for the reasoning. Page: `/admin/analytics/site` (system administrators, same 30 days, 90 days or 12 months choice).
 
-- `PublicPageDaily`: one row per day, route pattern and bot flag, with views, visits (the first page of a full page load other than a reload or back/forward; not a person), pages not found, server errors, timed loads in five buckets (under 0.2 s, 0.5 s, 1 s, 2 s, 2 s or more) and the last time a missing page or error was seen.
+- `PublicPageDaily`: one row per day, route pattern and bot flag, with views, visits (the first page of a full page load other than a reload or back/forward; not a person; some links inside the site, such as to the calendar, load a full page and count too), pages not found, server errors, timed loads in five buckets (under 0.2 s, 0.5 s, 1 s, 2 s, 2 s or more) and the last time a missing page or error was seen.
 - `PublicErrorDaily`: one row per day, route pattern and error label, with a count and the last time seen.
 - **Recorded by:** the page beacon (`/api/public-metrics/page`, sent from the root layout on each page shown; path only) and Next's `onRequestError` hook in `instrumentation.ts` (server errors). Both skip the staff workspace and API, and visitors who send Global Privacy Control or Do Not Track.
 - **Route patterns:** `normalizePublicRoute` in `modules/public-metrics/pages-domain.ts`. An unmatched path becomes `/word/…` (plain letters only) or `other`; the signed-in club area is one bucket.
