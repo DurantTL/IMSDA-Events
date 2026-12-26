@@ -5,7 +5,7 @@ import { checkRecipientDeliverable, loadEventEmailSettings } from "@/modules/com
 import { messageRetryRequestFingerprint } from "@/modules/communications/message-retry-domain";
 import { MessagingError } from "@/modules/communications/messaging-error";
 import { retryMessage } from "@/modules/communications/messaging-repository";
-import { resendHistoryFacts, resendHistorySelect, sendAgainRefusal } from "@/modules/communications/timeline-domain";
+import { resendHistoryFacts, resendHistorySelect, sendAgainRefusal } from "@/modules/communications/timeline-resend-rules";
 import { registrationContactEmail } from "@/modules/communications/timeline-repository";
 
 /**

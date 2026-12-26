@@ -18,7 +18,7 @@ vi.mock("@/modules/communications/email-delivery", () => ({
   processExternalEmailQueue: vi.fn(),
 }));
 
-import { resendHistoryFacts, sendAgainRefusal, TIMELINE_SEND_AGAIN_TEMPLATE_KEYS } from "@/modules/communications/timeline-domain";
+import { resendHistoryFacts, sendAgainRefusal, TIMELINE_SEND_AGAIN_TEMPLATE_KEYS } from "@/modules/communications/timeline-resend-rules";
 import { findTimelineLinks } from "@/modules/communications/timeline-links";
 import { loadRegistrationTimeline } from "@/modules/communications/timeline-repository";
 import { resendTimelineMessage } from "@/modules/communications/timeline-resend";

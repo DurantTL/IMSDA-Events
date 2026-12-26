@@ -14,10 +14,12 @@ import {
   recipientRoleLabel,
   type MessageContentClass,
   type TimelineRecipientRole,
+} from "@/modules/communications/timeline-domain";
+import {
   sendAgainRefusal,
   resendHistoryFacts,
   resendHistorySelect,
-} from "@/modules/communications/timeline-domain";
+} from "@/modules/communications/timeline-resend-rules";
 import { findTimelineLinks, timelineLinkSelect, type TimelineLink } from "@/modules/communications/timeline-links";
 
 /**
