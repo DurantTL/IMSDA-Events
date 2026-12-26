@@ -59,11 +59,11 @@ describe("waiting out a short database pause", () => {
     expect(sleeps).toEqual([]);
   });
 
-  it("gives up after about ten seconds, then fails at once until the database has had time to return", async () => {
+  it("gives up after about twenty seconds, then fails at once until the database has had time to return", async () => {
     const { retry, sleeps, advance } = harness();
     const down = vi.fn().mockRejectedValue(connectionError());
     await expect(retry("count", false, down)).rejects.toThrow();
-    expect(sleeps.reduce((total, milliseconds) => total + milliseconds, 0)).toBe(9750);
+    expect(sleeps.reduce((total, milliseconds) => total + milliseconds, 0)).toBe(19_750);
 
     down.mockClear();
     await expect(retry("count", false, down)).rejects.toThrow();
@@ -75,10 +75,19 @@ describe("waiting out a short database pause", () => {
     expect(down.mock.calls.length).toBeGreaterThan(1);
   });
 
+  it("keeps trying for the next read when old connections, not the server, were the problem", async () => {
+    const { retry } = harness();
+    const closed = vi.fn().mockRejectedValue(Object.assign(new Error("Server has closed the connection."), { code: "P1017" }));
+    await expect(retry("count", false, closed)).rejects.toThrow();
+    closed.mockClear();
+    await expect(retry("count", false, closed)).rejects.toThrow();
+    expect(closed.mock.calls.length).toBeGreaterThan(1);
+  });
+
   it("starts no new attempt after the time budget when each failure is itself slow", async () => {
     const { retry, advance } = harness();
     const slow = vi.fn(async () => { advance(5_000); throw connectionError(); });
     await expect(retry("findUnique", false, slow)).rejects.toThrow();
-    expect(slow).toHaveBeenCalledTimes(3);
+    expect(slow).toHaveBeenCalledTimes(4);
   });
 });

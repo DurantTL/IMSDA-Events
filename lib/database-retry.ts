@@ -22,12 +22,21 @@ const connectionCodes = new Set(["P1001", "P1002", "P1017"]);
 const connectionMessage =
   /terminating connection due to administrator command|the database system is (starting up|shutting down|not yet accepting connections)|Server has closed the connection|Can't reach database server/i;
 
-/** Pauses between attempts, about ten seconds in all. */
-const delaysMs = [250, 500, 1000, 2000, 3000, 3000];
+/**
+ * Pauses between attempts, about twenty seconds in all. The wait is this long because after the database restarts,
+ * Prisma keeps handing out its old, dead connections until they have been unused for about fifteen seconds.
+ */
+const delaysMs = [250, 500, 1000, ...Array<number>(9).fill(2000)];
 /** No new attempt starts after this long, however slowly the attempts themselves fail. */
-const budgetMs = 12_000;
-/** After a full wait ran out the database is down, not paused: fail at once for this long so requests do not pile up. */
+const budgetMs = 20_000;
+/** After a full wait ran out with the database unreachable it is down, not paused: fail at once for this long. */
 const giveUpMs = 30_000;
+
+/** Whether the server itself could not be reached, as opposed to an old connection to a running server being closed. */
+function isUnreachable(error: unknown): boolean {
+  const { code, errorCode, message } = error as Error & { code?: unknown; errorCode?: unknown };
+  return code === "P1001" || errorCode === "P1001" || /Can't reach database server/i.test(message);
+}
 
 export function isConnectionError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
@@ -61,7 +70,7 @@ export function createReadRetry(options: ReadRetryOptions = {}) {
         if (!isConnectionError(error) || now() < gaveUpUntil) throw error;
         const delay = delaysMs[attempt];
         if (delay === undefined || now() - startedAt + delay > budgetMs) {
-          gaveUpUntil = now() + giveUpMs;
+          if (isUnreachable(error)) gaveUpUntil = now() + giveUpMs;
           throw error;
         }
         await sleep(delay);
