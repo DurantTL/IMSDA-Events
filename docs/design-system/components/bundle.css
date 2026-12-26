@@ -264,7 +264,8 @@ a:focus-visible,
 summary:focus-visible,
 input:focus-visible,
 select:focus-visible,
-textarea:focus-visible {
+textarea:focus-visible,
+.public-square-card-frame:focus-visible {
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
