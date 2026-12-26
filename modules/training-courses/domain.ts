@@ -2,8 +2,8 @@
  * Volunteer training courses (#493), pure. The conference writes a course (lessons and a multiple-choice final quiz with a
  * pass mark) and publishes it. A club switches courses on in Club settings (feature `club-courses`, off by default); its
  * director or deputy then gives a course to an adult or staff member on the roster through a private link with no sign-in.
- * Passing records a completion with an optional expiry. It is a record only: it never changes a Sterling Volunteers or
- * background-check date and sends no reminder. Nothing here ships training text.
+ * Passing records a completion with an optional expiry. It is a record only: it never changes a Sterling
+ * Volunteers date and sends no reminder. Nothing here ships training text.
  */
 
 import type { ClubCapabilities } from "@/modules/organizations/director-grants-domain";

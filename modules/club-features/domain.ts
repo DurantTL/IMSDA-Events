@@ -96,7 +96,7 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   },
   "club-courses": {
     title: "Volunteer courses",
-    description: "Lets your director and deputy give a training course written by the conference to an adult or staff member on your roster, by private link. The link opens without signing in and never shows a person's name. They read the lessons and take a short quiz, and can retry until they pass. Your director and deputy see which lessons were opened and who passed, and can print a certificate. A pass is a record only: it does not change a Sterling Volunteers or background check date and sends no reminder. It adds a Courses page to your club.",
+    description: "Lets your director and deputy give a training course written by the conference to an adult or staff member on your roster, by private link. The link opens without signing in and never shows a person's name. They read the lessons and take a short quiz, and can retry until they pass. Your director and deputy see which lessons were opened and who passed, and can print a certificate. A pass is a record only: it does not change a Sterling Volunteers date and sends no reminder. It adds a Courses page to your club.",
   },
   "staff-training-records": {
     title: "Staff training records",
