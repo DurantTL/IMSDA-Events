@@ -158,15 +158,17 @@ export default async function PublicAnalyticsPage({ searchParams }: { searchPara
           <StaffViewStrip choice label="Time period" views={analyticsPeriods.map((period) => ({ key: String(period), label: periodLabels[period], href: periodHref(search, period), current: period === days }))} />
           <p className={`field-help ${styles.help}`}>
             Daily counts only. Nothing here identifies a person, a device or a private event. The only text kept is the referring site&apos;s name, campaign tags and searches that found nothing, each shown only once it reaches {minimumShownCount} uses.
-            Visitors who send a Global Privacy Control or Do Not Track signal are not counted, and the staff workspace is never measured. Rows older than 400 days are deleted.
+            Visitors who send a Global Privacy Control or Do Not Track signal are not counted, and these public counts leave out the staff workspace (signed-in page use is counted separately, by page only). Rows older than 400 days are deleted.
           </p>
           <p className={`field-help ${styles.help}`}>
             Started and completed cover the public registration pages and day pass orders (an order counts when it is placed, paid or not).
             Registrations a club makes in the club portal and ones staff enter are not counted here; no start is recorded for them, so adding them would distort the rate. See Club portal usage for clubs.
             Visits to an event website&apos;s own address record nothing, and counts from obvious crawlers and tools are dropped.
           </p>
-          <p><Link className="secondary-button" href="/admin/analytics/site">Public site pages and problems</Link></p>
-          <p><Link className="secondary-button" href="/admin/analytics/usage">Signed-in page use</Link></p>
+          <p className={styles.actions}>
+            <Link className="secondary-button" href="/admin/analytics/site">Public site pages and problems</Link>
+            <Link className="secondary-button" href="/admin/analytics/usage">Signed-in page use</Link>
+          </p>
           <p className={`field-help ${styles.help}`}>Looking for club numbers? <Link className="text-button" href="/admin/analytics/community">Open Community health</Link> for club participation year over year.</p>
         </section>
 

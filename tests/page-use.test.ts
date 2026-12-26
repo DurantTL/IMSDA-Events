@@ -28,7 +28,7 @@ vi.mock("@/components/admin-section-header", () => ({ AdminSectionHeaderFor: () 
 
 import { POST } from "@/app/api/page-use/route";
 import UsagePage from "@/app/(workspace)/admin/analytics/usage/page";
-import { buildUsageGroups, isSensitivePath, pageUseRoute } from "@/modules/page-use/domain";
+import { administratorRoute, buildUsageGroups, fewHoldersRoute, foldedRoute, isSensitiveRoute, littleUsedPages, pageUseRoute } from "@/modules/page-use/domain";
 import { flushPageUse, getPageUseSummary, pageUseCutoff, prunePageUse, recordPageUse } from "@/modules/page-use/repository";
 import { portalPageRoutes, staffPageRoutes } from "@/modules/page-use/routes";
 
@@ -60,22 +60,41 @@ function walk(directory: string): string[] {
 const routeOf = (file: string) => file.replace(/\\/g, "/").replace(/^app/, "").replace(/\/\([^)]*\)/g, "").replace(/\/page\.tsx$/, "") || "/";
 
 describe("the route list", () => {
-  it("matches the signed-in pages in the app, without the sensitive ones", () => {
+  it("matches the signed-in pages in the app", () => {
     const extra = ["app/archived-events/page.tsx", "app/select-event/page.tsx", "app/check-in-station/page.tsx"].filter((file) => existsSync(file));
-    const counted = (files: string[]) => files.map(routeOf).filter((route) => !isSensitivePath(route)).sort();
+    const counted = (files: string[]) => files.map(routeOf).sort();
     expect([...staffPageRoutes]).toEqual(counted([...walk("app/(workspace)"), ...extra]));
     expect([...portalPageRoutes]).toEqual(counted([...walk("app/(public)/account/(portal)"), ...walk("app/(public)/account/events")]));
   });
-  it("counts every listed page under its own pattern", () => {
+  it("counts every listed page under its own pattern or its shared line, unless it is sensitive", () => {
     for (const [area, routes] of [["staff", staffPageRoutes], ["portal", portalPageRoutes]] as const) {
-      for (const route of routes) expect(pageUseRoute(route.replace(/\[[^\]]+\]/g, "x1")), route).toEqual({ area, route });
+      for (const route of routes) {
+        const expected = isSensitiveRoute(route) ? null : { area, route: foldedRoute(route) };
+        expect(pageUseRoute(route.replace(/\[[^\]]+\]/g, "x1")), route).toEqual(expected);
+      }
+    }
+  });
+  it("applies the sensitive words to the page, not to an event's slug", () => {
+    expect(pageUseRoute("/account/events/youth-rally-2027")).toEqual({ area: "portal", route: "/account/events/[eventSlug]" });
+    expect(pageUseRoute("/account/events/youth-rally-2027/photos")).toEqual({ area: "portal", route: "/account/events/[eventSlug]/photos" });
+    expect(pageUseRoute("/help/health-forms")).toBeNull();
+    expect(pageUseRoute("/account/clubs/org_1/forms/health-record/new")).toBeNull();
+    expect(pageUseRoute("/account/profile")).toEqual({ area: "portal", route: "/account/profile" });
+  });
+  it("folds administrator pages and pages for a few role holders", () => {
+    for (const path of ["/admin", "/admin/analytics/usage", "/admin/clubs/summary", "/people/matches", "/more/constituency-session/quorum"]) {
+      expect(pageUseRoute(path), path).toEqual({ area: "staff", route: administratorRoute });
+    }
+    expect(pageUseRoute("/finance/closeout")).toEqual({ area: "staff", route: fewHoldersRoute });
+    for (const path of ["/account/area-clubs/reports", "/account/area/org_1/orders", "/account/instructor/off_1", "/account/booth-leads"]) {
+      expect(pageUseRoute(path), path).toEqual({ area: "portal", route: fewHoldersRoute });
     }
   });
   it("turns ids, slugs and query strings into the pattern, and unknown paths into other", () => {
     expect(pageUseRoute("/account/clubs/org_9/orders?member=per_1")).toEqual({ area: "portal", route: "/account/clubs/[organizationId]/orders" });
     expect(pageUseRoute("/account/events/camporee-2027")).toEqual({ area: "portal", route: "/account/events/[eventSlug]" });
     expect(pageUseRoute("/account/clubs/choose")).toEqual({ area: "portal", route: "/account/clubs/choose" });
-    expect(pageUseRoute("/admin/nothing-here/secret-id")).toEqual({ area: "staff", route: "other" });
+    expect(pageUseRoute("/more/nothing-here/secret-id")).toEqual({ area: "staff", route: "other" });
   });
   it("counts nothing for public pages, the API and sensitive pages", () => {
     for (const path of [
@@ -83,6 +102,7 @@ describe("the route list", () => {
       "/account/clubs/org_1/health", "/account/clubs/org_1/roster/mem_1/health", "/account/clubs/org_1/roster-health", "/account/area/health",
       "/more/health", "/more/health-records/org_1/mem_1", "/more/emergency-plan", "/more/incidents", "/admin/health-access", "/admin/background-checks",
       "/more/baptism-follow-up", "/admin/youth", "/more/kitchen-report", "/account/area-clubs/kitchen/evt_1", "/finance/scholarship-fund",
+      "/more/honors/rosters", "/more/reports/clubs/packet/org_1", "/account/clubs/org_1/events/evt_1/packet",
     ]) expect(pageUseRoute(path), path).toBeNull();
   });
 });
@@ -149,7 +169,13 @@ describe("small counts, retention and the report page", () => {
       { area: "staff", route: "/overview", views: 40, slowLoads: null, errors: 6 },
       { area: "staff", route: "/imports", views: 5, slowLoads: null, errors: null },
     ]);
-    expect(staff.hiddenPages).toBe(1);
+  });
+  it("names little-used and never-opened pages without a number", () => {
+    const little = littleUsedPages([{ area: "staff", route: "/overview", roleGroup: "staff", views: 40, slowLoads: 0, errors: 0 }, { area: "staff", route: "/imports", roleGroup: "staff", views: 4, slowLoads: 0, errors: 0 }]);
+    expect(little.staff).not.toContain("/overview");
+    expect(little.staff).toContain("/check-in");
+    expect(little.staff).not.toContain("/more/health");
+    expect(little.portal).toContain("/account/registrations");
   });
   it("totals the period only and keeps 13 months", async () => {
     await getPageUseSummary("2026-12-15", 90);
@@ -170,6 +196,7 @@ describe("small counts, retention and the report page", () => {
     const html = renderToStaticMarkup(createElement("div", null, await UsagePage({ searchParams: Promise.resolve({ days: "365" }) })));
     expect(html).toContain("/overview");
     expect(html).not.toContain("/rarely-opened");
+    expect(html).toContain("/check-in: fewer than 5 views");
   });
   it("uses a recorded hit's time only to decide slow or not", async () => {
     recordPageUse({ area: "staff", route: "/overview", roleGroup: "staff", ttfbMs: 999 });

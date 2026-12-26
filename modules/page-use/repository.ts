@@ -5,7 +5,7 @@ import { getPrisma } from "@/lib/prisma";
 import { logWarn } from "@/lib/logger";
 import { addDays, calendarDateIn } from "@/modules/calendar/domain";
 import type { AnalyticsPeriod } from "@/modules/public-metrics/domain";
-import { buildUsageGroups, pageUseRetentionMonths, slowLoadMs, type PageUseArea, type RoleGroup, type UsageGroup } from "@/modules/page-use/domain";
+import { buildUsageGroups, littleUsedPages, pageUseRetentionMonths, slowLoadMs, type LittleUsed, type PageUseArea, type RoleGroup, type UsageGroup } from "@/modules/page-use/domain";
 
 /**
  * Batched, non-blocking counts of signed-in page use, the same way as the public page counts: a hit is added to a small
@@ -19,7 +19,7 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 let writing: Promise<void> = Promise.resolve();
 const flushDelayMs = 5_000;
 
-export type PageUseHit = { area: PageUseArea; route: string; roleGroup: RoleGroup; /** A page that failed to load: counted as an error only. */ error?: boolean; ttfbMs?: number };
+export type PageUseHit = { area: PageUseArea; route: string; roleGroup: RoleGroup; /** The error screen was shown: adds to errors, not views (the view was sent when the page was shown). */ error?: boolean; ttfbMs?: number };
 
 export function recordPageUse(hit: PageUseHit, now = new Date()): void {
   const day = calendarDateIn(now);
@@ -75,7 +75,7 @@ export async function prunePageUse(now = new Date()): Promise<number> {
   return result.count;
 }
 
-export type PageUseSummary = { from: string; to: string; groups: UsageGroup[] };
+export type PageUseSummary = { from: string; to: string; groups: UsageGroup[]; littleUsed: LittleUsed };
 
 /** Page use for the last 30, 90 or 365 days. Numbers below the minimum never leave this function. */
 export async function getPageUseSummary(today: string, days: AnalyticsPeriod): Promise<PageUseSummary> {
@@ -85,9 +85,6 @@ export async function getPageUseSummary(today: string, days: AnalyticsPeriod): P
     where: { day: { gte: new Date(`${from}T00:00:00Z`), lte: new Date(`${today}T00:00:00Z`) } },
     _sum: { views: true, slowLoads: true, errors: true },
   });
-  return {
-    from,
-    to: today,
-    groups: buildUsageGroups(rows.map((row) => ({ area: row.area, route: row.route, roleGroup: row.roleGroup, views: row._sum.views ?? 0, slowLoads: row._sum.slowLoads ?? 0, errors: row._sum.errors ?? 0 }))),
-  };
+  const totals = rows.map((row) => ({ area: row.area, route: row.route, roleGroup: row.roleGroup, views: row._sum.views ?? 0, slowLoads: row._sum.slowLoads ?? 0, errors: row._sum.errors ?? 0 }));
+  return { from, to: today, groups: buildUsageGroups(totals), littleUsed: littleUsedPages(totals) };
 }
