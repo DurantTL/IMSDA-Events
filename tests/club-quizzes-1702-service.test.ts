@@ -109,8 +109,8 @@ describe("the list and what each page is given", () => {
     ]);
     const list = (await loadClubQuizzes("club-1", director))!;
     expect(list.quizzes.map((quiz) => [quiz.title, quiz.questionCount, quiz.timeLimitMinutes])).toEqual([["Apple", 1, 5], ["Zebra", 3, null]]);
-    // The club's own and the conference's published ones, never another club's.
-    expect(p.clubQuiz.findMany.mock.calls[0]![0].where).toEqual({ OR: [{ organizationId: "club-1" }, { organizationId: null, publishedAt: { not: null } }] });
+    // The club's own, the conference's published ones and withdrawn ones it has links for, never another club's.
+    expect(p.clubQuiz.findMany.mock.calls[0]![0].where).toEqual({ OR: [{ organizationId: "club-1" }, { organizationId: null, publishedAt: { not: null } }, { organizationId: null, shares: { some: { organizationId: "club-1" } } }] });
   });
 
   it("gives the editor the answers and the practice page none, and only for this club's quiz", async () => {

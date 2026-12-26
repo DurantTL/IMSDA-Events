@@ -51,6 +51,7 @@ import {
   startPublicQuiz,
   submitPublicQuiz,
 } from "@/modules/club-quizzes/share";
+import { loadClubQuizzes } from "@/modules/club-quizzes/repository";
 
 const p = mocks.prisma;
 const NOW = new Date("2026-11-12T12:00:00.000Z");
@@ -65,7 +66,7 @@ const share = (extra: Record<string, unknown> = {}) => ({
   id: "share-1", organizationId: "club-1", quizId: "quiz-1", unitId: null, unitName: null,
   startedAt: null, quizVersion: null, submittedAt: null, correct: null, total: null,
   organization: { type: "CLUB", isActive: true },
-  rosterMember: { status: "ACTIVE", organizationId: "club-1", person: { firstName: "Testy", lastName: "Sample" } },
+  rosterMember: { status: "ACTIVE", organizationId: "club-1", clubYear: "2026-27", person: { firstName: "Testy", lastName: "Sample" } },
   ...extra,
 });
 const running = (extra: Record<string, unknown> = {}) => share({ startedAt: NOW, quizVersion: VERSION, ...extra });
@@ -90,7 +91,7 @@ describe("making and removing links", () => {
     const data = p.clubQuizShare.create.mock.calls[0]![0].data;
     expect(data.tokenHash).toBe(hashQuizToken(token));
     expect(JSON.stringify(data)).not.toContain(token);
-    expect(p.clubQuizShare.deleteMany).toHaveBeenCalledWith({ where: { organizationId: "club-1", quizId: "quiz-1", submittedAt: null, rosterMemberId: "member-1" } });
+    expect(p.clubQuizShare.deleteMany).toHaveBeenCalledWith({ where: { organizationId: "club-1", quizId: "quiz-1", startedAt: null, submittedAt: null, rosterMemberId: "member-1" } });
     const entry = mocks.audit.mock.calls[0]![0];
     expect(entry.action).toBe("CLUB_QUIZ_LINK_CREATED");
     expect(JSON.stringify(entry)).not.toContain(token);
@@ -109,7 +110,8 @@ describe("making and removing links", () => {
   });
 
   it("audits turning a link off and deleting a result as different actions, within this club only", async () => {
-    p.clubQuizShare.findFirst.mockResolvedValueOnce({ submittedAt: null }).mockResolvedValueOnce({ submittedAt: NOW }).mockResolvedValueOnce(null);
+    const row = { startedAt: null, quiz: { timeLimitMinutes: 10 } };
+    p.clubQuizShare.findFirst.mockResolvedValueOnce({ ...row, submittedAt: null }).mockResolvedValueOnce({ ...row, submittedAt: NOW }).mockResolvedValueOnce(null);
     await deleteClubQuizShare("club-1", "quiz-1", "share-1", "account-1");
     await deleteClubQuizShare("club-1", "quiz-1", "share-1", "account-1");
     await expect(deleteClubQuizShare("club-1", "quiz-1", "share-2", "account-1")).rejects.toMatchObject({ code: "QUIZ_NOT_FOUND" });
@@ -132,11 +134,63 @@ describe("making and removing links", () => {
   });
 });
 
+describe("a withdrawn conference quiz, started attempts and old links", () => {
+  const boardRow = (extra: Record<string, unknown>) => ({
+    id: "a", unitId: null, unitName: null, rosterMemberId: "m", createdAt: NOW, startedAt: null, submittedAt: null, correct: null, total: null,
+    rosterMember: { clubYear: "2026-27", person: { firstName: "Testy", lastName: "Sample" } }, unit: null, ...extra,
+  });
+  beforeEach(() => {
+    p.clubRosterMember.findMany.mockResolvedValue([]);
+    p.clubUnit.findMany.mockResolvedValue([]);
+  });
+
+  it("still opens its links and results for a club that has some, and takes no new link", async () => {
+    p.clubQuiz.findFirst.mockResolvedValueOnce({ id: "quiz-1", title: "Synthetic quiz", organizationId: null, publishedAt: null, timeLimitMinutes: null });
+    p.clubQuizShare.findMany.mockResolvedValue([boardRow({ startedAt: NOW, submittedAt: NOW, correct: 1, total: 2 })]);
+    const board = (await loadClubQuizShareBoard("club-1", "quiz-1", NOW))!;
+    expect(board.quiz.withdrawn).toBe(true);
+    expect(board.results).toHaveLength(1);
+    expect(p.clubQuiz.findFirst.mock.calls[0]![0].where.OR).toContainEqual({ organizationId: null, shares: { some: { organizationId: "club-1" } } });
+
+    const listed = { id: "quiz-1", organizationId: null, publishedAt: null, title: "Synthetic quiz", timeLimitMinutes: null, _count: { questions: 1 } };
+    p.clubQuiz.findMany.mockResolvedValue([listed]);
+    const list = (await loadClubQuizzes("club-1", { editProfile: true }))!;
+    expect(list.conference).toEqual([expect.objectContaining({ id: "quiz-1", withdrawn: true })]);
+
+    // New links are looked up among the quizzes the club can use, which a withdrawn one is not.
+    p.clubQuiz.findFirst.mockResolvedValueOnce(null);
+    await expect(createClubQuizShare("club-1", "quiz-1", { rosterMemberId: "member-1" }, "account-1", NOW)).rejects.toMatchObject({ code: "QUIZ_NOT_FOUND" });
+    expect(JSON.stringify(p.clubQuiz.findFirst.mock.lastCall![0].where)).not.toContain("shares");
+  });
+
+  it("replaces only a link nobody has started", async () => {
+    await createClubQuizShare("club-1", "quiz-1", { rosterMemberId: "member-1" }, "account-1", NOW);
+    expect(p.clubQuizShare.deleteMany.mock.calls[0]![0].where).toMatchObject({ startedAt: null, submittedAt: null });
+  });
+
+  it("shows an attempt past its limit as run out, and a past year's link as such", async () => {
+    p.clubQuiz.findFirst.mockResolvedValue({ id: "quiz-1", title: "Synthetic quiz", organizationId: "club-1", publishedAt: null, timeLimitMinutes: 10 });
+    p.clubQuizShare.findMany.mockResolvedValue([
+      boardRow({ id: "out", startedAt: NOW }),
+      boardRow({ id: "old", rosterMember: { clubYear: "2025-26", person: null } }),
+    ]);
+    const board = (await loadClubQuizShareBoard("club-1", "quiz-1", later(600 + SUBMIT_GRACE_SECONDS + 1)))!;
+    expect(board.results).toEqual([expect.objectContaining({ id: "out", correct: null, submittedAt: later(600).toISOString() })]);
+    expect(board.links).toEqual([expect.objectContaining({ id: "old", status: "From a past club year" })]);
+  });
+
+  it("does not open an unsent link from a past club year", async () => {
+    p.clubQuizShare.findUnique.mockResolvedValue(share({ rosterMember: { status: "ACTIVE", organizationId: "club-1", clubYear: "2025-26" } }));
+    expect(await readPublicQuiz(TOKEN, NOW)).toBeNull();
+    await expect(startPublicQuiz(TOKEN, NOW)).rejects.toMatchObject({ code: "LINK_UNAVAILABLE" });
+  });
+});
+
 describe("the public link", () => {
   it("shows the title and the unit name only, never a person's name or a question", async () => {
     const view = await readPublicQuiz(TOKEN, NOW);
     expect(view).toEqual({ title: "Synthetic quiz", teamName: null, questionCount: 2, timeLimitMinutes: 10, state: "ready" });
-    p.clubQuizShare.findUnique.mockResolvedValue(share({ unitId: "unit-1", unitName: "Eagles", rosterMember: null }));
+    p.clubQuizShare.findUnique.mockResolvedValue(share({ unitId: "unit-1", unitName: "Eagles", rosterMember: null, unit: { clubYear: "2026-27" } }));
     const team = await readPublicQuiz(TOKEN, NOW);
     expect(team!.teamName).toBe("Eagles");
     for (const shown of [view, team]) expect(JSON.stringify(shown)).not.toMatch(/Testy|Sample|First\?/);
@@ -146,7 +200,7 @@ describe("the public link", () => {
     ["an unknown token", () => p.clubQuizShare.findUnique.mockResolvedValue(null)],
     ["quizzes off", () => mocks.featureOn.mockResolvedValue(false)],
     ["an inactive club", () => p.clubQuizShare.findUnique.mockResolvedValue(share({ organization: { type: "CLUB", isActive: false } }))],
-    ["a removed member", () => p.clubQuizShare.findUnique.mockResolvedValue(share({ rosterMember: { status: "REMOVED", organizationId: "club-1" } }))],
+    ["a removed member", () => p.clubQuizShare.findUnique.mockResolvedValue(share({ rosterMember: { status: "REMOVED", organizationId: "club-1", clubYear: "2026-27" } }))],
     ["a deleted unit", () => p.clubQuizShare.findUnique.mockResolvedValue(share({ rosterMember: null }))],
     ["a quiz the club can no longer use", () => p.clubQuiz.findFirst.mockResolvedValue(null)],
   ])("is not there for %s", async (_label, setUp) => {
@@ -231,6 +285,18 @@ describe("conference quiz routes", () => {
     // Only conference rows are ever touched: never a club's quiz.
     expect(p.clubQuiz.deleteMany).toHaveBeenCalledWith({ where: { id: "quiz-9", organizationId: null } });
     expect(p.clubQuizShare.findMany).not.toHaveBeenCalled();
+  });
+
+  it("publishes only the version it read, and refuses when the quiz changed meanwhile", async () => {
+    mocks.session.mockResolvedValue({ user: { id: "staff-1", globalRole: "SYSTEM_ADMIN" } });
+    const publish = () => ADMIN_PUBLISH(request("PATCH", { published: true }), params);
+    expect((await publish()).status).toBe(200);
+    expect(p.clubQuiz.updateMany.mock.calls[0]![0].where).toEqual({ id: "quiz-9", organizationId: null, updatedAt: VERSION, publishedAt: null });
+    expect(p.clubQuiz.update).not.toHaveBeenCalled();
+    mocks.audit.mockClear();
+    p.clubQuiz.updateMany.mockResolvedValue({ count: 0 });
+    expect((await publish()).status).toBe(409);
+    expect(mocks.audit).not.toHaveBeenCalled();
   });
 
   it("refuses other staff and signed-out requests", async () => {

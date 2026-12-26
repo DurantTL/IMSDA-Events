@@ -8,7 +8,7 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import { siteBaseUrl } from "@/modules/calendar/subscribe";
 import { isClubFeatureEnabled } from "@/modules/club-features/repository";
 import { CLUB_QUIZZES_FEATURE_KEY, scoreQuiz, type QuizAnswer } from "@/modules/club-quizzes/domain";
-import { ClubQuizError, parseChoices, visibleQuizWhere } from "@/modules/club-quizzes/repository";
+import { ClubQuizError, boardQuizWhere, parseChoices, visibleQuizWhere } from "@/modules/club-quizzes/repository";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { CLUB_UNITS_FEATURE_KEY } from "@/modules/club-units/domain";
 
@@ -30,11 +30,19 @@ export const quizLinkPath = (token: string) => `/quiz/${token}`;
 
 type Target = { rosterMemberId: string } | { unitId: string };
 
+/** When a started, unsent attempt stopped being sendable, or null while it still is (or has no time limit). */
+function ranOutAt(limitMinutes: number | null, startedAt: Date | null, now: Date): Date | null {
+  if (limitMinutes === null || !startedAt) return null;
+  const end = new Date(startedAt.getTime() + limitMinutes * 60_000);
+  return now.getTime() > end.getTime() + SUBMIT_GRACE_SECONDS * 1000 ? end : null;
+}
+
 export type ClubQuizShareBoard = {
-  quiz: { id: string; title: string };
+  /** `withdrawn`: a conference quiz no longer published. Its links and results can be read and removed, not added to. */
+  quiz: { id: string; title: string; withdrawn: boolean };
   members: Array<{ id: string; name: string }>;
   units: Array<{ id: string; name: string }>;
-  links: Array<{ id: string; participant: string; status: "Not started" | "In progress"; createdAt: string }>;
+  links: Array<{ id: string; participant: string; status: "Not started" | "In progress" | "From a past club year"; createdAt: string }>;
   results: Array<{ id: string; participant: string; correct: number | null; total: number | null; submittedAt: string }>;
 };
 
@@ -48,12 +56,13 @@ const audit = (accountId: string, action: string, shareId: string, summary: stri
 
 const notFound = () => new ClubQuizError("QUIZ_NOT_FOUND", "That quiz could not be found.");
 
-/** The links and results for one quiz, for the club's director or deputy. Null when the quiz is not one this club can use. */
+/** The links and results for one quiz, for the club's director or deputy. Null when the club has nothing to do with it. */
 export async function loadClubQuizShareBoard(organizationId: string, quizId: string, now = new Date()): Promise<ClubQuizShareBoard | null> {
   const prisma = getPrisma();
   if (!(await isClubFeatureEnabled(organizationId, CLUB_QUIZZES_FEATURE_KEY))) return null;
-  const quiz = await prisma.clubQuiz.findFirst({ where: { id: quizId, ...visibleQuizWhere(organizationId) }, select: { id: true, title: true } });
-  if (!quiz) return null;
+  const found = await prisma.clubQuiz.findFirst({ where: { id: quizId, ...boardQuizWhere(organizationId) }, select: { id: true, title: true, organizationId: true, publishedAt: true, timeLimitMinutes: true } });
+  if (!found) return null;
+  const quiz = { id: found.id, title: found.title, withdrawn: found.organizationId === null && found.publishedAt === null };
   const clubYear = clubYearFor(now);
   const unitsOn = await isClubFeatureEnabled(organizationId, CLUB_UNITS_FEATURE_KEY);
   const [members, units, shares] = await Promise.all([
@@ -64,28 +73,38 @@ export async function loadClubQuizShareBoard(organizationId: string, quizId: str
       orderBy: [{ createdAt: "desc" }, { id: "asc" }],
       select: {
         id: true, unitId: true, unitName: true, rosterMemberId: true, createdAt: true, startedAt: true, submittedAt: true, correct: true, total: true,
-        rosterMember: { select: { person: { select: { firstName: true, lastName: true } } } },
+        rosterMember: { select: { clubYear: true, person: { select: { firstName: true, lastName: true } } } },
+        unit: { select: { clubYear: true } },
       },
     }),
   ]);
   const participant = (share: (typeof shares)[number]) => share.unitName !== null
     ? `Unit: ${share.unitName}`
     : share.rosterMember?.person ? formatPersonName(share.rosterMember.person) : "Removed member";
+  const results: ClubQuizShareBoard["results"] = [];
+  const links: ClubQuizShareBoard["links"] = [];
+  for (const share of shares) {
+    const ranOut = share.submittedAt ? null : ranOutAt(found.timeLimitMinutes, share.startedAt, now);
+    const submittedAt = share.submittedAt ?? ranOut;
+    if (submittedAt) {
+      results.push({ id: share.id, participant: participant(share), correct: share.correct, total: share.total, submittedAt: submittedAt.toISOString() });
+    } else if (share.rosterMemberId || share.unitId) {
+      const linkYear = share.rosterMember?.clubYear ?? share.unit?.clubYear;
+      const status = linkYear !== clubYear ? "From a past club year" as const : share.startedAt ? "In progress" as const : "Not started" as const;
+      links.push({ id: share.id, participant: participant(share), status, createdAt: share.createdAt.toISOString() });
+    }
+  }
   return {
     quiz,
     members: members.flatMap((member) => (member.person ? [{ id: member.id, name: formatPersonName(member.person) }] : []))
       .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
     units: [...units].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
-    links: shares.filter((share) => !share.submittedAt && (share.rosterMemberId || share.unitId))
-      .map((share) => ({ id: share.id, participant: participant(share), status: share.startedAt ? "In progress" as const : "Not started" as const, createdAt: share.createdAt.toISOString() })),
-    results: shares.flatMap((share) => (share.submittedAt
-      ? [{ id: share.id, participant: participant(share), correct: share.correct, total: share.total, submittedAt: share.submittedAt.toISOString() }]
-      : []))
-      .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt) || a.id.localeCompare(b.id)),
+    links,
+    results: results.sort((a, b) => b.submittedAt.localeCompare(a.submittedAt) || a.id.localeCompare(b.id)),
   };
 }
 
-/** Makes a link and returns its address, once. An unused link for the same quiz and person or unit is replaced. */
+/** Makes a link and returns its address, once. A link for the same quiz and person or unit that nobody has started is replaced; a started attempt stays. */
 export async function createClubQuizShare(organizationId: string, quizId: string, target: Target, accountId: string, now = new Date()): Promise<{ id: string; url: string }> {
   const token = randomBytes(32).toString("base64url");
   const clubYear = clubYearFor(now);
@@ -102,7 +121,7 @@ export async function createClubQuizShare(organizationId: string, quizId: string
     } else if (!(await tx.clubRosterMember.findFirst({ where: { id: target.rosterMemberId, organizationId, clubYear, status: "ACTIVE" }, select: { id: true } }))) {
       throw new ClubQuizError("TARGET_NOT_FOUND", "That person could not be found on this year's roster. Reload the page and try again.");
     }
-    await tx.clubQuizShare.deleteMany({ where: { organizationId, quizId, submittedAt: null, ...target } });
+    await tx.clubQuizShare.deleteMany({ where: { organizationId, quizId, startedAt: null, submittedAt: null, ...target } });
     const created = await tx.clubQuizShare.create({
       data: { organizationId, quizId, tokenHash: hashQuizToken(token), unitName, createdByAccountId: accountId, ...target },
       select: { id: true },
@@ -114,18 +133,18 @@ export async function createClubQuizShare(organizationId: string, quizId: string
 }
 
 /** Turns an unused link off, or deletes a result. Either way the row goes and the link stops working. */
-export async function deleteClubQuizShare(organizationId: string, quizId: string, shareId: string, accountId: string): Promise<void> {
+export async function deleteClubQuizShare(organizationId: string, quizId: string, shareId: string, accountId: string, now = new Date()): Promise<void> {
   await getPrisma().$transaction(async (tx) => {
-    const share = await tx.clubQuizShare.findFirst({ where: { id: shareId, quizId, organizationId }, select: { submittedAt: true } });
+    const share = await tx.clubQuizShare.findFirst({ where: { id: shareId, quizId, organizationId }, select: { startedAt: true, submittedAt: true, quiz: { select: { timeLimitMinutes: true } } } });
     if (!share) throw new ClubQuizError("QUIZ_NOT_FOUND", "That link or result could not be found. Reload the page.");
     await tx.clubQuizShare.deleteMany({ where: { id: shareId, organizationId } });
-    await writeAuditLog(share.submittedAt
+    await writeAuditLog(share.submittedAt || ranOutAt(share.quiz.timeLimitMinutes, share.startedAt, now)
       ? audit(accountId, "CLUB_QUIZ_RESULT_DELETED", shareId, "Deleted a quiz result.", { organizationId, quizId })
       : audit(accountId, "CLUB_QUIZ_LINK_REVOKED", shareId, "Turned off a quiz link.", { organizationId, quizId }), tx);
   });
 }
 
-async function findPublicShare(token: string) {
+async function findPublicShare(token: string, now: Date) {
   if (!TOKEN_PATTERN.test(token)) return null;
   const prisma = getPrisma();
   const share = await prisma.clubQuizShare.findUnique({
@@ -133,13 +152,16 @@ async function findPublicShare(token: string) {
     select: {
       id: true, organizationId: true, quizId: true, unitId: true, unitName: true, startedAt: true, quizVersion: true, submittedAt: true, correct: true, total: true,
       organization: { select: { type: true, isActive: true } },
-      rosterMember: { select: { status: true, organizationId: true } },
+      rosterMember: { select: { status: true, organizationId: true, clubYear: true } },
+      unit: { select: { clubYear: true } },
     },
   });
   if (!share || share.organization.type !== "CLUB" || !share.organization.isActive) return null;
   if (share.rosterMember) {
     if (share.rosterMember.status !== "ACTIVE" || share.rosterMember.organizationId !== share.organizationId) return null;
   } else if (!share.unitId) return null;
+  // An unsent link is for the club year it was made in: last year's person or unit row opens nothing.
+  if (!share.submittedAt && (share.rosterMember?.clubYear ?? share.unit?.clubYear) !== clubYearFor(now)) return null;
   if (!(await isClubFeatureEnabled(share.organizationId, CLUB_QUIZZES_FEATURE_KEY))) return null;
   const quiz = await prisma.clubQuiz.findFirst({
     where: { id: share.quizId, ...visibleQuizWhere(share.organizationId) },
@@ -164,7 +186,7 @@ export type PublicQuizView = {
 } & ({ state: "ready" | "running" | "timedOut" } | { state: "finished"; correct: number; total: number });
 
 export async function readPublicQuiz(token: string, now = new Date()): Promise<PublicQuizView | null> {
-  const found = await findPublicShare(token);
+  const found = await findPublicShare(token, now);
   if (!found) return null;
   const { share, quiz } = found;
   const base = { title: quiz.title, teamName: share.unitName, questionCount: quiz.questions.length, timeLimitMinutes: quiz.timeLimitMinutes };
@@ -187,8 +209,8 @@ const unavailable = () => new PublicQuizError("LINK_UNAVAILABLE", 404, "This lin
 const used = () => new PublicQuizError("USED", 409, "This link has already been used. Ask your club director for a new one.");
 const timeUp = () => new PublicQuizError("TIME_UP", 409, "The time ran out, so nothing was scored. Ask your club director for a new link.");
 
-async function usable(token: string): Promise<Found> {
-  const found = await findPublicShare(token);
+async function usable(token: string, now: Date): Promise<Found> {
+  const found = await findPublicShare(token, now);
   if (!found) throw unavailable();
   if (found.share.submittedAt) throw used();
   return found;
@@ -205,7 +227,7 @@ async function expire(shareId: string, now: Date): Promise<never> {
  * seconds left by the server's clock.
  */
 export async function startPublicQuiz(token: string, now = new Date()) {
-  const { share, quiz } = await usable(token);
+  const { share, quiz } = await usable(token, now);
   let startedAt = share.startedAt;
   // A quiz changed since the start is a new attempt: the old questions can't be scored any more.
   if (!startedAt || share.quizVersion?.getTime() !== quiz.updatedAt.getTime()) {
@@ -226,7 +248,7 @@ export async function startPublicQuiz(token: string, now = new Date()) {
 
 /** Scores the attempt on the server and returns the score only. Counted once. */
 export async function submitPublicQuiz(token: string, answers: readonly QuizAnswer[], now = new Date()): Promise<{ correct: number; total: number }> {
-  const { share, quiz } = await usable(token);
+  const { share, quiz } = await usable(token, now);
   if (!share.startedAt) throw new PublicQuizError("NOT_STARTED", 409, "Start the quiz first.");
   const left = secondsRemaining(quiz.timeLimitMinutes, share.startedAt, now);
   if (left !== null && left < -SUBMIT_GRACE_SECONDS) return expire(share.id, now);

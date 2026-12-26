@@ -41,10 +41,13 @@ function QuizCard({ base, page, quiz, own, share }: { base: string; page: string
     <li className={styles.card}>
       <h4 className={styles.cardTitle}>{quiz.title}</h4>
       <p className={styles.meta}>{`${quizPlural(quiz.questionCount, "question")}. ${timeLimitLabel(quiz.timeLimitMinutes)}.`}</p>
+      {quiz.withdrawn ? <p className={styles.meta}>The conference has withdrawn this quiz. Its links no longer open; its results are still here.</p> : null}
       <div className={`${styles.actions} ${styles.noPrint}`}>
-        <Link className="primary-button" href={`${page}/${encodeURIComponent(quiz.id)}/practice`}>
-          <Play aria-hidden="true" size={16} /> Practice<span className="sr-only">{` ${quiz.title}`}</span>
-        </Link>
+        {quiz.withdrawn ? null : (
+          <Link className="primary-button" href={`${page}/${encodeURIComponent(quiz.id)}/practice`}>
+            <Play aria-hidden="true" size={16} /> Practice<span className="sr-only">{` ${quiz.title}`}</span>
+          </Link>
+        )}
         {share ? (
           <Link className="secondary-button" href={`${page}/${encodeURIComponent(quiz.id)}/results`}>
             <Share2 aria-hidden="true" size={16} /> Links and results<span className="sr-only">{` for ${quiz.title}`}</span>
@@ -82,6 +85,8 @@ export function ClubQuizzes({ organizationId, list, canShare }: { organizationId
   const page = `/account/clubs/${encodeURIComponent(organizationId)}/quizzes`;
   const base = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/quizzes`;
   const full = list.quizzes.length >= QUIZZES_PER_CLUB_MAX;
+  // A withdrawn quiz has only its links and results left, so it is listed only for someone who may open those.
+  const conference = list.conference.filter((quiz) => canShare || !quiz.withdrawn);
   return (
     <>
       <section aria-labelledby="quizzes-new-heading" className={`${styles.section} ${styles.noPrint}`}>
@@ -100,10 +105,10 @@ export function ClubQuizzes({ organizationId, list, canShare }: { organizationId
           ? <p className="inline-notice"><ListChecks aria-hidden="true" size={16} /> No quizzes yet. Choose New quiz above to write your first one.</p>
           : <ul className={styles.list}>{list.quizzes.map((quiz) => <QuizCard base={base} key={quiz.id} own page={page} quiz={quiz} share={canShare} />)}</ul>}
       </section>
-      {list.conference.length > 0 ? (
+      {conference.length > 0 ? (
         <section aria-labelledby="quizzes-conference-heading" className={styles.section}>
-          <h3 className={styles.sectionTitle} id="quizzes-conference-heading">{`From the conference (${list.conference.length})`}</h3>
-          <ul className={styles.list}>{list.conference.map((quiz) => <QuizCard base={base} key={quiz.id} own={false} page={page} quiz={quiz} share={canShare} />)}</ul>
+          <h3 className={styles.sectionTitle} id="quizzes-conference-heading">{`From the conference (${conference.length})`}</h3>
+          <ul className={styles.list}>{conference.map((quiz) => <QuizCard base={base} key={quiz.id} own={false} page={page} quiz={quiz} share={canShare} />)}</ul>
         </section>
       ) : null}
     </>

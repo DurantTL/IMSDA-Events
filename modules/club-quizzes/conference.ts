@@ -83,7 +83,12 @@ export async function setConferenceQuizPublished(quizId: string, published: bool
     if (!quiz) throw notFound();
     if ((quiz.publishedAt !== null) === published) return;
     // `updatedAt` is the content version a running attempt is scored against, so publishing leaves it alone.
-    await tx.clubQuiz.update({ where: { id: quizId }, data: { publishedAt: published ? now : null, updatedAt: quiz.updatedAt } });
+    // Conditional on what was read, so an edit saved meanwhile is never given its old version back.
+    const changed = await tx.clubQuiz.updateMany({
+      where: { id: quizId, organizationId: null, updatedAt: quiz.updatedAt, publishedAt: quiz.publishedAt },
+      data: { publishedAt: published ? now : null, updatedAt: quiz.updatedAt },
+    });
+    if (changed.count === 0) throw new ClubQuizError("CONFLICT", "Someone else changed this quiz. Reload the page and try again.");
     await writeAuditLog(record(userId, published ? "CLUB_QUIZ_PUBLISHED" : "CLUB_QUIZ_UNPUBLISHED", quizId, published ? "Published a conference quiz." : "Unpublished a conference quiz."), tx);
   });
 }

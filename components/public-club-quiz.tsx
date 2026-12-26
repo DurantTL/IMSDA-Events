@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Play } from "lucide-react";
 import { ClubQuizQuestions } from "@/components/club-quiz-questions";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { FormMessage, notSavedMessage } from "@/components/form-message";
+import { FormMessage, notSavedMessage, restoreFocusAfterSave } from "@/components/form-message";
 import { SubmitButton } from "@/components/submit-button";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { formatClock, friendlyRequestError, quizPlural, type QuizAnswer } from "@/modules/club-quizzes/domain";
@@ -38,6 +38,9 @@ export function PublicClubQuiz({ token, initialState, score: initialScore }: {
   const timeUpSent = useRef(false);
   const warned = useRef(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  // Where focus was when a request started: the controls lock while sending, so a failure puts it back.
+  const focusOrigin = useRef("quiz-finish");
+  const returnFocus = useRef<string | null>(null);
   useEffect(() => { answersRef.current = answers; }, [answers]);
   useUnsavedChangesGuard(run !== null && !score && !over && answers.some((answer) => answer !== null), "You are partway through this quiz. Leave this page and lose your answers?");
   const endpoint = `/api/public/quiz/${encodeURIComponent(token)}`;
@@ -53,6 +56,14 @@ export function PublicClubQuiz({ token, initialState, score: initialScore }: {
     return result;
   }, [endpoint]);
 
+  // After a failed request the controls are enabled again in the next render; only then can focus go back.
+  useEffect(() => {
+    if (busy || !returnFocus.current) return;
+    const target = returnFocus.current;
+    returnFocus.current = null;
+    restoreFocusAfterSave(target);
+  }, [busy]);
+
   async function start() {
     setBusy(true);
     setError("");
@@ -64,6 +75,7 @@ export function PublicClubQuiz({ token, initialState, score: initialScore }: {
       setRemaining(seconds);
       setRun({ questions: result.questions, deadline: seconds === null ? null : Date.now() + seconds * 1000 });
     } catch (caught) {
+      returnFocus.current = "quiz-start";
       setError(friendlyRequestError(caught, "That could not be started."));
     } finally {
       setBusy(false);
@@ -79,6 +91,7 @@ export function PublicClubQuiz({ token, initialState, score: initialScore }: {
       const result = await send({ action: "submit", answers: answersRef.current });
       if (result && result.correct !== undefined && result.total !== undefined) setScore({ correct: result.correct, total: result.total });
     } catch (caught) {
+      returnFocus.current = focusOrigin.current;
       setError(notSavedMessage(`${friendlyRequestError(caught, "That could not be scored.")} Your answers are still here.`));
     } finally {
       sending.current = false;
@@ -140,7 +153,7 @@ export function PublicClubQuiz({ token, initialState, score: initialScore }: {
             : "You get one try with this link. A time limit starts when you press Start, and it keeps running if you leave the page."}
         </p>
         <div className={styles.actions}>
-          <button aria-busy={busy || undefined} className="primary-button" disabled={busy} onClick={() => void start()} type="button">
+          <button aria-busy={busy || undefined} className="primary-button" disabled={busy} id="quiz-start" onClick={() => void start()} type="button">
             <Play aria-hidden="true" size={16} /> {busy ? "Starting…" : initialState === "running" ? "Continue the quiz" : "Start the quiz"}
           </button>
         </div>
@@ -155,6 +168,8 @@ export function PublicClubQuiz({ token, initialState, score: initialScore }: {
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
+        const active = document.activeElement;
+        focusOrigin.current = active instanceof HTMLInputElement && active.id.startsWith("answer-") && !locked ? active.id : "quiz-finish";
         if (blanks > 0 && !locked) setConfirming(true);
         else void finish();
       }}
@@ -170,13 +185,13 @@ export function PublicClubQuiz({ token, initialState, score: initialScore }: {
       />
       <p className={styles.meta}>{`${run.questions.length - blanks} of ${run.questions.length} answered. A question left blank counts as not right.`}</p>
       <div className={styles.actions}>
-        <SubmitButton label={locked ? "Try sending again" : "Finish and score"} submitting={busy} submittingLabel="Scoring…" />
+        <SubmitButton id="quiz-finish" label={locked ? "Try sending again" : "Finish and score"} submitting={busy} submittingLabel="Scoring…" />
       </div>
       <FormMessage alwaysMounted message={error} tone="error" />
       <ConfirmDialog
         confirmLabel="Finish and score"
         onCancel={() => setConfirming(false)}
-        onConfirm={() => { setConfirming(false); void finish(); }}
+        onConfirm={() => { setConfirming(false); focusOrigin.current = "quiz-finish"; void finish(); }}
         open={confirming}
         title="Finish with blank answers?"
       >

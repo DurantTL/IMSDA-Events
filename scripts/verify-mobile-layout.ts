@@ -2525,10 +2525,11 @@ async function seedSynthetic(prisma: PrismaClient) {
   });
   // A quiz link for the audit club's unit-less public page: a synthetic unit's link, never submitted (removed with the quiz).
   await prisma.clubQuizShare.deleteMany({ where: { quizId: `${P}_quiz` } });
+  const quizYear = clubYearChoices(new Date())[1]!;
   const quizUnit = await prisma.clubUnit.upsert({
-    where: { organizationId_clubYear_name: { organizationId: clubA, clubYear: clubYearChoices(new Date())[0]!, name: "Synthetic Quiz Unit" } },
+    where: { organizationId_clubYear_name: { organizationId: clubA, clubYear: quizYear, name: "Synthetic Quiz Unit" } },
     update: {},
-    create: { organizationId: clubA, clubYear: clubYearChoices(new Date())[0]!, name: "Synthetic Quiz Unit" },
+    create: { organizationId: clubA, clubYear: quizYear, name: "Synthetic Quiz Unit" },
   });
   await prisma.clubQuizShare.create({
     data: { organizationId: clubA, quizId: `${P}_quiz`, unitId: quizUnit.id, unitName: quizUnit.name, tokenHash: createHash("sha256").update(quizLinkToken, "utf8").digest("hex") },

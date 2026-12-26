@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Eye, EyeOff, PencilLine, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
+import { FormMessage, notSavedMessage, restoreFocusAfterSave, savedMessage } from "@/components/form-message";
 import { friendlyRequestError, quizPlural, timeLimitLabel } from "@/modules/club-quizzes/domain";
 import type { ConferenceQuizSummary } from "@/modules/club-quizzes/conference";
 import styles from "./club-quizzes.module.css";
@@ -18,8 +18,18 @@ function ConferenceQuizCard({ quiz }: { quiz: ConferenceQuizSummary }) {
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string }>({ tone: "success", text: "" });
   const url = `/api/admin/club-quizzes/${encodeURIComponent(quiz.id)}`;
 
+  // The buttons lock while saving, which drops focus; put it back on Publish/Unpublish once they are enabled again.
+  const returnFocus = useRef<string | null>(null);
+  useEffect(() => {
+    if (busy || !returnFocus.current) return;
+    const target = returnFocus.current;
+    returnFocus.current = null;
+    restoreFocusAfterSave(target);
+  }, [busy]);
+
   async function send(method: "PATCH" | "DELETE", body?: object) {
     setBusy(true);
+    if (method === "PATCH") returnFocus.current = `publish-${quiz.id}`;
     setMessage({ tone: "success", text: "" });
     try {
       const response = await fetch(url, { method, ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) });
@@ -42,7 +52,7 @@ function ConferenceQuizCard({ quiz }: { quiz: ConferenceQuizSummary }) {
       <p className={styles.meta}>{`${quizPlural(quiz.questionCount, "question")}. ${timeLimitLabel(quiz.timeLimitMinutes)}.`}</p>
       <p className={styles.meta}><span className={quiz.published ? "status-chip green" : "status-chip"}>{quiz.published ? "Published" : "Draft"}</span></p>
       <div className={styles.actions}>
-        <button className="primary-button" disabled={busy} onClick={() => void send("PATCH", { published: !quiz.published })} type="button">
+        <button className="primary-button" disabled={busy} id={`publish-${quiz.id}`} onClick={() => void send("PATCH", { published: !quiz.published })} type="button">
           {quiz.published ? <EyeOff aria-hidden="true" size={16} /> : <Eye aria-hidden="true" size={16} />} {quiz.published ? "Unpublish" : "Publish"}<span className="sr-only">{` ${quiz.title}`}</span>
         </button>
         <Link className="secondary-button" href={`/admin/club-quizzes/${encodeURIComponent(quiz.id)}`}>

@@ -35,8 +35,11 @@ export class ClubQuizError extends Error {
   }
 }
 
-export type ClubQuizSummary = { id: string; title: string; timeLimitMinutes: number | null; questionCount: number };
-/** `quizzes` are the club's own; `conference` are the published ones the conference wrote (practice and share only). */
+export type ClubQuizSummary = { id: string; title: string; timeLimitMinutes: number | null; questionCount: number; withdrawn?: true };
+/**
+ * `quizzes` are the club's own; `conference` are the published ones the conference wrote (practice and share only), and any
+ * withdrawn one the club still has links or results for (those only).
+ */
 export type ClubQuizList = { quizzes: ClubQuizSummary[]; conference: ClubQuizSummary[] };
 
 export type ClubQuizQuestionEdit = { prompt: string; choices: string[]; correctIndex: number };
@@ -61,16 +64,27 @@ export function visibleQuizWhere(organizationId: string): Prisma.ClubQuizWhereIn
   return { OR: [{ organizationId }, { organizationId: null, publishedAt: { not: null } }] };
 }
 
+/**
+ * The quizzes whose links and results a club may open: the ones it can use, plus a conference quiz since withdrawn that
+ * the club already has links or results for, so they can still be read and deleted.
+ */
+export function boardQuizWhere(organizationId: string): Prisma.ClubQuizWhereInput {
+  return { OR: [{ organizationId }, { organizationId: null, publishedAt: { not: null } }, { organizationId: null, shares: { some: { organizationId } } }] };
+}
+
 /** The club's quizzes, or null when this viewer or club may not manage them. */
 export async function loadClubQuizzes(organizationId: string, capabilities: Pick<ClubCapabilities, "editProfile">): Promise<ClubQuizList | null> {
   if (!(await clubQuizzesAvailable(organizationId, capabilities))) return null;
   const rows = await getPrisma().clubQuiz.findMany({
-    where: visibleQuizWhere(organizationId),
-    select: { id: true, organizationId: true, title: true, timeLimitMinutes: true, _count: { select: { questions: true } } },
+    where: boardQuizWhere(organizationId),
+    select: { id: true, organizationId: true, publishedAt: true, title: true, timeLimitMinutes: true, _count: { select: { questions: true } } },
   });
   const summaries = (own: boolean) => rows
     .filter((row) => (row.organizationId !== null) === own)
-    .map((row) => ({ id: row.id, title: row.title, timeLimitMinutes: row.timeLimitMinutes, questionCount: row._count.questions }))
+    .map((row) => ({
+      id: row.id, title: row.title, timeLimitMinutes: row.timeLimitMinutes, questionCount: row._count.questions,
+      ...(row.organizationId === null && row.publishedAt === null ? { withdrawn: true as const } : {}),
+    }))
     .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
   return { quizzes: summaries(true), conference: summaries(false) };
 }

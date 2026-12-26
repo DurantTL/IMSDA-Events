@@ -1,11 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Copy, Link2, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FieldError, fieldErrorProps } from "@/components/field-error";
-import { FormMessage, notSavedMessage } from "@/components/form-message";
+import { FormMessage, notSavedMessage, restoreFocusAfterSave } from "@/components/form-message";
 import { ListPager } from "@/components/list-pager";
 import { SubmitButton } from "@/components/submit-button";
 import { cardCell } from "@/components/table-card-labels";
@@ -42,13 +42,23 @@ export function ClubQuizResults({ organizationId, board }: { organizationId: str
   const [whoError, setWhoError] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string }>({ tone: "success", text: "" });
-  const [made, setMade] = useState<{ url: string; participant: string } | null>(null);
+  const [made, setMade] = useState<{ id: string; url: string; participant: string } | null>(null);
+  // Set while a link is being made: the fields lock and focus is lost, so it goes to the new link, or back to the button.
+  const focusAfterMake = useRef<"quiz-link-url" | "quiz-link-make" | null>(null);
   const [copied, setCopied] = useState("");
   const [removing, setRemoving] = useState<{ id: string; participant: string; result: boolean } | null>(null);
   const [removeError, setRemoveError] = useState("");
   const [page, setPage] = useState(1);
   const sorted = useTableSort(board.results, RESULT_SORT, "results", { onChange: () => setPage(1) });
   const slice = paginate(sorted.rows, page, PAGE_SIZE);
+
+  useEffect(() => {
+    if (busy || !focusAfterMake.current) return;
+    const target = focusAfterMake.current;
+    focusAfterMake.current = null;
+    if (target === "quiz-link-url") document.getElementById(target)?.focus();
+    else restoreFocusAfterSave(target);
+  }, [busy, made]);
 
   async function make(event: FormEvent) {
     event.preventDefault();
@@ -66,12 +76,14 @@ export function ClubQuizResults({ organizationId, board }: { organizationId: str
       : board.members.find((member) => member.id === id)?.name ?? "";
     try {
       const response = await fetch(base, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(kind === "u" ? { unitId: id } : { rosterMemberId: id }) });
-      const result = await response.json().catch(() => ({})) as { message?: string; link?: { url: string } };
+      const result = await response.json().catch(() => ({})) as { message?: string; link?: { id: string; url: string } };
       if (!response.ok || !result.link) throw new Error(result.message ?? "That link could not be made.");
-      setMade({ url: result.link.url, participant });
+      setMade({ id: result.link.id, url: result.link.url, participant });
+      focusAfterMake.current = "quiz-link-url";
+      setMessage({ tone: "success", text: `Saved. The link for ${participant} is ready below.` });
       router.refresh();
     } catch (caught) {
-      setMade(null);
+      focusAfterMake.current = "quiz-link-make";
       setMessage({ tone: "error", text: notSavedMessage(friendlyRequestError(caught, "That link could not be made.")) });
     } finally {
       setBusy(false);
@@ -96,7 +108,12 @@ export function ClubQuizResults({ organizationId, board }: { organizationId: str
       const result = await response.json().catch(() => ({})) as { message?: string };
       if (!response.ok) throw new Error(result.message ?? "That could not be removed.");
       setRemoving(null);
-      setMade(null);
+      if (made?.id === removing.id) setMade(null);
+      // A withdrawn quiz's page is gone once its last link or result is, so go back to the list.
+      if (board.quiz.withdrawn && board.links.length + board.results.length <= 1) {
+        router.push(`/account/clubs/${encodeURIComponent(organizationId)}/quizzes`);
+        return;
+      }
       setMessage({ tone: "success", text: removing.result ? "Saved. The result was deleted." : "Saved. The link was turned off." });
       router.refresh();
       window.setTimeout(() => document.getElementById(removing.result ? "quiz-results-heading" : "quiz-links-heading")?.focus(), 150);
@@ -111,7 +128,9 @@ export function ClubQuizResults({ organizationId, board }: { organizationId: str
     <>
       <section aria-labelledby="quiz-link-heading" className={styles.section}>
         <h3 className={styles.sectionTitle} id="quiz-link-heading">Make a link</h3>
-        {board.members.length === 0 && board.units.length === 0
+        {board.quiz.withdrawn
+          ? <p className="inline-notice">The conference has withdrawn this quiz, so no new links can be made and unused ones no longer open. Results stay until you delete them.</p>
+          : board.members.length === 0 && board.units.length === 0
           ? <p className="inline-notice">Nobody is on this year&apos;s roster yet. <a href={`/account/clubs/${organizationId}/roster`}>Add people on the Roster</a>, then come back to make a link.</p>
           : (
             <form className={styles.row} noValidate onSubmit={(event) => void make(event)}>
@@ -125,7 +144,7 @@ export function ClubQuizResults({ organizationId, board }: { organizationId: str
                 <FieldError id="quiz-link-who-error">{whoError}</FieldError>
               </div>
               <div className={styles.actions}>
-                <SubmitButton icon={<Link2 aria-hidden="true" size={16} />} label="Make link" submitting={busy && !removing} submittingLabel="Saving…" />
+                <SubmitButton id="quiz-link-make" icon={<Link2 aria-hidden="true" size={16} />} label="Make link" submitting={busy && !removing} submittingLabel="Saving…" />
               </div>
             </form>
           )}
