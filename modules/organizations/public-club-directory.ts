@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { PublicClubMeeting } from "@/modules/club-calendar/public-listing";
 import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
 import { getPrisma } from "@/lib/prisma";
 
@@ -44,6 +45,8 @@ export type PublicClubListing = {
   meetingSchedule: string;
   latitude: number | null;
   longitude: number | null;
+  /** Only for a club that chose to show its meetings (#1999); see modules/club-calendar/public-listing. */
+  meetings?: PublicClubMeeting[];
 };
 
 export async function listPublicClubs(): Promise<PublicClubListing[]> {

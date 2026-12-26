@@ -105,6 +105,11 @@ export const clubCalendarReminderSettingSchema = z.object({
 
 export type ClubCalendarReminderSettingInput = z.infer<typeof clubCalendarReminderSettingSchema>;
 
+/** Showing the club's meetings on the public club finder (#1999). */
+export const clubCalendarPublicListingSchema = z.object({
+  enabled: z.boolean({ error: "Choose on or off." }),
+}).strict();
+
 /** The month in `?month=YYYY-MM`, or undefined: the page falls back to the current conference month. */
 export function parseMonthQuery(value: string | string[] | undefined): string | undefined {
   const single = Array.isArray(value) ? value[0] : value;

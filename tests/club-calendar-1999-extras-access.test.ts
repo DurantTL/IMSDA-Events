@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
     clubCalendarItem: { findMany: vi.fn(), create: vi.fn(), createManyAndReturn: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn(), deleteMany: vi.fn() },
     clubCalendarReminderSetting: { findUnique: vi.fn(), upsert: vi.fn() },
     clubCalendarFeedLink: { findUnique: vi.fn(async () => null) },
+    clubCalendarPublicListing: { findUnique: vi.fn(async () => null) },
+    clubProfile: { findUnique: vi.fn(async () => null) },
     event: { findMany: vi.fn() },
   },
   writeAuditLog: vi.fn(),

@@ -22,6 +22,8 @@ const mocks = vi.hoisted(() => ({
     clubCalendarItem: { findMany: vi.fn(), create: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn(), deleteMany: vi.fn() },
     clubCalendarReminderSetting: { findUnique: vi.fn(), upsert: vi.fn() },
     clubCalendarFeedLink: { findUnique: vi.fn(async () => null) },
+    clubCalendarPublicListing: { findUnique: vi.fn(async () => null) },
+    clubProfile: { findUnique: vi.fn(async () => null) },
     event: { findMany: vi.fn(async () => []) },
   },
   writeAuditLog: vi.fn(),
@@ -122,9 +124,20 @@ describe("the calendar page", () => {
     expect(page).toContain("Add a meeting, outing or deadline");
     expect(page).toContain("Reminder emails");
     expect(page).toContain("Calendar link for families");
+    expect(page).toContain("Show our meetings on the public club finder");
+    expect(page).toContain("Anyone on the internet can see it");
+    expect(page).toContain("remembered if the calendar is turned off and on again");
+    expect(page).not.toContain("Shown on the public club finder");
     expect(page).toContain("Make a link");
     expect(page).toContain("Edit");
     expect(page).toContain("Delete");
+  });
+
+  it("says under the title that meetings are public once the switch is on and the club is listed", async () => {
+    signedInAs("DIRECTOR");
+    mocks.prisma.clubCalendarPublicListing.findUnique.mockResolvedValueOnce({ enabled: true } as never);
+    mocks.prisma.clubProfile.findUnique.mockResolvedValueOnce({ listPublicly: true } as never);
+    expect(await html()).toContain("Shown on the public club finder</small>");
   });
 
   it.each(["REGISTRAR", "REPORTER"] as const)("lets a club %s view the agenda only, with no way to change anything and no reminder setting", async (role) => {
@@ -135,11 +148,13 @@ describe("the calendar page", () => {
     expect(page).not.toContain("Add a meeting, outing or deadline");
     expect(page).not.toContain("Reminder emails");
     expect(page).not.toContain("Calendar link for families");
+    expect(page).not.toContain("public club finder");
     expect(page).not.toMatch(/>\s*Edit/);
     expect(page).not.toContain("Delete");
     // Viewers are never asked for the reminder setting at all.
     expect(mocks.prisma.clubCalendarReminderSetting.findUnique).not.toHaveBeenCalled();
     expect(mocks.prisma.clubCalendarFeedLink.findUnique).not.toHaveBeenCalled();
+    expect(mocks.prisma.clubCalendarPublicListing.findUnique).not.toHaveBeenCalled();
   });
 
   it("says in words whether each entry is the club's or the conference's, not by colour alone", async () => {

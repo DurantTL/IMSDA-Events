@@ -13,6 +13,7 @@
 .notes { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); white-space: pre-wrap; overflow-wrap: anywhere; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .entryLink { display: inline-flex; align-items: center; min-height: 44px; }
+.textLink { color: var(--imsda-purple); text-decoration: underline; }
 .none { margin: 0; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 .panel { display: grid; gap: 8px; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); }
 .panelHeading { margin: 0; color: var(--imsda-navy); font-size: max(var(--type-staff-floor, 0px), 1rem); font-weight: 700; }
