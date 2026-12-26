@@ -191,7 +191,6 @@ export function LodgingAssignmentsWorkspace({ initialView, canConfigure, canExpo
     void placeMany([selectedPerson], target);
   }
 
-
   function fillRoom(unit: UnitCard) {
     let free = freeBeds(unit);
     const chosen: PersonCard[] = [];
