@@ -153,7 +153,13 @@ describe("out-of-date emails (#179)", () => {
     expect(allowed("WAITLIST_JOINED", "WAITLISTED")).toBe(true);
     expect(allowed("WAITLIST_JOINED", "CONFIRMED")).toBe(false);
     for (const key of ["PAYMENT_RECEIPT", "MERCHANDISE_RECEIPT", "REFUND_NOTICE"]) expect(allowed(key, "CANCELLED"), key).toBe(true);
-    expect(sendAgainRefusal({ ...eligible, hasLaterSameType: true })).not.toBeNull();
+    for (const key of ["REGISTRATION_UPDATED", "CANCELLATION_REQUEST_UPDATED", "WAITLIST_JOINED"]) {
+      const registrationStatus = key === "WAITLIST_JOINED" ? "WAITLISTED" : "CONFIRMED";
+      expect(sendAgainRefusal({ ...eligible, templateKey: key, registrationStatus, hasLaterSameType: true }), key).not.toBeNull();
+    }
+    for (const key of ["PAYMENT_RECEIPT", "MERCHANDISE_RECEIPT", "REFUND_NOTICE", "EVENT_ANNOUNCEMENT", "CUSTOM_MESSAGE"]) {
+      expect(sendAgainRefusal({ ...eligible, templateKey: key, hasLaterSameType: true }), key).toBeNull();
+    }
   });
 
   it("does not offer send again when a later email of the type went to the address", async () => {

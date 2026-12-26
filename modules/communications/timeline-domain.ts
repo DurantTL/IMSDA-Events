@@ -105,7 +105,25 @@ const SEND_AGAIN_STATUSES: Readonly<Record<string, readonly string[]>> = {
   ATTENDEE_SUBSTITUTED: [...ACTIVE_STATUSES, "WAITLISTED"],
 };
 
-/** A later email of the same type in one of these states replaces an earlier one. */
+/**
+ * Messages that state where a registration stands, so a later one of the same type replaces an earlier one. Receipts,
+ * refund notices, announcements and custom messages are each their own item.
+ */
+const REPLACED_BY_LATER_KEYS: ReadonlySet<string> = new Set([
+  "REGISTRATION_UPDATED",
+  "REGISTRATION_CONTACT_UPDATED",
+  "REGISTRATION_CANCELLED",
+  "REGISTRATION_REACTIVATED",
+  "REGISTRATION_CONFIRMATION_ORGANIZATION_BILLED",
+  "WAITLIST_JOINED",
+  "WAITLIST_PROMOTED",
+  "WAITLIST_REMOVED",
+  "ATTENDEE_SUBSTITUTED",
+  "CANCELLATION_REQUEST_RECEIVED",
+  "CANCELLATION_REQUEST_UPDATED",
+]);
+
+/** A later email in one of these states counts as having replaced an earlier one. */
 export const SUPERSEDING_STATUSES = ["PENDING", "PROCESSING", "SENT", "CAPTURED"] as const;
 
 /** A staff invitation email carries a private link, whatever template it was recorded under. */
@@ -142,7 +160,7 @@ export function sendAgainRefusal(message: {
   if (message.recipientEmail.trim().toLowerCase() !== message.currentContactEmail.trim().toLowerCase()) {
     return "The registration's contact email has changed since this email. Send a new email instead.";
   }
-  if (message.hasLaterSameType) return "A newer email of this kind has already gone to this address. Send a new email instead.";
+  if (message.hasLaterSameType && REPLACED_BY_LATER_KEYS.has(message.templateKey)) return "A newer email of this kind has already gone to this address. Send a new email instead.";
   const statuses = SEND_AGAIN_STATUSES[message.templateKey];
   if (statuses && !statuses.includes(message.registrationStatus)) {
     return "The registration has changed since this email, so it is out of date. Send a new email instead.";
