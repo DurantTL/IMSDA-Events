@@ -656,6 +656,7 @@ export function HonorsSetupWorkspace({
           <label>
             Teacher (optional)
             <input defaultValue={editing?.teacherName ?? ""} maxLength={120} name="teacherName" />
+            <span className="field-help">To link a club staff member to this class, use <a href={`/more/honors/instructors?event=${encodeURIComponent(eventId)}`}>Instructors</a>.</span>
           </label>
           <label>
             Location (optional)

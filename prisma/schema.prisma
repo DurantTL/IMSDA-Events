@@ -12866,7 +12866,10 @@ model HonorInstructor {
   eventId           String
   personId          String
   /// Lower-cased; the address the invite went to and the account must verify.
-  email             String
+  /// Null: staff listed them as the teacher without one, so there is no invite and no sign-in until one is added.
+  email             String?
+  /// The address was copied from their club record, so event staff are not shown it.
+  emailFromRoster   Boolean   @default(false)
   name              String
   attendeeAccountId String?
   createdByUserId   String?

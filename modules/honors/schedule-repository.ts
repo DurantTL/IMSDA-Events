@@ -20,18 +20,18 @@ import type { HonorMoveInput, HonorRoomInput, HonorRoomUpdate } from "@/modules/
 
 type Tx = Prisma.TransactionClient;
 
-/**
- * EXTENSION POINT (#833): the instructors assigned to each class, keyed by class id.
- *
- * Instructor assignments are built on a separate branch (#833). Until its tables exist on
- * this base this returns no instructors, so cards fall back to the class's free-text
- * `teacherName` and no instructor clash is ever flagged. When #833 lands, read its
- * assignment table here and return `{ id, name }` per class (the person's id and display
- * name only); the board, the card and `instructorClashes` need no other change.
- */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export async function loadOfferingInstructors(_client: Tx | ReturnType<typeof getPrisma>, _eventId: string): Promise<Map<string, BoardInstructor[]>> {
-  return new Map();
+/** The instructors assigned to each class, keyed by class id: the person's id and display name only. */
+export async function loadOfferingInstructors(client: Tx | ReturnType<typeof getPrisma>, eventId: string): Promise<Map<string, BoardInstructor[]>> {
+  const rows = await client.honorInstructorClass.findMany({
+    where: { offering: { eventId }, instructor: { revokedAt: null } },
+    orderBy: [{ instructor: { name: "asc" } }, { id: "asc" }],
+    select: { offeringId: true, instructor: { select: { personId: true, name: true } } },
+  });
+  const byOffering = new Map<string, BoardInstructor[]>();
+  for (const row of rows) {
+    byOffering.set(row.offeringId, [...(byOffering.get(row.offeringId) ?? []), { id: row.instructor.personId, name: row.instructor.name }]);
+  }
+  return byOffering;
 }
 
 export async function getScheduleBoard(eventId: string): Promise<ScheduleBoardData> {

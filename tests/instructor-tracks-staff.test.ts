@@ -38,7 +38,7 @@ describe("a held track the form no longer offers", () => {
   it("shows on the staff row, checked and marked", () => {
     const html = renderToStaticMarkup(createElement(HonorsInstructorsWorkspace, {
       eventId: "event-1", classes: [], tracks: [], honors: false, emailConfigured: true,
-      initialInstructors: [{ id: "ins-1", name: "Tia Sample", email: "tia@example.test", status: "ACCEPTED", sentAt: null, sterlingCurrent: true, sterlingState: "CURRENT", offeringIds: [], tracks: ["Old Track"], classChangeEmails: "DAILY" }],
+      initialInstructors: [{ id: "ins-1", name: "Tia Sample", email: "tia@example.test", emailFromClubRecord: false, hasEmail: true, status: "ACCEPTED", sentAt: null, sterlingCurrent: true, sterlingState: "CURRENT", offeringIds: [], tracks: ["Old Track"], classChangeEmails: "DAILY" }],
     }));
     expect(html).toMatch(/<input[^>]*checked=""[^>]*\/>Old Track \(no longer on the form\)/);
   });

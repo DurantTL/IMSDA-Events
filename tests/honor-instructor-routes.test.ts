@@ -225,7 +225,7 @@ describe("staff instructor routes (#833)", () => {
     const invite = { firstName: "Ada", lastName: "Sample", email: "Ada@Example.test", offeringIds: ["off-1"] };
     const response = await staffInvite(post(invite), eventContext);
     expect(response.status).toBe(201);
-    expect(mocks.inviteHonorInstructor).toHaveBeenCalledWith("site-b", { ...invite, email: "ada@example.test" }, "staff-1");
+    expect(mocks.inviteHonorInstructor).toHaveBeenCalledWith("site-b", { ...invite, email: "ada@example.test" }, "staff-1", undefined, undefined);
   });
 
   it("refuses an invite with no classes or an unknown field", async () => {

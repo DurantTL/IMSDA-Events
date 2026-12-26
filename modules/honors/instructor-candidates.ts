@@ -1,0 +1,119 @@
+import "server-only";
+
+import type { Prisma } from "@prisma/client";
+import { getPrisma } from "@/lib/prisma";
+import { formatPersonName } from "@/lib/person-name";
+import { hasActiveClubsAdministratorGrant } from "@/modules/access/club-event-access";
+import { rosterAgeOn } from "@/modules/club-teachers/repository";
+import { clubYearFor } from "@/modules/club-rosters/domain";
+import { conferenceClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
+import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
+import { staffSearchTerms, staffSearchTermsAllowed } from "@/modules/staff-search/domain";
+
+/**
+ * Club staff an event administrator can link as an instructor. Adults and staff on this club year's roster only, never
+ * youth. A system administrator or Clubs Administrator searches every club; anyone else only the clubs registered for
+ * this event. Results carry a name, club and role, never an address or other contact detail.
+ */
+
+export type InstructorViewer = { id: string; globalRole?: string | null };
+export type InstructorCandidateScope = "ALL_CLUBS" | "EVENT_CLUBS";
+export type InstructorCandidate = { memberId: string; name: string; clubName: string; role: string; hasEmail: boolean };
+
+const RESULT_LIMIT = 20;
+
+export async function instructorCandidateScope(viewer: InstructorViewer): Promise<InstructorCandidateScope> {
+  if (viewer.globalRole === "SYSTEM_ADMIN") return "ALL_CLUBS";
+  return (await hasActiveClubsAdministratorGrant(viewer.id)) ? "ALL_CLUBS" : "EVENT_CLUBS";
+}
+
+/** The roster rows this viewer may link on this event, as one filter used by both the search and the pick itself. */
+function candidateWhere(event: { id: string; startsAt: Date }, scope: InstructorCandidateScope): Prisma.ClubRosterMemberWhereInput {
+  const registered: Prisma.OrganizationWhereInput = {
+    eventRegistrations: { some: { eventId: event.id, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } } },
+  };
+  return {
+    clubYear: clubYearFor(event.startsAt),
+    status: "ACTIVE",
+    attendeeType: { in: ["ADULT", "STAFF"] },
+    personId: { not: null },
+    // "Every club" is the conference's clubs, plus a visiting club only where it registered for this event.
+    organization: scope === "ALL_CLUBS" ? { OR: [conferenceClubWhere(), registered] } : registered,
+  };
+}
+
+const candidateSelect = {
+  id: true,
+  role: true,
+  personId: true,
+  sealedBirthDate: true,
+  reportedAge: true,
+  organization: { select: { name: true } },
+  person: { select: { firstName: true, lastName: true, normalizedEmail: true } },
+  contact: { select: { email: true } },
+} satisfies Prisma.ClubRosterMemberSelect;
+
+type CandidateRow = Prisma.ClubRosterMemberGetPayload<{ select: typeof candidateSelect }>;
+
+/** The address on the club record: the member's own contact email, else the person's. */
+function emailOnFile(row: CandidateRow) {
+  return (row.contact?.email || row.person?.normalizedEmail || "").trim().toLowerCase();
+}
+
+/** A roster birth date or reported age that says under 18 rules them out, whatever their roster type says. */
+function isAdult(row: CandidateRow, eventDate: string) {
+  const age = rosterAgeOn(row, eventDate);
+  return age === null || age >= 18;
+}
+
+async function eventForCandidates(client: Prisma.TransactionClient, eventId: string) {
+  return client.event.findUnique({ where: { id: eventId }, select: { id: true, startsAt: true, timezone: true } });
+}
+
+export async function searchInstructorCandidates(eventId: string, viewer: InstructorViewer, rawQuery: string): Promise<{ scope: InstructorCandidateScope; candidates: InstructorCandidate[] }> {
+  const scope = await instructorCandidateScope(viewer);
+  const terms = staffSearchTerms(rawQuery.slice(0, 100));
+  const prisma = getPrisma();
+  const event = await eventForCandidates(prisma, eventId);
+  if (!event || !staffSearchTermsAllowed(terms)) return { scope, candidates: [] };
+  const rows = await prisma.clubRosterMember.findMany({
+    where: {
+      AND: [
+        candidateWhere(event, scope),
+        ...terms.map((term): Prisma.ClubRosterMemberWhereInput => {
+          const contains = { contains: term, mode: "insensitive" };
+          return { person: { is: { anonymizedAt: null, OR: [{ firstName: contains as Prisma.StringFilter }, { lastName: contains as Prisma.StringFilter }] } } };
+        }),
+      ],
+    },
+    orderBy: [{ person: { lastName: "asc" } }, { person: { firstName: "asc" } }, { id: "asc" }],
+    take: RESULT_LIMIT,
+    select: candidateSelect,
+  });
+  const eventDate = calendarDateInEventTimeZone(event.startsAt, event.timezone);
+  return {
+    scope,
+    candidates: rows.filter((row) => isAdult(row, eventDate)).map((row) => ({
+      memberId: row.id,
+      name: formatPersonName({ firstName: row.person?.firstName ?? "", lastName: row.person?.lastName ?? "" }),
+      clubName: row.organization.name,
+      role: row.role,
+      hasEmail: emailOnFile(row) !== "",
+    })),
+  };
+}
+
+/** The picked roster member, checked again against the same rules as the search. Null: not someone this viewer may link. */
+export async function loadInstructorCandidate(tx: Prisma.TransactionClient, eventId: string, scope: InstructorCandidateScope, memberId: string) {
+  const event = await eventForCandidates(tx, eventId);
+  if (!event) return null;
+  const row = await tx.clubRosterMember.findFirst({
+    where: { AND: [{ id: memberId }, candidateWhere(event, scope), { person: { is: { anonymizedAt: null } } }] },
+    select: candidateSelect,
+  });
+  if (!row?.personId || !row.person || !isAdult(row, calendarDateInEventTimeZone(event.startsAt, event.timezone))) return null;
+  return {
+    person: { id: row.personId, firstName: row.person.firstName, lastName: row.person.lastName },
+    emailOnFile: emailOnFile(row),
+  };
+}
