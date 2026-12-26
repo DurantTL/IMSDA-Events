@@ -213,6 +213,6 @@ describe("requests for the youth director and Clubs Administrator", () => {
     mocks.findUnique.mockResolvedValue({ number: 7, team: "SYSTEM" });
     expect((await passOn(post({ team: "CLUBS" }), context)).status).toBe(200);
     expect(mocks.update.mock.calls[0][0].data).toMatchObject({ team: "CLUBS" });
-    expect(mocks.notify).toHaveBeenCalledWith({ team: "CLUBS", reportId: "pr-1", reference: "P-7" });
+    expect(mocks.notify).toHaveBeenCalledWith({ team: "CLUBS", passed: true, reportId: "pr-1", reference: "P-7" });
   });
 });

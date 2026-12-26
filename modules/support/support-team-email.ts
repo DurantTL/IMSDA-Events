@@ -11,10 +11,11 @@ import { supportAssignedEmailContent } from "@/modules/support/problem-report-co
 import { loadBranding } from "@/modules/system-admin/branding";
 
 /**
- * Email the people who hold the role a request is for. Nothing is sent for SYSTEM (the IT webhook covers it). At most one
- * email per person per team per hour, so a public form cannot be used to flood an inbox. Best-effort: never throws.
+ * Email the people who hold the role a request is for. Nothing is sent for SYSTEM (the IT webhook covers it). What the public
+ * form causes is held to one email per person per team per hour, so it cannot flood an inbox; a system administrator
+ * passing one on (`passed`) is told once per request per hour. Best-effort: never throws.
  */
-export async function notifySupportTeam(input: { team: SupportTeam; reportId: string; reference: string; now?: Date }): Promise<void> {
+export async function notifySupportTeam(input: { team: SupportTeam; reportId: string; reference: string; passed?: boolean; now?: Date }): Promise<void> {
   if (input.team === "SYSTEM") return;
   try {
     if (!isAccountEmailConfigured()) return;
@@ -31,7 +32,8 @@ export async function notifySupportTeam(input: { team: SupportTeam; reportId: st
     const hour = (input.now ?? new Date()).toISOString().slice(0, 13);
     const ids: string[] = [];
     for (const holder of holders) {
-      const idempotencyKey = `support-assigned:${input.team}:${holder.userId}:${hour}`;
+      const idempotencyKey = `support-assigned:${input.passed ? `${input.reportId}:` : ""}${input.team}:${holder.userId}:${hour}`;
+      try {
       if (await getPrisma().messageOutbox.findUnique({ where: { idempotencyKey }, select: { id: true } })) continue;
       const message = await getPrisma().messageOutbox.create({
         data: {
@@ -54,6 +56,10 @@ export async function notifySupportTeam(input: { team: SupportTeam; reportId: st
         select: { id: true },
       });
       ids.push(message.id);
+      } catch (error) {
+        // Two sends at once can race for one key; the others still get theirs.
+        logError("A support team member could not be emailed", error, { reference: input.reference });
+      }
     }
     if (ids.length > 0) await processAccountEmailQueue({ messageIds: ids, limit: ids.length });
   } catch (error) {

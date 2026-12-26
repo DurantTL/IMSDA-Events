@@ -16,7 +16,7 @@ import type { SupportScope } from "@/modules/support/support-access";
 import { notifySupportTeam } from "@/modules/support/support-team-email";
 
 /**
- * Support requests: problems (#1483), questions and feature ideas, with replies. Stored in the database, listed for system administrators, and announced to the IT team through
+ * Support requests: problems (#1483), questions and feature ideas, with replies. Stored in the database, listed for system administrators (and the team each is for), and announced to the IT team through
  * the existing alert webhook (Teams). The announcement carries the reference, the page path and device facts only. The
  * person's own words and email stay in the database and are never put in a log line or the webhook.
  */
@@ -116,7 +116,7 @@ export async function listProblemReports(scope: SupportScope) {
   }));
 }
 
-export async function countOpenProblemReports(scope: SupportScope = "all") {
+export async function countOpenProblemReports(scope: SupportScope) {
   return getPrisma().problemReport.count({ where: { status: "OPEN", ...inScope(scope) } });
 }
 
@@ -269,6 +269,6 @@ export async function passSupportRequest(input: { reportId: string; actorUserId:
     return { number: report.number, changed: true };
   });
   if (!moved) return false;
-  if (moved.changed) await notifySupportTeam({ team: input.team, reportId: input.reportId, reference: problemReportReference(moved.number) });
+  if (moved.changed) await notifySupportTeam({ team: input.team, passed: true, reportId: input.reportId, reference: problemReportReference(moved.number) });
   return true;
 }

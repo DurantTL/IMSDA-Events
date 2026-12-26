@@ -26,7 +26,8 @@ const stamp = (date: Date) => formatInConferenceTime(date, { dateStyle: "medium"
 export default async function ProblemReportsPage() {
   const { user } = await getCurrentSession();
   if (!user) redirect(await staffLoginRedirectPath());
-  const scope = await supportScopeFor(user);
+  // The youth director and Clubs Administrator get only the requests sent to them.
+  const scope = user.globalRole !== "SYSTEM_ADMIN" ? await supportScopeFor(user) : "all";
   if (!scope) redirect("/no-access?from=system");
 
   let reports: Awaited<ReturnType<typeof listProblemReports>> | null = null;
@@ -59,7 +60,11 @@ export default async function ProblemReportsPage() {
         {reports === null ? (
           <p className={systemStyles.unavailable} role="status"><CircleAlert aria-hidden="true" size={16} /><span><strong>Unavailable.</strong> The requests could not be read just now. This is not zero. Reload to try again.</span></p>
         ) : reports.length === 0 ? (
+          scope === "all" ? (
           <EmptyState actionClass="secondary-button" action={{ label: "Open the System report", href: "/admin/system-report" }} canCreate className="empty-state" headingLevel={3} announce={false} title="No support requests yet">Requests appear here when someone sends one from the Help popup or the Support page. Until then, the System report shows how the site is doing.</EmptyState>
+        ) : (
+          <EmptyState actionClass="secondary-button" action={{ label: "Open Help", href: "/help" }} canCreate className="empty-state" headingLevel={3} announce={false} title="No requests for you yet">Requests appear here when someone sends one for you. You also get an email.</EmptyState>
+        )
         ) : (
           <ul className={styles.list} id="problem-report-list">
             {reports.map((report) => (

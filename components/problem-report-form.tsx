@@ -145,7 +145,7 @@ function ProblemReportForm({ config, emailDefault, idPrefix, onSent }: { config:
     return (
 
           <p className={styles.thanks} role="status">
-            Thanks — reference <span className={styles.reference} translate="no">{reference}</span>. The IT team has it.
+            Thanks — reference <span className={styles.reference} translate="no">{reference}</span>. Our team has it.
             {" "}<button className="text-button" onClick={() => setReference("")} type="button">Send another</button>
             {copySent ? " We emailed a copy to the email you gave. If we need more, we will write there." : email ? " If we need more, we will write to the email you gave." : ""}
           </p>
