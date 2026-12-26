@@ -56,6 +56,20 @@ export const clubQuizPracticeSchema = z.object({
   version,
 }).strict();
 
+/** A share link is for exactly one roster member or one unit. */
+export const clubQuizShareSchema = z.union([
+  z.object({ rosterMemberId: z.string().min(1).max(64) }).strict(),
+  z.object({ unitId: z.string().min(1).max(64) }).strict(),
+], { error: "Choose who the link is for." });
+
+export const clubQuizPublishSchema = z.object({ published: z.boolean() }).strict();
+
+/** A request from the public link: start the attempt, or send its answers. */
+export const publicQuizSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("start") }).strict(),
+  z.object({ action: z.literal("submit"), answers: z.array(z.number().int().min(0).max(QUIZ_CHOICES_MAX - 1).nullable()).min(QUIZ_QUESTIONS_MIN).max(QUIZ_QUESTIONS_MAX) }).strict(),
+]);
+
 export type ClubQuizSaveInput = z.infer<typeof clubQuizSaveSchema>;
 export type ClubQuizReplaceInput = z.infer<typeof clubQuizReplaceSchema>;
 export type ClubQuizPracticeInput = z.infer<typeof clubQuizPracticeSchema>;

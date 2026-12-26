@@ -29,7 +29,7 @@ export const clubSwitchLines: Record<ClubOptionalFeatureKey, string> = {
   "club-equipment": "What the club owns, who has borrowed it and what is overdue.",
   "club-unit-scoring": "Score units at meetings and see unit totals and rankings.",
   "club-documents": "Keep your club's bylaws, budgets and plans as files.",
-  "club-quizzes": "Write multiple-choice quizzes and practice them. Practice scores are not saved.",
+  "club-quizzes": "Write multiple-choice quizzes, practice them, and send one-try links with scores.",
 };
 
 export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { title: string; description: string }> = {
@@ -91,7 +91,7 @@ export const clubOptionalFeatureDefinitions: Record<ClubOptionalFeatureKey, { ti
   },
   "club-quizzes": {
     title: "Quizzes",
-    description: "Lets your director and deputy write multiple-choice quizzes in your club's own words, with an optional time limit, and practice them from the signed-in club pages. A practice run is scored automatically and shown at the end. It is practice only: no score, answer or name is saved, nothing counts toward the Pathfinder Bible Experience (PBE) or any result, and nobody outside your club can see your quizzes. There are no links to share and no child logins. It adds a Quizzes page to your club.",
+    description: "Lets your director and deputy write multiple-choice quizzes in your club's own words, with an optional time limit, practice them, and practice quizzes the conference publishes. A practice run is not saved. They can also send a link to one person or unit: it opens without signing in, never shows a person's name, counts one try, and saves the score for your director and deputy only. Nothing counts toward the Pathfinder Bible Experience (PBE) or any result. It adds a Quizzes page to your club.",
   },
   "staff-training-records": {
     title: "Staff training records",

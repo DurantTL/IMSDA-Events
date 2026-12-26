@@ -142,5 +142,5 @@ export const clubToolSummaries: Record<ClubOptionalFeatureKey, string> = {
   "club-equipment": "What the club owns, who has borrowed it and what is overdue.",
   "club-unit-scoring": "Score units at meetings and see unit totals and rankings.",
   "club-documents": "Your club's bylaws, budgets and plans, kept as files.",
-  "club-quizzes": "Write multiple-choice quizzes and practice them. Practice scores aren't saved.",
+  "club-quizzes": "Write multiple-choice quizzes, practice them, and send one-try links with scores.",
 };
