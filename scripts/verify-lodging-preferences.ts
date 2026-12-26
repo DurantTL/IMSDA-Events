@@ -575,8 +575,8 @@ async function main() {
   await prisma.lodgingUnit.updateMany({ where: { category: "CONFERENCE_CENTER_ROOM" }, data: { linensProvided: null } });
   const dormNights = { firstNight: "2027-06-15", lastNight: "2027-06-16" };
   // The over-beds threshold is the best case: the largest rooms in service. Lower the three big special-use rooms (8 beds)
-  // so the largest room is Boys 302 (4 beds) and two rooms hold 6.
-  for (const row of dormRows.filter((unit) => /^boys-31[456]$/.test(unit.key))) await updateEventUnit(eventId, row.eventUnitId, userId, { capacityOverride: 2 }, prisma);
+  // so the largest room is one of them set to 4 beds and two rooms hold 6.
+  for (const row of dormRows.filter((unit) => /^boys-31[456]$/.test(unit.key))) await updateEventUnit(eventId, row.eventUnitId, userId, { capacityOverride: row.key === "boys-314" ? 4 : 2 }, prisma);
   const noAck = await caught(submitForm({ people: 6, lodging: { category: "DORM_ROOM", partySize: 6, roomCount: 1, ...dormNights } }));
   assert(noAck instanceof PublicRegistrationError && noAck.issues[0]?.key === "lodging" && /sleeping bags or air mattresses/.test(noAck.message) && !/more rooms/.test(noAck.message), `a party above even the biggest room needs the acknowledgement, without pushing more rooms: ${String(noAck instanceof Error ? noAck.message : noAck)}`);
   const four = await submitForm({ people: 4, lodging: { category: "DORM_ROOM", partySize: 4, roomCount: 1, ...dormNights } });

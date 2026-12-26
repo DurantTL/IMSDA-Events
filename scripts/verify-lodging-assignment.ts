@@ -395,7 +395,8 @@ async function main() {
   await expectDatabaseRefusal(prisma.eventLodgingPlaceholder.delete({ where: { id: pastor.id } }), "deleting a placeholder");
 
   // ---- Households, keep-together and keep-apart warnings --------------------
-  // Boys 302 is the large-family room: four twin beds.
+  // A household of three needs a room that takes them: staff raise Boys 302 (two twins) to 4 for this event.
+  await updateEventUnit(eventId, (await unitRow(eventId, "boys-302")).id, userId, { capacityOverride: 4 }, prisma);
   const moveTo = async (person: Person, key: string, reason: string, extra: Record<string, unknown> = {}) => {
     const row = await unitRow(eventId, key);
     return applyAssignmentAction(eventId, userId, { action: "place", reason, placements: [{ occupant: attendee(person), place: { kind: "UNIT", eventUnitId: row.id }, firstNight: N[0], lastNight: N[3], mode: "MOVE", ...extra }] }, prisma);
@@ -439,6 +440,7 @@ async function main() {
   const proposalEventId = `${P}_ev_proposal`;
   await createEvent(proposalEventId);
   await selectEventProperty(proposalEventId, userId, { propertyKey: "sunnydale-academy" }, prisma);
+  await updateEventUnit(proposalEventId, (await unitRow(proposalEventId, "boys-302")).id, userId, { capacityOverride: 4 }, prisma);
   const seed = (reg: Reg, raw: Record<string, unknown>) => saveLodgingRequest({ eventId: proposalEventId, registrationId: reg.id, actor: { kind: "STAFF", userId, canSeeSensitive: true } as Actor, raw: { reason: "Seeded for the check", ...raw }, now: new Date("2027-05-20T12:00:00Z") }, prisma);
   const proposed: Reg[] = [];
   for (let index = 0; index < 4; index += 1) proposed.push(await makeReg(proposalEventId, [40]));
