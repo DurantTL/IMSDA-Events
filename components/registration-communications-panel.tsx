@@ -49,6 +49,18 @@ export function RegistrationCommunicationsPanel({
   resendingMessageId: string | null;
   onResend: (message: RegistrationTimelineRow) => void;
 }) {
+  // "Send again" for a failed message other than the confirmation. The outcome is said here, beside the history.
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const [sendNotice, setSendNotice] = useState("");
+  // A refusal is shown in its own row, beside the button that was pressed.
+  const [sendError, setSendError] = useState<{ id: string; text: string } | null>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  // The button was disabled while sending and so lost focus; the refusal takes it.
+  useEffect(() => { if (sendError) errorRef.current?.focus(); }, [sendError]);
+  const [sent, setSent] = useState(0);
+  const outcomeRef = useRef<HTMLParagraphElement>(null);
+  // One request id per failed message, so pressing again after a lost answer repeats the same request.
+  const sendRequests = useRef(new Map<string, string>());
   const [state, setState] = useState<{ status: "loading" } | { status: "error" } | { status: "ready"; data: RegistrationTimeline & { canExport?: boolean } }>({ status: "loading" });
   // The filters live in the web address (rule B2), so Back and a shared link keep them.
   const searchParams = useSearchParams();
@@ -73,7 +85,37 @@ export function RegistrationCommunicationsPanel({
       })
       .catch(() => { if (live) setState({ status: "error" }); });
     return () => { live = false; };
-  }, [base, query, refreshKey]);
+  }, [base, query, refreshKey, sent]);
+
+  async function sendAgain(message: RegistrationTimelineRow) {
+    const clientRequestId = sendRequests.current.get(message.id) ?? crypto.randomUUID();
+    sendRequests.current.set(message.id, clientRequestId);
+    setSendingId(message.id);
+    setSendNotice("");
+    setSendError(null);
+    try {
+      const response = await fetch(`${base}/${encodeURIComponent(message.id)}/resend`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clientRequestId }),
+      });
+      const result = await response.json().catch(() => ({})) as { message?: string; operation?: { status: string } };
+      if (!response.ok || !result.operation) throw new Error(result.message ?? "The email could not be sent again.");
+      sendRequests.current.delete(message.id);
+      const status = result.operation.status;
+      setSendNotice(status === "CAPTURED" ? "A new copy was captured locally. No email was sent."
+        : status === "SENT" ? "A new copy was sent."
+          : status === "FAILED" || status === "SUPPRESSED" ? "A new copy was recorded, but it was not sent. Open it to see why."
+            : "A new copy is queued to send.");
+      setSent((value) => value + 1);
+      // The button goes away once there is a newer copy, so focus moves to what happened.
+      outcomeRef.current?.focus();
+    } catch (caught) {
+      setSendError({ id: message.id, text: caught instanceof Error ? caught.message : "The email could not be sent again." });
+    } finally {
+      setSendingId(null);
+    }
+  }
 
   const rows = state.status === "ready" ? state.data.rows : [];
   return (
@@ -97,6 +139,7 @@ export function RegistrationCommunicationsPanel({
           <p className="sr-only" role="status">{state.status === "ready" ? `${rows.length} ${rows.length === 1 ? "message" : "messages"} shown` : ""}</p>
         </div>
       )}
+      <p className={styles.outcome} ref={outcomeRef} role="status" tabIndex={-1}>{sendNotice}</p>
       <div className="registration-related-list">
         {state.status === "loading" && <p className="quiet-copy" role="status">Loading email history…</p>}
         {state.status === "error" && <p className="quiet-copy" role="status">The email history could not be loaded.</p>}
@@ -147,18 +190,34 @@ export function RegistrationCommunicationsPanel({
                     {message.resentByMessageIds.map((id, index) => <a className={styles.link} key={id} href={`#message-${id}`}>{index === 0 ? "Go to the resend" : `Resend ${index + 1}`}{" "}</a>)}
                   </p>
                 )}
-                {message.lastError && <p className="form-error">Delivery issue: {message.lastError}</p>}
-                {canResend && canResendConfirmationMessage(message) && (
-                  <button
-                    className="text-button"
-                    type="button"
-                    disabled={resendingMessageId === message.id}
-                    onClick={() => onResend(message)}
-                  >
-                    <Send aria-hidden="true" size={14} />
-                    {resendingMessageId === message.id ? "Resending…" : "Resend confirmation"}
-                  </button>
+                {message.links?.length > 0 && (
+                  <p className={styles.note}>
+                    {message.links.map((link) => <a className={styles.link} href={link.href} key={link.href}>{`Open ${link.label.toLowerCase()}`}</a>)}
+                  </p>
                 )}
+                {message.lastError && <p className="form-error">Delivery issue: {message.lastError}</p>}
+                {(message.canSendAgain || (canResend && canResendConfirmationMessage(message))) && (
+                  <div className={styles.rowActions}>
+                    {message.canSendAgain && (
+                      <button className={`text-button ${styles.rowButton}`} type="button" disabled={sendingId !== null} onClick={() => sendAgain(message)}>
+                        <Send aria-hidden="true" size={14} />
+                        {sendingId === message.id ? "Sending…" : "Send again"}
+                      </button>
+                    )}
+                    {canResend && canResendConfirmationMessage(message) && (
+                      <button
+                        className={`text-button ${styles.rowButton}`}
+                        type="button"
+                        disabled={resendingMessageId === message.id}
+                        onClick={() => onResend(message)}
+                      >
+                        <Send aria-hidden="true" size={14} />
+                        {resendingMessageId === message.id ? "Resending…" : "Resend confirmation"}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {sendError?.id === message.id && <p className="form-error" ref={errorRef} role="alert" tabIndex={-1}>{sendError.text}</p>}
               </div>
             </details>
           );

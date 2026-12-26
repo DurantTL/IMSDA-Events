@@ -78,6 +78,13 @@ Staff can attach files to a template version or a draft announcement, put an upl
 
 The registration's email history and the person page's history filter by message type, delivery and created dates (whole days in the event's time zone; conference time on the person page). The registration filters are in the web address (`emailType`, `emailDelivery`, `emailSince`, `emailUntil`). Each has a CSV download with the same scope and withheld subjects as the screen, no message text, formula-safe cells and an audit entry naming the filters; the registration download needs `VIEW_REPORTS` and `VIEW_SENSITIVE_DATA`. A file holds at most 2,000 messages and says when there are more.
 
+Also on the timelines:
+
+- **Merged people.** The person page follows ACTIVE person merges both ways: registrations held by any record in the group and mail to any sign-in linked to one. Nothing is rewritten, so an unmerge takes them out again.
+- **Links.** A row links to its announcement, scheduled email or invoice delivery when it exists in the message's event and the viewer holds that page's permission (`timeline-links.ts`).
+- **Send again** (registration timeline, `MANAGE_COMMUNICATIONS` and `VIEW_SENSITIVE_DATA`). Only a failed email of a listed type (`TIMELINE_SEND_AGAIN_TEMPLATE_KEYS` in `timeline-resend-rules.ts`), only to the registration's current contact address, and only once per row; not, for emails about a registration's status, when a newer email of the same type has gone to that address, when an email about a status no longer matches the registration's status, or for staff invitation and general link emails. It goes through the ordinary message retry, so it is a new linked row, audited, and delivery checks opt-outs and suppressions again. Types with one-time or security links, health, invoices, lodging notices and balance reminders are not listed.
+- **Audit on reload.** The same person, viewer, filters and message list within 15 minutes writes no second entry; any difference, and every download, is recorded.
+
 ## Send check and the inbox preview line (#836)
 
 `send-check.ts` is one pure function, `runSendCheck`, that the template editor, template publish, the announcement composer and the announcement send review all call on the same text. It returns **errors**, **warnings** and **suggestions**, each with a `code`, a stable `id` (`CODE:n`), a `field` (`subject`, `body` or `preheader`) and an `anchor`, the id of the form field the screen jumps to (`TEMPLATE_CHECK_ANCHORS`, `ANNOUNCEMENT_CHECK_ANCHORS`).
