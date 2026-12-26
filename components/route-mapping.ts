@@ -296,6 +296,7 @@ export const unmappedDynamicPages: Readonly<Record<string, string>> = {
   "/admin/honors/[honorId]": "One honor's requirements, opened from the Honor catalog.",
   "/admin/clubs/adventurer-reports/[organizationId]/[month]": "One submitted Adventurer report, read only, opened from Adventurer monthly report.",
   "/admin/clubs/message-builder/[draftId]": "One saved email draft in the builder, opened from Message builder.",
+  "/admin/clubs/reports/reminder-design/[kind]": "The design of one Monthly Record reminder, opened from Review monthly records.",
   "/admin/clubs/reports/[organizationId]/[month]": "One club's Monthly Record, opened from Review monthly records.",
   "/admin/clubs/reports/year-end/[organizationId]/[year]": "One club's Year-End Report, read only, opened from the Year-End Reports list.",
   "/admin/event-templates/[templateId]": "Edit one event template, opened from Event templates.",

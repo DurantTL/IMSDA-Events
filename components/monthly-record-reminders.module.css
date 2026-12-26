@@ -8,3 +8,11 @@
 .problem { margin: 0; color: var(--coral); font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 .spaced { margin-top: 16px; }
 .addresses { width: 100%; max-width: 32rem; min-width: 0; min-height: 88px; }
+.designs { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.designs li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.designLink { min-height: 44px; display: inline-flex; align-items: center; }
+.words { display: grid; gap: 8px; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+/* A list item keeps the open and close triangle, so it is plainly something to press. */
+.words summary { display: list-item; box-sizing: border-box; min-height: 44px; padding: 12px 0; line-height: 20px; cursor: pointer; font-weight: 700; color: var(--imsda-navy); text-decoration: underline; }
+.words ul { display: grid; gap: 4px; margin: 8px 0 0; padding-left: 20px; }
+.words code { overflow-wrap: anywhere; }

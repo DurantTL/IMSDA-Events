@@ -9974,6 +9974,22 @@ model MonthlyRecordReminderSetting {
   updatedAt       DateTime @updatedAt
 }
 
+/// A block design for one automatic email (#2190), keyed by the email. The `subject`, `preheader` and `document` columns
+/// are the working copy; the `published*` columns are what the automatic email uses, and null means the built-in wording.
+model AutomaticEmailDesign {
+  key                String    @id
+  subject            String
+  preheader          String    @default("")
+  document           Json
+  updatedByUserId    String?
+  updatedAt          DateTime  @updatedAt
+  publishedSubject   String?
+  publishedPreheader String?
+  publishedDocument  Json?
+  publishedAt        DateTime?
+  publishedByUserId  String?
+}
+
 /// Who gets the morning list of submitted Monthly Records. One row; an empty list (or no row) means it is off.
 model MonthlyReportNoticeSetting {
   id              String   @id

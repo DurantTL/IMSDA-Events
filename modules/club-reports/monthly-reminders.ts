@@ -27,6 +27,8 @@ import {
   type ReminderGrant,
   type ReminderWindow,
 } from "@/modules/club-reports/monthly-reminders-domain";
+import { loadPublishedReminderDesign } from "@/modules/club-reports/monthly-reminder-design";
+import { reminderDesignSlug, reminderDesignValues, renderReminderDesign } from "@/modules/club-reports/monthly-reminder-design-domain";
 import { EMAIL_DELIVERY_BATCH_SIZE } from "@/modules/communications/delivery-timing";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
@@ -148,6 +150,9 @@ export async function sendDueMonthlyRecordReminders(options: { now?: Date } = {}
   const plan = planReminders({ clubs, reportMonth: window.reportMonth, alreadyReminded, grantsByClub });
   result.noRecipient = clubs.filter((club) => candidateIds.includes(club.id) && clubOwesRecord(club, window.reportMonth)).length - plan.length;
 
+  // A published block design (#2190) replaces the wording only; who is reminded, when and how often are unchanged.
+  const design = plan.length > 0 ? await loadPublishedReminderDesign(reminderDesignSlug(window.kind)) : null;
+
   const messageIds: string[] = [];
   for (const entry of plan) {
     try {
@@ -168,13 +173,14 @@ export async function sendDueMonthlyRecordReminders(options: { now?: Date } = {}
         const correlationId = randomUUID();
         const created: string[] = [];
         for (const recipient of entry.recipients) {
-          const content = reminderEmail({
-            kind: window.kind,
+          const facts = {
             directorName: recipient.name,
             clubName: entry.clubName,
             reportMonth: window.reportMonth,
             recordsUrl: recordsPageUrl(baseUrl, entry.clubId),
-          });
+          };
+          const designed = design ? renderReminderDesign(design, reminderDesignValues(facts)) : null;
+          const content = designed ?? reminderEmail({ kind: window.kind, ...facts });
           const message = await tx.messageOutbox.create({
             data: {
               eventId: null,
@@ -187,6 +193,7 @@ export async function sendDueMonthlyRecordReminders(options: { now?: Date } = {}
               replyToEmailSnapshot: sender.replyTo,
               subjectSnapshot: content.subject,
               bodyTextSnapshot: content.bodyText,
+              ...(designed ? { bodyHtmlSnapshot: designed.bodyHtml, ...(designed.preheader ? { preheaderSnapshot: designed.preheader } : {}) } : {}),
               metadata: { trigger: "MONTHLY_RECORD_REMINDER", accountEmail: true, realDelivery: true, reportMonth: window.reportMonth, reminderKind: window.kind },
               idempotencyKey: reminderIdempotencyKey(window.kind, entry.clubId, window.reportMonth, recipient.email),
               correlationId,

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ColumnHeader } from "@/components/column-header";
 import { ListPager } from "@/components/list-pager";
 import { SortOrderNote } from "@/components/list-sort";
@@ -8,6 +9,7 @@ import { sortOrderText, type ServerSort } from "@/lib/list-sort";
 import { systemSetupFor } from "@/modules/setup-help/system-setup-steps";
 import type { PageSlice } from "@/lib/pagination";
 import { reportMonthLabel } from "@/modules/club-reports/domain";
+import { REMINDER_DESIGN_SLUGS, REMINDER_DESIGN_TITLES, type ReminderDesignSlug } from "@/modules/club-reports/monthly-reminder-design-domain";
 import {
   MONTHLY_RECORD_DUE_DAY_TEXT,
   MONTHLY_RECORD_EARLY_REMINDER_DAY_TEXT,
@@ -43,6 +45,7 @@ export function MonthlyRecordReminders({
   sorting,
   pageHref,
   sentAtLabels,
+  designPublishedLabels,
 }: {
   clubYear: string;
   enabled: boolean;
@@ -58,6 +61,8 @@ export function MonthlyRecordReminders({
   pageHref: (page: number) => string;
   /** Each row's sent time in conference time, by row id. */
   sentAtLabels: Record<string, string>;
+  /** When each reminder's block design was published (#2190), or null for the built-in wording. */
+  designPublishedLabels: Record<ReminderDesignSlug, string | null>;
 }) {
   return (
     <section aria-labelledby="monthly-reminders-heading" className={styles.card} data-testid="monthly-record-reminders" id="monthly-record-reminders">
@@ -74,6 +79,16 @@ export function MonthlyRecordReminders({
         <p className={styles.problem} role="status">Email isn&apos;t set up, so reminders can&apos;t go out. Ask a system administrator.</p>
       ))}
       <MonthlyRecordReminderSwitch clubYear={clubYear} enabled={enabled} started={started} turnOnNote={turnOnNote} />
+      <ul className={styles.designs}>
+        {REMINDER_DESIGN_SLUGS.map((slug) => (
+          <li key={slug}>
+            <Link className={`secondary-button ${styles.designLink}`} href={`/admin/clubs/reports/reminder-design/${slug}`}>
+              Design the {REMINDER_DESIGN_TITLES[slug].toLowerCase()}
+            </Link>
+            <span className={styles.note}>{designPublishedLabels[slug] ? `Uses your design, published ${designPublishedLabels[slug]}.` : "Uses the built-in wording."}</span>
+          </li>
+        ))}
+      </ul>
       {slice.total === 0 ? (
         <p className={styles.note}>No reminders have been sent yet.</p>
       ) : (
