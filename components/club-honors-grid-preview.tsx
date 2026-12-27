@@ -96,9 +96,9 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
   // Past members the director has unticked; hidden rows start ticked.
   const [notArchived, setNotArchived] = useState<ReadonlySet<string>>(new Set());
   const [archiving, setArchiving] = useState(false);
-  // What has already been saved from the sheet on screen.
-  const [membersSaved, setMembersSaved] = useState(false);
-  const [archiveSaved, setArchiveSaved] = useState(false);
+  // What was last saved from the sheet on screen. A later change in choices brings its button back.
+  const [savedRecords, setSavedRecords] = useState("");
+  const [savedArchive, setSavedArchive] = useState("");
   const archiveEntries = result && canArchive
     ? buildArchiveEntries(
       [...result.preview.past.filter((person) => !notArchived.has(person.key)), ...result.preview.people.filter((person) => personChoices[person.key] === ARCHIVE)],
@@ -131,7 +131,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
     const answer = await send("POST", { records: summary.records }, "The honors could not be saved.") as HonorsGridSaveResult | null;
     if (!answer) return;
     setConfirming(false);
-    setMembersSaved(true);
+    setSavedRecords(JSON.stringify(summary.records));
     // With past members still to add, the checked sheet stays on screen.
     if (archiveEntries.length === 0 || archiveSaved) setResult(null);
     setDone([
@@ -164,9 +164,9 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
       const answer = await response.json().catch(() => ({})) as { message?: string; added?: number; skippedOnRoster?: number };
       if (!response.ok) throw new Error(answer.message ?? "The archive could not be saved.");
       setArchiving(false);
-      setArchiveSaved(true);
-      // Nothing left to do with this sheet.
-      if (membersSaved || (summary?.records.length ?? 0) === 0) setResult(null);
+      setSavedArchive(JSON.stringify(archiveEntries));
+      // Close the sheet only when nothing is left to save or to decide.
+      if ((membersSaved || (summary?.records.length ?? 0) === 0) && !undecided) setResult(null);
       setDone([
         `Added ${count(answer.added ?? 0, "honor", "honors")} to the past-member archive.`,
         answer.skippedOnRoster ? `${count(answer.skippedOnRoster, "name is", "names are")} on the roster, so left out.` : "",
@@ -194,8 +194,8 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
     setUnticked(new Set());
     setMeaningChoices({});
     setNotArchived(new Set());
-    setMembersSaved(false);
-    setArchiveSaved(false);
+    setSavedRecords("");
+    setSavedArchive("");
     setDone("");
     try {
       const response = await fetch(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/honors/import-preview`, { method: "POST", body });
@@ -217,6 +217,10 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
   const matchedHonors = result?.preview.honors.filter((honor) => honor.honorId) ?? [];
   const matchedPeople = result?.preview.people.filter((person) => person.memberId) ?? [];
   // Close matches still waiting: one button accepts them all, and each can be changed afterwards.
+  const undecided = unmatchedPeople.some((person) => personChoices[person.key] === undefined)
+    || unmatchedHonors.some((honor) => honorChoices[honor.key] === undefined);
+  const membersSaved = savedRecords !== "" && savedRecords === JSON.stringify(summary?.records);
+  const archiveSaved = savedArchive !== "" && savedArchive === JSON.stringify(archiveEntries);
   const closeHonors = unmatchedHonors.filter((honor) => honor.closeId && honorChoices[honor.key] === undefined);
   const closePeople = unmatchedPeople.filter((person) => person.closeId && personChoices[person.key] === undefined);
   const closeRows = [

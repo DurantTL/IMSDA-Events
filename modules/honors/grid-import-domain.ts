@@ -483,11 +483,16 @@ export function buildHonorsGridPreview(
   const sorted = (name: string) => name.split(" ").sort().join(" ");
   const rosterNames = new Set(roster.map((member) => sorted(nameKey(formatPersonName(member)))));
   const past: GridPreview["past"] = [];
+  // First names and initials count too: the director decides, the same as for a visible row.
+  const mayBeMember = (label: string) => {
+    const match = matchPerson(label, roster);
+    return Boolean(match.memberId) || match.suggestions.length > 0;
+  };
   for (const [name, hiddenEntry] of hiddenByName) {
     const visible = personByKey.get(name);
     if (visible) {
       for (const [honorKey, code] of hiddenEntry.marks) weigh(visible.marks, honorKey, code);
-    } else if (rosterNames.has(sorted(name)) || matchPerson(hiddenEntry.label, roster).memberId || closeMemberId(hiddenEntry.label, rosterParts, new Set())) {
+    } else if (rosterNames.has(sorted(name)) || mayBeMember(hiddenEntry.label) || closeMemberId(hiddenEntry.label, rosterParts, new Set())) {
       if (hiddenEntry.repeated) repeatedNames.add(name);
       personByKey.set(name, { label: hiddenEntry.label, name, tabs: hiddenEntry.tabs, marks: hiddenEntry.marks });
     } else {

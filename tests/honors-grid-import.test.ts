@@ -390,6 +390,12 @@ describe("hidden rows that are, or may be, current members", () => {
     expect(result.people.map((person) => person.label)).toEqual(["Sam Sample", "Jordon Example", "Test Riley"]);
   });
 
+  it("offers a first name or initial of a current member for matching", () => {
+    const result = read([["Name", "Birds"], ["Sam Sample", "X"], ["Jordan", "X"], ["Jordan E", "X"], ["J Example", "X"]], [2, 3, 4]);
+    expect(result.past).toEqual([]);
+    expect(result.people).toHaveLength(4);
+  });
+
   it("flags a past name on two rows", () => {
     const result = read([["Name", "Birds"], ["Sam Sample", "X"], ["Morgan Former", "X"], ["Morgan Former", "X"]], [2, 3]);
     expect(result.past.map((person) => [person.label, person.repeated])).toEqual([["Morgan Former", true]]);
