@@ -4,7 +4,7 @@ import { formatLongDate } from "@/modules/calendar/domain";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { EmailInput } from "@/components/email-input";
 import { FormMessage } from "@/components/form-message";
-import { SquareScript } from "@/components/square-script";
+import { attachSquare, destroySquare, squareCall, squareRetryUrl, SquareScript } from "@/components/square-script";
 import { SubmitButton } from "@/components/submit-button";
 import { formatCents } from "@/modules/payments/format-cents";
 import { Money } from "@/components/exact-value";
@@ -80,6 +80,9 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
   const [sdkReady, setSdkReady] = useState(false);
   const [sdkFailed, setSdkFailed] = useState(false);
   const [cardReady, setCardReady] = useState(false);
+  const [cardFailed, setCardFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [retryUrl, setRetryUrl] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState("");
   const [error, setError] = useState("");
@@ -114,26 +117,27 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
     let active = true;
     void (async () => {
       try {
-        const payments = await squareSdk()!.payments(square.applicationId, square.locationId);
-        const card = await payments.card();
-        await card.attach(`#${cardId}`);
+        const payments = await squareCall(squareSdk()!.payments(square.applicationId, square.locationId));
+        if (!active) return;
+        const card = await attachSquare(await squareCall(payments.card(), destroySquare), `#${cardId}`);
         if (!active) {
-          void card.destroy?.();
+          destroySquare(card);
           return;
         }
         cardRef.current = card;
         setCardReady(true);
       } catch {
-        if (active) setSdkFailed(true);
+        if (active) setCardFailed(true);
       }
     })();
     return () => {
       active = false;
-      void cardRef.current?.destroy?.();
+      destroySquare(cardRef.current);
       cardRef.current = null;
       setCardReady(false);
+      setCardFailed(false);
     };
-  }, [square, sdkReady, showingCard, cardId]);
+  }, [square, sdkReady, showingCard, cardId, loadAttempt]);
 
   useEffect(() => {
     if (phase !== "CONFIRMING") return;
@@ -162,6 +166,18 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
     timer = window.setTimeout(() => void tick(), POLL_MS);
     return () => window.clearTimeout(timer);
   }, [phase, endpoint]);
+
+  function retryCardForm() {
+    // The button goes away with the failure box: keep keyboard focus at the card form.
+    document.getElementById(cardId)?.focus();
+    const nextUrl = square ? squareRetryUrl(square.scriptUrl) : null;
+    if (nextUrl) setRetryUrl(nextUrl);
+    setSdkFailed(false);
+    setCardFailed(false);
+    // A script that already loaded only needs its card form built again; one that failed is requested again.
+    setSdkReady(Boolean(squareSdk()));
+    setLoadAttempt((attempt) => attempt + 1);
+  }
 
   async function pay(event: FormEvent) {
     event.preventDefault();
@@ -286,11 +302,12 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
       {view.autopayDate && <p className={`inline-notice ${styles.notice}`} role="status">{`This payment is set to be charged automatically on ${formatLongDate(view.autopayDate)}. You do not need to pay it now.`}</p>}
       {square && (
         <SquareScript
-          id={`square-web-payments-club-${square.environment}`}
+          key={loadAttempt}
+          id={`square-web-payments-club-${square.environment}-${loadAttempt}`}
           nonce={nonce}
           onError={() => setSdkFailed(true)}
           onReady={() => { setSdkReady(true); setSdkFailed(false); }}
-          src={square.scriptUrl}
+          src={retryUrl ?? square.scriptUrl}
         />
       )}
       <form noValidate onSubmit={(event) => void pay(event)}>
@@ -311,7 +328,8 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
         ) : (
           <div className={styles.field}>
             <span id={`${cardId}-label`}>Card</span>
-            <div aria-labelledby={`${cardId}-label`} className={styles.cardFields} id={cardId} />
+            {!cardReady && !cardFailed && !sdkFailed && <p className={styles.help} role="status">Loading secure card form…</p>}
+            <div aria-labelledby={`${cardId}-label`} className={styles.cardFields} id={cardId} role="group" tabIndex={-1} />
           </div>
         )}
         {offer && view.autopayResume && <p className={styles.help}>Automatic charges were chosen for this payment. To keep them, tick the box and use the same email address. If you do not, that payment page is closed and a new one is opened.</p>}
@@ -321,7 +339,12 @@ export function ClubChargePayment({ token, view, nonce, returnedFrom }: { token:
             <span><ConsentWording clubName={view.clubName} text={offer.text} /></span>
           </label>
         )}
-        {sdkFailed && <p className="inline-notice error" role="alert">The card form could not load. Reload the page, or ask the club&apos;s director how else to pay.</p>}
+        {!hosted && (sdkFailed || cardFailed) && (
+          <div className={`inline-notice error ${styles.failure}`} role="alert">
+            <p>The card form could not load. Try again, or ask the club&apos;s director how else to pay.</p>
+            <button className="secondary-button" disabled={phase === "SENDING"} onClick={retryCardForm} type="button">Try again</button>
+          </div>
+        )}
         <div className={styles.actions}>
           <SubmitButton disabled={!hosted && !cardReady} label={continueAtHosted ? `Continue to ${hostedName}` : `Pay ${formatCents(view.quote.totalCents)}`} submitting={phase === "SENDING"} submittingLabel={hosted ? `Opening ${hostedName}…` : "Paying…"} />
         </div>

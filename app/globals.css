@@ -487,6 +487,12 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
+/* The card area takes focus after "Try again". */
+.public-square-card-frame:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 /* On the dark navy surfaces (sidebar, heroes, the registration submit card) the ring is gold. */
 :is(.sidebar, .event-hero, .checkin-hero, .public-registration-hero, .public-registration-submit-card, .on-dark)
   :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {

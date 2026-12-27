@@ -10,10 +10,14 @@
 .field input { min-height: 44px; width: 100%; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--card); font: inherit; font-weight: 400; color: inherit; }
 .help { margin: 4px 0 0; color: var(--muted); font-weight: 400; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 .cardFields { min-height: 90px; }
+.cardFields:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .actions > :is(button, a) { min-height: 44px; }
 form > .help + .actions { margin-top: 12px; }
 .notice { margin: 0; }
+.failure { margin-bottom: 12px; }
+.failure p { margin: 0 0 8px; }
+.failure button { min-height: 44px; }
 /* The automatic-charge box (#2366): the whole sentence is the tap target. */
 .check { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; margin-block: 8px; font-size: max(var(--type-staff-floor, 0px), 0.9375rem); }
 .check input { flex: none; width: 24px; height: 24px; margin: 2px 0 0; }
