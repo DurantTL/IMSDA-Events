@@ -9,6 +9,9 @@ import styles from "./community-mention-field.module.css";
 /** `ref` is one of the person's visible posts; the server resolves who that is. */
 export type MentionPick = { ref: string; name: string };
 
+/** A suggestion, with the person's photo when they show it. */
+type Suggestion = MentionPick & { photo?: string | null };
+
 /** The picks whose "@Name" the text shows now. */
 export function writtenPicks(body: string, picked: MentionPick[]) {
   const written = writtenMentions(body, picked.map((person) => person.name));
@@ -56,7 +59,7 @@ export function MentionTextarea({
   const box = useRef<HTMLTextAreaElement>(null);
   const caretAfterPick = useRef<number | null>(null);
   const [typed, setTyped] = useState<{ start: number; query: string } | null>(null);
-  const [people, setPeople] = useState<MentionPick[]>([]);
+  const [people, setPeople] = useState<Suggestion[]>([]);
   const [active, setActive] = useState(0);
   const ticket = useSearchTicket();
   const full = writtenPicks(value, picked).length >= communityMentionLimit;
@@ -70,7 +73,7 @@ export function MentionTextarea({
     const mine = ticket.next();
     try {
       const response = await fetch(`${endpoint}?mention=${encodeURIComponent(typed.query.trim())}`, { cache: "no-store" });
-      const result = await response.json() as { people?: MentionPick[] };
+      const result = await response.json() as { people?: Suggestion[] };
       if (!ticket.isCurrent(mine)) return;
       setPeople(response.ok ? result.people ?? [] : []);
       setActive(0);
@@ -98,7 +101,9 @@ export function MentionTextarea({
     soon.schedule();
   }
 
-  function choose(person: MentionPick) {
+  function choose({ ref, name }: Suggestion) {
+    // Only the reference and name are kept with the draft.
+    const person = { ref, name };
     if (!typed) return;
     const inserted = `@${person.name} `;
     const next = value.slice(0, typed.start) + inserted + value.slice(typed.start + 1 + typed.query.length).replace(/^ /, "");
@@ -164,7 +169,7 @@ export function MentionTextarea({
               role="option"
               translate="no"
             >
-              <InitialsAvatar initials={initialsFor(person.name)} name={person.name} small />
+              <InitialsAvatar initials={initialsFor(person.name)} name={person.name} photo={person.photo} small />
               <span>{person.name}</span>
             </li>
           ))}

@@ -16,7 +16,9 @@ upcoming event that has the tool on; the page itself applies the age rule.
 
 ## What others see
 
-Display name, short headline, interest words and church, as typed. Never email, phone, photo, room or registration.
+Display name, short headline, interest words and church, as typed. Never email, phone, room or registration. The one
+photo exception: someone who chose "Show my photo to others in event communities and club groups" on their profile has it
+beside their name on the community's "Who is coming" card (docs/PROFILE-PHOTOS.md); the networking page shows no photos.
 Only other opted-in adults at the same event see it. There are no suggestions and no messages.
 
 ## Meetings

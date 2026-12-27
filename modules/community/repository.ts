@@ -19,6 +19,7 @@ import {
   visibleToAttendees,
   type EventPhotoState,
 } from "@/modules/event-photos/visibility";
+import { sharedPhotoVersions } from "@/modules/profile-photos/shared-photos";
 import {
   closeAfterRetentionMessage,
   communityClosesAt,
@@ -176,6 +177,8 @@ export type CommunityPostRecord = {
   hasAmen: boolean;
   createdAt: string;
   authorName: string;
+  /** The author's photo, only when they chose to show it. Keyed by one of their posts on the page, never an account. */
+  authorPhoto: string | null;
   isOwn: boolean;
   isReported: boolean;
   authorDeleted: boolean;
@@ -282,6 +285,7 @@ function postRecord(post: ViewerPost, accountId: string, closed: boolean): Commu
     hasAmen: open && post.reactions.length > 0,
     createdAt: post.createdAt.toISOString(),
     authorName: post.author.displayName,
+    authorPhoto: null,
     isOwn: post.authorAccountId === accountId,
     isReported: post.reports.length > 0,
     authorDeleted: Boolean(post.authorDeletedAt),
@@ -294,6 +298,30 @@ function postRecord(post: ViewerPost, accountId: string, closed: boolean): Commu
 }
 
 const feedPageSize = 25;
+
+const authorPhotoUrl = (eventId: string, postId: string, version: number) =>
+  `/api/attendee/events/${encodeURIComponent(eventId)}/community/posts/${encodeURIComponent(postId)}/author-photo?v=${version}`;
+
+/** A post whose photo route would answer: shown to everyone, under a photo (if it has one) that is shared. */
+const openPost = (post: ViewerPost) => post.status === "PUBLISHED" && !post.authorDeletedAt && (!post.photo || eventPhotoState(post.photo) === "SHARED");
+
+/** Each author's photo address for a page of posts: one per author, so the browser fetches it once. */
+async function addAuthorPhotos(eventId: string, rows: ViewerPost[], records: CommunityPostRecord[]) {
+  const flat = rows.flatMap((post) => openPost(post) ? [post, ...(post.replies ?? []).filter(openPost)] : (post.photo ? [] : (post.replies ?? []).filter(openPost)));
+  const versions = await sharedPhotoVersions(flat.map((post) => post.authorAccountId));
+  if (versions.size === 0) return records;
+  const byAuthor = new Map<string, string>();
+  const byPost = new Map<string, string>();
+  for (const post of flat) {
+    const version = versions.get(post.authorAccountId);
+    if (version === undefined) continue;
+    if (!byAuthor.has(post.authorAccountId)) byAuthor.set(post.authorAccountId, authorPhotoUrl(eventId, post.id, version));
+    byPost.set(post.id, byAuthor.get(post.authorAccountId)!);
+  }
+  const withPhoto = (record: CommunityPostRecord): CommunityPostRecord =>
+    ({ ...record, authorPhoto: byPost.get(record.id) ?? null, replies: record.replies.map(withPhoto) });
+  return records.map(withPhoto);
+}
 
 /**
  * Pinned posts lead the first page and are left out of the dated pages, so no post shows twice. The dated pages use
@@ -331,8 +359,11 @@ async function loadCommunityFeed(
       select,
     }),
   ]);
+  const rows = [...pinned, ...dated.slice(0, feedPageSize)];
+  const records = rows.map((post) => postRecord(post, accountId, closed));
   return {
-    posts: [...pinned, ...dated.slice(0, feedPageSize)].map((post) => postRecord(post, accountId, closed)),
+    // The staff preview ("") shows initials.
+    posts: accountId ? await addAuthorPhotos(eventId, rows, records) : records,
     nextPostCursor: dated.length > feedPageSize ? dated[feedPageSize - 1]!.id : null,
   };
 }
@@ -540,7 +571,14 @@ export async function searchAttendeeCommunityPosts(
       mentions: { select: mentionSelect },
     },
   });
+  const versions = await sharedPhotoVersions(posts.map((post) => post.authorAccountId));
+  const byAuthor = new Map<string, string>();
+  for (const post of posts) {
+    const version = versions.get(post.authorAccountId);
+    if (version !== undefined && !byAuthor.has(post.authorAccountId)) byAuthor.set(post.authorAccountId, authorPhotoUrl(event.id, post.id, version));
+  }
   return posts.map((post) => ({
+    authorPhoto: byAuthor.get(post.authorAccountId) ?? null,
     id: post.id,
     parentId: post.parentId,
     body: post.body,
@@ -779,9 +817,33 @@ export async function getCommunityMentionSuggestions(account: AttendeeIdentity, 
     },
     orderBy: [{ displayName: "asc" }, { id: "asc" }],
     take: 8,
-    select: { displayName: true, communityPosts: { where: visible, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 1, select: { id: true } } },
+    select: { displayName: true, communityPosts: { where: visible, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 1, select: { id: true, authorAccountId: true } } },
   });
-  return people.flatMap((person) => person.communityPosts.map((post) => ({ ref: post.id, name: person.displayName })));
+  const versions = await sharedPhotoVersions(people.flatMap((person) => person.communityPosts.map((post) => post.authorAccountId)));
+  return people.flatMap((person) => person.communityPosts.map((post) => {
+    const version = versions.get(post.authorAccountId);
+    return { ref: post.id, name: person.displayName, photo: version === undefined ? null : authorPhotoUrl(event.id, post.id, version) };
+  }));
+}
+
+/**
+ * Whose post this is, for its author's photo: only when this viewer can read the post now, under the feed's own checks
+ * (community on and not deleted, conduct accepted, post visible). Null otherwise.
+ */
+export async function getCommunityPhotoAuthor(account: AttendeeIdentity, eventId: string, postId: string) {
+  const event = await attendeeEventAccess(account, { id: eventId });
+  const settings = settingsRecord(event.communitySettings);
+  if (!settings.isEnabled || isCommunityExpired(event.endsAt, settings.retentionDays)) return null;
+  const participation = await getPrisma().communityParticipation.findUnique({
+    where: { eventId_accountId: { eventId: event.id, accountId: account.id } },
+    select: { acceptedConductVersion: true },
+  });
+  if (participation?.acceptedConductVersion !== settings.conductVersion) return null;
+  const post = await getPrisma().communityPost.findFirst({
+    where: { id: postId, ...visibleAuthoredPost(event.id, await readyEventPhotoVisibility(event.id)) },
+    select: { authorAccountId: true },
+  });
+  return post?.authorAccountId ?? null;
 }
 
 /** Which of these names the text mentions, where a longer name of anyone who could be mentioned takes the place of a shorter. */

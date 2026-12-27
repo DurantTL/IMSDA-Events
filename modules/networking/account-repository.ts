@@ -302,6 +302,24 @@ export async function blockOrReport(account: Account, raw: unknown) {
   });
 }
 
+/**
+ * The accounts behind these profiles, only for those the viewer sees in the people list now (the list's own rules: module
+ * open, viewer joined and not removed, the other person visible). Never sent to the browser.
+ */
+export async function visibleProfileAccounts(account: Account, eventId: string, profileIds: string[]) {
+  const result = new Map<string, string>();
+  if (profileIds.length === 0) return result;
+  const client = getPrisma();
+  const event = await moduleEvent(client, eventId);
+  if (!event || event.endsAt < new Date() || isArchivedReadOnly(event)) return result;
+  const self = await adultSelf(client, account, eventId);
+  if (!self || await removedHere(client, eventId, account.id, self.personIds)) return result;
+  if (!await client.networkingProfile.findFirst({ where: { eventId, attendeeAccountId: account.id, ...active }, select: { id: true } })) return result;
+  const profiles = await client.networkingProfile.findMany({ where: { eventId, ...active, id: { in: profileIds } }, select: profileSelect });
+  for (const profile of await visibleProfiles(client, eventId, account.id, profiles)) result.set(profile.id, profile.attendeeAccountId);
+  return result;
+}
+
 export type MeetingView = {
   id: string;
   when: string;

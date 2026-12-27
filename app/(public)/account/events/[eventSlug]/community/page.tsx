@@ -18,7 +18,8 @@ import { parseCommunityTopic } from "@/modules/community/domain";
 import { getAttendeeCommunity, getStaffCommunityPreview, moderatedPhotoIds } from "@/modules/community/repository";
 import { EVENT_PHOTO_RETENTION_DAYS, recentEventPhotos } from "@/modules/event-photos/domain";
 import { getAttendeePhotoPage } from "@/modules/event-photos/repository";
-import { loadNetworking } from "@/modules/networking/account-repository";
+import { loadNetworking, visibleProfileAccounts } from "@/modules/networking/account-repository";
+import { sharedPhotoVersions } from "@/modules/profile-photos/shared-photos";
 import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 import styles from "./community-page.module.css";
 
@@ -51,6 +52,18 @@ async function loadPhotos(account: Parameters<typeof getAttendeePhotoPage>[0], e
   }
 }
 
+/** Adds the photo of each listed person who chose to show one; anyone else keeps their initials. */
+async function withPhotos(account: Parameters<typeof loadNetworking>[0], eventId: string, people: WhoIsComing["people"]) {
+  const owners = await visibleProfileAccounts(account, eventId, people.map((person) => person.id));
+  const versions = await sharedPhotoVersions([...owners.values()]);
+  return people.map((person) => {
+    const version = versions.get(owners.get(person.id) ?? "");
+    return version === undefined
+      ? person
+      : { ...person, photo: `/api/attendee/events/${encodeURIComponent(eventId)}/community/people/${encodeURIComponent(person.id)}/photo?v=${version}` };
+  });
+}
+
 /** The networking page's own people list (#87), only for someone who may take part there now. */
 async function loadWhoIsComing(account: Parameters<typeof loadNetworking>[0], eventId: string): Promise<WhoIsComing | null> {
   try {
@@ -60,7 +73,7 @@ async function loadWhoIsComing(account: Parameters<typeof loadNetworking>[0], ev
       href: `/account/networking/${encodeURIComponent(eventId)}`,
       joined: Boolean(view.profile),
       total: view.profile ? view.people.total : 0,
-      people: view.profile ? view.people.items.slice(0, 8) : [],
+      people: view.profile ? await withPhotos(account, eventId, view.people.items.slice(0, 8)) : [],
     };
   } catch (error) {
     logError("Could not load networking people for the community", error);

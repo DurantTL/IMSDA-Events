@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   listActivePersonMerges: vi.fn(),
 }));
 
+vi.mock("@/modules/profile-photos/member-photos", () => ({ getMemberPhotoState: async () => ({ hasPhoto: false, version: null }) }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/admin/people",

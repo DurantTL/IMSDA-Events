@@ -1409,6 +1409,8 @@ model AttendeeAccount {
   recognitionsUndone AttendeeTagAssignment[] @relation("AttendeeTagRemovedByAccount")
   /// The staff `User` linked to this account (#554), if any. See `User.attendeeAccountId`.
   linkedUser         User?                 @relation("UserAttendeeLink")
+  /// Opt-in: others who already see this account's name in an event community or a club group also see its own photo.
+  showPhotoToMembers Boolean               @default(false)
   /// The account's own profile photo (#1640).
   memberProfilePhoto MemberProfilePhoto?   @relation("MemberProfilePhotoAccount")
   informationFormResponses InformationFormResponse[]

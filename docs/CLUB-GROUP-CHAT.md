@@ -179,7 +179,25 @@ agreement still says the groups are for adults: edit it before turning teens on.
 **Not built:** quiet hours, holding a reported message from view before review, and a way for staff to edit the youth or
 parent wording.
 
+## Search
+
+A box above the conversation finds messages of that group by the words in them (any length, newest first, twenty at a
+time, rate limited). While results are open, each refresh drops any that were deleted or removed
+since. It reads only what the message list shows the same member with its words: membership,
+eligibility and the agreement as above, never a deleted or removed message, and a teen only from their first join and only
+messages posted with the under-18 notice. Results show the author, time and words; they do not jump to the message. The
+parents' read-only page has no search. Typed words are not kept in the page address.
+
+## Photos
+
+A member who has turned on "Show my photo to others in event communities and club groups" on their profile (off by
+default) has their photo beside their messages; everyone else has initials. Youth accounts, and anyone a roster or a
+registration shows as under 18, never show a photo and are not offered the choice. Teens in the group see adults' photos; the parents' page shows initials. The picture loads through a
+message the viewer can read, is checked every time and is not cached. To have a photo removed, report the message; a
+system administrator removes it under Staff and access (the person's "Registration account photo"), which also turns the
+choice off.
+
 ## Not included
 
-Files, photos, voice, email notifications, live connections (the page asks again every few seconds),
+Files, sharing pictures, voice, email notifications, live connections (the page asks again every few seconds),
 editing a sent message, and groups created by members.

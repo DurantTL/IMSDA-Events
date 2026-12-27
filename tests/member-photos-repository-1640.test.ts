@@ -28,7 +28,8 @@ const memberProfilePhoto = {
   }),
   updateMany: vi.fn(async () => ({ count: 0 })),
 };
-const transaction = vi.fn((callback: (tx: unknown) => Promise<unknown>) => callback({ memberProfilePhoto, $queryRaw: vi.fn() }));
+const attendeeAccount = { updateMany: vi.fn(async () => ({ count: 0 })) };
+const transaction = vi.fn((callback: (tx: unknown) => Promise<unknown>) => callback({ memberProfilePhoto, attendeeAccount, $queryRaw: vi.fn() }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({
@@ -77,6 +78,13 @@ beforeEach(async () => {
 });
 
 describe("attendee account photos (#1640)", () => {
+  it("stops showing an account's photo to others when it is removed", async () => {
+    await saveOwnAccountPhoto("acct-1", await photo());
+    expect(attendeeAccount.updateMany).not.toHaveBeenCalled();
+    await removeOwnAccountPhoto("acct-1");
+    expect(attendeeAccount.updateMany).toHaveBeenCalledWith({ where: { id: "acct-1", showPhotoToMembers: true }, data: { showPhotoToMembers: false } });
+  });
+
   it("stores two files, audits the add and later the removal, and deletes the files", async () => {
     const saved = await saveOwnAccountPhoto("acct-1", await photo());
     expect(await files()).toHaveLength(2);

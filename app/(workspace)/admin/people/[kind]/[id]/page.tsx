@@ -7,6 +7,7 @@ import { PendingInvites } from "@/components/pending-invites";
 import { PersonAccess, PersonIdentity } from "@/components/person-access";
 import { DetailPage } from "@/components/page-templates/detail-page";
 import { AdminProfilePhoto } from "@/components/admin-profile-photo";
+import { getMemberPhotoState } from "@/modules/profile-photos/member-photos";
 import { getProfilePhotoState } from "@/modules/profile-photos/repository";
 import { PersonGrantPanel } from "@/components/person-grant-panel";
 import { listPendingInvites } from "@/modules/system-admin/pending-invites";
@@ -61,6 +62,8 @@ export default async function PersonAccessPage({
   });
   // A system administrator can remove an inappropriate staff photo (#1640); nobody else sees it here.
   const photo = full && person.staffId ? await getProfilePhotoState(person.staffId) : null;
+  // The linked registration account's own photo, which it may show to other members: removed here too.
+  const accountPhoto = full && person.accountId ? await getMemberPhotoState({ kind: "account", id: person.accountId }) : null;
   // Cross-event history (#179): a system administrator only, loaded (and audited) only when asked for with ?communications=1.
   const filters = parseTimelineFilters((name) => (typeof query[name] === "string" ? query[name] : ""));
   const communications = full && query.communications === "1"
@@ -82,6 +85,11 @@ export default async function PersonAccessPage({
         {photo?.hasPhoto && photo.version !== null && person.staffId ? (
           <div className={styles.wrap}>
             <AdminProfilePhoto displayName={person.staff?.displayName ?? person.name} userId={person.staffId} version={photo.version} />
+          </div>
+        ) : null}
+        {accountPhoto?.hasPhoto && accountPhoto.version !== null && person.accountId ? (
+          <div className={styles.wrap}>
+            <AdminProfilePhoto account displayName={person.name || person.email} userId={person.accountId} version={accountPhoto.version} />
           </div>
         ) : null}
         {grantRows.length > 0 || pending.invites.length > 0 ? (

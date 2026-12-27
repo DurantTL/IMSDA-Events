@@ -7,6 +7,10 @@ export const MESSAGE_PAGE = 60;
 /** The most loaded messages one refresh brings up to date. */
 export const MESSAGE_WINDOW_MAX = 2_000;
 export const PINNED_MAX = 5;
+export const CHAT_SEARCH_MAX = 80;
+export const CHAT_SEARCH_PAGE = 20;
+/** Open results are checked again on each refresh, this many in one request. */
+export const CHAT_SEARCH_CHECK_MAX = 200;
 
 export const chatReactions = { like: "👍", love: "❤️", pray: "🙏", laugh: "😂", celebrate: "🎉" } as const;
 export type ChatReaction = keyof typeof chatReactions;
@@ -160,4 +164,11 @@ export function initials(name: string) {
 export function mergeMessages<T extends { id: string; createdAt: string }>(earlier: T[], newer: T[]) {
   const byId = new Map([...earlier, ...newer].map((message) => [message.id, message]));
   return [...byId.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+}
+
+/** The ids of open search results, split into the requests that check them. */
+export function searchCheckChunks(ids: string[]) {
+  const chunks: string[][] = [];
+  for (let start = 0; start < ids.length; start += CHAT_SEARCH_CHECK_MAX) chunks.push(ids.slice(start, start + CHAT_SEARCH_CHECK_MAX));
+  return chunks;
 }

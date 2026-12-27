@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => {
   return { db, eligibility: vi.fn(), queue: vi.fn(), resend: vi.fn(), mailbox: vi.fn() };
 });
 
+vi.mock("@/modules/profile-photos/shared-photos", () => ({ sharedPhotoVersions: async () => new Map() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/club-rosters/birth-dates", () => ({ openBirthDateOrNull: (value: string | null) => value, openBirthDateOrLocked: (value: string) => ({ locked: false, birthDate: value }) }));
 vi.mock("next/server", () => ({ after: () => undefined }));

@@ -182,7 +182,7 @@ describe("mentions", () => {
 
   it("suggests only visible authors of this event, never the writer, and never an account id", async () => {
     db.attendeeAccount.findMany.mockResolvedValue([{ displayName: "Other Person", communityPosts: [{ id: "post-9" }] }]);
-    expect(await getCommunityMentionSuggestions(account, "event-1", "oth")).toEqual([{ ref: "post-9", name: "Other Person" }]);
+    expect(await getCommunityMentionSuggestions(account, "event-1", "oth")).toEqual([{ ref: "post-9", name: "Other Person", photo: null }]);
     const query = db.attendeeAccount.findMany.mock.calls[0]![0];
     expect(query.where).toMatchObject({ id: { not: "account-1" }, communityPosts: { some: visible } });
     expect(query.select).not.toHaveProperty("id");

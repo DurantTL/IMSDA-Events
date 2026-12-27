@@ -2555,21 +2555,31 @@ export async function screeningStandingForPerson(personId: string, now = new Dat
  * answered at an event counts the full years since. An unreadable birth date answer is reported as under age.
  */
 export async function registrationShowsMinor(personIds: string[], now = new Date()) {
-  if (personIds.length === 0) return false;
+  return (await registrationMinorPersonIds(personIds, now)).size > 0;
+}
+
+/** Of these people, those a registration shows as under 18, in one query. */
+export async function registrationMinorPersonIds(personIds: string[], now = new Date()) {
+  const minors = new Set<string>();
+  if (personIds.length === 0) return minors;
   const rows = await getPrisma().registrationAttendee.findMany({
     where: { personId: { in: personIds } },
-    select: { profileSnapshot: true, formResponses: true, event: { select: { startsAt: true } } },
+    select: { personId: true, profileSnapshot: true, formResponses: true, event: { select: { startsAt: true } } },
   });
   const today = calendarDateInEventTimeZone(now, "America/Chicago");
-  return rows.some((row) => {
+  for (const row of rows) {
     const responses = (row.formResponses ?? {}) as Record<string, unknown>;
     const birthDate = formBirthDate(responses);
-    if (birthDate) return (ageOn(birthDate, today) ?? 0) < ADULT_AGE;
+    if (birthDate) {
+      if ((ageOn(birthDate, today) ?? 0) < ADULT_AGE) minors.add(row.personId);
+      continue;
+    }
     const age = attendeeAge((row.profileSnapshot ?? {}) as { ageOnEventDate?: unknown }, responses, today);
-    if (age === null) return false;
+    if (age === null) continue;
     const elapsed = Math.max(0, Math.floor((now.getTime() - row.event.startsAt.getTime()) / (365.25 * 86_400_000)));
-    return age + elapsed < ADULT_AGE;
-  });
+    if (age + elapsed < ADULT_AGE) minors.add(row.personId);
+  }
+  return minors;
 }
 
 /** The birth dates and ages (as of today) that these people's registrations answered. */

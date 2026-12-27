@@ -15,6 +15,7 @@ import { listDirectedClubs } from "@/modules/organizations/director-access";
 import type { MfaStatus } from "@/components/mfa-manager";
 import { getProfilePhotoState } from "@/modules/profile-photos/repository";
 import { accountMayHaveOwnPhoto, getMemberPhotoState, listLinkedRosterPhotos } from "@/modules/profile-photos/member-photos";
+import { getPhotoSharing } from "@/modules/profile-photos/shared-photos";
 import { staffSessionCookie } from "@/modules/security/session-cookies";
 import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 
@@ -99,8 +100,11 @@ export async function loadProfileData(sessions: ProfileSessions, twoStep: string
   const attendeePhotoState = attendeeAccount && mayHaveOwnPhoto ? await getMemberPhotoState({ kind: "account", id: attendeeAccount.id }) : null;
   // Photos a director added for the roster rows of the people linked to this account, so the person can remove them.
   const linkedRosterPhotos = attendeeAccount && !secondStepPending ? await listLinkedRosterPhotos(attendeeAccount.id) : [];
+  // Offered only to adults; null means the choice is not shown.
+  const photoSharing = attendeePhotoState && attendeeAccount ? await getPhotoSharing(attendeeAccount.id) : null;
   const attendeePhoto = attendeePhotoState && attendeeAccount
     ? {
+      sharing: photoSharing,
       accountId: attendeeAccount.id,
       name: attendeeAccount.displayName,
       version: attendeePhotoState.version,

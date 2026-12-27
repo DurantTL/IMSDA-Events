@@ -254,6 +254,10 @@ const clearedFields = { storageKey: null, thumbStorageKey: null, byteSize: null,
 async function clearMemberPhoto(subject: MemberPhotoSubject, mode: RemoveMode) {
   const keys = await getPrisma().$transaction(async (tx) => {
     const current = await lockRow(tx, subject, false);
+    // Removing an account's photo also ends showing it to others, so a later photo starts private.
+    if (subject.kind === "account") {
+      await tx.attendeeAccount.updateMany({ where: { id: subject.id, showPhotoToMembers: true }, data: { showPhotoToMembers: false } });
+    }
     const hadPhoto = Boolean(current.storageKey || current.thumbStorageKey);
     if (!hadPhoto) {
       if (mode.kind === "erase") {

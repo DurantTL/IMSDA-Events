@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => {
   return { db, standing: vi.fn(), mayHold: vi.fn(), eligibility: vi.fn(), refusal: vi.fn(), records: vi.fn(), attendee: vi.fn(), signInStep: vi.fn(), staff: vi.fn(), audit: vi.fn(), rateLimit: vi.fn() };
 });
 
+vi.mock("@/modules/profile-photos/shared-photos", () => ({ sharedPhotoVersions: async () => new Map() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => mocks.db }));
 vi.mock("@/lib/request-context", () => ({ withRequestContext: <T>(handler: T) => handler }));

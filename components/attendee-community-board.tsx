@@ -30,6 +30,7 @@ export type AttendeeCommunityPost = {
   hasAmen: boolean;
   createdAt: string;
   authorName: string;
+  authorPhoto?: string | null;
   isOwn: boolean;
   isReported: boolean;
   authorDeleted: boolean;
@@ -82,6 +83,7 @@ type CommunitySearchResult = {
   topic: CommunityTopic;
   createdAt: string;
   authorName: string;
+  authorPhoto?: string | null;
   isOwn: boolean;
   mentions: string[];
 };
@@ -116,8 +118,8 @@ function dateTime(value: string) {
   return formatInConferenceTime(value, { dateStyle: "medium", timeStyle: "short" });
 }
 
-function Avatar({ name, small = false }: { name: string; small?: boolean }) {
-  return <InitialsAvatar initials={initialsFor(name)} name={name} small={small} />;
+function Avatar({ name, photo, small = false }: { name: string; photo?: string | null; small?: boolean }) {
+  return <InitialsAvatar initials={initialsFor(name)} name={name} photo={photo} small={small} />;
 }
 
 /** Replaces one post or reply by id. */
@@ -606,7 +608,7 @@ export function AttendeeCommunityBoard({
     return (
       <article className={parent ? styles.reply : `${styles.card} ${styles.post}`} id={`post-${post.id}`} key={`${post.id}:${feedVersion}`}>
         <header className={styles.postHeader}>
-          <Avatar name={post.authorName} small={Boolean(parent)} />
+          <Avatar name={post.authorName} photo={post.authorPhoto} small={Boolean(parent)} />
           <div className={styles.postWho}>
             <strong translate="no">{post.authorName}</strong>
             <time dateTime={post.createdAt}>{dateTime(post.createdAt)}</time>
@@ -842,7 +844,7 @@ export function AttendeeCommunityBoard({
                 {searchResults.length === 0 ? <p className={styles.empty}>No visible posts match that search. Try fewer words.</p> : searchResults.map((result) => (
                   <article className={`${styles.card} ${styles.post}`} key={result.id}>
                     <header className={styles.postHeader}>
-                      <Avatar name={result.authorName} small />
+                      <Avatar name={result.authorName} photo={result.authorPhoto} small />
                       <div className={styles.postWho}><strong translate="no">{result.authorName}</strong><time dateTime={result.createdAt}>{dateTime(result.createdAt)}</time></div>
                       <div className={styles.tags}>
                         {result.isOwn && <span className={styles.tag}>You</span>}
