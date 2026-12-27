@@ -115,6 +115,10 @@ async function combineOne(tx: Prisma.TransactionClient, fromId: string, intoId: 
   const deletedNeeds: Array<{ organizationId: string; personId: string; sourceId: string; status: string; itemId: string | null }> = [];
 
   await tx.memberHonorEntry.updateMany({ where, data });
+  // Past-member archive: one line per name and honor, so a name already listed under the real honor keeps just that.
+  const archived = await tx.clubHonorArchiveEntry.findMany({ where: { honorId: into.id }, select: { organizationId: true, nameKey: true } });
+  if (archived.length > 0) await tx.clubHonorArchiveEntry.deleteMany({ where: { honorId: from.id, OR: archived } });
+  await tx.clubHonorArchiveEntry.updateMany({ where, data });
   await tx.honorOfferingHonor.updateMany({ where, data });
   await tx.honorOffering.updateMany({ where, data });
   await tx.honorOfferingPrerequisite.updateMany({ where, data });

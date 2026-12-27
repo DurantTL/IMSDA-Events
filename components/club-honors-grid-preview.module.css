@@ -85,3 +85,6 @@
   width: 20px;
   height: 20px;
 }
+
+.search { display: grid; gap: 6px; max-width: 420px; }
+.search input { min-height: 44px; }

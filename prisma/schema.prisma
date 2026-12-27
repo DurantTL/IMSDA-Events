@@ -3806,6 +3806,7 @@ model UserPersonLink {
  */
 model Organization {
   officers OrganizationOfficer[]
+  clubHonorArchiveEntries ClubHonorArchiveEntry[]
   clubMessageDrafts MessageDraft[] @relation("MessageDraftClub")
   constituencyDelegates ConstituencyDelegate[]
   constituencyChurches ConstituencyChurch[]
@@ -7588,6 +7589,7 @@ model Honor {
   recognitionTags EventTag[] @relation("RecognitionHonor")
   clubOrderHonorLines ClubOrderHonorLine[]
   masterAwardGroupHonors MasterAwardRuleGroupHonor[]
+  clubHonorArchiveEntries ClubHonorArchiveEntry[]
   /// Requirement text (#2054), one current set per language; older versions stay.
   requirementSets RequirementSet[]
 
@@ -7902,6 +7904,25 @@ model ClubOrderListLine {
 /// line deletes the row. Once staff link the honor to an active catalog item the
 /// helper list shows this row as that item's line (never as a second line). A
 /// planning aid only; nothing is ordered from it.
+/// Honors of people who had already left a club when its records were brought in: a name and an honor, nothing else.
+/// Not a member record and linked to no Person. Seen and changed by that club's director and deputy only, kept until the
+/// club deletes it (ADR 0025).
+model ClubHonorArchiveEntry {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  /// The name lower-cased and without punctuation, so one person is listed once.
+  nameKey        String
+  honorId        String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  honor        Honor        @relation(fields: [honorId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, nameKey, honorId])
+  @@index([honorId])
+}
+
 model ClubOrderHonorLine {
   id             String   @id @default(cuid())
   organizationId String

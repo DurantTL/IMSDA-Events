@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ClubHonorsWorkspace } from "@/components/club-honors-workspace";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
+import { requireHonorsArchiveAccess } from "@/modules/honors/member-honor-access";
 import { clubYearFor } from "@/modules/club-rosters/domain";
 import { listActiveHonorOptions, listClubHonorsPage } from "@/modules/honors/member-honor-repository";
 import { clubAccessClosed } from "@/components/club-access-closed";
@@ -18,6 +19,7 @@ export default async function ClubHonorsPage({ params }: { params: Promise<{ org
   const { organizationId } = await params;
   const access = await getRosterAccessStateForPage(organizationId);
   if (access.state !== "OPEN") return clubAccessClosed(access);
+  const canArchive = await requireHonorsArchiveAccess(organizationId).then(() => true, () => false);
   const clubYear = clubYearFor(new Date());
   const [rows, honors, requirementTracking] = await Promise.all([
     listClubHonorsPage(organizationId, clubYear),
@@ -28,6 +30,7 @@ export default async function ClubHonorsPage({ params }: { params: Promise<{ org
   return (
     <>
       <ClubHonorsWorkspace
+        canArchive={canArchive}
         canSignOff={access.capabilities.manageTeam}
         canVoid={access.capabilities.manageTeam}
         clubYear={clubYear}

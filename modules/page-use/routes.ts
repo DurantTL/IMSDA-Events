@@ -338,6 +338,7 @@ export const portalPageRoutes: readonly string[] = [
   "/account/clubs/[organizationId]/health",
   "/account/clubs/[organizationId]/honors",
   "/account/clubs/[organizationId]/honors/[honorId]",
+  "/account/clubs/[organizationId]/honors/archive",
   "/account/clubs/[organizationId]/honors/import",
   "/account/clubs/[organizationId]/ledger",
   "/account/clubs/[organizationId]/ledger/dues",

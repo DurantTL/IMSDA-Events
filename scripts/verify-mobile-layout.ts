@@ -332,6 +332,7 @@ const pages: PageSpec[] = [
   club("schedule", `/events/${clubEventId}/schedule`),
   club("honors-report", "/exports/honors"),
   club("honors-import", "/honors/import"),
+  club("honors-archive", "/honors/archive"),
   club("honors-report-person", "/exports/honors?view=person"),
   club("monthly-records", "/records"),
   club("monthly-report-form", `/records?month=${reportMonth}`),

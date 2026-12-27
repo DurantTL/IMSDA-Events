@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { clubAccessClosed } from "@/components/club-access-closed";
 import { ClubHonorsGridPreview } from "@/components/club-honors-grid-preview";
 import { getRosterAccessStateForPage } from "@/modules/club-rosters/access";
+import { requireHonorsArchiveAccess } from "@/modules/honors/member-honor-access";
 import { listHonorsGridImports } from "@/modules/honors/grid-import-repository";
 import { listActiveHonorOptions } from "@/modules/honors/member-honor-repository";
 
@@ -13,6 +14,7 @@ export default async function ClubHonorsImportPage({ params }: { params: Promise
   const { organizationId } = await params;
   const access = await getRosterAccessStateForPage(organizationId);
   if (access.state !== "OPEN") return clubAccessClosed(access);
+  const canArchive = await requireHonorsArchiveAccess(organizationId).then(() => true, () => false);
   const [honorOptions, imports] = await Promise.all([listActiveHonorOptions(), listHonorsGridImports(organizationId)]);
-  return <ClubHonorsGridPreview canUndo={access.capabilities.manageTeam} honorOptions={honorOptions} imports={imports} organizationId={organizationId} />;
+  return <ClubHonorsGridPreview canArchive={canArchive} canUndo={access.capabilities.manageTeam} honorOptions={honorOptions} imports={imports} organizationId={organizationId} />;
 }

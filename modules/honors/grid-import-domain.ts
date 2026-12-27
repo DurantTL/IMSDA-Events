@@ -65,8 +65,10 @@ export type GridPreview = {
   otherValues: string[];
   /** Each kind of mark found, with the sheet's own word for it when it has a key. */
   codes: Array<{ code: string; count: number; keyLabel: string }>;
-  /** Rows hidden in the workbook, which are not read. */
+  /** Rows hidden in the workbook. Clubs hide former members there. */
   hiddenRows: number;
+  /** People only on hidden rows who aren't on the roster: offered for the club's past-member archive, never saved as members. */
+  past: Array<{ key: string; label: string; marks: Array<{ honorKey: string; code: string }> }>;
 };
 
 /** What a mark is saved as. "" is not saved. */
@@ -249,7 +251,7 @@ function findHonorRow(matrix: string[][], index: Map<string, string[]>) {
 
 type SheetGrid = {
   honorLabels: Map<number, string>;
-  people: Array<{ label: string; marks: Array<{ column: number; code: string }> }>;
+  people: Array<{ label: string; marks: Array<{ column: number; code: string }>; hidden: boolean }>;
   otherValues: string[];
   hiddenRows: number;
   banner: boolean;
@@ -326,10 +328,14 @@ function readSheet(sheet: GridSheet, index: Map<string, string[]>, rosterKeys: R
   const hidden = chosen.grid === matrix ? sheet.hidden : undefined;
   let hiddenRows = 0;
   const body: string[][] = [];
+  const hiddenBody = new Set<string[]>();
   chosen.grid.forEach((row, position) => {
     if (position <= chosen.row || !row.some((cell) => cell && cell.trim() !== "")) return;
-    if (hidden?.has(position)) hiddenRows += 1;
-    else body.push(row);
+    if (hidden?.has(position)) {
+      hiddenRows += 1;
+      hiddenBody.add(row);
+    }
+    body.push(row);
   });
 
   const normalized = header.map(normalizeGridText);
@@ -367,7 +373,7 @@ function readSheet(sheet: GridSheet, index: Map<string, string[]>, rosterKeys: R
       if (code !== null) marks.push({ column, code });
       else if (otherValues.size < MAX_OTHER_VALUES) otherValues.add(value.slice(0, 40));
     }
-    people.push({ label, marks });
+    people.push({ label, marks, hidden: hiddenBody.has(row) });
   }
   return { honorLabels, people, otherValues: [...otherValues], hiddenRows, banner: range !== null };
 }
@@ -394,6 +400,7 @@ export function buildHonorsGridPreview(
   const key = new Map<string, string>();
   for (const sheet of sheets) findKey(sheet.matrix, key);
   let hiddenRows = 0;
+  const hiddenPeople: typeof rows = [];
 
   // A tab of attendance or dues also has names and marks, so tabs are only read by their labels when no tab names an honor.
   const byLabel = !sheets.some((sheet) => findHonorRow(sheet.matrix, index).score > 0 || findHonorRow(transpose(sheet.matrix), index).score > 0);
@@ -425,9 +432,26 @@ export function buildHonorsGridPreview(
     }
     for (const person of grid.people) {
       if (rows.length >= GRID_MAX_ROW_PEOPLE) throw new HonorsGridError(`That file has too many rows of names. Split it into smaller files.`);
-      rows.push({ name: nameKey(person.label) || person.label, label: person.label, tab, marks: person.marks.map((mark) => ({ honorKey: keyByColumn.get(mark.column)!, code: mark.code })) });
+      (person.hidden ? hiddenPeople : rows).push({ name: nameKey(person.label) || person.label, label: person.label, tab, marks: person.marks.map((mark) => ({ honorKey: keyByColumn.get(mark.column)!, code: mark.code })) });
     }
   });
+
+  // A hidden row is a former member unless the name is on the roster, when it is saved like any other row.
+  // A name that also has a visible row is that row's business, so the hidden one is left alone.
+  const visibleNames = new Set(rows.map((row) => row.name));
+  const pastByName = new Map<string, { label: string; marks: Map<string, string> }>();
+  for (const row of hiddenPeople) {
+    if (row.marks.length === 0 || visibleNames.has(row.name)) continue;
+    if (matchPerson(row.label, roster).memberId) {
+      rows.push(row);
+      continue;
+    }
+    const entry = pastByName.get(row.name) ?? { label: row.label, marks: new Map<string, string>() };
+    for (const mark of row.marks) if (!entry.marks.has(mark.honorKey)) entry.marks.set(mark.honorKey, mark.code);
+    if (pastByName.size >= GRID_MAX_PEOPLE && !pastByName.has(row.name)) throw new HonorsGridError(`That file has more than ${GRID_MAX_PEOPLE} past members. Split it into smaller files.`);
+    pastByName.set(row.name, entry);
+  }
+  const past = [...pastByName].map(([key, person]) => ({ key, label: person.label, marks: [...person.marks].map(([honorKey, code]) => ({ honorKey, code })) }));
 
   const seenOnTab = new Set<string>();
   const repeatedNames = new Set<string>();
@@ -456,7 +480,7 @@ export function buildHonorsGridPreview(
     }
   });
 
-  if (honorByKey.size === 0 || personByKey.size === 0) {
+  if (honorByKey.size === 0 || (personByKey.size === 0 && past.length === 0)) {
     throw new HonorsGridError("No honors grid was found. Put names down one side, honor names across the top, and an X where someone has the honor.");
   }
 
@@ -486,11 +510,12 @@ export function buildHonorsGridPreview(
   for (const person of people) if (person.closeId) offered.set(person.closeId, (offered.get(person.closeId) ?? 0) + 1);
 
   const counts = new Map<string, number>();
-  for (const person of people) for (const mark of person.marks) counts.set(mark.code, (counts.get(mark.code) ?? 0) + 1);
+  for (const person of [...people, ...past]) for (const mark of person.marks) counts.set(mark.code, (counts.get(mark.code) ?? 0) + 1);
 
   return {
     codes: [...counts].sort(([, a], [, b]) => b - a).map(([code, count]) => ({ code, count, keyLabel: key.get(code) ?? "" })),
     hiddenRows,
+    past,
     sheets: read,
     honors: [...honorByKey.values()],
     people: people.map((person) => (person.closeId && offered.get(person.closeId)! > 1 ? { ...person, closeId: null } : person)),
@@ -561,4 +586,24 @@ export function summarizeHonorsGrid(
     }
   }
   return summary;
+}
+
+export type GridArchiveEntry = { name: string; honorIds: string[] };
+
+/** The names and earned honors to keep in the club's archive. In-progress and unsaved marks are left out. */
+export function buildArchiveEntries(
+  people: ReadonlyArray<{ label: string; marks: ReadonlyArray<{ honorKey: string; code: string }> }>,
+  preview: GridPreview,
+  honorChoices: Readonly<Record<string, string>>,
+  meanings: Readonly<Record<string, MarkMeaning>>,
+): GridArchiveEntry[] {
+  const honorIds = new Map(preview.honors.map((honor) => [honor.key, honorChoices[honor.key] ?? honor.honorId ?? ""]));
+  return people.flatMap((person) => {
+    const earned = new Set(person.marks.flatMap((mark) => {
+      const meaning = meanings[mark.code];
+      const honorId = honorIds.get(mark.honorKey);
+      return honorId && (meaning === "HAS" || meaning === "NEEDS") ? [honorId] : [];
+    }));
+    return earned.size > 0 ? [{ name: person.label, honorIds: [...earned] }] : [];
+  });
 }

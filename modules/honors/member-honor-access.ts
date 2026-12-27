@@ -71,3 +71,13 @@ export async function requireHonorsVoidAccess(organizationId: string, now = new 
   const access = await requireRosterAccess(organizationId, now, "manageTeam");
   return actorAttribution(access.actor);
 }
+
+/**
+ * For the past-member archive (ADR 0025): the club's own director or deputy, on their own account. Staff acting as the
+ * director are refused too, so conference staff never see the names.
+ */
+export async function requireHonorsArchiveAccess(organizationId: string, now = new Date()): Promise<MemberHonorActor> {
+  const actor = await requireHonorsVoidAccess(organizationId, now);
+  if ("userId" in actor) throw new RosterAccessError("ROLE_NOT_ALLOWED", 403, "Only this club's director or deputy can open the past-member archive.");
+  return actor;
+}

@@ -13,10 +13,13 @@ import { formatPersonName } from "@/lib/person-name";
 import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/domain";
 import { anyClassLabel } from "@/modules/club-rosters/domain";
 import { GRID_IMPORT_MAX_RECORDS } from "@/modules/honors/grid-import-schemas";
-import { defaultMeaning, summarizeHonorsGrid, type GridPreview, type GridRosterMember, type MarkMeaning } from "@/modules/honors/grid-import-domain";
+import { buildArchiveEntries, defaultMeaning, summarizeHonorsGrid, type GridPreview, type GridRosterMember, type MarkMeaning } from "@/modules/honors/grid-import-domain";
 import type { HonorsGridImport, HonorsGridSaveResult } from "@/modules/honors/grid-import-repository";
 
 type Result = { preview: GridPreview; members: GridRosterMember[] };
+
+/** The choice for an unmatched name that sends it to the past-member archive. */
+const ARCHIVE = "archive";
 
 const MEANINGS: Array<{ value: MarkMeaning; label: string }> = [
   { value: "", label: "Don't save" },
@@ -32,11 +35,13 @@ const count = (value: number, one: string, many: string) => `${value} ${value ==
  * catalog, settle anything not matched exactly, say what each mark means, then
  * save. Nothing is saved until the director confirms.
  */
-export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, canUndo }: {
+export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, canUndo, canArchive }: {
   organizationId: string;
   honorOptions: HonorComboboxOption[];
   imports: HonorsGridImport[];
   canUndo: boolean;
+  /** The club's own director or deputy, not staff acting as one. */
+  canArchive: boolean;
 }) {
   const router = useRouter();
   const [meaningChoices, setMeaningChoices] = useState<Record<string, MarkMeaning>>({});
@@ -88,6 +93,17 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
   // Matching names and honors is work worth a warning before leaving.
   useUnsavedChangesGuard(result !== null);
   const endpoint = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/honors/import`;
+  // Past members the director has unticked; hidden rows start ticked.
+  const [notArchived, setNotArchived] = useState<ReadonlySet<string>>(new Set());
+  const [archiving, setArchiving] = useState(false);
+  const archiveEntries = result && canArchive
+    ? buildArchiveEntries(
+      [...result.preview.past.filter((person) => !notArchived.has(person.key)), ...result.preview.people.filter((person) => personChoices[person.key] === ARCHIVE)],
+      result.preview,
+      honorChoices,
+      meanings,
+    )
+    : [];
 
   async function send(method: "POST" | "DELETE", body: unknown, failure: string) {
     setSaving(true);
@@ -112,7 +128,8 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
     const answer = await send("POST", { records: summary.records }, "The honors could not be saved.") as HonorsGridSaveResult | null;
     if (!answer) return;
     setConfirming(false);
-    setResult(null);
+    // With past members still to decide, the checked sheet stays on screen.
+    if (archiveEntries.length === 0) setResult(null);
     setDone([
       `Saved ${count(answer.added, "honor record", "honor records")}.`,
       answer.skipped ? `${answer.skipped} were already on file.` : "",
@@ -130,6 +147,30 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
     router.refresh();
   }
 
+  async function addToArchive() {
+    setSaving(true);
+    setDialogError("");
+    setDone("");
+    try {
+      const response = await fetch(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/honors/archive`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entries: archiveEntries }),
+      });
+      const answer = await response.json().catch(() => ({})) as { message?: string; added?: number; skippedOnRoster?: number };
+      if (!response.ok) throw new Error(answer.message ?? "The archive could not be saved.");
+      setArchiving(false);
+      setDone([
+        `Added ${count(answer.added ?? 0, "honor", "honors")} to the past-member archive.`,
+        answer.skippedOnRoster ? `${count(answer.skippedOnRoster, "name is", "names are")} on the roster, so left out.` : "",
+      ].filter(Boolean).join(" "));
+    } catch (caught) {
+      setDialogError(caught instanceof Error ? caught.message : "The archive could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function check(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const body = new FormData(event.currentTarget);
@@ -145,6 +186,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
     setHonorChoices({});
     setUnticked(new Set());
     setMeaningChoices({});
+    setNotArchived(new Set());
     setDone("");
     try {
       const response = await fetch(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/honors/import-preview`, { method: "POST", body });
@@ -234,7 +276,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
               </ul>
             </div>
             {skippedTabs.length > 0 && <p>No honors grid was found on: <span translate="no">{skippedTabs.map((sheet) => sheet.name).join(", ")}</span>.</p>}
-            {result.preview.hiddenRows > 0 && <p>{`${count(result.preview.hiddenRows, "hidden row was", "hidden rows were")} not read.`}</p>}
+            {result.preview.hiddenRows > 0 && <p>{`${count(result.preview.hiddenRows, "hidden row", "hidden rows")}: names on your roster are saved like the others, and the rest count as past members.`}</p>}
             {result.preview.otherValues.length > 0 && (
               <p>These cells are not a mark, so they are not counted: <span translate="no">{result.preview.otherValues.join(", ")}</span>.</p>
             )}
@@ -338,6 +380,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
                       value={personChoices[person.key] ?? ""}
                     >
                       <option value="">Leave this person out</option>
+                      {canArchive && <option value={ARCHIVE}>Past member: add to the archive</option>}
                       {person.suggestions.length > 0 && (
                         <optgroup label="Likely">
                           {person.suggestions.map((id) => <option key={id} translate="no" value={id}>{memberNames.get(id)}</option>)}
@@ -371,6 +414,36 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
             </details>
           </section>
 
+          {canArchive && (result.preview.past.length > 0 || archiveEntries.length > 0) && (
+            <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-past">
+              <h2 id="honors-grid-past">{`Past members (${result.preview.past.length})`}</h2>
+              <p>
+                These people are not on your roster. The archive keeps only their name and earned honors, for your director and deputy.
+                Nobody is added to the roster.
+              </p>
+              <ul className={styles.list}>
+                {result.preview.past.map((person) => (
+                  <li key={person.key}>
+                    <label className={styles.tick}>
+                      <input
+                        checked={!notArchived.has(person.key)}
+                        onChange={() => setNotArchived((previous) => {
+                          const next = new Set(previous);
+                          if (!next.delete(person.key)) next.add(person.key);
+                          return next;
+                        })}
+                        type="checkbox"
+                      />
+                      <span translate="no">{person.label}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <button className="secondary-button" disabled={archiveEntries.length === 0} onClick={() => { setDialogError(""); setArchiving(true); }} type="button">{`Add ${count(archiveEntries.length, "name", "names")} to the archive`}</button>
+              <p><Link className="secondary-button" href={`/account/clubs/${encodeURIComponent(organizationId)}/honors/archive`}>Open the archive</Link></p>
+            </section>
+          )}
+
           <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-save">
             <h2 id="honors-grid-save">Save</h2>
             <p>{`${count(summary.newRecords, "new honor record", "new honor records")} will be saved, with no completion date.`}</p>
@@ -401,6 +474,9 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
 
       <ConfirmDialog busy={saving} busyLabel="Saving…" confirmLabel="Save honors" error={dialogError} onCancel={() => setConfirming(false)} onConfirm={save} open={confirming} title="Save these honors?">
         <p>{summary && `${count(summary.newRecords, "new honor record", "new honor records")} will be added to your members' records. Any patch marked as in hand comes off the order list.`}</p>
+      </ConfirmDialog>
+      <ConfirmDialog busy={saving} busyLabel="Adding…" confirmLabel="Add to the archive" error={dialogError} onCancel={() => setArchiving(false)} onConfirm={addToArchive} open={archiving} title="Add past members to the archive?">
+        <p>{`${count(archiveEntries.length, "name", "names")} with their earned honors will be kept until your club deletes them.`}</p>
       </ConfirmDialog>
       <ConfirmDialog busy={saving} busyLabel="Undoing…" confirmLabel="Undo save" destructive error={dialogError} onCancel={() => setUndoing(null)} onConfirm={undo} open={undoing !== null} title="Undo this save?">
         <p>The honor records it added will be voided. They stay in each member&apos;s history.</p>
