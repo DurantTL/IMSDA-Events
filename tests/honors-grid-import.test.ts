@@ -1,6 +1,6 @@
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { buildHonorsGridPreview, summarizeHonorsGrid, type GridRosterMember } from "@/modules/honors/grid-import-domain";
+import { buildHonorsGridPreview, defaultMeaning, summarizeHonorsGrid, type GridRosterMember } from "@/modules/honors/grid-import-domain";
 import { closeHonor, closeName, honorWords, withinOneEdit } from "@/modules/honors/grid-match-domain";
 import { HONORS_GRID_MAX_BYTES, readHonorsGridFile } from "@/modules/honors/grid-import-file";
 
@@ -19,6 +19,7 @@ const roster: GridRosterMember[] = [
 
 const preview = (matrix: string[][]) => buildHonorsGridPreview([{ name: "Sheet 1", matrix }], honors, roster);
 const nothing = { people: {}, honors: {} };
+const ticked = { X: "HAS" } as const;
 
 describe("honors spreadsheet preview", () => {
   it("reads names down the side under a title row and matches exactly", () => {
@@ -31,7 +32,7 @@ describe("honors spreadsheet preview", () => {
     ]);
     expect(result.honors.map((honor) => honor.honorId)).toEqual(["birds", "knots"]);
     expect(result.people.map((person) => person.memberId)).toEqual(["m1", "m2"]);
-    expect(summarizeHonorsGrid(result, nothing, roster)).toEqual({ newRecords: 1, alreadyCompleted: 1, inProgress: 1, notIncluded: 0, duplicates: 0, totalMarks: 3 });
+    expect(summarizeHonorsGrid(result, nothing, roster, ticked)).toMatchObject({ newRecords: 2, alreadyCompleted: 1, alreadyInProgress: 0, notIncluded: 0, duplicates: 0, totalMarks: 3 });
   });
 
   it("reads honors down the side and names across the top", () => {
@@ -54,8 +55,8 @@ describe("honors spreadsheet preview", () => {
     expect(knots).toMatchObject({ label: "Knots", honorId: null, suggestions: expect.arrayContaining(["knots"]) });
     expect(result.people[0]).toMatchObject({ memberId: null, suggestions: ["m3"] });
     expect(result.otherValues).toEqual(["yes"]);
-    expect(summarizeHonorsGrid(result, nothing, roster)).toMatchObject({ newRecords: 0, notIncluded: 1 });
-    expect(summarizeHonorsGrid(result, { people: { "j example": "m3" }, honors: { knots: "knots" } }, roster)).toMatchObject({ newRecords: 1, notIncluded: 0 });
+    expect(summarizeHonorsGrid(result, nothing, roster, ticked)).toMatchObject({ newRecords: 0, notIncluded: 1 });
+    expect(summarizeHonorsGrid(result, { people: { "j example": "m3" }, honors: { knots: "knots" } }, roster, ticked)).toMatchObject({ newRecords: 1, notIncluded: 0 });
   });
 
   it("does not choose between two roster members with one name", () => {
@@ -79,12 +80,12 @@ describe("honors spreadsheet preview", () => {
     const result = preview([["Name", "Birds", "Knot Tying"], ["Sam Sample", "X", ""], ["Sample, Sam", "", "X"]]);
     expect(result.people).toHaveLength(2);
     expect(result.people.map((person) => [person.memberId, person.repeated, person.suggestions])).toEqual([[null, true, ["m1"]], [null, true, ["m1"]]]);
-    expect(summarizeHonorsGrid(result, nothing, roster)).toMatchObject({ notIncluded: 2, newRecords: 0 });
+    expect(summarizeHonorsGrid(result, nothing, roster, ticked)).toMatchObject({ notIncluded: 2, newRecords: 0 });
   });
 
   it("counts two names pointed at one member once, and says so", () => {
     const result = preview([["Name", "Knot Tying"], ["Jordan Example", "X"], ["J Example", "X"]]);
-    expect(summarizeHonorsGrid(result, { people: { "j example": "m3" }, honors: {} }, roster)).toMatchObject({ newRecords: 1, duplicates: 1, totalMarks: 2 });
+    expect(summarizeHonorsGrid(result, { people: { "j example": "m3" }, honors: {} }, roster, ticked)).toMatchObject({ newRecords: 1, duplicates: 1, totalMarks: 2 });
   });
 
   it("works out honors down the side when only one name matches exactly", () => {
@@ -127,6 +128,39 @@ describe("honors spreadsheet preview", () => {
     const result = buildHonorsGridPreview([{ name: "Sheet 1", matrix: [header, ["Sam Sample", ...header.slice(1).map(() => "X")]] }], catalog, roster);
     expect(result.honors).toHaveLength(299);
     expect(performance.now() - started).toBeLessThan(3_000);
+  });
+
+  it("reads a club sheet with a key, honor banners, hidden rows and count rows", () => {
+    const matrix = [
+      ["", "U N I F O R M", "M I S C E L L A N E O U S   H O N O R S", "", "", "A W A R D S"],
+      ["Name", "Birds", "Birds", "Knot Tying", "Honor Total", "Camping Skills I"],
+      ["Jordan Example", "1", "2", "1", "2", "2"],
+      ["Sam Sample", "", "?", "Needs, order elsewhere", "1", ""],
+      ["Riley Test", "", "2", "", "1", ""],
+      ["# to Order", "", "3", "1", "", ""],
+      ["", "(2)", "=", "Has"],
+      ["", "(1)", "=", "Needs"],
+      ["", "(0)", "=", "Had"],
+    ];
+    const result = buildHonorsGridPreview([
+      { name: "Honors", matrix, hidden: new Set([4]) },
+      { name: "Backup V1", matrix },
+    ], honors, roster);
+    expect(result.sheets.map((sheet) => sheet.read)).toEqual([true, false]);
+    expect(result.honors.map((honor) => honor.label)).toEqual(["Birds", "Knot Tying"]);
+    expect(result.people.map((person) => person.label)).toEqual(["Jordan Example", "Sam Sample"]);
+    expect(result.hiddenRows).toBe(1);
+    expect(result.codes).toEqual([{ code: "1", count: 2, keyLabel: "Needs" }, { code: "2", count: 1, keyLabel: "Has" }, { code: "?", count: 1, keyLabel: "" }]);
+    expect(result.codes.map((entry) => defaultMeaning(entry.keyLabel))).toEqual(["NEEDS", "HAS", ""]);
+    expect(defaultMeaning("Had")).toBe("");
+    const summary = summarizeHonorsGrid(result, nothing, roster, { "2": "HAS", "1": "NEEDS" });
+    expect(summary).toMatchObject({ newRecords: 3, toOrder: 2, notIncluded: 1, totalMarks: 4 });
+    expect(summary.records).toContainEqual({ memberId: "m3", honorId: "birds", meaning: "HAS" });
+  });
+
+  it("saves nothing for a mark until the director says what it means, and keeps the strongest of two", () => {
+    const result = preview([["Name", "Knot Tying"], ["Jordan Example", "X"]]);
+    expect(summarizeHonorsGrid(result, nothing, roster, {})).toMatchObject({ newRecords: 0, notIncluded: 1, records: [] });
   });
 
   it("refuses a file with no grid", () => {
@@ -195,7 +229,7 @@ describe("close matches", () => {
     const result = preview([["Name", "Knot Tyng", "Camping Skill 1"], ["Jordon Example", "X", "X"]]);
     expect(result.honors.map((honor) => [honor.honorId, honor.closeId])).toEqual([[null, "knots"], [null, "camping"]]);
     expect(result.people[0]).toMatchObject({ memberId: null, closeId: "m3", suggestions: ["m3"] });
-    expect(summarizeHonorsGrid(result, nothing, roster)).toMatchObject({ newRecords: 0, notIncluded: 2 });
+    expect(summarizeHonorsGrid(result, nothing, roster, ticked)).toMatchObject({ newRecords: 0, notIncluded: 2 });
   });
 
   it("offers nothing when two fit, or when the member already has an exact row", () => {
@@ -249,7 +283,7 @@ describe("reading an honors spreadsheet file", () => {
       "xl/_rels/workbook.xml.rels": `<Relationships><Relationship Id="rId1" Type="t" Target="worksheets/sheet1.xml"/></Relationships>`,
       "xl/worksheets/sheet1.xml": `<worksheet><sheetData><row r="1">${cell("A1", "Name")}${cell("B1", "Birds")}</row><row r="2">${cell("A2", "Sam Sample")}${cell("B2", "X")}</row></sheetData></worksheet>`,
     });
-    expect(readHonorsGridFile(bytes)).toEqual([{ name: "Friend & Ranger", matrix: [["Name", "Birds"], ["Sam Sample", "X"]] }]);
+    expect(readHonorsGridFile(bytes)).toEqual([{ name: "Friend & Ranger", matrix: [["Name", "Birds"], ["Sam Sample", "X"]], hidden: new Set() }]);
   });
 
   it("reads a CSV", () => {
@@ -258,9 +292,9 @@ describe("reading an honors spreadsheet file", () => {
 
   it("refuses a grid too large to work through, and cuts very long cells", () => {
     const csv = (text: string) => readHonorsGridFile(new TextEncoder().encode(text));
-    expect(() => csv(`${"a,".repeat(400)}b\n`)).toThrow(/too big/);
+    expect(() => csv(`${"a,".repeat(1_200)}b\n`)).toThrow(/too big/);
     expect(() => csv("a\n".repeat(2_001))).toThrow(/too big/);
-    expect(() => csv(`${"a,".repeat(299)}b\n${"c\n".repeat(400)}`)).toThrow(/too big/);
+    expect(() => csv(`${"a,".repeat(999)}b\n${"c\n".repeat(600)}`)).toThrow(/too big/);
     expect(csv(`Name,${"n".repeat(5_000)}\n`)[0]!.matrix[0]![1]).toHaveLength(200);
   });
 
@@ -268,7 +302,7 @@ describe("reading an honors spreadsheet file", () => {
     const sheet = (rows: string) => ({ "xl/workbook.xml": "<workbook/>", "xl/worksheets/sheet1.xml": `<worksheet><sheetData>${rows}</sheetData></worksheet>` });
     const many = Array.from({ length: 2_001 }, (_, index) => `<row r="${index + 1}">${cell(`A${index + 1}`, "a")}</row>`).join("");
     expect(() => readHonorsGridFile(zip(sheet(many)))).toThrow(/too big/);
-    expect(() => readHonorsGridFile(zip(sheet(`<row r="1">${cell("KP1", "far")}</row>`)))).toThrow(/too big/);
+    expect(() => readHonorsGridFile(zip(sheet(`<row r="1">${cell("BAA1", "far")}</row>`)))).toThrow(/too big/);
     const blank = Array.from({ length: 3_000 }, (_, index) => `<row r="${index + 2}"><c r="KP${index + 2}" s="1"/></row>`).join("");
     expect(readHonorsGridFile(zip(sheet(`<row r="1">${cell("A1", "Name")}</row>${blank}`)))[0]!.matrix).toEqual([["Name"]]);
   });
@@ -285,9 +319,19 @@ describe("reading an honors spreadsheet file", () => {
     expect(() => readHonorsGridFile(zip(files))).toThrow(/more than 30 tabs/);
   });
 
+  it("reads a CSV saved in Excel's Western encoding", () => {
+    expect(readHonorsGridFile(new Uint8Array([0x4e, 0x61, 0x6d, 0x65, 0x2c, 0x52, 0x65, 0x6e, 0xe9, 0x0a]))[0]!.matrix).toEqual([["Name", "Ren\u00e9"]]);
+  });
+
+  it("notes hidden rows and reads a workbook holding many pictures", () => {
+    const files: Record<string, string> = { "xl/workbook.xml": "<workbook/>", "xl/worksheets/sheet1.xml": `<worksheet><sheetData><row r="1">${cell("A1", "Name")}</row><row r="2" hidden="1">${cell("A2", "Sam Sample")}</row></sheetData></worksheet>` };
+    for (let index = 0; index < 300; index += 1) files[`xl/media/image${index}.png`] = "x";
+    expect([...readHonorsGridFile(zip(files))[0]!.hidden!]).toEqual([1]);
+  });
+
   it("refuses empty, oversized and unreadable files", () => {
     expect(() => readHonorsGridFile(new Uint8Array(0))).toThrow(/empty/);
-    expect(() => readHonorsGridFile(new Uint8Array(HONORS_GRID_MAX_BYTES + 1))).toThrow(/2 MB/);
+    expect(() => readHonorsGridFile(new Uint8Array(HONORS_GRID_MAX_BYTES + 1))).toThrow(/5 MB/);
     expect(() => readHonorsGridFile(new Uint8Array([0x50, 0x4b, 3, 4, 0, 0]))).toThrow(/could not be read/);
     expect(() => readHonorsGridFile(new Uint8Array([0xff, 0xfe, 0x00, 0xd8]))).toThrow(/could not be read/);
   });

@@ -69,9 +69,9 @@ export class MemberHonorError extends Error {
  * the Sterling Volunteers repository), it gets an explicit window instead of Prisma's 5-second
  * interactive-transaction default.
  */
-const BULK_HONOR_TRANSACTION = { timeout: 60_000, maxWait: 10_000 };
+export const BULK_HONOR_TRANSACTION = { timeout: 60_000, maxWait: 10_000 };
 
-function actorAuditFields(actor: MemberHonorActor) {
+export function actorAuditFields(actor: MemberHonorActor) {
   return {
     actorFields: "userId" in actor ? { actorUserId: actor.userId } : {},
     metadata: "accountId" in actor ? { actorAttendeeAccountId: actor.accountId } : actor.actAsId ? { actAsId: actor.actAsId } : {},
@@ -79,12 +79,12 @@ function actorAuditFields(actor: MemberHonorActor) {
 }
 
 /** Today in the conference's time zone, so a US Central evening isn't already "tomorrow". */
-function today(now: Date) {
+export function today(now: Date) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: CONFERENCE_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
 /** Active roster members this club may record honors for, mapped to their durable person id. */
-async function activeRosterPersons(tx: Prisma.TransactionClient, organizationId: string, memberIds: readonly string[]) {
+export async function activeRosterPersons(tx: Prisma.TransactionClient, organizationId: string, memberIds: readonly string[]) {
   const members = await tx.clubRosterMember.findMany({
     where: { id: { in: [...memberIds] }, organizationId, status: { not: "REMOVED" }, personId: { not: null } },
     select: { id: true, personId: true },
@@ -397,7 +397,7 @@ export async function listClubHonorsPage(organizationId: string, clubYear: strin
 }
 
 /** Voids one entry inside `tx`: the reason rules, the double-void check, the void row and its audit row. */
-async function writeVoid(
+export async function writeVoid(
   tx: Prisma.TransactionClient,
   entry: { id: string; honorId: string; organizationId: string; honor: { name: string }; void: { id: string } | null },
   reason: string,
@@ -440,7 +440,7 @@ async function runVoid(work: () => Promise<void>) {
   }
 }
 
-const voidableEntrySelect = {
+export const voidableEntrySelect = {
   id: true, honorId: true, organizationId: true, personId: true,
   honor: { select: { name: true } },
   void: { select: { id: true } },
@@ -645,7 +645,7 @@ export async function removeMemberHonorEntryAsStaff(entryId: string, staffUserId
  * is no un-void); the director records In progress again. Removing it can:
  * `removeMemberHonorEntry` with `restoreSuperseded` (a recognition's undo, #1683).
  */
-async function supersedeInProgressEntries(
+export async function supersedeInProgressEntries(
   tx: Prisma.TransactionClient,
   target: { personId: string; honorId: string; organizationId: string; memberId: string },
   completed: { id: string; seq: number },

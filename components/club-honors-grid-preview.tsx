@@ -1,24 +1,49 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import styles from "@/components/club-honors-grid-preview.module.css";
 import { HonorCombobox, type HonorComboboxOption } from "@/components/honor-combobox";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { SubmitButton } from "@/components/submit-button";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { dateTimeInZone } from "@/lib/format-date-time";
 import { formatPersonName } from "@/lib/person-name";
+import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/domain";
 import { anyClassLabel } from "@/modules/club-rosters/domain";
-import { summarizeHonorsGrid, type GridPreview, type GridRosterMember } from "@/modules/honors/grid-import-domain";
+import { defaultMeaning, summarizeHonorsGrid, type GridPreview, type GridRosterMember, type MarkMeaning } from "@/modules/honors/grid-import-domain";
+import type { HonorsGridImport, HonorsGridSaveResult } from "@/modules/honors/grid-import-repository";
 
 type Result = { preview: GridPreview; members: GridRosterMember[] };
+
+const MEANINGS: Array<{ value: MarkMeaning; label: string }> = [
+  { value: "", label: "Don't save" },
+  { value: "HAS", label: "Completed, patch in hand" },
+  { value: "NEEDS", label: "Completed, patch still to order" },
+  { value: "IN_PROGRESS", label: "In progress" },
+];
 
 const count = (value: number, one: string, many: string) => `${value} ${value === 1 ? one : many}`;
 
 /**
- * Upload an honors grid and see how its names and honors match the roster and
- * the catalog. The director can settle anything not matched exactly. This page
- * never saves a record.
+ * Upload an honors grid, see how its names and honors match the roster and the
+ * catalog, settle anything not matched exactly, say what each mark means, then
+ * save. Nothing is saved until the director confirms.
  */
-export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organizationId: string; honorOptions: HonorComboboxOption[] }) {
+export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, canUndo }: {
+  organizationId: string;
+  honorOptions: HonorComboboxOption[];
+  imports: HonorsGridImport[];
+  canUndo: boolean;
+}) {
+  const router = useRouter();
+  const [meaningChoices, setMeaningChoices] = useState<Record<string, MarkMeaning>>({});
+  const [confirming, setConfirming] = useState(false);
+  const [undoing, setUndoing] = useState<HonorsGridImport | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [dialogError, setDialogError] = useState("");
+  const [done, setDone] = useState("");
   const [result, setResult] = useState<Result | null>(null);
   const [personChoices, setPersonChoices] = useState<Record<string, string>>({});
   const [honorChoices, setHonorChoices] = useState<Record<string, string>>({});
@@ -47,9 +72,55 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
       return [id, total > 1 ? `${label}, roster entry ${number} of ${total}` : label];
     }));
   }, [members]);
+  const meanings = useMemo(
+    () => Object.fromEntries((result?.preview.codes ?? []).map(({ code, keyLabel }) => [code, meaningChoices[code] ?? defaultMeaning(keyLabel)])),
+    [result, meaningChoices],
+  );
   const summary = result
-    ? summarizeHonorsGrid(result.preview, { people: personChoices, honors: honorChoices }, result.members)
+    ? summarizeHonorsGrid(result.preview, { people: personChoices, honors: honorChoices }, result.members, meanings)
     : null;
+  // Matching names and honors is work worth a warning before leaving.
+  useUnsavedChangesGuard(result !== null);
+  const endpoint = `/api/attendee/clubs/${encodeURIComponent(organizationId)}/honors/import`;
+
+  async function send(method: "POST" | "DELETE", body: unknown, failure: string) {
+    setSaving(true);
+    setDialogError("");
+    try {
+      const response = await fetch(endpoint, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const answer = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) throw new Error(answer.message ?? failure);
+      return answer;
+    } catch (caught) {
+      setDialogError(caught instanceof Error ? caught.message : failure);
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function save() {
+    if (!summary) return;
+    const answer = await send("POST", { records: summary.records }, "The honors could not be saved.") as HonorsGridSaveResult | null;
+    if (!answer) return;
+    setConfirming(false);
+    setResult(null);
+    setDone([
+      `Saved ${count(answer.added, "honor record", "honor records")}.`,
+      answer.skipped ? `${answer.skipped} were already on file.` : "",
+      answer.markedInHand ? `${count(answer.markedInHand, "patch was", "patches were")} taken off the order list as already in hand.` : "",
+    ].filter(Boolean).join(" "));
+    router.refresh();
+  }
+
+  async function undo() {
+    if (!undoing) return;
+    const answer = await send("DELETE", { batchId: undoing.batchId }, "That save could not be undone.") as { voided: number } | null;
+    if (!answer) return;
+    setUndoing(null);
+    setDone(`Undone. ${count(answer.voided, "honor record was", "honor records were")} voided.`);
+    router.refresh();
+  }
 
   async function check(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -65,6 +136,8 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
     setPersonChoices({});
     setHonorChoices({});
     setUnticked(new Set());
+    setMeaningChoices({});
+    setDone("");
     try {
       const response = await fetch(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/honors/import-preview`, { method: "POST", body });
       const answer = await response.json().catch(() => ({})) as Partial<Result> & { message?: string };
@@ -113,16 +186,17 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
     <div className="club-roster-stack">
       <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-heading">
         <p><Link className="secondary-button" href={`/account/clubs/${encodeURIComponent(organizationId)}/honors`}>Back to Honors</Link></p>
-        <h2 id="honors-grid-heading">Check an honors spreadsheet</h2>
+        <h2 id="honors-grid-heading">Import an honors spreadsheet</h2>
         <p>
-          Upload an Excel or CSV grid with names down one side, honors across the top, and an X where someone has the honor.
-          This only shows what would match. Nothing is saved.
+          Upload an Excel or CSV grid with names down one side, honors across the top, and a mark where someone has the honor:
+          an X, or numbers if the sheet has its own key. You check the matches first. Nothing is saved until you choose Save.
+          An Excel file is best, because hidden rows are then left out.
         </p>
         <form className={styles.upload} onSubmit={check}>
           <label>
-            Spreadsheet (.xlsx or .csv, up to 2 MB)
+            Spreadsheet (.xlsx, .xlsm or .csv, up to 5 MB)
             <input
-              accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              accept=".xlsx,.xlsm,.csv,text/csv,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               aria-describedby={error ? "honors-grid-error" : undefined}
               aria-invalid={error ? true : undefined}
               name="file"
@@ -133,6 +207,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
           <SubmitButton label="Check spreadsheet" submitting={busy} submittingLabel="Checking…" />
         </form>
         {error && <div className="inline-notice error" id="honors-grid-error" role="alert">{error}</div>}
+        <div role="status">{done && <p>{done}</p>}</div>
       </section>
 
       {result && summary && (
@@ -144,16 +219,41 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
               <ul>
                 <li>{`${count(summary.newRecords, "new honor record", "new honor records")}`}</li>
                 <li>{`${summary.alreadyCompleted} already completed`}</li>
-                <li>{`${summary.inProgress} marked in progress now`}</li>
-                <li>{`${summary.notIncluded} left out until the name or honor is matched`}</li>
+                {summary.toOrder > 0 && <li>{`${summary.toOrder} of the new records still need a patch ordered`}</li>}
+                {summary.alreadyInProgress > 0 && <li>{`${summary.alreadyInProgress} already in progress`}</li>}
+                <li>{`${summary.notIncluded} left out: not matched, or set to Don't save`}</li>
                 {summary.duplicates > 0 && <li>{`${count(summary.duplicates, "repeat", "repeats")} of the same person and honor, counted once`}</li>}
               </ul>
             </div>
             {skippedTabs.length > 0 && <p>No honors grid was found on: <span translate="no">{skippedTabs.map((sheet) => sheet.name).join(", ")}</span>.</p>}
+            {result.preview.hiddenRows > 0 && <p>{`${count(result.preview.hiddenRows, "hidden row was", "hidden rows were")} not read.`}</p>}
             {result.preview.otherValues.length > 0 && (
-              <p>These cells are not an X, so they are not counted: <span translate="no">{result.preview.otherValues.join(", ")}</span>.</p>
+              <p>These cells are not a mark, so they are not counted: <span translate="no">{result.preview.otherValues.join(", ")}</span>.</p>
             )}
           </section>
+
+          {result.preview.codes.length > 0 && (
+            <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-marks">
+              <h2 id="honors-grid-marks">What each mark means</h2>
+              <ul className={styles.list}>
+                {result.preview.codes.map(({ code, count: total, keyLabel }) => (
+                  <li className={styles.item} key={code}>
+                    <span>
+                      <strong translate="no">{keyLabel ? `${code} (${keyLabel})` : code}</strong>
+                      <span className={styles.note}>{count(total, "mark", "marks")}</span>
+                    </span>
+                    <select
+                      aria-label={`What ${code} means`}
+                      onChange={(event) => setMeaningChoices((previous) => ({ ...previous, [code]: event.target.value as MarkMeaning }))}
+                      value={meanings[code] ?? ""}
+                    >
+                      {MEANINGS.map((meaning) => <option key={meaning.value} value={meaning.value}>{meaning.label}</option>)}
+                    </select>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {closeRows.length > 0 && (
             <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-close">
@@ -262,8 +362,38 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions }: { organi
               </ul>
             </details>
           </section>
+
+          <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-save">
+            <h2 id="honors-grid-save">Save</h2>
+            <p>{`${count(summary.newRecords, "new honor record", "new honor records")} will be saved, with no completion date.`}</p>
+            <button className="primary-button" disabled={summary.records.length === 0} onClick={() => { setDialogError(""); setConfirming(true); }} type="button">Save honors</button>
+          </section>
         </>
       )}
+
+      {imports.length > 0 && (
+        <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-saves">
+          <h2 id="honors-grid-saves">Earlier saves</h2>
+          <ul className={styles.list}>
+            {imports.map((saved) => (
+              <li className={styles.item} key={saved.batchId}>
+                <span>
+                  <span>{dateTimeInZone(saved.savedAt, CONFERENCE_TIME_ZONE)}</span>
+                  <span className={styles.note}>{`${count(saved.added, "record", "records")}${saved.undone ? ", undone" : ""}`}</span>
+                </span>
+                {canUndo && !saved.undone && <button className="secondary-button" onClick={() => { setDialogError(""); setUndoing(saved); }} type="button">Undo this save</button>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <ConfirmDialog busy={saving} busyLabel="Saving…" confirmLabel="Save honors" error={dialogError} onCancel={() => setConfirming(false)} onConfirm={save} open={confirming} title="Save these honors?">
+        <p>{summary && `${count(summary.newRecords, "new honor record", "new honor records")} will be added to your members' records.`}</p>
+      </ConfirmDialog>
+      <ConfirmDialog busy={saving} busyLabel="Undoing…" confirmLabel="Undo save" destructive error={dialogError} onCancel={() => setUndoing(null)} onConfirm={undo} open={undoing !== null} title="Undo this save?">
+        <p>The honor records it added will be voided. They stay in each member&apos;s history.</p>
+      </ConfirmDialog>
     </div>
   );
 }

@@ -31,7 +31,7 @@ async function postHandler(request: Request, context: RouteContext) {
     } catch {
       return refuse("Choose a spreadsheet file.", 400);
     }
-    if (!form) return refuse("That file is larger than 2 MB.", 413);
+    if (!form) return refuse("That file is larger than 5 MB.", 413);
     const file = form.get("file");
     if (!(file instanceof File)) return refuse("Choose a spreadsheet file.", 400);
     const sheets = readHonorsGridFile(new Uint8Array(await file.arrayBuffer()));

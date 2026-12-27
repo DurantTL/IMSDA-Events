@@ -407,7 +407,7 @@ export function ClubHonorsWorkspace({
               )}
               {!readOnly && (
                 <Link className="secondary-button" href={`/account/clubs/${encodeURIComponent(organizationId)}/honors/import`}>
-                  Check a spreadsheet
+                  Import a spreadsheet
                 </Link>
               )}
             </div>

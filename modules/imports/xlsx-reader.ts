@@ -17,6 +17,10 @@ const MAX_WORKBOOK_PART_CHARS = 200_000;
 export const XLSX_TRUNCATED_MESSAGE = "That Excel file looks cut off or damaged.";
 
 export type XlsxReadOptions = {
+  /** How many files the workbook may hold; a sheet full of pictures holds hundreds. Only the parts read are unpacked. */
+  maxEntries?: number;
+  /** Note which rows are hidden. Row positions match the matrix only when `maxRows` is also set, which drops blank rows as it reads. */
+  hiddenRows?: boolean;
   /** Also read each tab's name (the workbook parts are otherwise left alone). */
   tabNames?: boolean;
   /** Refuse a workbook with more tabs than this, before any tab is parsed. */
@@ -45,7 +49,7 @@ export class XlsxReadError extends Error {
 
 type ZipEntry = { name: string; method: number; compressedSize: number; uncompressedSize: number; offset: number };
 
-function listZip(bytes: Buffer): ZipEntry[] {
+function listZip(bytes: Buffer, maxEntries: number): ZipEntry[] {
   // The end-of-central-directory record is in the last 64 KiB + 22 bytes.
   const searchFrom = Math.max(0, bytes.length - 65_557);
   let end = -1;
@@ -58,7 +62,7 @@ function listZip(bytes: Buffer): ZipEntry[] {
   if (end < 0) throw new XlsxReadError("That Excel file could not be read.");
   const count = bytes.readUInt16LE(end + 10);
   let cursor = bytes.readUInt32LE(end + 16);
-  if (count > MAX_ZIP_ENTRIES) throw new XlsxReadError("That Excel file could not be read.");
+  if (count > maxEntries) throw new XlsxReadError("That Excel file could not be read.");
   const entries: ZipEntry[] = [];
   for (let item = 0; item < count; item += 1) {
     if (cursor + 46 > bytes.length || bytes.readUInt32LE(cursor) !== 0x02014b50) throw new XlsxReadError("That Excel file could not be read.");
@@ -212,7 +216,7 @@ function attribute(attributes: string, name: string) {
   return end < 0 ? undefined : attributes.slice(start, end);
 }
 
-function matrixFromSheetXml(xml: string, shared: string[], limits: SheetLimits): string[][] {
+function matrixFromSheetXml(xml: string, shared: string[], limits: SheetLimits, hidden?: Set<number>): string[][] {
   const { maxLength } = limits;
   const matrix: string[][] = [];
   for (const rowElement of elements(xml, "row")) {
@@ -222,7 +226,7 @@ function matrixFromSheetXml(xml: string, shared: string[], limits: SheetLimits):
     let cells = 0;
     for (const cell of elements(rowElement.inner, "c")) {
       cells += 1;
-      if (cells > MAX_CELLS_PER_ROW) throw new XlsxSizeError("A sheet has too many columns to read.");
+      if (cells > (limits.maxColumns === Number.MAX_SAFE_INTEGER ? MAX_CELLS_PER_ROW : limits.maxColumns)) throw new XlsxSizeError("A sheet has too many columns to read.");
       const reference = attribute(cell.attributes, "r");
       const index = reference ? columnIndex(reference) : next;
       // The position moves on even for a cell that is skipped below: a cell without a reference takes the next column.
@@ -255,6 +259,7 @@ function matrixFromSheetXml(xml: string, shared: string[], limits: SheetLimits):
       limits.cellsLeft -= row.length;
       if (matrix.length >= limits.maxRows || limits.cellsLeft < 0) throw new XlsxSizeError("That Excel file is too large to read.");
     }
+    if (hidden && attribute(rowElement.attributes, "hidden") === "1") hidden.add(matrix.length);
     matrix.push(row);
   }
   return matrix.filter((row) => row.some((cell) => cell.trim() !== ""));
@@ -282,16 +287,16 @@ function tabNamesByPath(workbook: string, relationships: string) {
 /** Whether the workbook counts its dates from 1904 (an older Mac setting) rather than 1900. */
 export function xlsxUses1904Dates(bytes: Uint8Array): boolean {
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const entry = listZip(buffer).find((item) => item.name === "xl/workbook.xml");
+  const entry = listZip(buffer, MAX_ZIP_ENTRIES).find((item) => item.name === "xl/workbook.xml");
   if (!entry) return false;
   return /<(?:\w{1,20}:)?workbookPr\b[^>]{0,500}\bdate1904\s*=\s*["'](?:1|true)["']/.test(readZipEntry(buffer, entry, { left: 2_000_000 }));
 }
 
 /** Each worksheet as its tab name and raw cells; rows with nothing in them are dropped. */
-export function readXlsxMatrices(bytes: Uint8Array, options: XlsxReadOptions = {}): Array<{ name: string; matrix: string[][] }> {
+export function readXlsxMatrices(bytes: Uint8Array, options: XlsxReadOptions = {}): Array<{ name: string; matrix: string[][]; hidden: Set<number> }> {
   const maxLength = options.maxCellLength ?? Number.MAX_SAFE_INTEGER;
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const entries = listZip(buffer);
+  const entries = listZip(buffer, options.maxEntries ?? MAX_ZIP_ENTRIES);
   const budget = { left: Math.min(options.maxTotalBytes ?? MAX_TOTAL_INFLATED_BYTES, MAX_TOTAL_INFLATED_BYTES) };
   const byName = new Map(entries.map((entry) => [entry.name, entry]));
   const read = (name: string) => {
@@ -314,5 +319,8 @@ export function readXlsxMatrices(bytes: Uint8Array, options: XlsxReadOptions = {
     return text.length > MAX_WORKBOOK_PART_CHARS ? "" : text;
   };
   const tabNames = options.tabNames ? tabNamesByPath(part("xl/workbook.xml"), part("xl/_rels/workbook.xml.rels")) : new Map<string, string>();
-  return sheetPaths.map((path, index) => ({ name: tabNames.get(path) ?? `Sheet ${index + 1}`, matrix: matrixFromSheetXml(read(path) ?? "", shared, limits) }));
+  return sheetPaths.map((path, index) => {
+    const hidden = new Set<number>();
+    return { name: tabNames.get(path) ?? `Sheet ${index + 1}`, matrix: matrixFromSheetXml(read(path) ?? "", shared, limits, options.hiddenRows ? hidden : undefined), hidden };
+  });
 }
