@@ -34,6 +34,9 @@ export async function holdRegistration(tx: Tx, eventId: string, registrationId: 
   await tx.$executeRaw`UPDATE "Registration" SET "updatedAt" = "updatedAt" WHERE "id" = ${registrationId} AND "eventId" = ${eventId}`;
 }
 
+/** A sign-up that is charged: it has a fee and neither its time nor its session is cancelled. */
+const chargeable = { feeCents: { gt: 0 }, occurrence: { cancelledAt: null, session: { cancelledAt: null } } } as const;
+
 type ReconcileInput = {
   eventId: string;
   registrationId: string;
@@ -52,7 +55,7 @@ export async function reconcileSessionFees(tx: Tx, { eventId, registrationId, ac
     select: { registrationAttendeeId: true, amountCents: true },
   });
   const signups = await tx.eventSessionSignup.findMany({
-    where: { eventId, registrationId, feeCents: { gt: 0 }, occurrence: { cancelledAt: null, session: { cancelledAt: null } } },
+    where: { eventId, registrationId, ...chargeable },
     select: { attendeeId: true, feeCents: true },
   });
   if (lines.length === 0 && signups.length === 0) return 0;
@@ -70,21 +73,26 @@ export async function reconcileSessionFees(tx: Tx, { eventId, registrationId, ac
   return posted;
 }
 
-/** The credit an amendment removing these people will post (zero or negative), for its quote. */
-export async function plannedSessionFeeCredit(tx: Tx, input: { registrationId: string; attendeeIds: readonly string[]; registrationStatus: string }) {
-  if (input.attendeeIds.length === 0 || !(activeRegistrationStatuses as readonly string[]).includes(input.registrationStatus)) return 0;
-  const lines = await tx.registrationAdjustment.findMany({
-    where: { registrationId: input.registrationId, kind: "SESSION_FEE", registrationAttendeeId: { in: [...input.attendeeIds] } },
-    select: { amountCents: true },
+/**
+ * What an amendment's reconcile will post (zero or negative), for its quote: the fees of the people being removed, and
+ * any credit that stopped at $0 earlier and fits now.
+ */
+export async function plannedSessionFeeCredit(tx: Tx, input: { eventId: string; registrationId: string; removedAttendeeIds: readonly string[]; registrationStatus: string }) {
+  if (!(activeRegistrationStatuses as readonly string[]).includes(input.registrationStatus)) return 0;
+  const { eventId, registrationId } = input;
+  const lines = await tx.registrationAdjustment.findMany({ where: { eventId, registrationId, kind: "SESSION_FEE" }, select: { amountCents: true } });
+  const signups = await tx.eventSessionSignup.findMany({
+    where: { eventId, registrationId, attendeeId: { notIn: [...input.removedAttendeeIds] }, ...chargeable },
+    select: { feeCents: true },
   });
-  return 0 - lines.reduce((total, line) => total + line.amountCents, 0);
+  const owed = signups.reduce((total, signup) => total + signup.feeCents, 0);
+  return Math.min(owed - lines.reduce((total, line) => total + line.amountCents, 0), 0);
 }
 
 /**
- * Inside an amendment, before the attendee rows go: their sign-ups are removed and their fees credited, so the lines
- * still name them. Returns the cents posted.
+ * Before an amendment's attendee rows go: their sign-ups are removed. The fees are credited by the reconcile the
+ * amendment runs once it has written its final total.
  */
-export async function removeSessionSignupsForAttendees(tx: Tx, input: ReconcileInput & { attendeeIds: readonly string[] }) {
+export async function dropSessionSignupsForAttendees(tx: Tx, input: { eventId: string; attendeeIds: readonly string[] }) {
   await tx.eventSessionSignup.deleteMany({ where: { eventId: input.eventId, attendeeId: { in: [...input.attendeeIds] } } });
-  return reconcileSessionFees(tx, input);
 }

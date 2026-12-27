@@ -76,7 +76,7 @@ import type { RegistrationAmendmentInput } from "@/modules/registrations/schemas
 import { formatPersonName } from "@/lib/person-name";
 import { attendeesUnderRetentionHold, lockRetentionHoldsForRemoval, RETENTION_HOLD_REMOVAL_MESSAGE } from "@/modules/legal-holds/removal-guard";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { plannedSessionFeeCredit, removeSessionSignupsForAttendees } from "@/modules/event-sessions/fees";
+import { dropSessionSignupsForAttendees, plannedSessionFeeCredit, reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { keepSessionSignups } from "@/modules/event-sessions/same-person";
 
 /** The role answer that maps to a team member (#1050). */
@@ -1513,10 +1513,11 @@ async function prepareAmendment(
     attendeeIds: removedAttendees.map((attendee) => attendee.id),
     registrationStatus: registration.status,
   });
-  // Session fees (#2428) of the people being removed come off the same way.
+  // Session fees (#2428) of the people being removed come off too, once the total below is written.
   const sessionCreditCents = await plannedSessionFeeCredit(tx, {
+    eventId,
     registrationId: registration.id,
-    attendeeIds: removedAttendees.map((attendee) => attendee.id),
+    removedAttendeeIds: removedAttendees.map((attendee) => attendee.id),
     registrationStatus: registration.status,
   });
   // A promoted registration's chosen card fee stays in the total once a payment has been taken on it. Until a card
@@ -1537,8 +1538,10 @@ async function prepareAmendment(
       latestChoice?.choice === "CARD" ? latestChoice.processingFeeCents : keptCardFeeCents,
       processingFeeForSubtotal(definition.payment, pricedCalculation.totalCents, true),
     );
-  const newTotalCents = Math.max(pricedCalculation.totalCents + choiceCardFeeCents + adjustmentsCents + appliedFeesCents + mealCreditCents + sessionCreditCents, 0);
-  if (newTotalCents < netPaidCents) {
+  const totalBeforeSessionCreditCents = pricedCalculation.totalCents + choiceCardFeeCents + adjustmentsCents + appliedFeesCents + mealCreditCents;
+  const newTotalCents = Math.max(totalBeforeSessionCreditCents + sessionCreditCents, 0);
+  // Only a change that lowers the total can create or add to an overpayment; one already there blocks nothing else.
+  if (newTotalCents < netPaidCents && newTotalCents < cents(registration.totalAmount)) {
     throw new RegistrationAmendmentError(
       "PAYMENT_ADJUSTMENT_REQUIRED",
       "This change would lower the registration total below the amount already paid. Record the required refund or adjustment in Payments before completing this amendment.",
@@ -1607,6 +1610,7 @@ async function prepareAmendment(
     adjustmentsCents,
     mealCreditCents,
     sessionCreditCents,
+    totalBeforeSessionCreditCents: Math.max(totalBeforeSessionCreditCents, 0),
     finalTotalCents: newTotalCents,
     addedAttendeeCount: input.attendees.filter((attendee) => !attendee.attendeeId).length,
     seminarPreferencesChanged,
@@ -1847,13 +1851,8 @@ async function amendRegistrationInner(
           } catch (error) {
             throw mealErrorToAmendment(error);
           }
-          // Their session sign-ups go, and the fees are credited while the lines can still name them (#2428).
-          await removeSessionSignupsForAttendees(tx, {
-            eventId,
-            registrationId,
-            attendeeIds: prepared.removedAttendees.map((attendee) => attendee.id),
-            actorUserId: actor.kind === "STAFF" || actor.kind === "STAFF_ACTING_DIRECTOR" ? actor.id : null,
-          });
+          // Their session sign-ups go; the reconcile after the final total credits the fees (#2428).
+          await dropSessionSignupsForAttendees(tx, { eventId, attendeeIds: prepared.removedAttendees.map((attendee) => attendee.id) });
           // Removing an attendee deletes their class picks with them (the key cascades): the instructor's change log
           // records each leave first, in this transaction (#1098). Only rows are written.
           await recordAttendeeClassChanges(tx, prepared.removedAttendees.map((attendee) => attendee.id), "LEFT", now);
@@ -2041,7 +2040,8 @@ async function amendRegistrationInner(
         await tx.registration.update({
           where: { id: registrationId },
           data: {
-            totalAmount: prepared.finalTotalCents / 100,
+            // Session fee credits are posted below as their own lines, which bring this to the quoted total (#2428).
+            totalAmount: prepared.totalBeforeSessionCreditCents / 100,
             ...(prepared.locationChange ? { locationId: prepared.locationChange.to } : {}),
           },
         });
@@ -2060,6 +2060,11 @@ async function amendRegistrationInner(
             ...(actor.kind === "CLUB_DIRECTOR" ? { actorAccountId: actor.attendeeAccountId } : {}),
           });
         }
+        await reconcileSessionFees(tx, {
+          eventId,
+          registrationId,
+          actorUserId: actor.kind === "STAFF" || actor.kind === "STAFF_ACTING_DIRECTOR" ? actor.id : null,
+        });
         // Seats this change opened at the registration's old location go to
         // that location's waitlist (#599): people removed, or a club moved to
         // another location. Inside this transaction, under the location locks,
@@ -2233,7 +2238,8 @@ async function amendRegistrationInner(
           registrationId,
           operationId: amendmentId,
           previousTotalCents: ledgerPreviousCents,
-          finalTotalCents: prepared.finalTotalCents,
+          // The session fee credit wrote its own entries.
+          finalTotalCents: prepared.totalBeforeSessionCreditCents,
           // A change already carried by meal lines still gets a zero entry, so the backfill never adds it again.
           recordZero: ledgerPreviousCents !== cents(prepared.registration.totalAmount),
           actor: amendmentLedgerActor(actor),

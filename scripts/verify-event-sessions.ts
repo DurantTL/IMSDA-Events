@@ -6,12 +6,12 @@ import { approveRegistrationMove } from "@/modules/club-transfers/repository";
 import {
   EventSessionError, createOccurrence, createSession, loadSchedule, setOccurrenceCancelled, setSessionCancelled, updateOccurrence, updateSession,
 } from "@/modules/event-sessions/repository";
-import { plannedSessionFeeCredit, removeSessionSignupsForAttendees } from "@/modules/event-sessions/fees";
+import { dropSessionSignupsForAttendees, plannedSessionFeeCredit, reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { dropSessionSignups, keepSessionSignups } from "@/modules/event-sessions/same-person";
 import {
   getRegistrantSessionView, loadRoster, registrantRemoveSignup, registrantSignUp, setSignupOpen, staffRemoveSignup, staffSignUp,
 } from "@/modules/event-sessions/signups";
-import { reverseRegistrationAdjustment } from "@/modules/registrations/adjustments";
+import { createRegistrationAdjustment, reverseRegistrationAdjustment } from "@/modules/registrations/adjustments";
 import { cancelRegistration, reactivateRegistration } from "@/modules/registrations/lifecycle-repository";
 import { substituteRegistrationAttendee } from "@/modules/registrations/operations-repository";
 
@@ -315,6 +315,7 @@ async function verifyFees(actorId: string) {
     const [a, b] = one.ids as [string, string];
     assert.equal((await getRegistrantSessionView(one.access))!.times[0]!.feeCents, 1000);
     await refused(registrantSignUp(one.access, { attendeeId: a, occurrenceId: nine, expectedFeeCents: 0 }), "FEE_CHANGED");
+    await refused(registrantSignUp(one.access, { attendeeId: a, occurrenceId: nine }), "FEE_CHANGED");
     await registrantSignUp(one.access, { attendeeId: a, occurrenceId: nine, expectedFeeCents: 1000 });
     await owes(one.id, 1000, "a sign-up charges the fee");
     const version = async () => (await loadSchedule(eventId)).sessions[0]!.updatedAt;
@@ -323,7 +324,7 @@ async function verifyFees(actorId: string) {
     await updateSession(eventId, sessionId, { ...base, title: "Synthetic paid", feeCents: 1500, updatedAt: await version() }, actorId, true);
     await owes(one.id, 1000, "a later fee change leaves a sign-up alone");
     // Several sign-ups for one registration at once post each fee once.
-    await Promise.all([staffSignUp(eventId, ten, a, actorId), staffSignUp(eventId, nine, b, actorId), registrantSignUp(one.access, { attendeeId: b, occurrenceId: ten })]);
+    await Promise.all([staffSignUp(eventId, ten, a, actorId), staffSignUp(eventId, nine, b, actorId), registrantSignUp(one.access, { attendeeId: b, occurrenceId: ten, expectedFeeCents: 1500 })]);
     await owes(one.id, 5500, "concurrent sign-ups are each charged once");
     assert.equal((await lines(one.id)).length, 4);
     const [first] = await lines(one.id);
@@ -348,9 +349,10 @@ async function verifyFees(actorId: string) {
 
     // Removing a person in an amendment credits their fees while the lines still name them.
     await prisma.$transaction(async (tx) => {
-      assert.equal(await plannedSessionFeeCredit(tx, { registrationId: one.id, attendeeIds: [b], registrationStatus: "SUBMITTED" }), -3000);
-      assert.equal(await removeSessionSignupsForAttendees(tx, { eventId, registrationId: one.id, attendeeIds: [b], actorUserId: actorId }), -3000);
+      assert.equal(await plannedSessionFeeCredit(tx, { eventId, registrationId: one.id, removedAttendeeIds: [b], registrationStatus: "SUBMITTED" }), -3000);
+      await dropSessionSignupsForAttendees(tx, { eventId, attendeeIds: [b] });
       await tx.registrationAttendee.delete({ where: { id: b } });
+      assert.equal(await reconcileSessionFees(tx, { eventId, registrationId: one.id, actorUserId: actorId }), -3000);
     });
     await owes(one.id, 1500, "a removed person's fees are credited");
 
@@ -368,6 +370,27 @@ async function verifyFees(actorId: string) {
     await setOccurrenceCancelled(eventId, sessionId, eleven, false, actorId);
     await reactivateRegistration(eventId, two.id, actorId, "Synthetic");
     await owes(two.id, 0, "reinstating credits sign-ups that no longer exist");
+
+    // A credit that can't go below $0 waits, and is posted as soon as the total allows it.
+    const four = await registration("four", 1);
+    await staffSignUp(eventId, ten, four.ids[0]!, actorId);
+    await createRegistrationAdjustment(eventId, four.id, actorId, { kind: "CORRECTION", amountCents: -11_500, reason: "Synthetic waiver" });
+    const signup = await prisma.eventSessionSignup.findFirstOrThrow({ where: { eventId, attendeeId: four.ids[0]! } });
+    await staffRemoveSignup(eventId, ten, signup.id, actorId);
+    assert.equal(await total(four.id), 0);
+    const correction = await prisma.registrationAdjustment.findFirstOrThrow({ where: { registrationId: four.id, kind: "CORRECTION" } });
+    await reverseRegistrationAdjustment(eventId, four.id, correction.id, actorId, "Synthetic");
+    await owes(four.id, 0, "the credit that stopped at $0 is posted after the reversal");
+
+    // Overpaid after leaving a paid session: a charge is still allowed, a further reduction is not.
+    const five = await registration("five", 1);
+    await staffSignUp(eventId, ten, five.ids[0]!, actorId);
+    await prisma.payment.create({ data: { eventId, registrationId: five.id, amount: 115, status: "SUCCEEDED", method: "CASH", receivedAt: new Date() } });
+    const held = await prisma.eventSessionSignup.findFirstOrThrow({ where: { eventId, attendeeId: five.ids[0]! } });
+    await staffRemoveSignup(eventId, ten, held.id, actorId);
+    await createRegistrationAdjustment(eventId, five.id, actorId, { kind: "CORRECTION", amountCents: 500, reason: "Synthetic charge" });
+    assert.equal(await total(five.id), 10_500);
+    await assert.rejects(createRegistrationAdjustment(eventId, five.id, actorId, { kind: "CORRECTION", amountCents: -100, reason: "Synthetic credit" }), (error: unknown) => (error as { code?: string }).code === "TOTAL_BELOW_PAID");
 
     // A sign-up and a session cancellation at the same moment end consistent either way.
     const three = await registration("three", 1);

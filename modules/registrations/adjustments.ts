@@ -7,6 +7,7 @@ import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { promoCodeConflictMessage } from "@/modules/promo-codes/domain";
 import { claimPromoCode, PromoCodeOperationError, PublicPromoCodeError } from "@/modules/promo-codes/repository";
+import { reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { getRegistrationById } from "@/modules/registrations/repository";
 import { fundAwardSchema } from "@/modules/scholarship-funds/domain";
 import { recordFundAward } from "@/modules/scholarship-funds/repository";
@@ -259,7 +260,8 @@ function checkNewTotal(currentTotalCents: number, changeCents: number, paidCents
       `That would make the total less than $0. The most it can come down is ${formatCents(currentTotalCents)}.`,
     );
   }
-  if (next < paidCents) {
+  // Only a change that lowers the total can create or add to an overpayment; one already there blocks no charge.
+  if (changeCents < 0 && next < paidCents) {
     throw new AdjustmentError(
       "TOTAL_BELOW_PAID",
       `That would bring the total (${formatCents(next)}) below what has already been paid (${formatCents(paidCents)}). Record a refund first, then adjust.`,
@@ -475,6 +477,8 @@ export async function createRegistrationAdjustment(
         },
       }, tx);
     }
+    // A session fee credit that stopped at $0 is posted once the total allows it (#2428).
+    await reconcileSessionFees(tx, { eventId, registrationId, actorUserId });
   });
   return getRegistrationById(eventId, registrationId);
 }
@@ -708,6 +712,7 @@ export async function reverseRegistrationAdjustment(
         totalAfterCents: nextTotal,
       },
     }, tx);
+    await reconcileSessionFees(tx, { eventId, registrationId, actorUserId });
   });
   return getRegistrationById(eventId, registrationId);
 }

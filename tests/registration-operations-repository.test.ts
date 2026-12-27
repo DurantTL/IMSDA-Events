@@ -15,7 +15,7 @@ const registrationMocks = vi.hoisted(() => ({
 vi.mock("@/modules/event-sessions/fees", () => ({
   reconcileSessionFees: vi.fn(async () => 0),
   plannedSessionFeeCredit: vi.fn(async () => 0),
-  removeSessionSignupsForAttendees: vi.fn(async () => 0),
+  dropSessionSignupsForAttendees: vi.fn(async () => {}),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: prismaMocks.getPrisma }));

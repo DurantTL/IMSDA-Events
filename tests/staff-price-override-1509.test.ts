@@ -30,6 +30,7 @@ const tx = {
 };
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/event-sessions/fees", () => ({ reconcileSessionFees: vi.fn(async () => 0) }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ $transaction: async (work: (client: typeof tx) => unknown) => work(tx) }) }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/registrations/repository", () => ({ getRegistrationById: mocks.getRegistrationById }));

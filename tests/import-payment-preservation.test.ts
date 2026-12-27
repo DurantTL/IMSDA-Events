@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/modules/event-sessions/fees", () => ({
   reconcileSessionFees: vi.fn(async () => 0),
   plannedSessionFeeCredit: vi.fn(async () => 0),
-  removeSessionSignupsForAttendees: vi.fn(async () => 0),
+  dropSessionSignupsForAttendees: vi.fn(async () => {}),
 }));
 vi.mock("server-only", () => ({}));
 
@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   paymentCreate: vi.fn(),
   importRecordUpdate: vi.fn(),
   registrationAggregate: vi.fn(),
+  sessionFeeSum: vi.fn(),
   attendeeCount: vi.fn(),
   auditLogCreate: vi.fn(),
   registrationCreate: vi.fn(),
@@ -118,6 +119,7 @@ vi.mock("@/lib/prisma", () => ({
           create: mocks.registrationCreate,
           findMany: vi.fn().mockResolvedValue([{ accountHolderPersonId: existingPersonId, attendees: [{ personId: existingPersonId }] }]),
         },
+        registrationAdjustment: { aggregate: mocks.sessionFeeSum },
         registrationAttendee: { update: mocks.registrationAttendeeUpdate, count: mocks.attendeeCount, findMany: vi.fn().mockResolvedValue([]) },
         person: { update: mocks.personUpdate, findUnique: mocks.personFindUnique, create: mocks.personCreate, findMany: vi.fn().mockResolvedValue([{ id: existingPersonId, firstName: "Casey", lastName: "Sample", normalizedEmail: normalizedData.email, phone: null }]) },
         // Read to see whether anything else uses the Person before renaming them.
@@ -187,6 +189,7 @@ beforeEach(() => {
   });
   mocks.registrationAggregate.mockResolvedValue({ _count: 1, _sum: { totalAmount: "250.00" } });
   mocks.attendeeCount.mockResolvedValue(1);
+  mocks.sessionFeeSum.mockResolvedValue({ _sum: { amountCents: null } });
   mocks.importRecordUpdate.mockResolvedValue({});
   mocks.importRunUpdate.mockResolvedValue({});
   mocks.auditLogCreate.mockResolvedValue({});
@@ -255,6 +258,12 @@ describe("commitImportRun updates to an existing registration", () => {
 
     expect(mocks.personUpdate).toHaveBeenCalled();
     for (const [call] of mocks.personUpdate.mock.calls) expect(call.data).not.toHaveProperty("phone");
+  });
+
+  it("keeps session fees on top of the sheet's total (#2428)", async () => {
+    mocks.sessionFeeSum.mockResolvedValue({ _sum: { amountCents: 1500 } });
+    await commitImportRun("evt_1", "imp_1", "usr_1");
+    expect(mocks.registrationUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ totalAmount: 265 }) }));
   });
 
   it("releases option seats when the sheet cancels the registration", async () => {

@@ -10,7 +10,7 @@ const dependencies = vi.hoisted(() => ({
 vi.mock("@/modules/event-sessions/fees", () => ({
   reconcileSessionFees: vi.fn(async () => 0),
   plannedSessionFeeCredit: vi.fn(async () => 0),
-  removeSessionSignupsForAttendees: vi.fn(async () => 0),
+  dropSessionSignupsForAttendees: vi.fn(async () => {}),
 }));
 vi.mock("server-only", () => ({}));
 // The registration PDF (#1082) is made after the commit and has its own tests. This fake database has no PDF tables.

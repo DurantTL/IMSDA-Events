@@ -17,7 +17,7 @@ const dependencies = vi.hoisted(() => ({
 vi.mock("@/modules/event-sessions/fees", () => ({
   reconcileSessionFees: vi.fn(async () => 0),
   plannedSessionFeeCredit: vi.fn(async () => 0),
-  removeSessionSignupsForAttendees: vi.fn(async () => 0),
+  dropSessionSignupsForAttendees: vi.fn(async () => {}),
 }));
 vi.mock("@/modules/honors/restore-seats", () => ({ restoreClassSeatsInTransaction: dependencies.restoreClassSeats }));
 

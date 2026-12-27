@@ -235,10 +235,15 @@ async function addSignup({ eventId, registrationId, attendeeId, occurrenceId, ac
 }
 
 async function removeSignup(tx: Tx, eventId: string, where: Prisma.EventSessionSignupWhereInput, actorUserId: string | null) {
-  const row = await tx.eventSessionSignup.findFirst({ where: { ...where, eventId } });
+  const read = () => tx.eventSessionSignup.findFirst({ where: { ...where, eventId } });
+  let row = await read();
+  // A club transfer can move the sign-up before its registration is held, so it is read again under the hold.
+  for (let held: string | null = null; row && row.registrationId !== held; row = await read()) {
+    held = row.registrationId;
+    await holdRegistration(tx, eventId, held);
+  }
   // Already gone is what was asked for.
   if (!row) return;
-  await holdRegistration(tx, eventId, row.registrationId);
   const { count } = await tx.eventSessionSignup.deleteMany({ where: { id: row.id } });
   if (count === 0) return;
   await writeAuditLog({
@@ -251,7 +256,8 @@ async function removeSignup(tx: Tx, eventId: string, where: Prisma.EventSessionS
 
 export async function registrantSignUp(access: RegistrantSessionAccess, input: { attendeeId: string; occurrenceId: string; expectedFeeCents?: number }, now = new Date()) {
   await requireRegistrantWrite(access);
-  await addSignup({ ...access, ...input, actorUserId: null, now });
+  // A request that names no fee has shown none, so it can't charge one.
+  await addSignup({ ...access, ...input, expectedFeeCents: input.expectedFeeCents ?? 0, actorUserId: null, now });
 }
 
 export async function registrantRemoveSignup(access: RegistrantSessionAccess, input: { attendeeId: string; occurrenceId: string }, now = new Date()) {

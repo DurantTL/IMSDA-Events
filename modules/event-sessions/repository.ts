@@ -154,13 +154,22 @@ async function chargedRegistrations(tx: Tx, eventId: string, where: FeeSignups) 
  */
 async function changingFees(eventId: string, where: FeeSignups, actorUserId: string, change: (tx: Tx) => Promise<boolean>) {
   await retrying(async (tx) => {
-    for (const registrationId of await chargedRegistrations(tx, eventId, where)) await holdRegistration(tx, eventId, registrationId);
+    const held = new Set<string>();
+    // Read until nothing new turns up: a sign-up may land, or a club transfer move one, before its registration is held.
+    const holdAll = async () => {
+      for (;;) {
+        const found = (await chargedRegistrations(tx, eventId, where)).filter((id) => !held.has(id));
+        if (found.length === 0) return;
+        for (const id of found) {
+          await holdRegistration(tx, eventId, id);
+          held.add(id);
+        }
+      }
+    };
+    await holdAll();
     if (!(await change(tx))) return;
-    // Read again: a sign-up may have landed before the session was locked.
-    for (const registrationId of await chargedRegistrations(tx, eventId, where)) {
-      await holdRegistration(tx, eventId, registrationId);
-      await reconcileSessionFees(tx, { eventId, registrationId, actorUserId });
-    }
+    await holdAll();
+    for (const registrationId of held) await reconcileSessionFees(tx, { eventId, registrationId, actorUserId });
   }, { timeout: 60_000, maxWait: 10_000 });
 }
 

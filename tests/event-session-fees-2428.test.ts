@@ -1,14 +1,20 @@
 /** Session fees (#2428): the rules that need no database. The posting paths are proven by `npm run test:event-sessions`. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ post: vi.fn(async (_tx: unknown, input: { amountCents: number }) => input.amountCents) }));
+const mocks = vi.hoisted(() => ({
+  post: vi.fn(async (_tx: unknown, input: { amountCents: number }) => input.amountCents),
+  client: { current: null as unknown },
+}));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ $transaction: async (work: (client: unknown) => unknown) => work(mocks.client.current) }) }));
+vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: vi.fn() }));
 vi.mock("@/modules/registrations/adjustments", () => ({ postSessionFeeAdjustment: mocks.post }));
 
 import { adjustmentCharges } from "@/modules/cancellation-policy/adjustment-charge";
 import { feeCentsFromText, feeText, sessionInputSchema } from "@/modules/event-sessions/domain";
 import { plannedSessionFeeCredit, reconcileSessionFees } from "@/modules/event-sessions/fees";
+import { staffRemoveSignup } from "@/modules/event-sessions/signups";
 
 const tx = (status: string, lines: Array<[string | null, number]>, signups: Array<[string, number]>) => ({
   registration: { findFirst: vi.fn(async () => ({ status })) },
@@ -44,10 +50,31 @@ describe("reconcileSessionFees", () => {
     expect(mocks.post).not.toHaveBeenCalled();
   });
 
-  it("quotes the credit for people an amendment removes", async () => {
-    const client = tx("CONFIRMED", [["a", 500], ["a", -200]], []);
-    await expect(plannedSessionFeeCredit(client, { registrationId: "r", attendeeIds: ["a"], registrationStatus: "CONFIRMED" })).resolves.toBe(-300);
-    await expect(plannedSessionFeeCredit(client, { registrationId: "r", attendeeIds: ["a"], registrationStatus: "CANCELLED" })).resolves.toBe(0);
+  it("quotes an amendment's credit, including one that stopped at $0 earlier", async () => {
+    const quote = (lines: Array<[string | null, number]>, signups: Array<[string, number]>, status = "CONFIRMED") =>
+      plannedSessionFeeCredit(tx(status, lines, signups), { eventId: "e", registrationId: "r", removedAttendeeIds: [], registrationStatus: status });
+    await expect(quote([["a", 500], ["a", -200]], [])).resolves.toBe(-300);
+    await expect(quote([["a", 500]], [["a", 500]])).resolves.toBe(0);
+    await expect(quote([["a", 500]], [], "CANCELLED")).resolves.toBe(0);
+  });
+});
+
+describe("removing a sign-up a club transfer is moving", () => {
+  it("reads it again once its registration is held, and settles the registration it is on now", async () => {
+    const row = (registrationId: string) => ({ id: "s", registrationId, occurrenceId: "o", attendeeId: "a", feeCents: 500 });
+    const findFirst = vi.fn().mockResolvedValueOnce(row("old")).mockResolvedValue(row("new"));
+    const hold = vi.fn();
+    const registration = vi.fn(async () => ({ status: "CONFIRMED" }));
+    mocks.client.current = {
+      $executeRaw: hold,
+      eventSessionSignup: { findFirst, deleteMany: vi.fn(async () => ({ count: 1 })), findMany: vi.fn(async () => []) },
+      registration: { findFirst: registration },
+      registrationAdjustment: { findMany: vi.fn(async () => [{ registrationAttendeeId: "a", amountCents: 500 }]) },
+    };
+    await staffRemoveSignup("e", "o", "s", "user");
+    expect(hold.mock.calls.map((call) => call[1])).toEqual(["old", "new"]);
+    expect(registration).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "new", eventId: "e" } }));
+    expect(posted()).toEqual([["a", -500]]);
   });
 });
 
