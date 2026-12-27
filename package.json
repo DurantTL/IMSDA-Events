@@ -34,6 +34,7 @@
     "test:uniform-orders": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-uniform-orders.ts",
     "test:earned-awards": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-earned-awards.ts",
     "test:honor-entry-void": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-honor-entry-void.ts",
+    "test:honors-grid-import": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-honors-grid-import.ts",
     "test:honor-instructors": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-honor-instructors.ts",
     "test:honor-class-emails": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-honor-class-emails.ts",
     "test:honor-watch": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-honor-watch.ts",

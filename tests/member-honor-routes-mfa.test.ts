@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
   removeMemberHonorEntry: vi.fn(),
   listMemberHonorHistory: vi.fn(),
   auditClubHonorsExport: vi.fn(),
+  saveHonorsGridImport: vi.fn(),
+  undoHonorsGridImport: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -48,6 +50,7 @@ vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAtten
 vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: mocks.listDirectedClubs }));
 vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingContext: async () => null }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
+vi.mock("@/modules/honors/grid-import-repository", () => ({ saveHonorsGridImport: mocks.saveHonorsGridImport, undoHonorsGridImport: mocks.undoHonorsGridImport }));
 vi.mock("@/modules/honors/member-honor-repository", async () => {
   const actual = await vi.importActual<typeof import("@/modules/honors/member-honor-repository")>("@/modules/honors/member-honor-repository");
   return {
@@ -66,6 +69,7 @@ import { GET as CLUB_HONORS_GET, POST as CLUB_HONORS_POST } from "@/app/api/atte
 import { GET as CSV_GET } from "@/app/api/attendee/clubs/[organizationId]/honors/csv/route";
 import { GET as MEMBER_GET, POST as MEMBER_POST } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honors/route";
 import { POST as PREVIEW_POST } from "@/app/api/attendee/clubs/[organizationId]/honors/import-preview/route";
+import { DELETE as IMPORT_DELETE, POST as IMPORT_POST } from "@/app/api/attendee/clubs/[organizationId]/honors/import/route";
 import { DELETE as REMOVE_DELETE } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honors/[entryId]/route";
 import { POST as VOID_POST } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honors/[entryId]/void/route";
 
@@ -294,10 +298,52 @@ describe("honors spreadsheet preview route", () => {
   });
 
   it("refuses a file over the size limit and a file with no grid", async () => {
-    expect((await PREVIEW_POST(upload("x".repeat(2_200_000)), ctx())).status).toBe(413);
+    expect((await PREVIEW_POST(upload("x".repeat(5_200_000)), ctx())).status).toBe(413);
     const noGrid = await PREVIEW_POST(upload("Name,Phone\nTest Member,none\n"), ctx());
     expect(noGrid.status).toBe(400);
     expect(await noGrid.json()).toMatchObject({ error: "INVALID_HONORS_GRID" });
     expectNoWrites();
+  });
+});
+
+describe("honors spreadsheet save and undo route", () => {
+  const send = (method: "POST" | "DELETE", body: unknown) => new Request("https://events.imsda.test/api/attendee/x", { method, headers: { origin: "https://events.imsda.test", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const records = [{ memberId: "member-1", honorId: "honor-1", meaning: "HAS" }];
+  const batchId = "11111111-1111-4111-8111-111111111111";
+
+  beforeEach(() => {
+    mocks.saveHonorsGridImport.mockReset().mockResolvedValue({ batchId, added: 1, skipped: 0, markedInHand: 0 });
+    mocks.undoHonorsGridImport.mockReset().mockResolvedValue({ voided: 1 });
+  });
+
+  it("saves for a registrar, and lets only a director or deputy undo", async () => {
+    mocks.listDirectedClubs.mockResolvedValue([{ ...club, role: "REGISTRAR" }]);
+    expect((await IMPORT_POST(send("POST", { records }), ctx())).status).toBe(200);
+    expect(mocks.saveHonorsGridImport).toHaveBeenCalledWith("club-1", records, expect.anything());
+    expect((await IMPORT_DELETE(send("DELETE", { batchId }), ctx())).status).toBe(403);
+    expect(mocks.undoHonorsGridImport).not.toHaveBeenCalled();
+    mocks.listDirectedClubs.mockResolvedValue([{ ...club, role: "DEPUTY" }]);
+    expect((await IMPORT_DELETE(send("DELETE", { batchId }), ctx())).status).toBe(200);
+    expect(mocks.undoHonorsGridImport).toHaveBeenCalledWith("club-1", batchId, expect.anything());
+  });
+
+  it("refuses a reporter, another club, an Area Coordinator and a signed-out visitor", async () => {
+    mocks.listDirectedClubs.mockResolvedValue([{ ...club, role: "REPORTER" }]);
+    expect((await IMPORT_POST(send("POST", { records }), ctx())).status).toBe(403);
+    mocks.listDirectedClubs.mockResolvedValue([{ ...club, organizationId: "club-2" }]);
+    expect((await IMPORT_POST(send("POST", { records }), ctx())).status).toBe(404);
+    mocks.listDirectedClubs.mockResolvedValue([]);
+    mocks.findAreaGrant.mockResolvedValue({ revokedAt: null, expiresAt: null });
+    expect((await IMPORT_POST(send("POST", { records }), ctx())).status).toBe(404);
+    mocks.getCurrentAttendee.mockResolvedValue({ account: null, via: null, sessionId: null });
+    expect((await IMPORT_POST(send("POST", { records }), ctx())).status).toBe(401);
+    expect(mocks.saveHonorsGridImport).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty or malformed save", async () => {
+    for (const body of [{ records: [] }, { records: [{ ...records[0], meaning: "HAD" }] }, { records, organizationId: "club-2" }, "nonsense"]) {
+      expect((await IMPORT_POST(send("POST", body), ctx())).status).toBe(400);
+    }
+    expect(mocks.saveHonorsGridImport).not.toHaveBeenCalled();
   });
 });
