@@ -9,6 +9,7 @@ import { parsePageParam, sliceFromCount } from "@/lib/pagination";
 import { isAccountEmailConfigured } from "@/modules/communications/account-email";
 import { countDraftClubInvites, listClubLeaderInvites, listClubLeaders } from "@/modules/system-admin/club-leaders";
 import { clubLeadersHref, parseLeaderFilters } from "@/modules/system-admin/club-leaders-model";
+import { listTwoStepReminderRecipients } from "@/modules/system-admin/two-step-reminders";
 import { resolvePeopleViewer } from "@/modules/system-admin/people-access";
 import { isDisclosureAllowed, staffIdentityAudience } from "@/modules/people/disclosure-matrix";
 import { listClubOptions } from "@/modules/system-admin/people-directory";
@@ -30,12 +31,13 @@ export default async function ClubLeadersPage({
   const filters = parseLeaderFilters(query);
   const page = parsePageParam(query.page);
   const invitesView = filters.status !== "current";
-  const [current, invited, drafts, clubs, viewer] = await Promise.all([
+  const [current, invited, drafts, clubs, viewer, reminderRecipients] = await Promise.all([
     invitesView ? null : listClubLeaders(filters, page),
     invitesView ? listClubLeaderInvites(filters, page) : null,
     filters.status === "draft" ? countDraftClubInvites(filters.clubId) : null,
     listClubOptions(),
     resolvePeopleViewer(),
+    invitesView ? [] : listTwoStepReminderRecipients({ clubId: filters.clubId, role: filters.role }),
   ]);
   const shown = invited ?? current!;
   const hrefFor = (next: number) => clubLeadersHref(filters, next);
@@ -53,6 +55,7 @@ export default async function ClubLeadersPage({
         hrefFor={hrefFor}
         invites={invited?.invites ?? []}
         leaders={current?.leaders ?? []}
+        remindable={reminderRecipients.map((person) => person.accountId)}
         slice={sliceFromCount([...(invited?.invites ?? current?.leaders ?? [])], shown.page, shown.total, shown.pageSize)}
       />
     </>

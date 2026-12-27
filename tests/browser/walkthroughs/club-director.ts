@@ -95,7 +95,7 @@ export const clubDirectorWalkthroughActions: Record<string, WalkthroughActions> 
       "confirm-code": async (ctx) => ctx.page.getByRole("button", { name: "Sign in", exact: true }),
       "signed-in": async (ctx) => {
         await ctx.page.getByRole("button", { name: "Sign in", exact: true }).click();
-        await ctx.page.waitForURL((url: URL) => url.pathname === "/account", slow);
+        await ctx.page.waitForURL(/\/account\/two-step/, slow);
         await settle(ctx);
         return ctx.page.getByRole("heading", { level: 1 });
       },
@@ -110,9 +110,9 @@ export const clubDirectorWalkthroughActions: Record<string, WalkthroughActions> 
         await codeBox(ctx).fill(await ctx.readSignInCode());
         return codeBox(ctx);
       },
-      "code-link": async (ctx) => ctx.page.getByRole("button", { name: "Enter your code, then set up two-step sign-in" }),
+      "confirm-code": async (ctx) => ctx.page.getByRole("button", { name: "Sign in", exact: true }),
       start: async (ctx) => {
-        await ctx.page.getByRole("button", { name: "Enter your code, then set up two-step sign-in" }).click();
+        await ctx.page.getByRole("button", { name: "Sign in", exact: true }).click();
         await ctx.page.waitForURL(/\/account\/two-step/, slow);
         await settle(ctx);
         return ctx.page.getByRole("button", { name: "Set up two-step sign-in" });

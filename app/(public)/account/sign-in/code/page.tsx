@@ -72,8 +72,7 @@ export default async function SignInCodePage({
             </p>
           </div>
           <SignInCodeForm
-            next={next || "/account"}
-            setupPath={twoStepPathFor(next)}
+            setupPath={twoStepPathFor(next || "/account")}
             codeAlreadySent={codeAlreadySent}
           />
           <div className={styles.links}>

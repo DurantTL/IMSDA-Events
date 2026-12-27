@@ -51,12 +51,15 @@ export function TwoStepGate({
   mfaStatus,
   passkeySettings,
   next,
+  skipHref = "/account/registrations",
 }: {
   email: string;
   /** The club the person was opening, when the way back is a club page. */
   clubName: string | null;
   /** A validated page to continue to; without one, setup ends on the security page. */
   next?: string;
+  /** Where "Not now" goes: a page that opens without two-step sign-in. */
+  skipHref?: string;
   mfaStatus: MfaStatus;
   passkeySettings: {
     available: boolean;
@@ -123,7 +126,9 @@ export function TwoStepGate({
               <button className={`primary-button ${styles.primary}`} type="button" onClick={startSetup}>
                 Set up two-step sign-in
               </button>
-              <Link className={styles.skip} href="/account/registrations">Not now, go to my registrations</Link>
+              <Link className={styles.skip} href={skipHref}>
+                {skipHref === "/account/registrations" ? "Not now, go to my registrations" : "Not now"}
+              </Link>
               <p className={styles.muted}>Your registrations, profile and payments open without it.</p>
             </section>
           </>

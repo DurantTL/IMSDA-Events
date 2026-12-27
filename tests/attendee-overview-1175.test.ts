@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   registrations: [] as unknown[],
   registrationsFail: false,
   mfaActive: false,
+  passkeyOn: false,
   acting: null as null | { role: string },
   secondStep: "OK",
   invites: [] as unknown[],
@@ -59,6 +60,7 @@ vi.mock("@/modules/attendee-accounts/portal-second-step", () => ({
 vi.mock("@/modules/attendee-accounts/mfa-service", () => ({
   getAttendeeMfaStatus: async () => ({ status: mocks.mfaActive ? "ACTIVE" : "NONE" }),
 }));
+vi.mock("@/modules/attendee-accounts/two-step-status", () => ({ accountHasTwoStepOn: async () => mocks.passkeyOn }));
 vi.mock("@/modules/attendee-accounts/registrations-repository", () => ({
   listRegistrationsForVerifiedEmail: async () => {
     if (mocks.registrationsFail) throw new Error("synthetic load failure");
@@ -156,6 +158,7 @@ beforeEach(() => {
   mocks.registrations = [];
   mocks.registrationsFail = false;
   mocks.mfaActive = false;
+    mocks.passkeyOn = false;
   mocks.acting = null;
   mocks.secondStep = "OK";
   mocks.invites = [];
@@ -509,17 +512,25 @@ describe("Overview page (#1175)", () => {
     expect(html).toMatch(/class="secondary-button"[^>]*href="\/events"/);
   });
 
-  it("keeps the authenticator label for a director without one, filling it only when nothing else is primary", async () => {
+  it("keeps the two-step label for a director without it, filling it only when nothing else is primary", async () => {
     mocks.clubs = [{ organizationId: "club-1", name: "Synthetic Club", role: "DIRECTOR" }];
     mocks.registrations = [registration("a", "CONFIRMED")];
     let html = await render();
-    expect(html).toContain("Set up an authenticator");
+    expect(html).toContain("Set up two-step sign-in");
     expect(html.match(/primary-button/g)).toHaveLength(1);
     mocks.registrationsFail = true;
     html = await render();
-    expect(html).toContain("Set up an authenticator");
+    expect(html).toContain("Set up two-step sign-in");
     expect(html.match(/primary-button/g)).toHaveLength(1);
     expect(html).toMatch(/class="primary-button account-overview-link"/);
+  });
+
+  it("does not ask a director with only a passkey to set up two-step", async () => {
+    mocks.clubs = [{ organizationId: "club-1", name: "Synthetic Club", role: "DIRECTOR" }];
+    mocks.passkeyOn = true;
+    const html = await render();
+    expect(html).not.toContain("Set up two-step sign-in");
+    expect(html).toContain("Two-step sign-in is on.");
   });
 
   it("shows the email in a paragraph with break points before the at sign and dots", async () => {

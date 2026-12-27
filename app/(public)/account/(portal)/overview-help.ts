@@ -8,7 +8,7 @@ export const ACCOUNT_CARD_INTRO = "Registrations connected to this verified emai
 
 export const SECURITY_NOTES = {
   on: { text: "Two-step sign-in is on.", lines: 3 },
-  club: { text: "Club rosters hold young people's birth dates, so they need an authenticator. Set one up to open your club.", lines: 5 },
+  club: { text: "Club rosters hold young people's birth dates, so they need two-step sign-in. Set it up to open your club.", lines: 5 },
   off: { text: "Two-step sign-in is off. Add an authenticator app for extra protection.", lines: 4 },
 } as const;
 

@@ -6,6 +6,7 @@ import { ListPager } from "@/components/list-pager";
 import { sliceFromCount, type PageSlice } from "@/lib/pagination";
 import { ClubInvitesWorkspace } from "@/components/club-invites-workspace";
 import { ClubLeaderAddForm } from "@/components/club-leader-add-form";
+import { TwoStepReminderButton } from "@/components/two-step-reminder-button";
 import type { ClubInviteRecord } from "@/modules/club-imports/invites";
 import { CLUB_LEADERS_PAGE_SIZE, CLUB_LEADER_STATUSES, CLUB_LEADER_STATUS_LABELS, clubLeadersHref, type ClubLeader, type ClubLeaderFilters } from "@/modules/system-admin/club-leaders-model";
 import styles from "./people-directory.module.css";
@@ -23,12 +24,15 @@ export function ClubLeadersList({
   invites = [],
   emailConfigured = true,
   drafts = { all: 0, club: null },
+  remindable = [],
 }: {
   leaders: readonly ClubLeader[];
   /** The Invited and Draft views list these instead of `leaders`. */
   invites?: readonly ClubInviteRecord[];
   emailConfigured?: boolean;
   drafts?: { all: number; club: number | null };
+  /** Account ids of the people in the current club and role filters who can be sent a two-step reminder (all pages). */
+  remindable?: readonly string[];
   clubs: readonly { id: string; name: string }[];
   filters: ClubLeaderFilters;
   canOpenPeople: boolean;
@@ -81,6 +85,11 @@ export function ClubLeadersList({
       {rows.length === 0
         ? (showingInvites ? null : <p className={styles.count} role="status">No current club leaders found.</p>)
         : <ListPager hrefFor={hrefFor} label="Club leader pages" noun={noun} nounOne={nounOne} part="count" slice={position} />}
+      {!showingInvites && emailConfigured && remindable.length > 0 ? (
+        <p className={styles.count}>
+          <TwoStepReminderButton count={remindable.length} clubId={filters.clubId} role={filters.role} />
+        </p>
+      ) : null}
       {showingInvites ? (
         <ClubInvitesWorkspace limitedRoles={limitedRoles} club={clubName && filters.clubId ? { id: filters.clubId, name: clubName } : null} drafts={drafts} emailConfigured={emailConfigured} draftHref={clubLeadersHref({ clubId: filters.clubId, role: filters.role, status: "draft" })} emptyText={emptyText(status, filtered)} invites={[...invites]} status={status === "draft" ? "draft" : "invited"} />
       ) : rows.length === 0 ? (
@@ -105,6 +114,9 @@ export function ClubLeadersList({
                   <span translate="no">{leader.clubName}</span> · {leader.roleLabel}{" "}
                   <span className={`status-chip ${leader.twoStepOn ? "green" : "gold"}`}>{leader.twoStepOn ? "Two-step on" : "Two-step not set up"}</span>
                 </p>
+                {remindable.includes(leader.accountId) && emailConfigured ? (
+                  <TwoStepReminderButton accountId={leader.accountId} name={leader.name || leader.email} className={`secondary-button ${styles.rowAction}`} />
+                ) : null}
                 {canEditName ? (
                   <Link className={`secondary-button ${styles.rowAction}`} prefetch={false} href={`/people/profile-updates?account=${encodeURIComponent(leader.accountId)}`}>Edit name<span className="sr-only"> ({leader.name || leader.email})</span></Link>
                 ) : null}
