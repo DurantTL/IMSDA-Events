@@ -72,12 +72,12 @@ async function postHandler(
     // A club role that still owes its emailed sign-in code (#1410) has not finished signing in.
     if (await attendeeSignInStepPending()) return signInStepRequired();
     const input = attendeeCommunityActionSchema.parse(await request.json());
-    if (input.action === "CREATE_POST" || input.action === "SET_AMEN" || input.action === "SET_POLL_VOTE") {
+    if (input.action === "CREATE_POST" || input.action === "EDIT_POST" || input.action === "SET_AMEN" || input.action === "SET_POLL_VOTE") {
       rateLimit = await checkAttendeeCommunityPostRateLimit(
         request,
         current.account.id,
         eventId,
-        input.action === "SET_AMEN" ? "amen" : input.action === "SET_POLL_VOTE" ? "vote" : input.parentId ? "reply" : "post",
+        input.action === "SET_AMEN" ? "amen" : input.action === "SET_POLL_VOTE" ? "vote" : input.action === "EDIT_POST" ? "edit" : input.parentId ? "reply" : "post",
       );
       if (!rateLimit.allowed) {
         return applyRateLimitHeaders(

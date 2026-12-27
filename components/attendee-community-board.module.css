@@ -47,6 +47,7 @@
 .layout .pill:disabled, .layout .primary:disabled { cursor: not-allowed; opacity: 0.6; }
 .layout .pill:focus-visible, .layout .primary:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .layout .actions > .pill, .layout .actions summary { width: auto; }
+.actions > .note { align-self: center; }
 /* Reporting stays in reach but quiet, at the end of the row. */
 .layout .report summary { background: transparent; border-color: transparent; color: var(--muted); }
 /* Topics: a plain side list on wide screens, round chips on narrow ones; the current one is filled. */

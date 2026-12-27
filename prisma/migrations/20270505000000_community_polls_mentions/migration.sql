@@ -1,6 +1,9 @@
 -- AlterEnum
 ALTER TYPE "CommunityNotificationKind" ADD VALUE 'MENTION';
 
+-- AlterTable
+ALTER TABLE "CommunityPost" ADD COLUMN     "mentionNoticeCount" INTEGER NOT NULL DEFAULT 0;
+
 -- CreateTable
 CREATE TABLE "CommunityPollOption" (
     "id" TEXT NOT NULL,

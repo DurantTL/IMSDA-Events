@@ -6287,6 +6287,8 @@ model CommunityPost {
   pollOptions   CommunityPollOption[]
   pollVotes     CommunityPollVote[]
   mentions      CommunityMention[]
+  /// Mention notifications ever sent for this post; capped, and not given back when one is deleted.
+  mentionNoticeCount Int @default(0)
 
   @@index([eventId, status, createdAt])
   @@index([eventId, parentId, topic, createdAt])

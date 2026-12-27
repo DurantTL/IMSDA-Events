@@ -10,7 +10,7 @@ const db = vi.hoisted(() => ({
   communityPollVote: { upsert: vi.fn(), deleteMany: vi.fn() },
   communityPollOption: { findMany: vi.fn(), deleteMany: vi.fn() },
   communityMention: { findMany: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn() },
-  communityNotification: { createMany: vi.fn(), findMany: vi.fn() },
+  communityNotification: { createMany: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn() },
   attendeeAccount: { findMany: vi.fn() },
   auditLog: { create: vi.fn() },
   $queryRaw: vi.fn(),
@@ -26,7 +26,7 @@ vi.mock("@/modules/attendee-accounts/registrations-repository", () => ({
   matchingRegistrationIdsForVerifiedEmail: vi.fn(async () => ["registration-1"]),
 }));
 
-import { attendeeCommunityActionSchema, splitMentions, textMentions } from "@/modules/community/domain";
+import { attendeeCommunityActionSchema, splitMentions, writtenMentions } from "@/modules/community/domain";
 import {
   createCommunityPost,
   deleteCommunityPost,
@@ -41,7 +41,9 @@ const settings = { isEnabled: true, allowNewPosts: true, allowReplies: true, con
 const event = { id: "event-1", slug: "retreat", name: "Retreat", endsAt: new Date("2026-10-11T17:00:00Z"), communitySettings: settings };
 const closedDay = new Date("2026-12-01T00:00:00Z");
 
-const person = (id: string, displayName: string) => ({ id, displayName });
+/** The visible post a pick refers to. */
+const pick = (ref: string, authorAccountId: string, displayName: string) => ({ id: ref, authorAccountId, author: { displayName } });
+const edited = (over: Record<string, unknown> = {}) => ({ id: "post-1", body: "Hi", parentId: null, parent: null, mentionNoticeCount: 0, _count: { pollOptions: 0 }, ...over });
 const options = (mine: string | null = null) => [["o1", "Morning", 3], ["o2", "Evening", 1]].map(([id, text, votes]) => ({
   id, text, votes: mine === id ? [{ id: "vote-1" }] : [], _count: { votes },
 }));
@@ -67,6 +69,7 @@ beforeEach(() => {
   db.communityPollOption.findMany.mockResolvedValue(options("o1"));
   db.communityMention.findMany.mockResolvedValue([]);
   db.attendeeAccount.findMany.mockResolvedValue([]);
+  db.communityNotification.createMany.mockImplementation(async ({ data }) => ({ count: data.length }));
   db.$transaction.mockImplementation(async (run) => run(db));
 });
 
@@ -84,10 +87,13 @@ describe("poll and mention input", () => {
   });
 
   it("finds a mention only as a whole name after @", () => {
-    expect(textMentions("Hi @Ann Lee!", "Ann Lee")).toBe(true);
-    expect(textMentions("Hi @Annabel", "Ann")).toBe(false);
-    expect(textMentions("mail@Ann.example", "Ann")).toBe(false);
-    expect(textMentions("Hi Ann", "Ann")).toBe(false);
+    const found = (body: string, names: string[]) => [...writtenMentions(body, names)];
+    expect(found("Hi @Ann Lee!", ["Ann Lee"])).toEqual(["Ann Lee"]);
+    expect(found("Hi @Annabel", ["Ann"])).toEqual([]);
+    expect(found("mail@Ann.example", ["Ann"])).toEqual([]);
+    expect(found("Hi Ann", ["Ann"])).toEqual([]);
+    // The longest name wins, so a shorter one is not found inside it.
+    expect(found("Hi @Ann Lee", ["Ann", "Ann Lee"])).toEqual(["Ann Lee"]);
     expect(splitMentions("Ask @Ann Lee now", ["Ann", "Ann Lee"])).toEqual([
       { text: "Ask ", mention: false }, { text: "@Ann Lee", mention: true }, { text: " now", mention: false },
     ]);
@@ -153,11 +159,10 @@ describe("polls", () => {
     expect(db.communityPollVote.upsert).not.toHaveBeenCalled();
   });
 
-  it("does not change the question once there are votes", async () => {
-    db.communityPost.findFirst.mockResolvedValue({ id: "poll-1", body: "Which time?", parentId: null, parent: null, _count: { pollVotes: 1 } });
-    await expect(editCommunityPost(account, "event-1", { postId: "poll-1", body: "Another question" })).rejects.toMatchObject({ code: "COMMUNITY_POLL_LOCKED" });
+  it("never changes a poll's question, with or without votes", async () => {
+    db.communityPost.findFirst.mockResolvedValue(edited({ body: "Which time?", _count: { pollOptions: 2 } }));
+    await expect(editCommunityPost(account, "event-1", { postId: "post-1", body: "Another question" })).rejects.toMatchObject({ code: "COMMUNITY_POLL_LOCKED" });
     expect(db.communityPost.update).not.toHaveBeenCalled();
-    expect(db.$queryRaw).toHaveBeenCalled();
   });
 
   it("removes votes, options and mentions with the post, keeping a reported poll's options", async () => {
@@ -170,14 +175,17 @@ describe("polls", () => {
 });
 
 describe("mentions", () => {
-  const visibleAuthor = { some: { eventId: "event-1", status: "PUBLISHED", authorDeletedAt: null } };
+  const visible = { eventId: "event-1", status: "PUBLISHED", authorDeletedAt: null };
+  const notified = () => db.communityNotification.createMany.mock.calls.flatMap((call) => call[0].data)
+    .map((n: { recipientAccountId: string; kind: string }) => `${n.recipientAccountId}:${n.kind}`);
 
-  it("suggests only visible authors of this event, never the writer", async () => {
-    db.attendeeAccount.findMany.mockResolvedValue([person("account-2", "Other Person")]);
-    expect(await getCommunityMentionSuggestions(account, "event-1", "oth")).toEqual([{ id: "account-2", name: "Other Person" }]);
+  it("suggests only visible authors of this event, never the writer, and never an account id", async () => {
+    db.attendeeAccount.findMany.mockResolvedValue([{ displayName: "Other Person", communityPosts: [{ id: "post-9" }] }]);
+    expect(await getCommunityMentionSuggestions(account, "event-1", "oth")).toEqual([{ ref: "post-9", name: "Other Person" }]);
     const query = db.attendeeAccount.findMany.mock.calls[0]![0];
-    expect(query.where.AND[0]).toMatchObject({ id: { not: "account-1" }, communityPosts: visibleAuthor });
-    expect(query.select).toEqual({ id: true, displayName: true });
+    expect(query.where).toMatchObject({ id: { not: "account-1" }, communityPosts: { some: visible } });
+    expect(query.select).not.toHaveProperty("id");
+    expect(query.select.communityPosts).toMatchObject({ where: visible, take: 1, select: { id: true } });
     expect(query.take).toBe(8);
   });
 
@@ -191,42 +199,71 @@ describe("mentions", () => {
     expect(db.attendeeAccount.findMany).not.toHaveBeenCalled();
   });
 
-  it("stores checked ids named in the text, at most five, and sends one notification each", async () => {
-    const people = [1, 2, 3, 4, 5, 6, 7].map((n) => person(`a${n}`, `Person ${n}`));
-    db.attendeeAccount.findMany.mockResolvedValue([...people, person("unnamed", "Not In Text")]);
-    // a1 asks for all activity; a1 to a5 take mention notices.
+  it("resolves refs under the suggestion rule, keeps those named, at most five, one notification each", async () => {
+    const numbers = [1, 2, 3, 4, 5, 6, 7];
+    db.communityPost.findMany.mockResolvedValue([...numbers.map((n) => pick(`p${n}`, `a${n}`, `Person ${n}`)), pick("p-x", "unnamed", "Not In Text")]);
+    // a1 asks for all activity; a1 and a2 take mention notices.
     db.communityParticipation.findMany
       .mockResolvedValueOnce([{ accountId: "a1" }, { accountId: "a2" }])
       .mockResolvedValueOnce([{ accountId: "a1", notificationPreference: "ALL" }, { accountId: "zz", notificationPreference: "ALL" }]);
     await createCommunityPost(account, "event-1", {
-      body: people.map((p) => `@${p.displayName}`).join(" "),
-      mentionIds: ["unnamed", "stranger", ...people.map((p) => p.id)],
+      body: numbers.map((n) => `@Person ${n}`).join(" "),
+      mentionRefs: ["p-x", "not-visible", ...numbers.map((n) => `p${n}`)],
     });
-    expect(db.attendeeAccount.findMany.mock.calls[0]![0].where.AND[1]).toMatchObject({ id: { not: "account-1" }, communityPosts: visibleAuthor });
+    expect(db.communityPost.findMany.mock.calls[0]![0].where.AND).toMatchObject([
+      { id: { in: ["p-x", "not-visible", "p1", "p2", "p3", "p4", "p5", "p6", "p7"] } },
+      { authorAccountId: { not: "account-1" } },
+      visible,
+    ]);
     expect(db.communityMention.createMany.mock.calls[0]![0].data.map((item: { accountId: string }) => item.accountId)).toEqual(["a1", "a2", "a3", "a4", "a5"]);
     expect(db.communityParticipation.findMany.mock.calls[0]![0].where.notificationPreference).toEqual({ in: ["REPLIES", "ALL"] });
-    const sent = db.communityNotification.createMany.mock.calls.flatMap((call) => call[0].data);
-    expect(sent.map((n: { recipientAccountId: string; kind: string }) => `${n.recipientAccountId}:${n.kind}`)).toEqual(["a1:MENTION", "a2:MENTION", "zz:NEW_POST"]);
+    expect(notified()).toEqual(["a1:MENTION", "a2:MENTION", "zz:NEW_POST"]);
+    expect(db.communityPost.update).toHaveBeenCalledWith({ where: { id: "post-new" }, data: { mentionNoticeCount: { increment: 2 } } });
   });
 
-  it("tells only newly mentioned people after an edit, and drops names no longer written", async () => {
-    db.communityPost.findFirst.mockResolvedValue({ id: "post-1", body: "@Ann @Bea", parentId: null, parent: null, _count: { pollVotes: 0 } });
-    db.communityMention.findMany.mockResolvedValue([
-      { accountId: "ann", account: { displayName: "Ann" } }, { accountId: "bea", account: { displayName: "Bea" } },
-    ]);
-    db.attendeeAccount.findMany.mockResolvedValue([person("cy", "Cy")]);
+  it("takes the longer name over a shorter one, and the later of two picks with one name", async () => {
+    db.communityPost.findMany.mockResolvedValue([pick("p1", "ann", "Ann"), pick("p2", "old", "Bo"), pick("p3", "new", "Bo")]);
+    db.attendeeAccount.findMany.mockResolvedValue([{ displayName: "Ann" }, { displayName: "Ann Lee" }]);
+    await createCommunityPost(account, "event-1", { body: "@Ann Lee and @Bo", mentionRefs: ["p1", "p2", "p3"] });
+    expect(db.communityMention.createMany).toHaveBeenCalledWith({ data: [{ postId: "post-new", accountId: "new" }] });
+  });
+
+  const mentioned = [{ accountId: "ann", account: { displayName: "Ann" } }, { accountId: "bea", account: { displayName: "Bea" } }];
+
+  it("tells only newly mentioned people after an edit, and removes the unread notice of a dropped name", async () => {
+    db.communityPost.findFirst.mockResolvedValue(edited({ body: "@Ann @Bea" }));
+    db.communityMention.findMany.mockResolvedValue(mentioned);
+    db.communityPost.findMany.mockResolvedValue([pick("p-cy", "cy", "Cy")]);
     db.communityParticipation.findMany.mockResolvedValue([{ accountId: "cy" }]);
-    await editCommunityPost(account, "event-1", { postId: "post-1", body: "@Ann and @Cy", mentionIds: ["ann", "cy"] });
+    await editCommunityPost(account, "event-1", { postId: "post-1", body: "@Ann and @Cy", mentionRefs: ["p-cy"] });
     expect(db.communityMention.deleteMany).toHaveBeenCalledWith({ where: { postId: "post-1", accountId: { in: ["bea"] } } });
+    expect(db.communityNotification.deleteMany).toHaveBeenCalledWith({ where: { postId: "post-1", kind: "MENTION", readAt: null, recipientAccountId: { in: ["bea"] } } });
     expect(db.communityMention.createMany).toHaveBeenCalledWith({ data: [{ postId: "post-1", accountId: "cy" }] });
-    expect(db.communityNotification.createMany.mock.calls[0]![0].data.map((n: { recipientAccountId: string }) => n.recipientAccountId)).toEqual(["cy"]);
+    expect(notified()).toEqual(["cy:MENTION"]);
+  });
+
+  it("replaces an earlier mention with a new pick of the same name", async () => {
+    db.communityPost.findFirst.mockResolvedValue(edited({ body: "@Ann" }));
+    db.communityMention.findMany.mockResolvedValue([mentioned[0]]);
+    db.communityPost.findMany.mockResolvedValue([pick("p-2", "ann-2", "Ann")]);
+    await editCommunityPost(account, "event-1", { postId: "post-1", body: "@Ann again", mentionRefs: ["p-2"] });
+    expect(db.communityMention.deleteMany).toHaveBeenCalledWith({ where: { postId: "post-1", accountId: { in: ["ann"] } } });
+    expect(db.communityMention.createMany).toHaveBeenCalledWith({ data: [{ postId: "post-1", accountId: "ann-2" }] });
+  });
+
+  it.each([[4, ["a:MENTION"]], [5, []]])("sends at most five mention notices for a post, %i already sent", async (sent, expected) => {
+    db.communityPost.findFirst.mockResolvedValue(edited({ mentionNoticeCount: sent }));
+    db.communityPost.findMany.mockResolvedValue([pick("pa", "a", "Al"), pick("pb", "b", "Bo")]);
+    db.communityParticipation.findMany.mockResolvedValue([{ accountId: "a" }, { accountId: "b" }]);
+    await editCommunityPost(account, "event-1", { postId: "post-1", body: "@Al @Bo", mentionRefs: ["pa", "pb"] });
+    expect(notified()).toEqual(expected);
   });
 
   it("tells nobody under a hidden post", async () => {
-    db.communityPost.findFirst.mockResolvedValue({ id: "reply-1", body: "Hi", parentId: "post-1", parent: { status: "HIDDEN", authorDeletedAt: null }, _count: { pollVotes: 0 } });
-    db.attendeeAccount.findMany.mockResolvedValue([person("cy", "Cy")]);
+    db.communityPost.findFirst.mockResolvedValue(edited({ parentId: "post-0", parent: { status: "HIDDEN", authorDeletedAt: null } }));
+    db.communityPost.findMany.mockResolvedValue([pick("p-cy", "cy", "Cy")]);
     db.communityParticipation.findMany.mockResolvedValue([{ accountId: "cy" }]);
-    await editCommunityPost(account, "event-1", { postId: "reply-1", body: "Hi @Cy", mentionIds: ["cy"] });
+    await editCommunityPost(account, "event-1", { postId: "post-1", body: "Hi @Cy", mentionRefs: ["p-cy"] });
     expect(db.communityNotification.createMany).not.toHaveBeenCalled();
   });
 

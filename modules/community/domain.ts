@@ -31,12 +31,9 @@ function mentionAt(body: string, at: number, name: string) {
     && !wordCharacter.test(body.charAt(at - 1)) && !wordCharacter.test(body.charAt(end));
 }
 
-export function textMentions(body: string, name: string) {
-  if (!name) return false;
-  for (let at = body.indexOf("@"); at !== -1; at = body.indexOf("@", at + 1)) {
-    if (mentionAt(body, at, name)) return true;
-  }
-  return false;
+/** Which of these names the text mentions. Where one name starts another, only the longest counts. */
+export function writtenMentions(body: string, names: readonly string[]) {
+  return new Set(splitMentions(body, names).filter((part) => part.mention).map((part) => part.text.slice(1)));
 }
 
 /** The text cut into plain runs and mentions of these names, for highlighting. The longest name wins. */
@@ -65,8 +62,11 @@ const pollSchema = z.object({
     .refine((options) => new Set(options.map((option) => option.toLowerCase())).size === options.length, "Each option must be different."),
 }).strict();
 
-/** Account ids picked from the suggestions. The server keeps only those it would suggest itself. */
-const mentionIdsSchema = z.array(z.string().trim().min(1).max(100)).max(20);
+/**
+ * People picked from the suggestions, each named by one of their visible post ids (account ids are never sent to other
+ * attendees). The server keeps only those it would suggest itself.
+ */
+const mentionRefsSchema = z.array(z.string().trim().min(1).max(100)).max(20);
 
 export const defaultCommunityCloseAfterDays = 30;
 /** How long after the event its community posts, replies, reports and notifications are kept. */
@@ -115,7 +115,7 @@ export const attendeeCommunityActionSchema = z.discriminatedUnion("action", [
     parentId: z.string().trim().min(1).max(100).nullable().optional(),
     topic: z.enum(communityTopics).optional(),
     poll: pollSchema.optional(),
-    mentionIds: mentionIdsSchema.optional(),
+    mentionRefs: mentionRefsSchema.optional(),
   }).strict(),
   z.object({
     action: z.literal("SET_POLL_VOTE"),
@@ -131,7 +131,7 @@ export const attendeeCommunityActionSchema = z.discriminatedUnion("action", [
     action: z.literal("EDIT_POST"),
     postId: z.string().trim().min(1).max(100),
     body: z.string().trim().min(2, "Write at least two characters.").max(1_500),
-    mentionIds: mentionIdsSchema.optional(),
+    mentionRefs: mentionRefsSchema.optional(),
   }).strict(),
   z.object({
     action: z.literal("DELETE_POST"),

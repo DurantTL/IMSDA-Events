@@ -3,10 +3,17 @@
 import { useEffect, useId, useRef, useState, type TextareaHTMLAttributes } from "react";
 import { initialsFor, InitialsAvatar } from "@/components/initials-avatar";
 import { useDebouncedCallback, useSearchTicket } from "@/components/search-as-you-type";
-import { communityMentionLimit, splitMentions, textMentions } from "@/modules/community/domain";
+import { communityMentionLimit, splitMentions, writtenMentions } from "@/modules/community/domain";
 import styles from "./community-mention-field.module.css";
 
-export type MentionPick = { id: string; name: string };
+/** `ref` is one of the person's visible posts; the server resolves who that is. */
+export type MentionPick = { ref: string; name: string };
+
+/** The picks whose "@Name" the text shows now. */
+export function writtenPicks(body: string, picked: MentionPick[]) {
+  const written = writtenMentions(body, picked.map((person) => person.name));
+  return picked.filter((person) => written.has(person.name));
+}
 
 /** The "@…" being typed just before the caret. A name may hold spaces, so the run goes back to the "@". */
 function typedMention(value: string, caret: number, picked: MentionPick[]) {
@@ -52,9 +59,11 @@ export function MentionTextarea({
   const [people, setPeople] = useState<MentionPick[]>([]);
   const [active, setActive] = useState(0);
   const ticket = useSearchTicket();
-  const mentionedCount = picked.filter((person) => textMentions(value, person.name)).length;
-  const full = mentionedCount >= communityMentionLimit;
-  const open = typed !== null && !full && people.length > 0;
+  const full = writtenPicks(value, picked).length >= communityMentionLimit;
+  // The list may be an answer to an earlier keystroke, so only names that fit what is typed now can be chosen.
+  const matching = typed ? people.filter((person) => person.name.toLowerCase().includes(typed.query.toLowerCase())) : [];
+  const open = !full && matching.length > 0;
+  const current = Math.min(active, matching.length - 1);
 
   async function load() {
     if (!typed) return;
@@ -85,6 +94,7 @@ export function MentionTextarea({
     if (!found) return close();
     if (typed && found.start === typed.start && found.query === typed.query) return;
     setTyped(found);
+    setActive(0);
     soon.schedule();
   }
 
@@ -95,9 +105,13 @@ export function MentionTextarea({
     if (textarea.maxLength && next.length > textarea.maxLength) return close();
     caretAfterPick.current = typed.start + inserted.length;
     onValueChange(next);
-    onPickedChange([...picked.filter((item) => item.id !== person.id && textMentions(next, item.name)), person]);
+    onPickedChange(writtenPicks(next, [...picked.filter((item) => item.name !== person.name), person]));
     close();
   }
+
+  useEffect(() => {
+    if (open) document.getElementById(`${listId}-${current}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [open, current, listId]);
 
   useEffect(() => {
     if (caretAfterPick.current === null) return;
@@ -110,7 +124,7 @@ export function MentionTextarea({
     <div className={styles.field}>
       <textarea
         {...textarea}
-        aria-activedescendant={open ? `${listId}-${active}` : undefined}
+        aria-activedescendant={open ? `${listId}-${current}` : undefined}
         aria-autocomplete="list"
         aria-controls={open ? listId : undefined}
         onBlur={close}
@@ -118,15 +132,16 @@ export function MentionTextarea({
           onValueChange(event.target.value);
           follow(event.target.value, event.target.selectionStart);
         }}
-        onClick={(event) => follow(value, event.currentTarget.selectionStart)}
+        // Also when the caret moves without typing, so a list never belongs to another "@".
+        onSelect={(event) => follow(event.currentTarget.value, event.currentTarget.selectionStart)}
         onKeyDown={(event) => {
           if (!open || event.nativeEvent.isComposing) return;
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
-            setActive((current) => (current + (event.key === "ArrowDown" ? 1 : people.length - 1)) % people.length);
+            setActive((current + (event.key === "ArrowDown" ? 1 : matching.length - 1)) % matching.length);
           } else if (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey)) {
             event.preventDefault();
-            choose(people[active]!);
+            choose(matching[current]!);
           } else if (event.key === "Escape") {
             event.preventDefault();
             close();
@@ -137,12 +152,12 @@ export function MentionTextarea({
       />
       {open && (
         <ul aria-label="People you can mention" className={styles.list} id={listId} role="listbox">
-          {people.map((person, index) => (
+          {matching.map((person, index) => (
             <li
-              aria-selected={index === active}
-              className={index === active ? `${styles.option} ${styles.active}` : styles.option}
+              aria-selected={index === current}
+              className={index === current ? `${styles.option} ${styles.active}` : styles.option}
               id={`${listId}-${index}`}
-              key={person.id}
+              key={person.ref}
               // Keeps the focus in the text box, so choosing does not close the list first.
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => choose(person)}
@@ -158,7 +173,7 @@ export function MentionTextarea({
       <p className={full && typed ? styles.limit : "sr-only"} role="status">
         {typed && full
           ? `You can mention up to ${communityMentionLimit} people.`
-          : open ? `${people.length} ${people.length === 1 ? "person" : "people"} to mention. Use the up and down arrows, then Enter.` : ""}
+          : open ? `${matching.length} ${matching.length === 1 ? "person" : "people"} to mention. Use the up and down arrows, then Enter.` : ""}
       </p>
     </div>
   );

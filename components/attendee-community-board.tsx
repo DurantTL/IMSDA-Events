@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BarChart3, Bell, CheckCircle2, Flag, Heart, Lock, MessageCircle, Pencil, Pin, Send, ShieldCheck, Trash2 } from "lucide-react";
 import { EVENT_PHOTO_RETENTION_DAYS } from "@/modules/event-photos/domain";
-import { MentionText, MentionTextarea, type MentionPick } from "@/components/community-mention-field";
+import { MentionText, MentionTextarea, writtenPicks, type MentionPick } from "@/components/community-mention-field";
 import { CommunityPoll, CommunityPollFields, type CommunityPollData } from "@/components/community-poll";
 import { CommunityRecentPhotos, CommunitySharePhoto, type CommunityPhotos } from "@/components/community-event-photos";
 import { initialsFor, InitialsAvatar } from "@/components/initials-avatar";
@@ -15,7 +15,7 @@ import { eventPhotoStateLabels } from "@/components/attendee-event-photos";
 import { EventPhotoTakedownRequest, eventPhotoTakedownSentText, type EventPhotoTakedownDraft } from "@/components/event-photo-takedown";
 import { useDebouncedCallback, useSearchTicket } from "@/components/search-as-you-type";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
-import { communityTopicLabels, communityTopics, parseCommunityTopic, textMentions, type CommunityTopic } from "@/modules/community/domain";
+import { communityTopicLabels, communityTopics, parseCommunityTopic, type CommunityTopic } from "@/modules/community/domain";
 import type { EventPhotoState } from "@/modules/event-photos/visibility";
 import styles from "./attendee-community-board.module.css";
 
@@ -96,8 +96,8 @@ function storedList<T>(raw: string): T[] | null {
   }
 }
 
-function mentionIds(body: string, picked: MentionPick[]) {
-  return picked.filter((person) => textMentions(body, person.name)).map((person) => person.id);
+function mentionRefs(body: string, picked: MentionPick[]) {
+  return writtenPicks(body, picked).map((person) => person.ref);
 }
 
 /** The Edit box of one's own post or reply, with the same "@" suggestions as writing a new one. */
@@ -107,7 +107,7 @@ function EditFields({ endpoint, body, label }: { endpoint: string; body: string;
   return (
     <>
       <MentionTextarea aria-label={label} endpoint={endpoint} maxLength={1500} name="body" onPickedChange={setPicked} onValueChange={setValue} picked={picked} required rows={3} value={value} />
-      {mentionIds(value, picked).map((id) => <input key={id} name="mention" type="hidden" value={id} />)}
+      {mentionRefs(value, picked).map((ref) => <input key={ref} name="mention" type="hidden" value={ref} />)}
     </>
   );
 }
@@ -236,7 +236,7 @@ export function AttendeeCommunityBoard({
           const storageKey = window.localStorage.key(index);
           if (storageKey?.startsWith(picksPrefix)) {
             const list = storedList<MentionPick>(window.localStorage.getItem(storageKey) ?? "");
-            if (list) chosen[storageKey.slice(picksPrefix.length)] = list;
+            if (list) chosen[storageKey.slice(picksPrefix.length)] = list.filter((pick) => typeof pick.ref === "string");
           }
           if (!storageKey?.startsWith(draftPrefix)) continue;
           const body = window.localStorage.getItem(storageKey);
@@ -448,7 +448,7 @@ export function AttendeeCommunityBoard({
     void action(`create:${draftKey(parentId)}`, {
       action: "CREATE_POST",
       body,
-      mentionIds: mentionIds(body, picks[draftKey(parentId)] ?? []),
+      mentionRefs: mentionRefs(body, picks[draftKey(parentId)] ?? []),
       ...(!parentId && pollOptions ? { poll: { options: pollOptions } } : {}),
       parentId: parentId ?? null,
       ...(parentId ? {} : { topic: composeTopic }),
@@ -482,7 +482,7 @@ export function AttendeeCommunityBoard({
   function submitEdit(event: React.FormEvent<HTMLFormElement>, postId: string) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void action(`edit:${postId}`, { action: "EDIT_POST", postId, body: String(form.get("body") ?? ""), mentionIds: form.getAll("mention").map(String) });
+    void action(`edit:${postId}`, { action: "EDIT_POST", postId, body: String(form.get("body") ?? ""), mentionRefs: form.getAll("mention").map(String) });
   }
 
   // Server-side topic filter and paging: each load takes a ticket so an older answer never replaces a newer one.
@@ -681,8 +681,8 @@ export function AttendeeCommunityBoard({
             )}
             {post.isOwn && !photo && (
               <>
-                {!readOnly && (post.poll?.totalVotes ?? 0) > 0 && <span className={styles.note}>The question cannot be edited once people have voted.</span>}
-                {!readOnly && !((post.poll?.totalVotes ?? 0) > 0) && (
+                {!readOnly && post.poll && <span className={styles.note}>A poll cannot be edited.</span>}
+                {!readOnly && !post.poll && (
                   <details className={styles.disclosure}>
                     <summary className={styles.pill}><Pencil size={16} aria-hidden="true" /> Edit</summary>
                     <form className={styles.form} onSubmit={(event) => submitEdit(event, post.id)}>

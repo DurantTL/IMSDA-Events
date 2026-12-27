@@ -1,6 +1,7 @@
 "use client";
 
 import { Plus, X } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { communityPollMaxOptions, communityPollMinOptions, communityPollOptionMaxLength } from "@/modules/community/domain";
 import styles from "./community-poll.module.css";
 
@@ -12,6 +13,17 @@ export type CommunityPollData = {
 
 /** The options of a new poll, under the post text that is its question. */
 export function CommunityPollFields({ options, onChange }: { options: string[]; onChange: (options: string[]) => void }) {
+  // A removed field takes its button with it, so focus is moved on: to the field before, else to "Add option".
+  const inputs = useRef<Array<HTMLInputElement | null>>([]);
+  const add = useRef<HTMLButtonElement>(null);
+  const focusNext = useRef<number | null>(null);
+  useEffect(() => {
+    const removed = focusNext.current;
+    if (removed === null) return;
+    focusNext.current = null;
+    if (removed > 0) inputs.current[removed - 1]?.focus();
+    else add.current?.focus();
+  }, [options.length]);
   return (
     <fieldset className={styles.fields}>
       <legend>Poll options (your post is the question)</legend>
@@ -22,19 +34,20 @@ export function CommunityPollFields({ options, onChange }: { options: string[]; 
             maxLength={communityPollOptionMaxLength}
             onChange={(event) => onChange(options.map((value, at) => at === index ? event.target.value : value))}
             placeholder={`Option ${index + 1}`}
+            ref={(node) => { inputs.current[index] = node; }}
             required
             type="text"
             value={option}
           />
           {options.length > communityPollMinOptions && (
-            <button aria-label={`Remove option ${index + 1}`} className={`secondary-button ${styles.remove}`} onClick={() => onChange(options.filter((_, at) => at !== index))} type="button">
+            <button aria-label={`Remove option ${index + 1}`} className={`secondary-button ${styles.remove}`} onClick={() => { focusNext.current = index; onChange(options.filter((_, at) => at !== index)); }} type="button">
               <X size={18} aria-hidden="true" />
             </button>
           )}
         </div>
       ))}
       {options.length < communityPollMaxOptions && (
-        <button className={`secondary-button ${styles.add}`} onClick={() => onChange([...options, ""])} type="button">
+        <button className={`secondary-button ${styles.add}`} onClick={() => onChange([...options, ""])} ref={add} type="button">
           <Plus size={16} aria-hidden="true" /> Add option
         </button>
       )}
@@ -53,8 +66,9 @@ export function CommunityPoll({ poll, question, onVote, pending }: {
   pending: boolean;
 }) {
   const total = poll.totalVotes;
+  const group = useRef<HTMLDivElement>(null);
   return (
-    <div aria-label={`Poll: ${question.slice(0, 120)}`} className={styles.poll} role="group">
+    <div aria-label={`Poll: ${question.slice(0, 120)}`} className={styles.poll} ref={group} role="group" tabIndex={-1}>
       <ul>
         {poll.options.map((option) => {
           const mine = poll.myOptionId === option.id;
@@ -83,7 +97,7 @@ export function CommunityPoll({ poll, question, onVote, pending }: {
             : `${total} ${total === 1 ? "vote" : "votes"}${onVote && poll.myOptionId ? ". Choose another option to change your vote." : ""}`}
         </p>
         {onVote && poll.myOptionId && (
-          <button aria-disabled={pending} className={`secondary-button ${styles.add}`} onClick={() => onVote(null)} type="button">Remove my vote</button>
+          <button aria-disabled={pending} className={`secondary-button ${styles.add}`} onClick={() => { group.current?.focus(); onVote(null); }} type="button">Remove my vote</button>
         )}
       </div>
     </div>

@@ -1,5 +1,6 @@
 /* A poll inside a community card: rounded choice rows with a result bar behind each. */
 .poll { display: grid; gap: 8px; min-width: 0; margin: 0 0 12px; }
+.poll:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 .poll ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .option { position: relative; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; width: 100%; min-width: 0; min-height: 44px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-info); background: var(--card); color: var(--ink); padding: 8px 14px; font-family: inherit; font-size: var(--type-public-body); text-align: left; }
 button.option { cursor: pointer; }

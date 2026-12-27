@@ -296,6 +296,7 @@ async function main() {
     for (const person of [asker, voter, lurker]) await community.acceptCommunityConduct(person.account, ids.event);
     const feed = async (who: typeof asker) => (await community.getAttendeeCommunityPostPage(who.account, ids.event)).posts;
     const suggestions = async (who: typeof asker, query = "") => (await community.getCommunityMentionSuggestions(who.account, ids.event, query)).map((person) => person.name);
+    const notices = async (postId: string) => (await prisma.communityPost.findUniqueOrThrow({ where: { id: postId } })).mentionNoticeCount;
     const mentionsOf = async (who: typeof asker) => prisma.communityNotification.count({ where: { recipientAccountId: who.account.id, kind: "MENTION" } });
 
     assert(!(await suggestions(asker)).includes("Sample voter"), "someone who has not posted is never suggested");
@@ -305,7 +306,7 @@ async function main() {
     const poll = await community.createCommunityPost(asker.account, ids.event, {
       body: "Which time, @Sample voter and @Sample lurker?",
       poll: { options: ["Morning", "Evening"] },
-      mentionIds: [voter.account.id, lurker.account.id, asker.account.id],
+      mentionRefs: [hello.id],
     });
     assert((await prisma.communityMention.count({ where: { postId: poll.id } })) === 1, "only a visible author is stored as mentioned");
     assert((await mentionsOf(voter)) === 1 && (await mentionsOf(lurker)) === 0, "only the mentioned author is told");
@@ -316,11 +317,15 @@ async function main() {
     await community.setCommunityPollVote(voter.account, ids.event, { postId: poll.id, optionId: morning! });
     const changed = await community.setCommunityPollVote(voter.account, ids.event, { postId: poll.id, optionId: evening! });
     assert(changed!.totalVotes === 1 && changed!.options[1]!.votes === 1 && changed!.myOptionId === evening, "one vote, which can change");
-    await refused(() => community.editCommunityPost(asker.account, ids.event, { postId: poll.id, body: "A different question" }), "COMMUNITY_POLL_LOCKED", "no edit under votes");
+    await refused(() => community.editCommunityPost(asker.account, ids.event, { postId: poll.id, body: "A different question" }), "COMMUNITY_POLL_LOCKED", "a poll is never edited");
     const taken = await community.setCommunityPollVote(voter.account, ids.event, { postId: poll.id, optionId: null });
     assert(taken!.totalVotes === null && taken!.myOptionId === null, "a vote can be taken back");
-    await community.editCommunityPost(asker.account, ids.event, { postId: poll.id, body: "Which time, @Sample voter?" });
-    assert((await mentionsOf(voter)) === 1, "an edit tells nobody twice");
+    const note = await community.createCommunityPost(asker.account, ids.event, { body: "See you, @Sample voter", mentionRefs: [hello.id] });
+    assert((await notices(note.id)) === 1 && (await mentionsOf(voter)) === 2, "the post counts its notice");
+    await community.editCommunityPost(asker.account, ids.event, { postId: note.id, body: "See you all" });
+    assert((await mentionsOf(voter)) === 1, "dropping a name removes its unread notice");
+    await community.editCommunityPost(asker.account, ids.event, { postId: note.id, body: "See you, @Sample voter", mentionRefs: [hello.id] });
+    assert((await notices(note.id)) === 2 && (await mentionsOf(voter)) === 2, "and each notice sent counts towards five");
 
     // An option of another poll is refused, in the service and by the foreign key.
     const second = await community.createCommunityPost(asker.account, ids.event, { body: "Second poll", poll: { options: ["One", "Two"] } });

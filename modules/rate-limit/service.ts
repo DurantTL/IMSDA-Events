@@ -832,7 +832,7 @@ export async function checkAttendeeCommunityPostRateLimit(
   request: Request,
   accountId: string,
   eventId: string,
-  kind: "post" | "reply" | "amen" | "vote",
+  kind: "post" | "reply" | "edit" | "amen" | "vote",
 ) {
   const configuration = getRateLimitConfiguration();
   const accountEvent = hashRateLimitIdentifier(
@@ -842,7 +842,7 @@ export async function checkAttendeeCommunityPostRateLimit(
   );
   return evaluate([{
     policy: `attendee.community.${kind}.account`,
-    limit: kind === "post" ? 6 : kind === "reply" ? 12 : 90,
+    limit: kind === "post" ? 6 : kind === "reply" || kind === "edit" ? 12 : 90,
     windowSeconds: fifteenMinutes,
     identifierHashes: [accountEvent],
   }], configuration);

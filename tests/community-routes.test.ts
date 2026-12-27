@@ -267,6 +267,18 @@ describe("staff community route", () => {
 });
 
 describe("Amen, pinning and topics over the routes", () => {
+  it.each([["EDIT_POST", "edit"], ["SET_POLL_VOTE", "vote"]])("rate limits %s", async (action, kind) => {
+    const input = action === "EDIT_POST" ? { action, postId: "post-1", body: "New words" } : { action, postId: "post-1", optionId: null };
+    mocks.checkAttendeeCommunityPostRateLimit.mockResolvedValue({
+      allowed: false,
+      decisions: [{ policy: "test", allowed: false, limit: 12, remaining: 0, count: 13, windowSeconds: 900, resetAfterSeconds: 60 }],
+    });
+    const response = await attendeePost(request("POST", input), context);
+    expect(response.status).toBe(429);
+    expect(mocks.checkAttendeeCommunityPostRateLimit).toHaveBeenCalledWith(expect.any(Request), account.id, "event-1", kind);
+    expect(mocks.editCommunityPost).not.toHaveBeenCalled();
+  });
+
   it("records an Amen under its own rate limit", async () => {
     const response = await attendeePost(request("POST", { action: "SET_AMEN", postId: "post-1", amen: true }), context);
     expect(response.status).toBe(200);
