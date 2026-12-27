@@ -56,6 +56,8 @@ import { formatInTimeZone } from "@/modules/calendar/conference-format";
 import { formatPersonName } from "@/lib/person-name";
 import { EVENT_ARCHIVED_SELF_SERVICE_MESSAGE } from "@/modules/events/archived-read-only";
 import styles from "./archived-notice.module.css";
+import { sharedStatus } from "@/modules/i18n/status-words";
+import { uiWordsFor } from "@/modules/i18n/ui-words";
 import { LanguageSwitch } from "@/components/i18n/language-switch";
 import { EnglishContent, PageLanguage } from "@/components/i18n/page-language";
 import { getPageLanguage } from "@/modules/i18n/server";
@@ -104,6 +106,9 @@ export default async function PublicManagePage({
   const t = translator(language);
   // Server words, payment and consent wording, staff content and the panels not translated yet stay English (#2057).
   const english = language === "es" ? "en" : undefined;
+  const words = uiWordsFor(language);
+  /** A status or money word, translated when there is a line for it. */
+  const word = (text: string) => sharedStatus(words, text) ?? <span lang="en">{text}</span>;
   const { token } = await params;
   const nonce = await getRequestNonce();
   const contact = brandingContactLink(await loadBranding());
@@ -198,7 +203,7 @@ export default async function PublicManagePage({
           <ShieldCheck size={22} aria-hidden="true" />
           <span>
             <small>{t("manage.currentStatus")}</small>
-            <strong lang={english}>{view.registration.statusLabel}</strong>
+            <strong>{word(view.registration.statusLabel)}</strong>
           </span>
         </div>
       </section>
@@ -214,7 +219,7 @@ export default async function PublicManagePage({
             <span><ShieldCheck size={22} aria-hidden="true" /></span>
             <div>
               <p className="public-registration-eyebrow">{t("manage.registrationStatus")}</p>
-              <h2 lang={english}>{view.registration.statusLabel}</h2>
+              <h2>{word(view.registration.statusLabel)}</h2>
               <p lang={english}>{view.registration.statusDetail}</p>
             </div>
           </section>
@@ -308,7 +313,7 @@ export default async function PublicManagePage({
                   </div>
                 )}
                 <div lang={english}>
-                  <dt><CircleDollarSign size={17} aria-hidden="true" /> Estimated total</dt>
+                  <dt><CircleDollarSign size={17} aria-hidden="true" /> <span lang={language}>{t("manage.estimatedTotal")}</span></dt>
                   <dd translate="no">{formatCents(group.billing.estimate.totalCents)}</dd>
                 </div>
               </dl>
@@ -341,12 +346,10 @@ export default async function PublicManagePage({
             || view.registration.status === "CONFIRMED"
             || view.registration.status === "WAITLISTED"
           ) && (
-            <EnglishContent language={language}>
             <PublicShirtSizeConfirmation
               attendees={view.attendees}
               token={token}
             />
-            </EnglishContent>
           )}
 
           {lodging?.enabled && <EnglishContent language={language}><PublicLodgingPreferences token={token} initialView={lodging} /></EnglishContent>}
@@ -370,55 +373,53 @@ export default async function PublicManagePage({
             </section>
           )}
 
-          {sessionView && <EnglishContent language={language}><PublicSessionSignup token={token} initialView={sessionView} /></EnglishContent>}
+          {sessionView && <PublicSessionSignup token={token} initialView={sessionView} />}
 
-          {uploadFields.length > 0 && <EnglishContent language={language}><PublicRegistrationFiles token={token} initialFields={uploadFields} readOnly={view.readOnly} /></EnglishContent>}
+          {uploadFields.length > 0 && <PublicRegistrationFiles token={token} initialFields={uploadFields} readOnly={view.readOnly} />}
 
           {attendeePassesAvailable && (
-            <EnglishContent language={language}>
             <PublicAttendeePasses
               attendees={view.attendees}
               confirmationCode={view.registration.confirmationCode}
               token={token}
               walletProviders={walletProviders}
             />
-            </EnglishContent>
           )}
 
-          {onlineView && <EnglishContent language={language}><OnlineSessionsCard endpointBase={`/api/public/manage/${encodeURIComponent(token)}/online-sessions`} view={onlineView} /></EnglishContent>}
+          {onlineView && <OnlineSessionsCard endpointBase={`/api/public/manage/${encodeURIComponent(token)}/online-sessions`} view={onlineView} />}
 
-          <section className="public-manage-card public-manage-payment-card" lang={english}>
+          <section className="public-manage-card public-manage-payment-card">
             <div className="public-manage-card-heading">
-              <p className="public-registration-eyebrow">Payment summary</p>
-              <h2>{view.payment.label}</h2>
-              <p>{view.payment.detail}</p>
+              <p className="public-registration-eyebrow">{t("manage.paymentSummary")}</p>
+              <h2>{word(view.payment.label)}</h2>
+              <p lang={english}>{view.payment.detail}</p>
             </div>
             {/* A form's own billing wording is already the line above; show the price block only when it adds something. */}
-            {view.perPerson && view.perPerson.notice !== view.payment.detail && <PerPersonPriceNotice price={view.perPerson} className="public-manage-order-breakdown" />}
+            {view.perPerson && view.perPerson.notice !== view.payment.detail && <EnglishContent language={language}><PerPersonPriceNotice price={view.perPerson} className="public-manage-order-breakdown" /></EnglishContent>}
             {view.order && view.order.discountAmountCents > 0 && (
               <div className="public-manage-order-breakdown">
-                <p className="public-registration-eyebrow">Saved order</p>
+                <p className="public-registration-eyebrow">{t("manage.savedOrder")}</p>
                 {view.order.lineItems.map((item, index) => (
-                  <div key={`${item.label}-${index}`}>
+                  <div key={`${item.label}-${index}`} lang={english}>
                     <span>{item.label}{item.pricingLabel && <small>{item.pricingLabel}</small>}</span>
                     <strong translate="no">{formatCents(item.amountCents)}</strong>
                   </div>
                 ))}
                 <div>
-                  <span>Subtotal</span>
+                  <span>{t("manage.subtotal")}</span>
                   <strong translate="no">{formatCents(view.order.preDiscountSubtotalCents)}</strong>
                 </div>
                 <div className="is-discount">
-                  <span>Promo code <span translate="no">{view.order.promoCode}</span></span>
+                  <span>{t("manage.promoCode")} <span translate="no">{view.order.promoCode}</span></span>
                   <strong translate="no">−{formatCents(view.order.discountAmountCents)}</strong>
                 </div>
                 <div>
-                  <span>Discounted subtotal</span>
+                  <span>{t("manage.discounted")}</span>
                   <strong translate="no">{formatCents(view.order.subtotalCents)}</strong>
                 </div>
                 {view.order.processingFeeCents > 0 && (
                   <div>
-                    <span>Card processing</span>
+                    <span>{t("manage.cardProcessing")}</span>
                     <strong translate="no">{formatCents(view.order.processingFeeCents)}</strong>
                   </div>
                 )}
@@ -427,31 +428,31 @@ export default async function PublicManagePage({
             {view.payment.totalCents !== null && view.payment.paidCents !== null && view.payment.refundedCents !== null && view.payment.amountDueCents !== null && (
             <dl className="public-manage-payment-grid">
               <div>
-                <dt>Registration total</dt>
+                <dt>{t("manage.total")}</dt>
                 <dd translate="no">{formatCents(view.payment.totalCents)}</dd>
               </div>
               <div>
-                <dt>Successful payments, net of refunds</dt>
+                <dt lang={english}>Successful payments, net of refunds</dt>
                 <dd translate="no">{formatCents(view.payment.paidCents)}</dd>
               </div>
               {view.payment.refundedCents > 0 && (
                 <div>
-                  <dt>Refunds recorded</dt>
+                  <dt lang={english}>Refunds recorded</dt>
                   <dd translate="no">{formatCents(view.payment.refundedCents)}</dd>
                 </div>
               )}
               <div className="is-due">
-                <dt>Amount due now</dt>
+                <dt>{t("manage.amountDue")}</dt>
                 <dd translate="no">{formatCents(view.payment.amountDueCents)}</dd>
               </div>
             </dl>
             )}
             {/* Only for an active registration, like the confirmation email: not waitlisted or cancelled. */}
             {(view.registration.status === "SUBMITTED" || view.registration.status === "CONFIRMED") && (
-              <EventRefundPolicy policy={view.event.refundPolicy} headingLevel={3} />
+              <EnglishContent language={language}><EventRefundPolicy policy={view.event.refundPolicy} headingLevel={3} /></EnglishContent>
             )}
             {/* Only when online payment is offered (#1405): the summary above says "pay below" only then. */}
-            {!view.perPerson && !view.isGroup && view.payment.paymentPanelShown && <PublicSquarePayment token={token} initialKind={initialPaymentKind} nonce={nonce} />}
+            {!view.perPerson && !view.isGroup && view.payment.paymentPanelShown && <EnglishContent language={language}><PublicSquarePayment token={token} initialKind={initialPaymentKind} nonce={nonce} /></EnglishContent>}
           </section>
 
           {merchandiseOpen && (
@@ -514,13 +515,11 @@ export default async function PublicManagePage({
           </section>
 
           {accountPromptVisible({ signedIn: Boolean(signedInAccount), clubRegistration: view.isClub }) && (
-            <EnglishContent language={language}>
             <RegistrationAccountPrompt
               email={view.contact.email}
               embedded={false}
               returnTo={`/manage/${token}`}
             />
-            </EnglishContent>
           )}
 
           <section className="public-manage-security-note">

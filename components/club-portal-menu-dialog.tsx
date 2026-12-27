@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { NavigationLink as Link } from "@/components/navigation-link";
 import { isPlainClick } from "@/components/more-launcher-model";
 import { useAccessibleDialog } from "@/components/use-accessible-dialog";
+import { useUi } from "@/components/i18n/shared-words";
 import styles from "@/components/club-portal-nav.module.css";
 
 export type ClubPortalMenuEntry = { key: string; label: string; href: string; current: boolean };
@@ -29,6 +30,7 @@ export function ClubPortalMenuDialog({
   onClose: () => void;
   returnTo?: RefObject<HTMLElement | null>;
 }) {
+  const { w } = useUi();
   const followed = useRef(false);
   const dialogRef: RefObject<HTMLDivElement | null> = useAccessibleDialog<HTMLDivElement>(true, onClose, {
     initialFocus: () => dialogRef.current?.querySelector<HTMLElement>("[aria-current]") ?? null,
@@ -49,7 +51,7 @@ export function ClubPortalMenuDialog({
       <div ref={dialogRef} className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} data-club-portal-menu>
         <div className={styles.dialogHead}>
           <h2 id={titleId}>{title}</h2>
-          <button type="button" className={`secondary-button ${styles.close}`} onClick={onClose}><X aria-hidden="true" size={18} /><span>Close</span></button>
+          <button type="button" className={`secondary-button ${styles.close}`} onClick={onClose}><X aria-hidden="true" size={18} /><span>{w("Close")}</span></button>
         </div>
         <div className={styles.dialogBody}>
           <ul>

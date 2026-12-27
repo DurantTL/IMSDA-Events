@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useUi } from "@/components/i18n/shared-words";
 import type { AttendeeOnlineView } from "@/modules/online-sessions/attendee-view";
 import styles from "@/components/online-sessions-card.module.css";
 
@@ -16,6 +17,7 @@ export function OnlineSessionsCard({ view, endpointBase, disabledReason }: {
   disabledReason?: string;
 }) {
   const router = useRouter();
+  const { w, lang } = useUi();
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
 
@@ -52,10 +54,10 @@ export function OnlineSessionsCard({ view, endpointBase, disabledReason }: {
         window.location.assign(data.url);
         return;
       }
-      setProblem({ id: sessionId, text: data.message ?? "The link could not be opened. Try again." });
+      setProblem({ id: sessionId, text: data.message ?? w("The link could not be opened. Try again.") });
       if (response.status === 409) router.refresh();
     } catch {
-      setProblem({ id: sessionId, text: "The link could not be opened. Check your connection and try again." });
+      setProblem({ id: sessionId, text: w("The link could not be opened. Check your connection and try again.") });
     } finally {
       setBusy("");
     }
@@ -64,14 +66,14 @@ export function OnlineSessionsCard({ view, endpointBase, disabledReason }: {
   return (
     <section aria-labelledby="online-sessions-title" className="public-manage-card">
       <div className="public-manage-card-heading">
-        <p className="public-registration-eyebrow">{view.formatLabel}</p>
-        <h2 id="online-sessions-title">Online sessions</h2>
+        <p className="public-registration-eyebrow" lang={lang()}>{view.formatLabel}</p>
+        <h2 id="online-sessions-title">{w("Online sessions")}</h2>
       </div>
       {disabledReason && <p className={styles.note}>{disabledReason}</p>}
       {view.sessions.length === 0 ? (
-        <p className={styles.note}>The event team hasn&apos;t added any sessions yet. Check back closer to the event.</p>
+        <p className={styles.note}>{w("The event team hasn't added any sessions yet. Check back closer to the event.")}</p>
       ) : (
-        <ul className={styles.list}>
+        <ul className={styles.list} lang={lang()}>
           {view.sessions.map((session) => (
             <li className={styles.session} key={session.id}>
               <h3 className={styles.title}>{session.title}</h3>
@@ -80,7 +82,7 @@ export function OnlineSessionsCard({ view, endpointBase, disabledReason }: {
               <div className={styles.actions}>
                 {session.join.state === "OPEN" ? (
                   <button aria-busy={busy === `${session.id}:join` || undefined} className="primary-button" disabled={Boolean(disabledReason) || busy !== ""} onClick={() => open(session.id, "join")} type="button">
-                    Join<span className="sr-only"> {session.title}</span>
+                    {w("Join")}<span className="sr-only"> {session.title}</span>
                   </button>
                 ) : (
                   <span className={styles.state}>{session.join.label}</span>
@@ -91,15 +93,15 @@ export function OnlineSessionsCard({ view, endpointBase, disabledReason }: {
                   </button>
                 )}
               </div>
-              {problem?.id === session.id && <p className="inline-notice error" role="alert">{problem.text}</p>}
+              {problem?.id === session.id && <p className="inline-notice error" role="alert" lang={lang(problem.text) ?? (lang() ? "es" : undefined)}>{problem.text}</p>}
             </li>
           ))}
         </ul>
       )}
       {view.fallbackInstructions && (
         <div className={styles.fallback}>
-          <h3 className={styles.title}>If the online session fails</h3>
-          <p className={styles.fallbackText}>{view.fallbackInstructions}</p>
+          <h3 className={styles.title}>{w("If the online session fails")}</h3>
+          <p className={styles.fallbackText} lang={lang()}>{view.fallbackInstructions}</p>
         </div>
       )}
     </section>

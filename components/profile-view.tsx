@@ -168,7 +168,7 @@ export function ProfileView({ data, variant, language = "en", languageOffered = 
 
   return (
     <>
-      <AccountPageBanner label={t("home.bannerLabel")} tabsLang={english} title={t("profile.title")}>
+      <AccountPageBanner label={t("home.bannerLabel")} title={t("profile.title")}>
         <p>{t("profile.intro")}</p>
       </AccountPageBanner>
 

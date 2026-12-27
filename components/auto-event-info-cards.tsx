@@ -1,4 +1,5 @@
 import { EventWhenWhere } from "@/components/event-when-where";
+import type { UiWords } from "@/lib/ui-words";
 import type { DirectionsTarget } from "@/modules/events/directions";
 import { formatCardMoney, type EventInfoCards } from "@/modules/event-info-cards/domain";
 
@@ -6,6 +7,11 @@ import { formatCardMoney, type EventInfoCards } from "@/modules/event-info-cards
  * The auto-built cards of a club event (#651). Server-rendered, plain text
  * only: every value is escaped by React and nothing here takes markup.
  */
+
+/** The translated When / Where block inside the English header; in English it adds no element. */
+function Translated({ words, children }: { words: UiWords | null; children: React.ReactNode }) {
+  return words ? <div lang="es" style={{ display: "contents" }}>{children}</div> : children;
+}
 
 export function AutoEventHeader({
   header,
@@ -16,7 +22,10 @@ export function AutoEventHeader({
   shareUrl,
   shareTitle,
   titleMode = "h1",
+  words = null,
 }: {
+  /** Set on a translated page (#2057): the header's own words are staff content and stay English. */
+  words?: UiWords | null;
   /**
    * "h1" when no banner draws; "hidden" when a banner already shows this title; "text" when a banner draws with a
    * different title, so the event's name still appears once, as plain text and not a second heading (#816, #1004).
@@ -32,11 +41,11 @@ export function AutoEventHeader({
   shareTitle?: string;
 }) {
   return (
-    <section className="auto-info-header" {...(titleMode === "h1" ? { "aria-labelledby": "auto-info-title" } : { "aria-label": "Event details" })}>
+    <section className="auto-info-header" lang={words ? "en" : undefined} {...(titleMode === "h1" ? { "aria-labelledby": "auto-info-title" } : { "aria-label": "Event details" })}>
       <p className="public-registration-eyebrow">{header.eyebrow}</p>
       {titleMode === "h1" ? <h1 id="auto-info-title">{header.title}</h1> : titleMode === "text" ? <p className="auto-info-name">{header.title}</p> : null}
       {header.tagline && <p className="auto-info-tagline">{header.tagline}</p>}
-      <EventWhenWhere dateLabel={dateLabel} timeLabel={timeLabel} location={location} directions={directions} shareUrl={shareUrl} shareTitle={shareTitle} />
+      <Translated words={words}><EventWhenWhere words={words} dateLabel={dateLabel} timeLabel={timeLabel} location={location} directions={directions} shareUrl={shareUrl} shareTitle={shareTitle} /></Translated>
       {header.subtitle && <p className="auto-info-subtitle">{header.subtitle}</p>}
     </section>
   );

@@ -12,7 +12,10 @@ import { PublicWebVitals } from "@/components/public-metrics-beacon";
 import { UnsavedChangesDialogHost } from "@/components/unsaved-changes-dialog-host";
 import { getRequestNonce } from "@/modules/security/request-nonce";
 import { isEventSiteRequest } from "@/modules/events/event-site-request";
+import { ScreenWordsProvider } from "@/components/i18n/screen-words";
 import { getPageLanguage } from "@/modules/i18n/server";
+import { sharedWordsFor } from "@/modules/i18n/ui-words";
+import { LANGUAGE_COOKIE } from "@/modules/i18n/translate";
 import { TRANSLATED_PAGE_HEADER } from "@/modules/i18n/paths";
 import { zodJitlessInitScript } from "@/modules/security/zod-jitless";
 
@@ -50,11 +53,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // An event website's own address takes no posts, page timings included (#2330).
   const onEventSite = await isEventSiteRequest();
   // Only a translated page can be anything but English (#2057); `proxy.ts` marks those requests.
-  const language = (await headers()).get(TRANSLATED_PAGE_HEADER) ? (await getPageLanguage()).language : "en";
+  const requestHeaders = await headers();
+  const language = requestHeaders.get(TRANSLATED_PAGE_HEADER) ? (await getPageLanguage()).language : "en";
+  // Loading and error screens draw outside the page, so a visitor who chose Spanish gets their words here.
+  const chose = requestHeaders.get("cookie")?.includes(`${LANGUAGE_COOKIE}=es`);
+  const screenWords = chose ? sharedWordsFor((await getPageLanguage()).language) : null;
+  const content = <>{children}{!onEventSite && <PublicWebVitals />}<UnsavedChangesDialogHost /></>;
   return (
     <html lang={language} suppressHydrationWarning>
       <head><script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: zodJitlessInitScript }} /></head>
-      <body><BrandingProvider branding={branding}>{children}{!onEventSite && <PublicWebVitals />}<UnsavedChangesDialogHost /></BrandingProvider></body>
+      <body><BrandingProvider branding={branding}>{screenWords ? <ScreenWordsProvider words={screenWords}>{content}</ScreenWordsProvider> : content}</BrandingProvider></body>
     </html>
   );
 }

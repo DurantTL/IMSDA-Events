@@ -18,19 +18,33 @@ When the switch is on, a visitor can choose English or Español (kept in the `si
 - `/account/registrations` (My registrations, its cards and the contact change)
 - `/account/profile` (Edit profile: the page text, the verified email explanation and the usual details form)
 - `/manage/…` (the private registration link page, its contact form and the "link no longer active" page)
+- `/events/<event>` (the public event page: its own labels, registration status lines and opening or closing dates)
+
+Also translated on those pages:
+
+- the public and account top bar, account tabs and account menu;
+- registration status words and money labels (for example "Confirmed", "Paid in full", "Amount due now");
+- loading, error and "not published" screens;
+- on the private page: shirt sizes, files, attendee passes, online sessions, session sign-up and the optional account
+  offer (the file, pass, session and shirt parts show only when the event uses them).
 
 Still English on those pages, and marked `lang="en"`:
 
-- the top bar and account tabs, invites, announcements, staffing, the install card, the PayPal notice;
-- registration status and money words, dates and times the server writes, event details staff wrote, and server
-  messages with no line in the message files;
-- payment, merchandise, cancellation, refund, photo and other consent, health and privacy wording;
-- two-step sign-in, passkeys, signed-in devices, photos, leader directory and youth contact choices;
-- on the private page: the group editor, classes, shirt sizes, lodging, responsible adult, registration answers,
-  files, attendee passes, online sessions and the optional account offer.
+- everything staff wrote (event names are left as they are; descriptions, forms, announcements, notices, content
+  blocks, footers, contact labels), club event info cards, the club director notice and honor names;
+- dates and times the server writes on the event page, the private page's date and time boxes, and server messages
+  with no line in the message files;
+- payment terms and sentences, price notices, card payment, merchandise, cancellation and refund wording (including
+  "Successful payments, net of refunds"), photo and other consent, health and privacy wording;
+- on the private page: the group editor, classes, lodging, responsible adult, registration answers, wallet buttons,
+  and the "Keep this link private" note;
+- invites, announcements in the account, staffing, the install card, the PayPal notice, the two-step banner, the Help
+  popup, and the account role cards of other roles;
+- two-step sign-in, passkeys, signed-in devices, photos, leader directory and youth contact choices.
 
-The loading and error screens, the public event page, registration, class sign-up, club honors and two-step setup are
-not translated.
+Not translated yet: registration, class sign-up, club honors, two-step setup, the events list, calendar and club
+ministry pages, event website addresses and event website extra pages, the event preview, day passes, and the loading
+screens of untranslated pages. A few accessible names (the logo link, the directions list) are still English.
 
 ## How it works
 
@@ -39,3 +53,7 @@ not translated.
 - `modules/i18n/messages/en.ts` lists every line; `es.ts` must have each one.
 - A translated page sits in `PageLanguage` and is listed in `modules/i18n/paths.ts`, so `<html lang>` matches it.
 - `tests/spanish-pages-2057.test.ts` fails on a missing Spanish line or on screen text written into a translated file.
+- Parts that English-only pages also draw (top bar, private page sections, event page) keep their English words and
+  look them up in the `ui.*` lines (`lib/ui-words.ts`), so English pages load no message files.
+  `tests/spanish-pages-shared-words-2057.test.ts` fails on a word with no line.
+- Loading, error and not-found screens get their words from the root layout (`components/i18n/screen-words.tsx`).

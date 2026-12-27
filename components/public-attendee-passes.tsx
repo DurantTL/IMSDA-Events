@@ -1,3 +1,6 @@
+"use client";
+
+import { useUi } from "@/components/i18n/shared-words";
 import { KeyRound, QrCode, ShieldCheck } from "lucide-react";
 import { WalletPassLinks } from "@/components/wallet-pass-links";
 import type { WalletProviderSlug } from "@/modules/wallet/domain";
@@ -15,17 +18,15 @@ export function PublicAttendeePasses({
   attendees,
   walletProviders = [],
 }: PublicAttendeePassesProps) {
+  const { w, translated } = useUi();
   if (attendees.length === 0) return null;
 
   return (
     <section className="public-manage-card public-attendee-pass-section">
       <div className="public-manage-card-heading">
-        <p className="public-registration-eyebrow">Event-day arrival</p>
-        <h2>Your attendee passes</h2>
-        <p>
-          Show the matching QR pass to event staff. Staff will review the
-          attendee before confirming check-in.
-        </p>
+        <p className="public-registration-eyebrow">{w("Event-day arrival")}</p>
+        <h2>{w("Your attendee passes")}</h2>
+        <p>{w("Show the matching QR pass to event staff. Staff will review the attendee before confirming check-in.")}</p>
       </div>
 
       <div className="public-attendee-pass-grid">
@@ -37,14 +38,14 @@ export function PublicAttendeePasses({
               <div className="public-attendee-pass-heading">
                 <span><QrCode size={19} aria-hidden="true" /></span>
                 <div>
-                  <small>{`Attendee ${index + 1}`}</small>
+                  <small>{w("Attendee {number}", { number: index + 1 })}</small>
                   <strong translate="no">{attendee.name}</strong>
                 </div>
               </div>
               {/* Private, dynamic QR images must bypass the optimizing image cache. */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                alt={`QR event pass for ${attendee.name}`}
+                alt={w("QR event pass for {name}", { name: attendee.name })}
                 aria-describedby={descriptionId}
                 height={280}
                 loading="lazy"
@@ -53,14 +54,13 @@ export function PublicAttendeePasses({
               />
               <p id={descriptionId}>
                 <ShieldCheck size={15} aria-hidden="true" />
-                This signed QR contains no name, email, phone number, or payment
-                details.
+                {w("This signed QR contains no name, email, phone number, or payment details.")}
               </p>
-              <WalletPassLinks
+              <div lang={translated ? "en" : undefined} style={{ display: "contents" }}><WalletPassLinks
                 attendeeName={attendee.name}
                 basePath={`/api/public/manage/${encodeURIComponent(token)}/attendee-passes/${encodeURIComponent(attendee.id)}/wallet`}
                 providers={walletProviders}
-              />
+              /></div>
             </article>
           );
         })}
@@ -69,9 +69,9 @@ export function PublicAttendeePasses({
       <div className="public-attendee-pass-fallback">
         <KeyRound size={18} aria-hidden="true" />
         <div>
-          <strong>QR unavailable?</strong>
+          <strong>{w("QR unavailable?")}</strong>
           <p>
-            Staff can find everyone on this registration with confirmation code{" "}
+            {w("Staff can find everyone on this registration with confirmation code")}{" "}
             <span translate="no">{confirmationCode}</span>.
           </p>
         </div>

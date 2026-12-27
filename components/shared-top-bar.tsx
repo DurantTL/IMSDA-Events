@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ExternalLink, Menu, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { openDialogCount } from "@/components/use-accessible-dialog";
+import { useUi } from "@/components/i18n/shared-words";
 import styles from "@/components/shared-top-bar.module.css";
 
 /** The id the "Skip to main content" link points at: an anchor at the end of the bar, so it works whether the page's `<main>` wraps the bar or follows it. */
@@ -51,6 +52,7 @@ export function SharedTopBar({
   /** The account shell (family account, club portal, Area Coordinator): its `account` slot draws its own buttons, so the public session-link look is not applied to it. */
   shell?: boolean;
 }) {
+  const { w } = useUi();
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -70,20 +72,20 @@ export function SharedTopBar({
   }, [open]);
 
   const tabs = (className: string) => links.length > 0 && (
-    <nav aria-label={navLabel} className={className} onClick={() => setOpen(false)}>
+    <nav aria-label={w(navLabel)} className={className} onClick={() => setOpen(false)}>
       {links.map((link, index) => {
         const mark = link.current ? ({ "aria-current": link.current } as const) : {};
         const key = `${index}-${link.href}`;
         if (link.external) {
           return (
             <a key={key} href={link.href} target="_blank" rel="noopener noreferrer">
-              {link.label} <ExternalLink aria-hidden="true" size={14} /><span className="sr-only"> (opens in a new tab)</span>
+              {w(link.label)} <ExternalLink aria-hidden="true" size={14} /><span className="sr-only"> {w("(opens in a new tab)")}</span>
             </a>
           );
         }
         return link.plain
-          ? <a key={key} href={link.href} {...mark}>{link.label}</a>
-          : <Link key={key} href={link.href} {...mark}>{link.label}</Link>;
+          ? <a key={key} href={link.href} {...mark}>{w(link.label)}</a>
+          : <Link key={key} href={link.href} {...mark}>{w(link.label)}</Link>;
       })}
     </nav>
   );
@@ -93,7 +95,7 @@ export function SharedTopBar({
   // CSS shows one, and the hidden copy is `display: none`, so it is neither read nor tabbed to.
   return (
     <header className={styles.bar} data-shared-top-bar="">
-      <a className={`skip-link ${styles.skip}`} href={`#${MAIN_CONTENT_ID}`}>Skip to main content</a>
+      <a className={`skip-link ${styles.skip}`} href={`#${MAIN_CONTENT_ID}`}>{w("Skip to main content")}</a>
       <div className={styles.inner}>
         <div className={styles.brand}>
           {brand}
@@ -111,7 +113,7 @@ export function SharedTopBar({
             type="button"
           >
             {open ? <X aria-hidden="true" size={18} /> : <Menu aria-hidden="true" size={18} />}
-            <span>{menuLabel}</span>
+            <span>{w(menuLabel)}</span>
           </button>
         )}
         <div className={styles.panel} data-open={open ? "true" : "false"} id={panelId}>

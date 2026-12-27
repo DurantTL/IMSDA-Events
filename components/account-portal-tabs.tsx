@@ -2,6 +2,7 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 import { ClubPortalNav } from "@/components/club-portal-nav";
+import { useUi } from "@/components/i18n/shared-words";
 import type { AccountNavItem } from "@/components/account-section-nav";
 
 const AccountTabItems = createContext<AccountNavItem[]>([]);
@@ -17,6 +18,7 @@ export function AccountPortalTabsProvider({ items, children }: { items: AccountN
 /** The club portal's underline tab row for the attendee account; nothing outside the provider. */
 export function AccountPortalTabs() {
   const items = useContext(AccountTabItems);
+  const { w } = useUi();
   if (items.length === 0) return null;
-  return <div className="account-portal-tabs"><ClubPortalNav items={items} label="Your account" menuLabel="Account menu" /></div>;
+  return <div className="account-portal-tabs"><ClubPortalNav items={items.map((item) => ({ ...item, label: w(item.label) }))} label={w("Your account")} menuLabel={w("Account menu")} /></div>;
 }

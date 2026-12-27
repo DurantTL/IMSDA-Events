@@ -1,4 +1,7 @@
+"use client";
+
 import { ExternalLink, UserRoundPlus } from "lucide-react";
+import { useUi } from "@/components/i18n/shared-words";
 import { AccountComingSoonNotice } from "@/components/account-coming-soon-notice";
 
 function accountPath(
@@ -30,6 +33,7 @@ export function RegistrationAccountPrompt({
   /** A team registered without an account: one sentence, the buttons and one short line. */
   brief?: boolean;
 }) {
+  const { w } = useUi();
   const externalNavigation = embedded
     ? { target: "_blank" as const, rel: "noopener noreferrer" }
     : {};
@@ -38,39 +42,33 @@ export function RegistrationAccountPrompt({
       <span><UserRoundPlus size={22} aria-hidden="true" /></span>
       <div>
         <p className="public-registration-eyebrow">
-          {intended ? "Your optional next step" : "Optional account"}
+          {w(intended ? "Your optional next step" : "Optional account")}
         </p>
-        <h2>{brief ? "Create an optional account" : "Create an optional account to manage future registrations"}</h2>
+        <h2>{w(brief ? "Create an optional account" : "Create an optional account to manage future registrations")}</h2>
         {brief ? (
-          <p>An account lets you see your registrations in one place and come back without asking for another private link.</p>
+          <p>{w("An account lets you see your registrations in one place and come back without asking for another private link.")}</p>
         ) : (
           <>
-            <p>
-              View registrations across events, see the attendees registered with
-              this contact email, and return without requesting another private link.
-            </p>
-            <p>
-              The registration holder is the contact person, attendees are the people
-              registered, and an account is a separate sign-in verified through email.
-            </p>
+            <p>{w("View registrations across events, see the attendees registered with this contact email, and return without requesting another private link.")}</p>
+            <p>{w("The registration holder is the contact person, attendees are the people registered, and an account is a separate sign-in verified through email.")}</p>
           </>
         )}
         <AccountComingSoonNotice />
         <div className="public-registration-account-actions">
           <a {...externalNavigation} href={accountPath("/account/sign-up", email, returnTo)}>
-            Create account <ExternalLink size={15} aria-hidden="true" />
+            {w("Create account")} <ExternalLink size={15} aria-hidden="true" />
           </a>
           <a {...externalNavigation} href={accountPath("/account/sign-in", email, returnTo)}>
-            Sign in to an existing account <ExternalLink size={15} aria-hidden="true" />
+            {w("Sign in to an existing account")} <ExternalLink size={15} aria-hidden="true" />
           </a>
           <a {...externalNavigation} href="/recover-registration">
-            Email me a private registration link <ExternalLink size={15} aria-hidden="true" />
+            {w("Email me a private registration link")} <ExternalLink size={15} aria-hidden="true" />
           </a>
         </div>
         <small>
-          {brief
+          {w(brief
             ? "No account is required. Your confirmation code still works."
-            : "No account is required. Your confirmation code and private link still manage this registration. We verify the account email before matching registrations, and setup does not change the registration holder, attendees, or payment history. If an account already uses this email, no duplicate account is created."}
+            : "No account is required. Your confirmation code and private link still manage this registration. We verify the account email before matching registrations, and setup does not change the registration holder, attendees, or payment history. If an account already uses this email, no duplicate account is created.")}
         </small>
       </div>
     </section>
