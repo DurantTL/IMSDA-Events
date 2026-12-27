@@ -1,9 +1,10 @@
 import "server-only";
 
+import { formatPersonName } from "@/lib/person-name";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { clubYearFor } from "@/modules/club-rosters/domain";
-import { normalizeGridText, type GridArchiveEntry } from "@/modules/honors/grid-import-domain";
+import { nameKey, type GridArchiveEntry } from "@/modules/honors/grid-import-domain";
 import { actorAuditFields, MemberHonorError, type MemberHonorActor } from "@/modules/honors/member-honor-repository";
 
 /**
@@ -17,7 +18,8 @@ async function audit(organizationId: string, actor: MemberHonorActor, action: st
   await writeAuditLog({ ...who.actorFields, action, entityType: "Organization", entityId: organizationId, summary, metadata: { organizationId, ...counts, ...who.metadata } });
 }
 
-const sortedName = (name: string) => normalizeGridText(name).split(" ").sort().join(" ");
+/** For the roster check only, so "Last First" is caught too. */
+const sortedName = (name: string) => nameKey(name).split(" ").sort().join(" ");
 
 /** Adds names and honors, skipping what is already listed and anyone on this year's roster. */
 export async function addToHonorArchive(organizationId: string, entries: readonly GridArchiveEntry[], actor: MemberHonorActor, now = new Date()) {
@@ -30,17 +32,17 @@ export async function addToHonorArchive(organizationId: string, entries: readonl
     where: { organizationId, clubYear: clubYearFor(now), status: { not: "REMOVED" }, personId: { not: null } },
     select: { person: { select: { firstName: true, lastName: true } } },
   });
-  const onRoster = new Set(roster.map((member) => sortedName(`${member.person!.firstName} ${member.person!.lastName}`)));
+  const onRoster = new Set(roster.map((member) => sortedName(formatPersonName(member.person!))));
   let skippedOnRoster = 0;
   const rows = entries.flatMap((entry) => {
     const name = entry.name.replace(/\s+/g, " ").trim();
-    const nameKey = sortedName(name);
-    if (!nameKey) return [];
-    if (onRoster.has(nameKey)) {
+    const key = nameKey(name);
+    if (!key) return [];
+    if (onRoster.has(sortedName(name))) {
       skippedOnRoster += 1;
       return [];
     }
-    return entry.honorIds.map((honorId) => ({ organizationId, name, nameKey, honorId }));
+    return entry.honorIds.map((honorId) => ({ organizationId, name, nameKey: key, honorId }));
   });
   const { count } = await prisma.clubHonorArchiveEntry.createMany({ data: rows, skipDuplicates: true });
   if (count > 0) await audit(organizationId, actor, "CLUB_HONOR_ARCHIVE_ADDED", "Added honors to a club's past-member archive.", { honorCount: count });

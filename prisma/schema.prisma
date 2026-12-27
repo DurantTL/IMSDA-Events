@@ -7898,12 +7898,6 @@ model ClubOrderListLine {
   @@index([itemId])
 }
 
-/// An honor a director added to the order helper list by hand when the honor has
-/// no active catalog item (#1330). A separate table from `ClubOrderListLine`,
-/// which is keyed on a catalog item. Always a positive quantity; removing the
-/// line deletes the row. Once staff link the honor to an active catalog item the
-/// helper list shows this row as that item's line (never as a second line). A
-/// planning aid only; nothing is ordered from it.
 /// Honors of people who had already left a club when its records were brought in: a name and an honor, nothing else.
 /// Not a member record and linked to no Person. Seen and changed by that club's director and deputy only, kept until the
 /// club deletes it (ADR 0025).
@@ -7923,6 +7917,12 @@ model ClubHonorArchiveEntry {
   @@index([honorId])
 }
 
+/// An honor a director added to the order helper list by hand when the honor has
+/// no active catalog item (#1330). A separate table from `ClubOrderListLine`,
+/// which is keyed on a catalog item. Always a positive quantity; removing the
+/// line deletes the row. Once staff link the honor to an active catalog item the
+/// helper list shows this row as that item's line (never as a second line). A
+/// planning aid only; nothing is ordered from it.
 model ClubOrderHonorLine {
   id             String   @id @default(cuid())
   organizationId String

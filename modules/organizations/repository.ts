@@ -605,6 +605,7 @@ export async function getOrganizationDeletionCheck(
   if (await clubRecordsUnderHold(client, organizationId)) {
     blockers.push("Records in this club are under a retention hold. Deactivate the club instead.");
   }
+  const pastMemberHonors = organization.type === "CLUB" ? await client.clubHonorArchiveEntry.count({ where: { organizationId } }) : 0;
   return {
     id: organization.id,
     type: organization.type,
@@ -618,6 +619,8 @@ export async function getOrganizationDeletionCheck(
       ...(counts.adventurerMonthlyReports ? { adventurerReports: counts.adventurerMonthlyReports } : {}),
       providerIdentifiers: counts.externalIdentities,
       documents: counts.clubDocuments ?? 0,
+      // Past members' archive (ADR 0025): counted only, names are never shown to staff.
+      ...(pastMemberHonors ? { pastMemberHonors } : {}),
     },
   };
 }

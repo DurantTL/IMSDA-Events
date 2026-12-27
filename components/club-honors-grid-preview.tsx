@@ -96,6 +96,9 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
   // Past members the director has unticked; hidden rows start ticked.
   const [notArchived, setNotArchived] = useState<ReadonlySet<string>>(new Set());
   const [archiving, setArchiving] = useState(false);
+  // What has already been saved from the sheet on screen.
+  const [membersSaved, setMembersSaved] = useState(false);
+  const [archiveSaved, setArchiveSaved] = useState(false);
   const archiveEntries = result && canArchive
     ? buildArchiveEntries(
       [...result.preview.past.filter((person) => !notArchived.has(person.key)), ...result.preview.people.filter((person) => personChoices[person.key] === ARCHIVE)],
@@ -128,8 +131,9 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
     const answer = await send("POST", { records: summary.records }, "The honors could not be saved.") as HonorsGridSaveResult | null;
     if (!answer) return;
     setConfirming(false);
-    // With past members still to decide, the checked sheet stays on screen.
-    if (archiveEntries.length === 0) setResult(null);
+    setMembersSaved(true);
+    // With past members still to add, the checked sheet stays on screen.
+    if (archiveEntries.length === 0 || archiveSaved) setResult(null);
     setDone([
       `Saved ${count(answer.added, "honor record", "honor records")}.`,
       answer.skipped ? `${answer.skipped} were already on file.` : "",
@@ -160,6 +164,9 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
       const answer = await response.json().catch(() => ({})) as { message?: string; added?: number; skippedOnRoster?: number };
       if (!response.ok) throw new Error(answer.message ?? "The archive could not be saved.");
       setArchiving(false);
+      setArchiveSaved(true);
+      // Nothing left to do with this sheet.
+      if (membersSaved || (summary?.records.length ?? 0) === 0) setResult(null);
       setDone([
         `Added ${count(answer.added ?? 0, "honor", "honors")} to the past-member archive.`,
         answer.skippedOnRoster ? `${count(answer.skippedOnRoster, "name is", "names are")} on the roster, so left out.` : "",
@@ -187,6 +194,8 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
     setUnticked(new Set());
     setMeaningChoices({});
     setNotArchived(new Set());
+    setMembersSaved(false);
+    setArchiveSaved(false);
     setDone("");
     try {
       const response = await fetch(`/api/attendee/clubs/${encodeURIComponent(organizationId)}/honors/import-preview`, { method: "POST", body });
@@ -240,7 +249,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
         <p>
           Upload an Excel or CSV grid with names down one side, honors across the top, and a mark where someone has the honor:
           an X, or numbers if the sheet has its own key. You check the matches first. Nothing is saved until you choose Save.
-          An Excel file is best, because hidden rows are then left out.
+          An Excel file is best, because hidden rows (former members) are then told apart.
         </p>
         <form className={styles.upload} onSubmit={check}>
           <label>
@@ -276,7 +285,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
               </ul>
             </div>
             {skippedTabs.length > 0 && <p>No honors grid was found on: <span translate="no">{skippedTabs.map((sheet) => sheet.name).join(", ")}</span>.</p>}
-            {result.preview.hiddenRows > 0 && <p>{`${count(result.preview.hiddenRows, "hidden row", "hidden rows")}: names on your roster are saved like the others, and the rest count as past members.`}</p>}
+            {result.preview.hiddenRows > 0 && <p>{`${count(result.preview.hiddenRows, "hidden row", "hidden rows")}: names on your roster are saved like the others, and the rest count as past members${canArchive ? "" : ". A director or deputy can add them to the past-member archive"}.`}</p>}
             {result.preview.otherValues.length > 0 && (
               <p>These cells are not a mark, so they are not counted: <span translate="no">{result.preview.otherValues.join(", ")}</span>.</p>
             )}
@@ -436,21 +445,28 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
                       />
                       <span translate="no">{person.label}</span>
                     </label>
+                    {person.repeated && <span className={styles.note}>This name is on more than one row, listed once. Untick it if they are different people.</span>}
                   </li>
                 ))}
               </ul>
-              <button className="secondary-button" disabled={archiveEntries.length === 0} onClick={() => { setDialogError(""); setArchiving(true); }} type="button">{`Add ${count(archiveEntries.length, "name", "names")} to the archive`}</button>
+              {archiveSaved
+                ? <p>Added to the archive.</p>
+                : <button className="secondary-button" disabled={archiveEntries.length === 0} onClick={() => { setDialogError(""); setArchiving(true); }} type="button">{`Add ${count(archiveEntries.length, "name", "names")} to the archive`}</button>}
               <p><Link className="secondary-button" href={`/account/clubs/${encodeURIComponent(organizationId)}/honors/archive`}>Open the archive</Link></p>
             </section>
           )}
 
           <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-save">
             <h2 id="honors-grid-save">Save</h2>
-            <p>{`${count(summary.newRecords, "new honor record", "new honor records")} will be saved, with no completion date.`}</p>
-            {summary.records.length > GRID_IMPORT_MAX_RECORDS && (
-              <p>{`That is ${summary.records.length.toLocaleString("en-US")} honors. Save at most ${GRID_IMPORT_MAX_RECORDS.toLocaleString("en-US")} at once: set a kind of mark to Don't save, or split the spreadsheet.`}</p>
+            {membersSaved ? <p>Members&apos; honors are saved.</p> : (
+              <>
+              <p>{`${count(summary.newRecords, "new honor record", "new honor records")} will be saved, with no completion date.`}</p>
+              {summary.records.length > GRID_IMPORT_MAX_RECORDS && (
+                <p>{`That is ${summary.records.length.toLocaleString("en-US")} honors. Save at most ${GRID_IMPORT_MAX_RECORDS.toLocaleString("en-US")} at once: set a kind of mark to Don't save, or split the spreadsheet.`}</p>
+              )}
+              <button className="primary-button" disabled={summary.records.length === 0 || summary.records.length > GRID_IMPORT_MAX_RECORDS} onClick={() => { setDialogError(""); setConfirming(true); }} type="button">Save honors</button>
+              </>
             )}
-            <button className="primary-button" disabled={summary.records.length === 0 || summary.records.length > GRID_IMPORT_MAX_RECORDS} onClick={() => { setDialogError(""); setConfirming(true); }} type="button">Save honors</button>
           </section>
         </>
       )}

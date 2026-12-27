@@ -110,6 +110,7 @@ async function combineOne(tx: Prisma.TransactionClient, fromId: string, intoId: 
     masterAwardGroups: (await tx.masterAwardRuleGroupHonor.findMany({ where, select: { groupId: true } })).map((row) => row.groupId),
     watches: ids(await tx.honorWatch.findMany({ where: { honorIds: { has: from.id } }, select: { id: true } })),
     orderNeeds: ids(needs),
+    archiveRows: ids(await tx.clubHonorArchiveEntry.findMany({ where, select: { id: true } })),
     orderLines: lines.map((line) => ({ organizationId: line.organizationId, quantity: line.quantity })),
   };
   const deletedNeeds: Array<{ organizationId: string; personId: string; sourceId: string; status: string; itemId: string | null }> = [];

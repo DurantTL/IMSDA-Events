@@ -68,7 +68,7 @@ export type GridPreview = {
   /** Rows hidden in the workbook. Clubs hide former members there. */
   hiddenRows: number;
   /** People only on hidden rows who aren't on the roster: offered for the club's past-member archive, never saved as members. */
-  past: Array<{ key: string; label: string; marks: Array<{ honorKey: string; code: string }> }>;
+  past: Array<{ key: string; label: string; repeated: boolean; marks: Array<{ honorKey: string; code: string }> }>;
 };
 
 /** What a mark is saved as. "" is not saved. */
@@ -189,7 +189,7 @@ function matchHonor(label: string, index: Map<string, string[]>, honors: readonl
 }
 
 /** "Doe, Sam" and "Sam Doe" read the same way. */
-function nameKey(value: string) {
+export function nameKey(value: string) {
   const comma = value.indexOf(",");
   const ordered = comma < 0 ? value : `${value.slice(comma + 1)} ${value.slice(0, comma)}`;
   return normalizeGridText(ordered);
@@ -431,27 +431,10 @@ export function buildHonorsGridPreview(
       }
     }
     for (const person of grid.people) {
-      if (rows.length >= GRID_MAX_ROW_PEOPLE) throw new HonorsGridError(`That file has too many rows of names. Split it into smaller files.`);
+      if (rows.length + hiddenPeople.length >= GRID_MAX_ROW_PEOPLE) throw new HonorsGridError(`That file has too many rows of names. Split it into smaller files.`);
       (person.hidden ? hiddenPeople : rows).push({ name: nameKey(person.label) || person.label, label: person.label, tab, marks: person.marks.map((mark) => ({ honorKey: keyByColumn.get(mark.column)!, code: mark.code })) });
     }
   });
-
-  // A hidden row is a former member unless the name is on the roster, when it is saved like any other row.
-  // A name that also has a visible row is that row's business, so the hidden one is left alone.
-  const visibleNames = new Set(rows.map((row) => row.name));
-  const pastByName = new Map<string, { label: string; marks: Map<string, string> }>();
-  for (const row of hiddenPeople) {
-    if (row.marks.length === 0 || visibleNames.has(row.name)) continue;
-    if (matchPerson(row.label, roster).memberId) {
-      rows.push(row);
-      continue;
-    }
-    const entry = pastByName.get(row.name) ?? { label: row.label, marks: new Map<string, string>() };
-    for (const mark of row.marks) if (!entry.marks.has(mark.honorKey)) entry.marks.set(mark.honorKey, mark.code);
-    if (pastByName.size >= GRID_MAX_PEOPLE && !pastByName.has(row.name)) throw new HonorsGridError(`That file has more than ${GRID_MAX_PEOPLE} past members. Split it into smaller files.`);
-    pastByName.set(row.name, entry);
-  }
-  const past = [...pastByName].map(([key, person]) => ({ key, label: person.label, marks: [...person.marks].map(([honorKey, code]) => ({ honorKey, code })) }));
 
   const seenOnTab = new Set<string>();
   const repeatedNames = new Set<string>();
@@ -472,13 +455,46 @@ export function buildHonorsGridPreview(
       personByKey.set(personKey, entry);
     }
     entry.tabs.add(row.tab);
-    // One mark per honor. Where two differ, the one that says more stands: has, then needs, then the first read.
-    const weight = (code: string) => ({ HAS: 2, NEEDS: 1, IN_PROGRESS: 0, "": 0 })[defaultMeaning(key.get(code) ?? "")];
     for (const mark of row.marks) {
+      const weight = (code: string) => ({ HAS: 2, NEEDS: 1, IN_PROGRESS: 0, "": 0 })[defaultMeaning(key.get(code) ?? "")];
       const earlier = entry.marks.get(mark.honorKey);
       if (earlier === undefined || weight(mark.code) > weight(earlier)) entry.marks.set(mark.honorKey, mark.code);
     }
   });
+
+    // Where two marks for one honor differ, the one that says more stands.
+  const weigh = (marks: Map<string, string>, honorKey: string, code: string) => {
+    const weight = (value: string) => ({ HAS: 2, NEEDS: 1, IN_PROGRESS: 0, "": 0 })[defaultMeaning(key.get(value) ?? "")];
+    const earlier = marks.get(honorKey);
+    if (earlier === undefined || weight(code) > weight(earlier)) marks.set(honorKey, code);
+  };
+  // Clubs hide former members' rows. A hidden name that is, or may be, someone on the roster is matched like any other;
+  // the rest are past members. A name that also has a marked visible row adds its marks to that person.
+  const hiddenByName = new Map<string, { label: string; tabs: Set<number>; marks: Map<string, string>; repeated: boolean; seen: Set<number> }>();
+  for (const row of hiddenPeople) {
+    if (row.marks.length === 0) continue;
+    const entry = hiddenByName.get(row.name) ?? { label: row.label, tabs: new Set<number>(), marks: new Map<string, string>(), repeated: false, seen: new Set<number>() };
+    entry.repeated ||= entry.seen.has(row.tab);
+    entry.seen.add(row.tab);
+    entry.tabs.add(row.tab);
+    for (const mark of row.marks) weigh(entry.marks, mark.honorKey, mark.code);
+    hiddenByName.set(row.name, entry);
+  }
+  const sorted = (name: string) => name.split(" ").sort().join(" ");
+  const rosterNames = new Set(roster.map((member) => sorted(nameKey(formatPersonName(member)))));
+  const past: GridPreview["past"] = [];
+  for (const [name, hiddenEntry] of hiddenByName) {
+    const visible = personByKey.get(name);
+    if (visible) {
+      for (const [honorKey, code] of hiddenEntry.marks) weigh(visible.marks, honorKey, code);
+    } else if (rosterNames.has(sorted(name)) || matchPerson(hiddenEntry.label, roster).memberId || closeMemberId(hiddenEntry.label, rosterParts, new Set())) {
+      if (hiddenEntry.repeated) repeatedNames.add(name);
+      personByKey.set(name, { label: hiddenEntry.label, name, tabs: hiddenEntry.tabs, marks: hiddenEntry.marks });
+    } else {
+      if (past.length >= GRID_MAX_PEOPLE) throw new HonorsGridError(`That file has more than ${GRID_MAX_PEOPLE} past members. Split it into smaller files.`);
+      past.push({ key: name, label: hiddenEntry.label, repeated: hiddenEntry.repeated, marks: [...hiddenEntry.marks].map(([honorKey, code]) => ({ honorKey, code })) });
+    }
+  }
 
   if (honorByKey.size === 0 || (personByKey.size === 0 && past.length === 0)) {
     throw new HonorsGridError("No honors grid was found. Put names down one side, honor names across the top, and an X where someone has the honor.");

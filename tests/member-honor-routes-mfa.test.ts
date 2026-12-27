@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   auditClubHonorsExport: vi.fn(),
   saveHonorsGridImport: vi.fn(),
   addToHonorArchive: vi.fn(),
+  acting: vi.fn(() => null as unknown),
   deleteFromHonorArchive: vi.fn(),
   undoHonorsGridImport: vi.fn(),
 }));
@@ -50,7 +51,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getCurrentAttendee }));
 vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: mocks.listDirectedClubs }));
-vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingContext: async () => null }));
+vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingContext: async () => mocks.acting() }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
 vi.mock("@/modules/honors/archive-repository", () => ({ addToHonorArchive: mocks.addToHonorArchive, deleteFromHonorArchive: mocks.deleteFromHonorArchive }));
 vi.mock("@/modules/honors/grid-import-repository", () => ({ saveHonorsGridImport: mocks.saveHonorsGridImport, undoHonorsGridImport: mocks.undoHonorsGridImport }));
@@ -388,5 +389,19 @@ describe("past-member archive route", () => {
     expect(await calls()).toEqual([401, 401]);
     expect(mocks.addToHonorArchive).not.toHaveBeenCalled();
     expect(mocks.deleteFromHonorArchive).not.toHaveBeenCalled();
+  });
+});
+
+describe("past-member archive and staff acting as a director", () => {
+  it("refuses them, so conference staff never see or change the names", async () => {
+    mocks.addToHonorArchive.mockReset();
+    mocks.deleteFromHonorArchive.mockReset();
+    mocks.acting.mockReturnValue({ userId: "staff-1", actAsId: "act-1", role: "CLUB_DIRECTOR", organizationId: "club-1" });
+    const send = (method: "POST" | "DELETE", body: unknown) => new Request("https://events.imsda.test/api/attendee/x", { method, headers: { origin: "https://events.imsda.test", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    expect((await ARCHIVE_POST(send("POST", { entries: [{ name: "Morgan Former", honorIds: ["honor-1"] }] }), ctx())).status).toBe(403);
+    expect((await ARCHIVE_DELETE(send("DELETE", { all: true }), ctx())).status).toBe(403);
+    expect(mocks.addToHonorArchive).not.toHaveBeenCalled();
+    expect(mocks.deleteFromHonorArchive).not.toHaveBeenCalled();
+    mocks.acting.mockReturnValue(null);
   });
 });

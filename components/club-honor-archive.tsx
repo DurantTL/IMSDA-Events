@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import styles from "@/components/club-honors-grid-preview.module.css";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { SearchResultStatus, useClientSearch } from "@/components/search-as-you-type";
+import { SearchClearButton } from "@/components/search-clear-button";
 import type { HonorArchivePerson } from "@/modules/honors/archive-repository";
 
 const count = (value: number, one: string, many: string) => `${value} ${value === 1 ? one : many}`;
@@ -12,7 +15,7 @@ const count = (value: number, one: string, many: string) => `${value} ${value ==
 /** A club's past members and their honors, which can only be read or deleted. */
 export function ClubHonorArchive({ organizationId, people }: { organizationId: string; people: HonorArchivePerson[] }) {
   const router = useRouter();
-  const [search, setSearch] = useState("");
+  const find = useClientSearch();
   // One person, "all", or nothing being confirmed.
   const [target, setTarget] = useState<HonorArchivePerson | "all" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -23,7 +26,7 @@ export function ClubHonorArchive({ organizationId, people }: { organizationId: s
     if (done) doneMessage.current?.focus();
   }, [done]);
 
-  const wanted = search.trim().toLowerCase();
+  const wanted = find.term.trim().toLowerCase();
   const shown = people.filter((person) => !wanted || `${person.name} ${person.honors.join(" ")}`.toLowerCase().includes(wanted));
 
   async function remove() {
@@ -40,7 +43,7 @@ export function ClubHonorArchive({ organizationId, people }: { organizationId: s
       const answer = await response.json().catch(() => ({})) as { message?: string };
       if (!response.ok) throw new Error(answer.message ?? "That could not be deleted.");
       setTarget(null);
-      setDone(target === "all" ? "The archive was deleted." : `Deleted ${target.name}.`);
+      setDone(target === "all" ? "The archive was deleted." : "That person was deleted from the archive.");
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "That could not be deleted.");
@@ -63,11 +66,15 @@ export function ClubHonorArchive({ organizationId, people }: { organizationId: s
           <p>Nothing here yet. Use Import a spreadsheet on the Honors page to add past members.</p>
         ) : (
           <>
-            <label className={styles.search}>
-              Search by name or honor
-              <input onChange={(event) => setSearch(event.target.value)} type="search" value={search} />
+            <label className="search-field">
+              <Search aria-hidden="true" size={18} />
+              <span className="sr-only">Search by name or honor</span>
+              <input {...find.inputProps} autoComplete="off" placeholder="Search by name or honor" />
+              <SearchClearButton onClear={() => find.setValue("")} visible={find.value !== ""} />
             </label>
-            <p role="status">{wanted ? `${shown.length} of ${count(people.length, "person", "people")}` : count(people.length, "person", "people")}</p>
+            <SearchResultStatus message={`${shown.length} ${shown.length === 1 ? "person" : "people"} listed.`} />
+            <p>{wanted ? `${shown.length} of ${count(people.length, "person", "people")}` : count(people.length, "person", "people")}</p>
+            {shown.length === 0 && <p>No one matches that search. Clear the search to see everyone.</p>}
             <ul className={styles.list}>
               {shown.map((person) => (
                 <li className={styles.item} key={person.nameKey}>
@@ -84,7 +91,11 @@ export function ClubHonorArchive({ organizationId, people }: { organizationId: s
         )}
       </section>
       <ConfirmDialog busy={busy} busyLabel="Deleting…" confirmLabel="Delete" destructive error={error} onCancel={() => setTarget(null)} onConfirm={remove} open={target !== null} title={target === "all" ? "Delete the whole archive?" : "Delete this person?"}>
-        <p>{target === "all" ? `${count(people.length, "person", "people")} and their honors will be deleted.` : target ? `${target.name} and their honors will be deleted.` : ""} This can&apos;t be undone here.</p>
+        <p>
+          {target === "all" && `${count(people.length, "person", "people")} and their honors will be deleted.`}
+          {target && target !== "all" && <><span translate="no">{target.name}</span> and their honors will be deleted.</>}
+          {" "}This can&apos;t be undone here.
+        </p>
       </ConfirmDialog>
     </div>
   );

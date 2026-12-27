@@ -372,3 +372,26 @@ describe("past members on hidden rows", () => {
     expect(buildArchiveEntries(result.past, result, {}, {})).toEqual([]);
   });
 });
+
+describe("hidden rows that are, or may be, current members", () => {
+  const read = (matrix: string[][], hidden: number[]) => buildHonorsGridPreview([{ name: "S", matrix, hidden: new Set(hidden) }], honors, roster);
+
+  it("keeps a hidden row's marks when the visible row is empty or has other marks", () => {
+    const empty = read([["Name", "Birds", "Knot Tying"], ["Jordan Example", "X", "X"], ["Jordan Example", "", ""], ["Sam Sample", "X", ""]], [1]);
+    expect(empty.people.find((person) => person.memberId === "m3")?.honorKeys).toEqual(["birds", "knot tying"]);
+    const other = read([["Name", "Birds", "Knot Tying"], ["Jordan Example", "X", ""], ["Jordan Example", "", "X"]], [1]);
+    expect(other.people.map((person) => [person.memberId, person.honorKeys])).toEqual([["m3", ["knot tying", "birds"]]]);
+    expect([...empty.past, ...other.past]).toEqual([]);
+  });
+
+  it("offers a misspelled or reversed current name for matching, not for the archive", () => {
+    const result = read([["Name", "Birds"], ["Sam Sample", "X"], ["Jordon Example", "X"], ["Test Riley", "X"]], [2, 3]);
+    expect(result.past).toEqual([]);
+    expect(result.people.map((person) => person.label)).toEqual(["Sam Sample", "Jordon Example", "Test Riley"]);
+  });
+
+  it("flags a past name on two rows", () => {
+    const result = read([["Name", "Birds"], ["Sam Sample", "X"], ["Morgan Former", "X"], ["Morgan Former", "X"]], [2, 3]);
+    expect(result.past.map((person) => [person.label, person.repeated])).toEqual([["Morgan Former", true]]);
+  });
+});
