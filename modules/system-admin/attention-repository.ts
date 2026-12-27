@@ -4,7 +4,9 @@ import { getPrisma } from "@/lib/prisma";
 import { logError } from "@/lib/logger";
 import { listDirectoryReviewEntries } from "@/modules/forms/directory-review";
 import { getSweepHeartbeat } from "@/modules/operations/sweep-heartbeat-repository";
-import { failedEmailWheres } from "@/modules/system-admin/email-problem-filters";
+import { loadClearedMessageIds } from "@/modules/communications/cleared-delivery-problems";
+import { BOUNCE_SPIKE_WINDOW_HOURS, RECIPIENT_PROBLEM_STATUSES } from "@/modules/communications/delivery-problems";
+import { failedEmailWheres, recipientProblemWhere } from "@/modules/system-admin/email-problem-filters";
 import { eventCountFromGroups } from "@/modules/system-admin/attention-event-count";
 import { countCancellationRequestsWaiting } from "@/modules/system-admin/attention-cancellation-hook";
 import {
@@ -130,13 +132,19 @@ export async function loadAttentionSignals(now = new Date()): Promise<AttentionS
     }),
     // Two indexed reads that cannot overlap (the second leaves out status FAILED), so nothing is counted twice. Both
     // leave out an original that a later retry already got sent: it is no longer a problem.
-    read("email-failed", "failed email", NONE, async () => {
-      const [failedWhere, providerWhere] = failedEmailWheres(problemSince);
-      const [failed, providerProblems] = await Promise.all([
-        prisma.messageOutbox.groupBy({ by: ["eventId"], where: failedWhere, _count: { _all: true } }),
-        prisma.messageOutbox.groupBy({ by: ["eventId"], where: providerWhere, _count: { _all: true } }),
+    read("email-failed", "failed email", { ...NONE, bounced: 0, recentBounced: 0 }, async () => {
+      const clearedIds = await loadClearedMessageIds(problemSince);
+      const [failedWhere, providerWhere] = failedEmailWheres(problemSince, undefined, clearedIds);
+      const [failed, providerProblems, recentBounced] = await Promise.all([
+        prisma.messageOutbox.groupBy({ by: ["eventId", "providerDeliveryStatus"], where: failedWhere, _count: { _all: true } }),
+        prisma.messageOutbox.groupBy({ by: ["eventId", "providerDeliveryStatus"], where: providerWhere, _count: { _all: true } }),
+        prisma.messageOutbox.count({ where: recipientProblemWhere(minutesAgo(BOUNCE_SPIKE_WINDOW_HOURS * 60), clearedIds) }),
       ]);
-      return groupedCount([...failed, ...providerProblems]);
+      const rows = [...failed, ...providerProblems];
+      const bounced = rows
+        .filter((row) => (RECIPIENT_PROBLEM_STATUSES as readonly string[]).includes(row.providerDeliveryStatus ?? ""))
+        .reduce((total, row) => total + row._count._all, 0);
+      return { ...groupedCount(rows), bounced, recentBounced };
     }),
     read("email-stuck", "stuck email", NONE, async () => {
       const rows = await prisma.messageOutbox.groupBy({

@@ -105,6 +105,6 @@ export function suppressionFields(key: string, input: { bounces: number; complai
     state: "info",
     checkedAt: input.now.toISOString(),
     whenLabel: "Checked",
-    resultText: `In the last 7 days: ${plural(input.bounces, "address stopped after a bounce", "addresses stopped after a bounce")}, ${plural(input.complaints, "after a complaint", "after complaints")}. Counts only.`,
+    resultText: `In the last 7 days: ${plural(input.bounces, "address stopped after a bounce", "addresses stopped after a bounce")}, ${plural(input.complaints, "after a complaint", "after complaints")}. Cleared and test addresses are left out. Counts only.`,
   };
 }

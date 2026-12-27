@@ -18,11 +18,11 @@ export function FailedEmailList({ list, sesBlockListUrl = null }: { list: Failed
       {list === null ? (
         <p className="inline-notice error" role="status">The failed email list could not be read just now. This is not zero. Reload to try again.</p>
       ) : list.total === 0 ? (
-        <p className="quiet-copy" data-health="no-failed-email">No email failed, bounced or was marked as spam in the last {list.windowDays} days (messages that were sent again successfully are not listed).</p>
+        <p className="quiet-copy" data-health="no-failed-email">No email failed, bounced or was marked as spam in the last {list.windowDays} days (messages sent again successfully, cleared addresses and test addresses are not listed).</p>
       ) : (
         <>
           <p className="quiet-copy" data-health="failed-email-count">
-            {list.total} {list.total === 1 ? "message" : "messages"} in the last {list.windowDays} days, newest first. A message that was sent again successfully is not listed.
+            {list.total} {list.total === 1 ? "message" : "messages"} in the last {list.windowDays} days, newest first. Messages sent again successfully, addresses since re-enabled and test addresses are not listed.
             {list.total > list.rows.length ? ` The newest ${list.rows.length} are shown.` : ""}
           </p>
           <ul aria-labelledby="failed-email" className={styles.list}>

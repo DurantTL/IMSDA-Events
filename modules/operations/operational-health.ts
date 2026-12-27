@@ -1,3 +1,4 @@
+import { BOUNCE_SPIKE_THRESHOLD, BOUNCE_SPIKE_WINDOW_HOURS } from "@/modules/communications/delivery-problems";
 import {
   getAvailabilityMode,
   registrationFormDefinitionSchema,
@@ -31,6 +32,7 @@ export type OperationalHealthSource = {
     templateKey: string;
     status: string;
     providerDeliveryStatus: string | null;
+    providerStatusAt?: Date | null;
     attemptCount: number;
     availableAt: Date;
     createdAt: Date;
@@ -273,6 +275,13 @@ function messageIssues(
   messages: OperationalHealthSource["messages"],
   now: Date,
 ): MessageIssue[] {
+  // A bounce or spam mark is followed up with the person (WATCH); a sudden burst of them is urgent.
+  const spikeSince = now.getTime() - BOUNCE_SPIKE_WINDOW_HOURS * 60 * 60_000;
+  const spike = messages.filter((message) => (
+    !message.hasRetry
+    && (message.providerStatusAt?.getTime() ?? 0) >= spikeSince
+    && (message.providerDeliveryStatus === "BOUNCED" || message.providerDeliveryStatus === "COMPLAINED")
+  )).length >= BOUNCE_SPIKE_THRESHOLD;
   return messages.flatMap((message): MessageIssue[] => {
     if (message.hasRetry) return [];
     const minutes = ageMinutes(
@@ -291,7 +300,7 @@ function messageIssues(
         registrationId: message.registrationId,
         confirmationCode: message.confirmationCode,
         kind,
-        severity: "URGENT",
+        severity: kind === "DELIVERY_FAILED" || spike ? "URGENT" : "WATCH",
         templateKey: message.templateKey,
         attemptCount: message.attemptCount,
         occurredAt: message.updatedAt.toISOString(),

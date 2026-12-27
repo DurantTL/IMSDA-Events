@@ -36,6 +36,8 @@ export type SystemAdminEventSource = {
   /** Import runs that completed with warnings only — worth a look, not an exception. */
   importWarningCount: number;
   deliveryIssueCount: number;
+  /** Of those, bounces and spam marks: follow up, not an operational exception. */
+  deliveryFollowUpCount?: number;
 };
 
 export type SetupWarningKind = "UNPUBLISHED" | "NO_PUBLISHED_FORM" | "IMPORT_ISSUES" | "IMPORT_WARNINGS" | "DELIVERY_ISSUES";
@@ -107,7 +109,7 @@ export function buildSystemAdminDashboard(source: SystemAdminDashboardSource, no
         ? { kind: "IMPORT_WARNINGS" as const, label: plural(event.importWarningCount, "import run has warnings", "import runs have warnings"), exception: false }
         : null,
       event.deliveryIssueCount > 0
-        ? { kind: "DELIVERY_ISSUES" as const, label: plural(event.deliveryIssueCount, "email failed or bounced", "emails failed or bounced"), exception: true }
+        ? { kind: "DELIVERY_ISSUES" as const, label: plural(event.deliveryIssueCount, "email failed or bounced", "emails failed or bounced"), exception: event.deliveryIssueCount > (event.deliveryFollowUpCount ?? 0) }
         : null,
     ].filter((warning): warning is SetupWarning => warning !== null);
     const timing = eventTiming(event, now);
@@ -123,7 +125,7 @@ export function buildSystemAdminDashboard(source: SystemAdminDashboardSource, no
         ? Math.ceil((event.startsAt.getTime() - now.getTime()) / 86_400_000)
         : null,
       setupWarnings,
-      exceptionCount: event.importIssueCount + event.deliveryIssueCount,
+      exceptionCount: event.importIssueCount + event.deliveryIssueCount - (event.deliveryFollowUpCount ?? 0),
     };
   }).sort((left, right) => {
     const timingRank = { IN_PROGRESS: 0, UPCOMING: 1, PAST: 2 } as const;

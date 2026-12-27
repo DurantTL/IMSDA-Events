@@ -535,7 +535,7 @@ export const systemReportProviders: readonly SignalProvider[] = [
   ]),
 
   defineProvider("email", [
-    m("email-delivery", "Delivery problems", "Failed, bounced or spam-marked messages in the last 7 days, and messages stuck in delivery.", FAILED_EMAIL_LIST_HREF, "Review deliveries"),
+    m("email-delivery", "Delivery problems", "Failed, bounced or spam-marked messages in the last 7 days, and messages stuck in delivery. Bounces are for follow-up; test and cleared addresses are left out.", FAILED_EMAIL_LIST_HREF, "Review deliveries"),
     m("email-queue", "Email queue", "Messages waiting, processing or given up.", "/admin/email", "Open email settings"),
     m("email-provider", "Email provider", "An email service is set up.", "/admin/settings", "Platform settings", systemSetupFor("email-provider")),
     m("email-sender", "Sender address", "The sender address is set and is not a placeholder.", "/admin/settings", "Platform settings", systemSetupFor("email-sender")),

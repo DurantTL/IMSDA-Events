@@ -13,6 +13,7 @@
  */
 import { SWEEP_STALE_AFTER_MS, type SweepHeartbeat } from "@/modules/operations/sweep-heartbeat";
 import type { AttentionSummary } from "@/modules/system-admin/attention-model";
+import { BOUNCE_SPIKE_THRESHOLD, BOUNCE_SPIKE_WINDOW_HOURS } from "@/modules/communications/delivery-problems";
 import { EMAIL_PROBLEM_WINDOW_DAYS, FAILED_EMAIL_LIST_HREF } from "@/modules/system-admin/attention-model";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { attentionValue, readTimeLabel } from "@/modules/system-admin/home-model";
@@ -233,8 +234,16 @@ function deliverySignal(attention: AttentionSummary | null): HealthSignal {
     };
   }
   const problems = failed + stuck;
+  const item = attention.groups.flatMap((group) => group.items).find((entry) => entry.key === "email-failed");
+  const followUp = item?.followUp ?? 0;
+  const spike = item?.spike ?? false;
+  // Bounces and spam marks are for staff to follow up. A send that failed, stuck mail or a spike is a problem.
+  const fault = stuck > 0 || failed - followUp > 0 || spike;
+  if (followUp > 0) parts.push(`${followUp} of them bounced or were marked as spam: follow up with those people.`);
+  if (spike) parts.push(`${BOUNCE_SPIKE_THRESHOLD} or more bounced or spam-marked in the last ${BOUNCE_SPIKE_WINDOW_HOURS} hours.`);
   return {
-    key, name, checked, state: problems > 0 ? "bad" : "ok", label: problems > 0 ? `${problems} to look at` : "None found",
+    key, name, checked, state: fault ? "bad" : problems > 0 ? "warn" : "ok",
+    label: problems === 0 ? "None found" : fault ? `${problems} to look at` : `${problems} to follow up`,
     freshness: "current", observedAt,
     ...(failed ? { href: FAILED_EMAIL_LIST_HREF, hrefLabel: "See which emails failed" } : {}),
     detail: `${parts.join(" ")} These can overlap with the queue and alerts above, so the signals are not added together.`,

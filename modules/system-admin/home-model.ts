@@ -66,8 +66,8 @@ export function attentionValue(attention: AttentionSummary | null, key: Attentio
  * - New club applications waiting: applications, every one with status PENDING, in any year. Not scoped to an event
  *   (an application belongs to no event).
  * - Failed email: messages that failed, bounced or were marked as spam in the last 7 days and were not later resent
- *   successfully, across all events and account email. This is the bell's "email failed" item, not the all-time
- *   delivery-issue count on each event card.
+ *   successfully, across all events and account email. This is the bell's "email failed" item; each event card counts
+ *   the same way for its own event.
  * - Staff registrations waiting for approval: approval is WAITING, across all events. The link exists only while some
  *   are waiting, because the approvals page needs an event and the bell link supplies one.
  */

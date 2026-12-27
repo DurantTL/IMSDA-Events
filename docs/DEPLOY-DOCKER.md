@@ -498,6 +498,24 @@ remove it in the SES console first (**Configuration > Suppression list**), then
 re-enable it in the app. The Email page links to that list when `SES_REGION`
 is set.
 
+**What counts as a problem.** A bounce or spam mark is something to follow up
+with the person, not a fault in the app. It is listed under **Email health >
+Failed email** for seven days, shows as "to follow up" on the health cards, and
+raises no "gave up after every retry" alert. It stops counting when:
+
+- the message was sent again successfully;
+- a system administrator re-enabled the address at or after the bounce or spam
+  mark. A new permanent bounce or spam mark on a re-enabled address stops it again, and the older ones
+  inside the seven days count again too. A send that failed for another reason
+  is not cleared this way; or
+- the address is only a test: `example.com`, `example.net`, `example.org`,
+  names ending `.test`, `.example`, `.invalid` or `.localhost`, the SES
+  simulator (`simulator.amazonses.com`) and `resend.dev`.
+
+Ten or more bounced or spam-marked messages in 24 hours is a spike: it shows as
+a problem and raises one alert. A send the app itself could not make, and stuck
+mail, are still problems.
+
 **1. Create the SNS topic** (an AWS administrator, in `us-east-2`, the same
 region as SES):
 
@@ -611,8 +629,8 @@ scenario **Bounce**, then **Complaint**, then **Success**, to the SES mailbox
 simulator addresses (`bounce@simulator.amazonses.com`,
 `complaint@simulator.amazonses.com`, `success@simulator.amazonses.com`), using
 the configuration set. Each report appears in the app within seconds. A
-simulator address that bounced shows under **Email health > Not sending**; use
-**Re-enable** to clear it. The simulator never reaches a real person and does
+simulator address that bounced shows under **Email health > Not sending**, but
+not in the failed email list or any count; use **Re-enable** to clear it. The simulator never reaches a real person and does
 not count against your bounce rate.
 
 **Privacy.** Reports are stored with ids and counts only. The only place an

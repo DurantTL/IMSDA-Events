@@ -27,6 +27,7 @@ import {
   type OperationalSeverity,
 } from "@/modules/operations/operational-health";
 import { getOperationalHealth } from "@/modules/operations/repository";
+import { BOUNCE_SPIKE_THRESHOLD, BOUNCE_SPIKE_WINDOW_HOURS } from "@/modules/communications/delivery-problems";
 import { paginate, parsePageParam, type PageSlice } from "@/lib/pagination";
 import { searchPageHref } from "@/lib/search-page-href";
 import { dateTimeInZone } from "@/lib/format-date-time";
@@ -206,12 +207,12 @@ export default async function OperationalHealthPage({
         <article className={`${styles.summaryCard} ${styles.summaryCardUrgent}`}>
           <strong>{health.summary.urgent}</strong>
           <span>Needs action</span>
-          <small>Failed, rejected, or at limit</small>
+          <small>Failed, at limit, or many bounces</small>
         </article>
         <article className={`${styles.summaryCard} ${styles.summaryCardWatch}`}>
           <strong>{health.summary.watch}</strong>
           <span>Watch or follow up</span>
-          <small>Delayed, balance due, or near limit</small>
+          <small>Bounced, delayed, balance due, or near limit</small>
         </article>
       </section>
 
@@ -358,6 +359,7 @@ export default async function OperationalHealthPage({
         <ul>
           {access.finance && <li>A failed Square attempt is only current when it is the newest attempt and that active registration still has a balance.</li>}
           {access.communications && <li>An email failure is hidden after a retry exists; the retry becomes the current delivery record.</li>}
+          {access.communications && <li>A bounce or spam mark is something to follow up with the person. It needs action when {BOUNCE_SPIKE_THRESHOLD} or more arrive in {BOUNCE_SPIKE_WINDOW_HOURS} hours. Test addresses, and addresses re-enabled since the problem, are left out.</li>}
           {access.imports && <li>Import warnings and errors stay here until the preview is completed or replaced.</li>}
           {access.capacity && <li>Capacity uses active submitted or confirmed attendees and unreleased choice reservations.</li>}
           {permissions.includes("MANAGE_CHECK_IN") && <li>Offline check-in conflicts remain device-local and are resolved on the Check-in screen; no central conflict record exists yet.</li>}

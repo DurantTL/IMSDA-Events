@@ -7,6 +7,7 @@ import { processPendingMessages } from "@/modules/communications/messaging-repos
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { dispatchDueScheduledEmails, finalizeFinishedScheduledEmails } from "@/modules/communications/scheduled-email-repository";
 import { logError } from "@/lib/logger";
+import { notBouncedWhere, notTestRecipientWhere } from "@/modules/communications/delivery-problems";
 
 /**
  * A message that fails its first attempt is rescheduled with backoff, and a
@@ -86,7 +87,8 @@ export async function getOutboxQueueSnapshot(now = new Date()): Promise<OutboxQu
       prisma.messageOutbox.count({ where: { ...real, status: "PENDING" } }),
       prisma.messageOutbox.count({ where: dueWhere }),
       prisma.messageOutbox.count({ where: { ...real, status: "PROCESSING" } }),
-      prisma.messageOutbox.count({ where: { ...real, status: "FAILED" } }),
+      // "Gave up" means the app could not send it. A bounce is followed up on the failed email list instead.
+      prisma.messageOutbox.count({ where: { ...real, status: "FAILED", AND: [notBouncedWhere(), notTestRecipientWhere()] } }),
       prisma.messageOutbox.findFirst({
         where: dueWhere,
         orderBy: { availableAt: "asc" },
