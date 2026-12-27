@@ -784,6 +784,44 @@ export async function getCommunityMentionSuggestions(account: AttendeeIdentity, 
   return people.flatMap((person) => person.communityPosts.map((post) => ({ ref: post.id, name: person.displayName })));
 }
 
+/** Which of these names the text mentions, where a longer name of anyone who could be mentioned takes the place of a shorter. */
+async function writtenAmongMentionable(tx: Prisma.TransactionClient, visible: Prisma.CommunityPostWhereInput, body: string, names: string[]) {
+  if (names.length === 0) return new Set<string>();
+  const longer = await tx.attendeeAccount.findMany({
+    where: { communityPosts: { some: visible }, OR: names.map((name) => ({ displayName: { startsWith: name } })) },
+    select: { displayName: true },
+  });
+  return writtenMentions(body, [...names, ...longer.map((person) => person.displayName)]);
+}
+
+/**
+ * Someone whose unread mention notice an edit took back gets the notice the post would have sent them without it, if
+ * their choice still asks for it: a reply to the parent's author or "All", a new post to "All".
+ */
+async function replaceMentionNotices(
+  tx: Prisma.TransactionClient,
+  input: { eventId: string; actorId: string; postId: string; parentAuthorId: string | null; accountIds: string[] },
+) {
+  const participants = await tx.communityParticipation.findMany({
+    where: { eventId: input.eventId, accountId: { in: input.accountIds }, notificationPreference: { in: ["REPLIES", "ALL"] } },
+    select: { accountId: true, notificationPreference: true },
+  });
+  const recipients = participants.filter((participant) => (
+    participant.notificationPreference === "ALL" || participant.accountId === input.parentAuthorId
+  ));
+  if (recipients.length === 0) return;
+  await tx.communityNotification.createMany({
+    data: recipients.map((participant) => ({
+      eventId: input.eventId,
+      recipientAccountId: participant.accountId,
+      actorAccountId: input.actorId,
+      postId: input.postId,
+      kind: (input.parentAuthorId ? "REPLY" : "NEW_POST") as CommunityNotificationKind,
+    })),
+    skipDuplicates: true,
+  });
+}
+
 /**
  * The picked people who pass the suggestion rule and whose "@Name" is in the text, in the order picked. Of two picks
  * with one name the later wins, and a name is not found inside a longer name of someone who could be mentioned.
@@ -806,11 +844,7 @@ async function validMentions(
     byName.set(post.author.displayName, post.authorAccountId);
   }
   if (byName.size === 0) return [];
-  const longer = await tx.attendeeAccount.findMany({
-    where: { communityPosts: { some: visible }, OR: [...byName.keys()].map((name) => ({ displayName: { startsWith: name } })) },
-    select: { displayName: true },
-  });
-  const written = writtenMentions(input.body, [...byName.keys(), ...longer.map((person) => person.displayName)]);
+  const written = await writtenAmongMentionable(tx, visible, input.body, [...byName.keys()]);
   return [...byName].filter(([name]) => written.has(name)).map(([name, accountId]) => ({ accountId, name }));
 }
 
@@ -1057,7 +1091,7 @@ export async function editCommunityPost(
         id: true,
         body: true,
         parentId: true,
-        parent: { select: { status: true, authorDeletedAt: true } },
+        parent: { select: { status: true, authorDeletedAt: true, authorAccountId: true } },
         mentionNoticeCount: true,
         _count: { select: { pollOptions: true } },
       },
@@ -1084,19 +1118,36 @@ export async function editCommunityPost(
       body: input.body,
       refs: input.mentionRefs ?? [],
     })).filter((mention) => !before.some((old) => old.accountId === mention.accountId));
-    const written = writtenMentions(input.body, [...before.map((mention) => mention.account.displayName), ...picked.map((mention) => mention.name)]);
+    const written = await writtenAmongMentionable(
+      tx,
+      visibleAuthoredPost(event.id, photosOn),
+      input.body,
+      [...before.map((mention) => mention.account.displayName), ...picked.map((mention) => mention.name)],
+    );
+    // Under a hidden or deleted post, nobody is told.
+    const parentShown = !post.parent || (post.parent.status === "PUBLISHED" && !post.parent.authorDeletedAt);
     // A new pick takes the place of an earlier mention with the same name.
     const kept = before.filter((mention) => written.has(mention.account.displayName) && !picked.some((pick) => pick.name === mention.account.displayName));
     const dropped = before.filter((mention) => !kept.includes(mention)).map((mention) => mention.accountId);
     if (dropped.length > 0) {
       await tx.communityMention.deleteMany({ where: { postId: post.id, accountId: { in: dropped } } });
-      await tx.communityNotification.deleteMany({ where: { postId: post.id, kind: "MENTION", readAt: null, recipientAccountId: { in: dropped } } });
+      const unread = { postId: post.id, kind: "MENTION" as const, readAt: null, recipientAccountId: { in: dropped } };
+      const takenBack = await tx.communityNotification.findMany({ where: unread, select: { recipientAccountId: true } });
+      await tx.communityNotification.deleteMany({ where: unread });
+      if (parentShown && takenBack.length > 0) {
+        await replaceMentionNotices(tx, {
+          eventId: event.id,
+          actorId: account.id,
+          postId: post.id,
+          parentAuthorId: post.parent?.authorAccountId ?? null,
+          accountIds: takenBack.map((notice) => notice.recipientAccountId),
+        });
+      }
     }
     const added = picked.filter((mention) => written.has(mention.name)).slice(0, communityMentionLimit - kept.length).map((mention) => mention.accountId);
     if (added.length > 0) {
       await tx.communityMention.createMany({ data: added.map((accountId) => ({ postId: post.id, accountId })) });
-      // Under a hidden or deleted post, nobody is told.
-      if (!post.parent || (post.parent.status === "PUBLISHED" && !post.parent.authorDeletedAt)) {
+      if (parentShown) {
         await notifyMentioned(tx, { eventId: event.id, actorId: account.id, postId: post.id, accountIds: added, alreadySent: post.mentionNoticeCount });
       }
     }

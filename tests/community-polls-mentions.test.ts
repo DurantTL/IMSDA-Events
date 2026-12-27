@@ -68,6 +68,7 @@ beforeEach(() => {
   db.communityPost.findFirst.mockResolvedValue({ id: "poll-1", authorAccountId: "account-2" });
   db.communityPollOption.findMany.mockResolvedValue(options("o1"));
   db.communityMention.findMany.mockResolvedValue([]);
+  db.communityNotification.findMany.mockResolvedValue([]);
   db.attendeeAccount.findMany.mockResolvedValue([]);
   db.communityNotification.createMany.mockImplementation(async ({ data }) => ({ count: data.length }));
   db.$transaction.mockImplementation(async (run) => run(db));
@@ -257,6 +258,43 @@ describe("mentions", () => {
     db.communityParticipation.findMany.mockResolvedValue([{ accountId: "a" }, { accountId: "b" }]);
     await editCommunityPost(account, "event-1", { postId: "post-1", body: "@Al @Bo", mentionRefs: ["pa", "pb"] });
     expect(notified()).toEqual(expected);
+  });
+
+  const reply = () => edited({ body: "@Ann @Bea", parentId: "post-0", parent: { status: "PUBLISHED", authorDeletedAt: null, authorAccountId: "ann" } });
+  const dropBoth = async (post: ReturnType<typeof edited>, preference: string) => {
+    db.communityPost.findFirst.mockResolvedValue(post);
+    db.communityMention.findMany.mockResolvedValue(mentioned);
+    db.communityNotification.findMany.mockResolvedValue([{ recipientAccountId: "ann" }, { recipientAccountId: "bea" }]);
+    db.communityParticipation.findMany.mockResolvedValue([
+      { accountId: "ann", notificationPreference: preference }, { accountId: "bea", notificationPreference: "REPLIES" },
+    ]);
+    await editCommunityPost(account, "event-1", { postId: "post-1", body: "Never mind" });
+  };
+
+  it("gives a reply's author their reply notice back when their mention is taken away", async () => {
+    await dropBoth(reply(), "REPLIES");
+    expect(notified()).toEqual(["ann:REPLY"]);
+    expect(db.communityNotification.createMany.mock.calls[0]![0].skipDuplicates).toBe(true);
+    expect(db.communityParticipation.findMany.mock.calls[0]![0].where).toMatchObject({ accountId: { in: ["ann", "bea"] }, notificationPreference: { in: ["REPLIES", "ALL"] } });
+    expect(db.communityPost.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives an All subscriber the new post notice back, and nothing for a notice already read", async () => {
+    await dropBoth(edited({ body: "@Ann @Bea" }), "ALL");
+    expect(notified()).toEqual(["ann:NEW_POST"]);
+    db.communityNotification.createMany.mockClear();
+    db.communityNotification.findMany.mockResolvedValue([]);
+    await editCommunityPost(account, "event-1", { postId: "post-1", body: "Never mind again" });
+    expect(db.communityNotification.createMany).not.toHaveBeenCalled();
+  });
+
+  it("drops an earlier mention when a longer name is typed over it by hand", async () => {
+    db.communityPost.findFirst.mockResolvedValue(edited({ body: "@Ann" }));
+    db.communityMention.findMany.mockResolvedValue([mentioned[0]]);
+    db.attendeeAccount.findMany.mockResolvedValue([{ displayName: "Ann" }, { displayName: "Ann Lee" }]);
+    await editCommunityPost(account, "event-1", { postId: "post-1", body: "@Ann Lee" });
+    expect(db.communityMention.deleteMany).toHaveBeenCalledWith({ where: { postId: "post-1", accountId: { in: ["ann"] } } });
+    expect(db.attendeeAccount.findMany.mock.calls[0]![0].where).toMatchObject({ OR: [{ displayName: { startsWith: "Ann" } }] });
   });
 
   it("tells nobody under a hidden post", async () => {

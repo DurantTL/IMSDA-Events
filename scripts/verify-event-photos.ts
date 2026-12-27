@@ -324,6 +324,7 @@ async function main() {
     assert((await notices(note.id)) === 1 && (await mentionsOf(voter)) === 2, "the post counts its notice");
     await community.editCommunityPost(asker.account, ids.event, { postId: note.id, body: "See you all" });
     assert((await mentionsOf(voter)) === 1, "dropping a name removes its unread notice");
+    assert((await prisma.communityNotification.count({ where: { postId: note.id, recipientAccountId: voter.account.id, kind: "NEW_POST" } })) === 0, "no new post notice for someone who did not ask for all activity");
     await community.editCommunityPost(asker.account, ids.event, { postId: note.id, body: "See you, @Sample voter", mentionRefs: [hello.id] });
     assert((await notices(note.id)) === 2 && (await mentionsOf(voter)) === 2, "and each notice sent counts towards five");
 
