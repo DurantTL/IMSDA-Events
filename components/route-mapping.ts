@@ -324,6 +324,7 @@ export const unmappedDynamicPages: Readonly<Record<string, string>> = {
   "/finance/invoices/[invoiceId]/send": "Send one invoice, from the invoice.",
   "/finance/invoices/statements/[partyId]": "One party's statement, from Statements.",
   "/more/attendee-groups/[groupId]": "One group's list, from Attendee groups.",
+  "/more/attendee-groups/types/[typeId]": "Lists for every group of one type, from Attendee groups.",
   "/more/club-forms/[submissionId]": "One club form submission, from Club forms.",
   "/people/staff-drafts/[draftId]/finish": "Finish one phone, paper or walk-in registration for the registrant, from Phone and paper registrations.",
   "/more/clubs/[organizationId]": "One club's roster, from This event's clubs.",

@@ -6,6 +6,8 @@ import { writeAuditLog } from "@/modules/audit/audit-service";
 import {
   ATTENDEE_GROUPS_MODULE_KEY,
   nameKey,
+  typeRoster,
+  type TypeRoster,
   type AttendeeView,
   type GroupInput,
   type GroupTypeInput,
@@ -61,8 +63,20 @@ const liveAttendee = { countsForEvent: true, registration: { status: { in: ["SUB
 const attendeeSelect = {
   id: true, personId: true, registrationId: true, attendeeType: true, profileSnapshot: true,
   person: { select: { firstName: true, lastName: true, anonymizedAt: true } },
-  registration: { select: { confirmationCode: true } },
+  registration: { select: { confirmationCode: true, contactSnapshot: true, accountHolderPerson: { select: { firstName: true, lastName: true, anonymizedAt: true } } } },
 } satisfies Prisma.RegistrationAttendeeSelect;
+
+const jsonRecord = (value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
+
+/** The registration contact's name, as event emails address it. Not the email or phone. */
+function contactNameOf(registration: Prisma.RegistrationAttendeeGetPayload<{ select: typeof attendeeSelect }>["registration"]) {
+  const holder = registration.accountHolderPerson;
+  const contact = holder.anonymizedAt ? {} : jsonRecord(registration.contactSnapshot);
+  return formatPersonName({
+    firstName: typeof contact.firstName === "string" ? contact.firstName : holder.firstName,
+    lastName: typeof contact.lastName === "string" ? contact.lastName : holder.lastName,
+  });
+}
 
 function attendeeView(row: Prisma.RegistrationAttendeeGetPayload<{ select: typeof attendeeSelect }>): AttendeeView {
   // Once a person is anonymized the registration's own copy of their name is not shown.
@@ -74,6 +88,8 @@ function attendeeView(row: Prisma.RegistrationAttendeeGetPayload<{ select: typeo
     name: formatPersonName({ firstName, lastName }) || "Attendee",
     confirmationCode: row.registration.confirmationCode,
     attendeeType: row.attendeeType,
+    registrationId: row.registrationId,
+    contactName: contactNameOf(row.registration),
   };
 }
 
@@ -308,6 +324,28 @@ export async function loadRoster(eventId: string, groupId: string): Promise<Rost
       overrode: row.overriddenKinds as RuleKind[],
       overrideReason: row.overrideReason,
     })),
+  };
+}
+
+export async function loadTypeRoster(eventId: string, groupTypeId: string): Promise<TypeRoster> {
+  const roster = typeRoster(await loadGroupsState(eventId), groupTypeId);
+  if (!roster) throw new AttendeeGroupError("NOT_FOUND", "That group type no longer exists.");
+  return roster;
+}
+
+/** Who to print labels for: one group, or every group of a type, as each attendee id and its group name. */
+export async function loadLabelScope(eventId: string, scope: { groupId: string } | { groupTypeId: string }) {
+  const prisma = getPrisma();
+  const type = await prisma.attendeeGroupType.findFirst({
+    where: { eventId, removedAt: null, ...("groupId" in scope ? { groups: { some: { id: scope.groupId, removedAt: null } } } : { id: scope.groupTypeId }) },
+    select: { id: true, name: true, groups: { where: { removedAt: null }, select: { id: true, name: true } } },
+  });
+  if (!type) throw new AttendeeGroupError("NOT_FOUND", "groupId" in scope ? "That group no longer exists." : "That group type no longer exists.");
+  const names = new Map(type.groups.map((group) => [group.id, group.name]));
+  const rows = await currentMemberships(prisma, { eventId, groupTypeId: type.id, ...("groupId" in scope ? { groupId: scope.groupId } : {}) });
+  return {
+    name: "groupId" in scope ? names.get(scope.groupId)! : type.name,
+    groupByAttendee: new Map(rows.flatMap((row) => (names.has(row.groupId) ? [[row.attendeeId as string, names.get(row.groupId)!] as const] : []))),
   };
 }
 
@@ -603,4 +641,8 @@ export async function removeMember(eventId: string, groupId: string, membershipI
 
 export async function recordRosterExport(eventId: string, groupId: string, rows: number, actorUserId: string) {
   await writeAuditLog({ eventId, actorUserId, action: "ATTENDEE_GROUP_ROSTER_EXPORTED", entityType: "AttendeeGroup", entityId: groupId, summary: "Downloaded an attendee group list.", metadata: { rows } });
+}
+
+export async function recordTypeRosterExport(eventId: string, groupTypeId: string, rows: number, actorUserId: string) {
+  await writeAuditLog({ eventId, actorUserId, action: "ATTENDEE_GROUP_TYPE_ROSTER_EXPORTED", entityType: "AttendeeGroupType", entityId: groupTypeId, summary: "Downloaded the lists for an attendee group type.", metadata: { rows } });
 }

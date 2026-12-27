@@ -28,7 +28,9 @@ import {
   removeRule,
   updateGroupType,
   loadGroupsState,
+  loadLabelScope,
   loadRoster,
+  loadTypeRoster,
   removeMember,
   updateGroup,
 } from "@/modules/attendee-groups/repository";
@@ -71,6 +73,32 @@ async function withReason(groupId: string, attendeeId: string, overrideReason: s
   const shown = await assignAttendee(eventId, groupId, attendeeId, actor, { canOverrideKeepApart })
     .then(() => null, (error: { details?: { ruleKeys: string[] } }) => error.details ?? null);
   return assignAttendee(eventId, groupId, attendeeId, actor, { canOverrideKeepApart, overrideReason, overrideRuleKeys: shown?.ruleKeys });
+}
+
+/** Lists and label scope: current members only, the contact name, and nobody from a cancelled registration. */
+async function lists() {
+  const [first, second, third] = [await makeAttendee(eventId, 70), await makeAttendee(eventId, 71), await makeAttendee(eventId, 72)];
+  const buses = await createGroupType(eventId, typeInput("Shuttle"), actor);
+  const bus = await createGroup(eventId, buses.id, input("Shuttle one", 8), actor);
+  await assignAttendee(eventId, bus.id, first.attendeeId, actor);
+  await assignAttendee(eventId, bus.id, second.attendeeId, actor);
+  await prisma.registration.update({ where: { id: second.registrationId }, data: { status: "CANCELLED" } });
+  await prisma.registration.update({ where: { id: third.registrationId }, data: { contactSnapshot: { firstName: "Synthetic", lastName: "Contact", email: "contact@example.org" } } });
+
+  const roster = await loadTypeRoster(eventId, buses.id);
+  assert(roster.groups.length === 1 && roster.groups[0]!.members.map((row) => row.id).join() === first.attendeeId, "only live members are listed");
+  assert(roster.unassigned.some((row) => row.id === third.attendeeId && row.contactName === "Synthetic Contact"), "who is in none, with the registration contact");
+  assert(!roster.unassigned.some((row) => row.id === second.attendeeId || row.id === first.attendeeId), "a cancelled person and a member are not unassigned");
+  assert(!JSON.stringify(roster).includes("contact@example.org"), "no contact address in the lists");
+
+  for (const scope of [{ groupId: bus.id }, { groupTypeId: buses.id }]) {
+    const labels = await loadLabelScope(eventId, scope);
+    assert([...labels.groupByAttendee].join() === `${first.attendeeId},Shuttle one`, "labels are for current members");
+  }
+  assert((await outcome(loadLabelScope(otherEventId, { groupId: bus.id }))) === "NOT_FOUND", "another event's group is refused");
+  assert((await outcome(loadLabelScope(otherEventId, { groupTypeId: buses.id }))) === "NOT_FOUND", "another event's group type is refused");
+  await removeGroupType(eventId, buses.id, actor);
+  assert((await outcome(loadLabelScope(eventId, { groupId: bus.id }))) === "NOT_FOUND", "a deleted group is refused");
 }
 
 async function constraints() {
@@ -179,7 +207,7 @@ async function constraints() {
     await prisma.registrationAttendee.update({ where: { id: member.attendeeId }, data: { registrationId: parent!.registrationId } });
   }
   const buses = await createGroupType(eventId, typeInput("Bus", { keepRegistrationsTogether: true }), actor);
-  const busOne = await createGroup(eventId, buses.id, input("Bus one", 8), actor);
+  const busOne = await createGroup(eventId, buses.id, input("Shuttle one", 8), actor);
   const busTwo = await createGroup(eventId, buses.id, input("Bus two", 8), actor);
   await assignAttendee(eventId, busOne.id, parent!.attendeeId, actor);
   await withReason(busTwo.id, child!.attendeeId, "Synthetic registration reason");
@@ -317,6 +345,7 @@ async function main() {
   assert((await loadRoster(eventId, crew.id)).history.every((entry) => entry.endedAt !== null), "history says when each left");
 
   await constraints();
+  await lists();
 
   await prisma.event.delete({ where: { id: eventId } });
   for (const count of [

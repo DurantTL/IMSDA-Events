@@ -35,7 +35,7 @@ export default async function AttendeeGroupPage({ params, searchParams }: { para
   return (
     <>
       <PageHeader back={back} exactName title={roster.group.name} />
-      <AttendeeGroupRoster eventId={event.id} eventName={event.name} initial={roster} key={groupId} />
+      <AttendeeGroupRoster canEmail={permissions.includes("MANAGE_COMMUNICATIONS")} canPrintLabels={permissions.includes("MANAGE_CHECK_IN")} eventId={event.id} eventName={event.name} initial={roster} key={groupId} />
     </>
   );
 }

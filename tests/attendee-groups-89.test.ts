@@ -7,7 +7,8 @@ vi.unmock("@/modules/events/archived-read-only");
 const mocks = vi.hoisted(() => ({ getCurrentSession: vi.fn(), findActiveMembership: vi.fn(), moduleOn: { value: true }, repository: {
   loadGroupsState: vi.fn(), loadRoster: vi.fn(), createGroupType: vi.fn(), updateGroupType: vi.fn(), removeGroupType: vi.fn(),
   createGroup: vi.fn(), updateGroup: vi.fn(), removeGroup: vi.fn(), assignAttendee: vi.fn(), removeMember: vi.fn(), recordRosterExport: vi.fn(), createRule: vi.fn(), removeRule: vi.fn(),
-} }));
+  loadTypeRoster: vi.fn(), recordTypeRosterExport: vi.fn(), loadLabelScope: vi.fn(),
+}, page: { context: vi.fn() } }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/request-context", () => ({ withRequestContext: (handler: unknown) => handler }));
@@ -17,6 +18,7 @@ vi.mock("@/modules/events/repository", () => ({ findActiveMembership: mocks.find
 vi.mock("@/modules/event-modules/service", () => ({ isModuleEnabled: async () => mocks.moduleOn.value }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: vi.fn() }));
 vi.mock("@/modules/attendee-groups/repository", async (importOriginal) => ({ ...await importOriginal<typeof import("@/modules/attendee-groups/repository")>(), ...mocks.repository }));
+vi.mock("@/modules/events/selection", () => ({ resolveEventContext: mocks.page.context }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({}) }));
 
 import { GET as getState } from "@/app/api/events/[eventId]/attendee-groups/route";
@@ -29,8 +31,11 @@ import { DELETE as remove } from "@/app/api/events/[eventId]/attendee-groups/gro
 import { POST as addRule } from "@/app/api/events/[eventId]/attendee-groups/rules/route";
 import { DELETE as deleteRule } from "@/app/api/events/[eventId]/attendee-groups/rules/[ruleId]/route";
 import { GET as exportCsv } from "@/app/api/events/[eventId]/attendee-groups/groups/[groupId]/export/route";
+import { GET as exportTypeCsv } from "@/app/api/events/[eventId]/attendee-groups/types/[typeId]/export/route";
+import BadgesPage from "@/app/(workspace)/check-in/badges/page";
+import { AccessRestricted } from "@/components/access-restricted";
 import { brokenRules, conflictsFor, eligibilityProblem, type PairRule } from "@/modules/attendee-groups/constraints";
-import { assignInputSchema, groupInputSchema, groupTypeInputSchema, rosterCsv, spacesText, unassignedAttendees, type AttendeeView, type RosterView } from "@/modules/attendee-groups/domain";
+import { assignInputSchema, groupInputSchema, groupTypeInputSchema, rosterCsv, labelsForGroups, spacesText, typeRoster, typeRosterCsv, unassignedAttendees, type AttendeeView, type RosterView } from "@/modules/attendee-groups/domain";
 import { eventModuleDefinition, defaultModuleKeys } from "@/modules/event-modules/catalog";
 import { archivedWriteTarget } from "@/modules/events/archived-read-only";
 
@@ -41,7 +46,7 @@ const get = () => new Request("https://events.imsda.test/x");
 const send = (body: unknown, method = "POST") => new Request("https://events.imsda.test/x", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const group = { name: "Red", capacity: 8, locationText: "", leaderName: "" };
 
-const attendee = (id: string, personId: string, firstName = "Sam"): AttendeeView => ({ id, personId, firstName, lastName: "Sample", name: `${firstName} Sample`, confirmationCode: "TEST-1", attendeeType: "ADULT" });
+const attendee = (id: string, personId: string, firstName = "Sam"): AttendeeView => ({ id, personId, firstName, lastName: "Sample", name: `${firstName} Sample`, confirmationCode: "TEST-1", attendeeType: "ADULT", registrationId: `r-${id}`, contactName: "Pat Contact" });
 const view = (first: string): RosterView => ({
   group: { id: "group-1", groupTypeId: "type-1", memberCount: 1, ...group, name: "=Red", leaderName: "@lead" },
   type: { id: "type-1", ...groupTypeInputSchema.parse({ name: "Team" }) },
@@ -52,18 +57,25 @@ const view = (first: string): RosterView => ({
 });
 
 const everyRoute = () => [
-  getState(get(), context), getRoster(get(), context), exportCsv(get(), context),
+  getState(get(), context), getRoster(get(), context), exportCsv(get(), context), exportTypeCsv(get(), context),
   addType(send({ name: "Team" }), context), editType(send({ name: "Team" }, "PATCH"), context), deleteType(send({}, "DELETE"), context),
   addGroup(send(group), context), editGroup(send(group, "PATCH"), context), deleteGroup(send({}, "DELETE"), context),
   assign(send({ attendeeId: "a1" }), context), remove(send({}, "DELETE"), context),
   addRule(send(rule), context), deleteRule(send({}, "DELETE"), context),
 ];
 const changes = () => Object.entries(mocks.repository).filter(([name]) => !name.startsWith("load")).map(([, mock]) => mock);
+const roster = () => typeRoster({
+  types: [{ id: "type-1", ...groupTypeInputSchema.parse({ name: "Team" }) }],
+  groups: [{ id: "g1", groupTypeId: "type-1", memberCount: 1, ...group, leaderName: "@lead" }],
+  attendees: [attendee("a1", "p1", "=Sam"), attendee("a2", "p2", "Alex")],
+  memberships: [{ id: "m1", groupTypeId: "type-1", groupId: "g1", attendeeId: "a1", personId: "p1" }],
+}, "type-1")!;
 
 beforeEach(() => {
   mocks.moduleOn.value = true;
   for (const mock of Object.values(mocks.repository)) mock.mockReset().mockResolvedValue({ id: "new" });
   mocks.repository.loadRoster.mockImplementation(async () => view("=Sam"));
+  mocks.repository.loadTypeRoster.mockImplementation(async () => roster());
   mocks.getCurrentSession.mockResolvedValue({ user: { id: "u1", email: "u@example.org", displayName: "Staff Sample", globalRole: null } });
   as("REGISTRATION_MANAGER");
 });
@@ -77,16 +89,16 @@ describe("attendee groups permissions and module switch (#89)", () => {
   it("refuses read-only, check-in, finance and signed-out callers on every route and changes nothing", async () => {
     for (const role of ["READ_ONLY_STAFF", "CHECK_IN_STAFF", "FINANCE_MANAGER", null]) {
       as(role);
-      expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(13).fill(403));
+      expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(14).fill(403));
     }
     mocks.getCurrentSession.mockResolvedValue({ user: null });
-    expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(13).fill(401));
+    expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(14).fill(401));
     for (const mock of changes()) expect(mock).not.toHaveBeenCalled();
   });
 
   it("refuses every route while the module is off", async () => {
     mocks.moduleOn.value = false;
-    expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(13).fill(409));
+    expect((await Promise.all(everyRoute())).map((response) => response.status)).toEqual(Array(14).fill(409));
     for (const mock of changes()) expect(mock).not.toHaveBeenCalled();
   });
 
@@ -174,5 +186,42 @@ describe("attendee group eligibility and rules (#89)", () => {
     expect(conflictsFor([apart, together], others, "p1", "blue")).toEqual([]);
     expect(brokenRules([apart, together], [...others, { person: "p1", groupId: "red" }]).map((row) => row.rule.id)).toEqual(["r1", "r2"]);
     expect(brokenRules([apart, together], others)).toEqual([]);
+  });
+});
+
+describe("attendee group lists and labels (#89)", () => {
+  it("lists each group of a type, then who is in none, with formula cells neutralized and the download audited", async () => {
+    const lines = typeRosterCsv(roster()).trim().split("\r\n");
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain("Registration contact");
+    expect(lines[1]).toContain(`"Red"`);
+    expect(lines[1]).toContain(`"'@lead"`);
+    expect(lines[1]).toContain(`"'=Sam"`);
+    expect(lines[2]).toContain(`"Not in a group"`);
+    expect(lines[2]).toContain(`"Alex"`);
+    expect(typeRoster({ types: [], groups: [], attendees: [], memberships: [] }, "type-1")).toBeNull();
+
+    const response = await exportTypeCsv(get(), context);
+    expect(response.headers.get("Content-Disposition")).toContain("event-1-group-lists-");
+    expect(mocks.repository.recordTypeRosterExport).toHaveBeenCalledWith("event-1", "type-1", 2, "u1");
+  });
+
+  it("prints labels only for members, sorted by group and then in the badge order", () => {
+    const labels = [{ attendeeId: "a1" }, { attendeeId: "a2" }, { attendeeId: "a3" }, { attendeeId: "a4" }];
+    const members = new Map([["a1", "Red"], ["a3", "Blue"], ["a4", "Red"]]);
+    expect(labelsForGroups(labels, members).map((label) => `${label.attendeeGroupName} ${label.attendeeId}`)).toEqual(["Blue a3", "Red a1", "Red a4"]);
+  });
+
+  it("gives group labels only to someone who may view attendee groups, with the module on", async () => {
+    const page = (permissions: string[]) => {
+      mocks.page.context.mockResolvedValue({ event: { id: "event-1" }, permissions, user: { id: "u1", globalRole: null } });
+      return BadgesPage({ searchParams: Promise.resolve({ event: "event-1", group: "group-1" }) });
+    };
+    const noGroups = await page(["MANAGE_CHECK_IN"]);
+    expect(noGroups.type).toBe(AccessRestricted);
+    mocks.moduleOn.value = false;
+    const off = await page(["MANAGE_CHECK_IN", "MANAGE_REGISTRATION"]);
+    expect(JSON.stringify(off)).toContain("Attendee groups are off for this event.");
+    expect(mocks.repository.loadLabelScope).not.toHaveBeenCalled();
   });
 });
