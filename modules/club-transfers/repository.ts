@@ -1652,8 +1652,8 @@ async function approveRegistrationMoveOnce(tx: Prisma.TransactionClient, moveId:
   const shiftCents = described.adjustmentCents;
   const fromTotalBefore = described.fromRegistration!.totalCents;
   const toTotalBefore = described.toRegistration.totalCents;
-  const fromTotalAfter = fromTotalBefore - shiftCents;
-  const toTotalAfter = toTotalBefore + shiftCents;
+  let fromTotalAfter = fromTotalBefore - shiftCents;
+  let toTotalAfter = toTotalBefore + shiftCents;
   // `updatedAt` moves on both, so an amendment review opened before this move is refused as stale.
   await tx.registration.update({ where: { id: fromRegistrationId }, data: { totalAmount: fromTotalAfter / 100, updatedAt: now } });
   await tx.registration.update({ where: { id: toRegistrationId }, data: { totalAmount: toTotalAfter / 100, updatedAt: now } });
@@ -1691,9 +1691,9 @@ async function approveRegistrationMoveOnce(tx: Prisma.TransactionClient, moveId:
     throw error;
   }
   // A side whose total the move raised may now have room for a session fee credit that stopped at $0 (#2428).
-  for (const registrationId of [fromRegistrationId, toRegistrationId]) {
-    await reconcileSessionFees(tx, { eventId: move.eventId, registrationId, actorUserId: actor.userId });
-  }
+  const settle = (registrationId: string) => reconcileSessionFees(tx, { eventId: move.eventId, registrationId, actorUserId: actor.userId });
+  fromTotalAfter += await settle(fromRegistrationId);
+  toTotalAfter += await settle(toRegistrationId);
 
   await tx.memberTransferRegistrationMove.update({ where: { id: moveId }, data: { toRegistrationId } });
   // The seat this person held at the old registration's location opens up

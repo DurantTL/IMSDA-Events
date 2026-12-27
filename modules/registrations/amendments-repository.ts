@@ -1610,7 +1610,8 @@ async function prepareAmendment(
     adjustmentsCents,
     mealCreditCents,
     sessionCreditCents,
-    totalBeforeSessionCreditCents: Math.max(totalBeforeSessionCreditCents, 0),
+    // Not clamped at $0: a fee credit put back while saving is added to this before the clamp (#2428).
+    totalBeforeSessionCreditCents,
     finalTotalCents: newTotalCents,
     addedAttendeeCount: input.attendees.filter((attendee) => !attendee.attendeeId).length,
     seminarPreferencesChanged,
@@ -2040,11 +2041,12 @@ async function amendRegistrationInner(
         // entries, so the amendment's entry below starts from the total as it is now.
         const storedBefore = await tx.registration.findUnique({ where: { id: registrationId }, select: { totalAmount: true } });
         const ledgerPreviousCents = storedBefore?.totalAmount === undefined ? cents(prepared.registration.totalAmount) : cents(storedBefore.totalAmount);
+        const writtenTotalCents = Math.max(prepared.totalBeforeSessionCreditCents + heldBackCents, 0);
         await tx.registration.update({
           where: { id: registrationId },
           data: {
             // Session fee credits are posted below as their own lines, which bring this to the quoted total (#2428).
-            totalAmount: (prepared.totalBeforeSessionCreditCents + heldBackCents) / 100,
+            totalAmount: writtenTotalCents / 100,
             ...(prepared.locationChange ? { locationId: prepared.locationChange.to } : {}),
           },
         });
@@ -2242,9 +2244,9 @@ async function amendRegistrationInner(
           operationId: amendmentId,
           previousTotalCents: ledgerPreviousCents,
           // The session fee credit wrote its own entries.
-          finalTotalCents: prepared.totalBeforeSessionCreditCents + heldBackCents,
+          finalTotalCents: writtenTotalCents,
           // A change already carried by meal lines still gets a zero entry, so the backfill never adds it again.
-          recordZero: ledgerPreviousCents !== cents(prepared.registration.totalAmount) || prepared.finalTotalCents !== prepared.totalBeforeSessionCreditCents,
+          recordZero: ledgerPreviousCents !== cents(prepared.registration.totalAmount) || prepared.finalTotalCents !== writtenTotalCents,
           actor: amendmentLedgerActor(actor),
           // The free-text reason stays on the operation: a ledger row can never be erased, so it keeps no free text.
           reason: null,
