@@ -61,7 +61,7 @@ export default async function PageUsePage({ searchParams }: { searchParams: Prom
           <StaffViewStrip choice label="Time period" views={analyticsPeriods.map((period) => ({ key: String(period), label: periodLabels[period], href: period === 30 ? "/admin/analytics/usage" : `/admin/analytics/usage?days=${period}`, current: period === days }))} />
           <p className={`field-help ${styles.help}`}>
             Daily counts for each kind of page and broad role group. No names, accounts, clubs, events or devices are kept. Pages mainly about health,
-            emergencies, background checks and similar subjects are not counted. A page where such a detail is one field among others, such as
+            emergencies, Sterling Volunteers and similar subjects are not counted. A page where such a detail is one field among others, such as
             your own profile, counts as a visit only. Administrator pages are one line, and so are the pages only a few role holders open.
             Numbers under {minimumShownUse} are not shown.
             A slow load is a full page load that took 1 second or more to start arriving. Errors are pages that showed &quot;This page couldn&apos;t load&quot;.

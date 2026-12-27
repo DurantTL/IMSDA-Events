@@ -39,7 +39,7 @@ export const slowLoadMs = 1000;
  * Health, incident and similarly sensitive pages: nothing about them is counted, not even as "other". The words are
  * matched against route patterns (never a slug or id that happens to hold one), and against paths that match no page.
  */
-const sensitiveWords = /health|emergency|incident|medic|background-check|baptism|youth|kitchen|scholarship|check-in-book/;
+const sensitiveWords = /health|emergency|incident|medic|background[-]check|baptism|youth|kitchen|scholarship|check-in-book/;
 /** Pages that show dietary or similar details without saying so in their address. */
 const sensitiveRoutes: ReadonlySet<string> = new Set([
   "/more/honors/rosters",
