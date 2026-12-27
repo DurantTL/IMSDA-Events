@@ -23,6 +23,8 @@ import {
   closeAfterRetentionMessage,
   communityClosesAt,
   communityDeletesAt,
+  communityMentionLimit,
+  textMentions,
   defaultCommunityCloseAfterDays,
   defaultCommunityConduct,
   defaultCommunityRetentionDays,
@@ -46,6 +48,8 @@ export class CommunityError extends Error {
       | "COMMUNITY_REPLIES_DISABLED"
       | "COMMUNITY_POST_NOT_FOUND"
       | "COMMUNITY_POST_NOT_EDITABLE"
+      | "COMMUNITY_POLL_NOT_ALLOWED"
+      | "COMMUNITY_POLL_LOCKED"
       | "COMMUNITY_ALREADY_REPORTED",
     message: string,
     public readonly status = 400,
@@ -178,8 +182,41 @@ export type CommunityPostRecord = {
   editedAt: string | null;
   /** The event photo the post carries. Any state but SHARED is only ever sent to its uploader. */
   photo: { id: string; state: EventPhotoState } | null;
+  /** Names highlighted in the text. */
+  mentions: string[];
+  poll: CommunityPollRecord | null;
   replies: CommunityPostRecord[];
 };
+
+/** Counts only, never who voted. They are null until this viewer may see the results. */
+export type CommunityPollRecord = {
+  options: Array<{ id: string; text: string; votes: number | null }>;
+  totalVotes: number | null;
+  myOptionId: string | null;
+};
+
+const mentionSelect = { account: { select: { displayName: true } } } satisfies Prisma.CommunityMentionSelect;
+
+/** Only names the text still shows, so a later name change is never passed on. */
+function mentionedNames(body: string, mentions: Array<{ account: { displayName: string } }>) {
+  return [...new Set(mentions.map((mention) => mention.account.displayName).filter((name) => textMentions(body, name)))];
+}
+
+/** Results show once the viewer has voted, to the author, and to everyone when the community is read-only. */
+function pollRecord(
+  options: Array<{ id: string; text: string; votes: Array<{ id: string }>; _count: { votes: number } }>,
+  isAuthor: boolean,
+  closed: boolean,
+): CommunityPollRecord | null {
+  if (options.length === 0) return null;
+  const mine = options.find((option) => option.votes.length > 0)?.id ?? null;
+  const show = closed || isAuthor || mine !== null;
+  return {
+    options: options.map((option) => ({ id: option.id, text: option.text, votes: show ? option._count.votes : null })),
+    totalVotes: show ? options.reduce((total, option) => total + option._count.votes, 0) : null,
+    myOptionId: mine,
+  };
+}
 
 /** What one viewer needs about a post. A viewer of "" (staff preview) owns, reports and reacts to nothing. */
 function viewerPostSelect(accountId: string) {
@@ -199,6 +236,11 @@ function viewerPostSelect(accountId: string) {
     photo: { select: { id: true, ...photoStateSelect } },
     reports: { where: { reporterAccountId: accountId }, select: { id: true } },
     reactions: { where: { accountId }, select: { id: true } },
+    mentions: { select: mentionSelect },
+    pollOptions: {
+      orderBy: { position: "asc" },
+      select: { id: true, text: true, votes: { where: { accountId }, select: { id: true } }, _count: { select: { votes: true } } },
+    },
     _count: { select: { reactions: true } },
   } satisfies Prisma.CommunityPostSelect;
 }
@@ -217,7 +259,7 @@ type ViewerPost = Prisma.CommunityPostGetPayload<{ select: ReturnType<typeof vie
   replies?: ViewerPost[];
 };
 
-function postRecord(post: ViewerPost, accountId: string): CommunityPostRecord {
+function postRecord(post: ViewerPost, accountId: string, closed: boolean): CommunityPostRecord {
   const visible = !post.authorDeletedAt && post.status === "PUBLISHED";
   const photo = post.photo ? { id: post.photo.id, state: eventPhotoState(post.photo) } : null;
   // While its photo is not shared, only the uploader has the post, and nobody's Amen or reply shows on it.
@@ -245,7 +287,9 @@ function postRecord(post: ViewerPost, accountId: string): CommunityPostRecord {
     authorDeleted: Boolean(post.authorDeletedAt),
     editedAt: post.lastEditedAt?.toISOString() ?? null,
     photo: visible ? photo : null,
-    replies: photo && photo.state !== "SHARED" ? [] : post.replies?.map((reply) => postRecord(reply, accountId)) ?? [],
+    mentions: visible ? mentionedNames(post.body, post.mentions) : [],
+    poll: visible ? pollRecord(post.pollOptions, post.authorAccountId === accountId, closed) : null,
+    replies: photo && photo.state !== "SHARED" ? [] : post.replies?.map((reply) => postRecord(reply, accountId, closed)) ?? [],
   };
 }
 
@@ -258,7 +302,7 @@ const feedPageSize = 25;
 async function loadCommunityFeed(
   eventId: string,
   accountId: string,
-  { topic, cursor }: { topic?: CommunityTopic | null; cursor?: string },
+  { topic, cursor, closed }: { topic?: CommunityTopic | null; cursor?: string; closed: boolean },
 ) {
   const scope = { eventId, parentId: null, ...(topic ? { topic } : {}) };
   let after: Prisma.CommunityPostWhereInput = {};
@@ -288,7 +332,7 @@ async function loadCommunityFeed(
     }),
   ]);
   return {
-    posts: [...pinned, ...dated.slice(0, feedPageSize)].map((post) => postRecord(post, accountId)),
+    posts: [...pinned, ...dated.slice(0, feedPageSize)].map((post) => postRecord(post, accountId, closed)),
     nextPostCursor: dated.length > feedPageSize ? dated[feedPageSize - 1]!.id : null,
   };
 }
@@ -317,7 +361,7 @@ export async function getAttendeeCommunity(
   const photosOn = readable && conductAccepted && await readyEventPhotoVisibility(event.id);
   const [feed, notifications] = readable && conductAccepted
     ? await Promise.all([
-        loadCommunityFeed(event.id, account.id, { topic }),
+        loadCommunityFeed(event.id, account.id, { topic, closed }),
         getPrisma().communityNotification.findMany({
           where: { eventId: event.id, recipientAccountId: account.id, post: { is: sharedThread(photosOn) } },
           orderBy: { createdAt: "desc" },
@@ -416,7 +460,7 @@ export async function getStaffCommunityPreview(eventId: string, topic?: Communit
   const closed = settings.isEnabled && isCommunityClosed(event.endsAt, settings);
   const expired = settings.isEnabled && isCommunityExpired(event.endsAt, settings.retentionDays);
   const feed = settings.isEnabled && !expired
-    ? await loadCommunityFeed(event.id, "", { topic })
+    ? await loadCommunityFeed(event.id, "", { topic, closed })
     : { posts: [], nextPostCursor: null };
   return {
     eventId: event.id,
@@ -451,7 +495,7 @@ export async function getAttendeeCommunityPostPage(
     select: { acceptedConductVersion: true },
   });
   if (participation?.acceptedConductVersion !== settings.conductVersion) return { posts: [], nextPostCursor: null };
-  return loadCommunityFeed(event.id, account.id, { topic, cursor });
+  return loadCommunityFeed(event.id, account.id, { topic, cursor, closed: isCommunityClosed(event.endsAt, settings) });
 }
 
 /**
@@ -493,6 +537,7 @@ export async function searchAttendeeCommunityPosts(
       createdAt: true,
       authorAccountId: true,
       author: { select: { displayName: true } },
+      mentions: { select: mentionSelect },
     },
   });
   return posts.map((post) => ({
@@ -503,7 +548,18 @@ export async function searchAttendeeCommunityPosts(
     createdAt: post.createdAt.toISOString(),
     authorName: post.author.displayName,
     isOwn: post.authorAccountId === account.id,
+    mentions: mentionedNames(post.body, post.mentions),
   }));
+}
+
+/** Staff see a poll's options and counts, never who voted. */
+const staffPollSelect = {
+  orderBy: { position: "asc" },
+  select: { text: true, _count: { select: { votes: true } } },
+} satisfies Prisma.CommunityPost$pollOptionsArgs;
+
+function staffPoll(options: Array<{ text: string; _count: { votes: number } }>) {
+  return options.map((option) => ({ text: option.text, votes: option._count.votes }));
 }
 
 export async function getStaffCommunity(eventId: string, postCursor?: string) {
@@ -539,6 +595,7 @@ export async function getStaffCommunity(eventId: string, postCursor?: string) {
           author: { select: { displayName: true, email: true } },
           reports: { where: { status: "OPEN" }, select: { id: true } },
           revisions: { orderBy: { createdAt: "asc" }, select: { body: true, createdAt: true } },
+          pollOptions: staffPollSelect,
           _count: { select: { reactions: true } },
           replies: {
             orderBy: { createdAt: "asc" },
@@ -578,6 +635,7 @@ export async function getStaffCommunity(eventId: string, postCursor?: string) {
               body: true,
               status: true,
               photo: { select: photoStateSelect },
+              pollOptions: staffPollSelect,
               author: { select: { displayName: true, email: true } },
             },
           },
@@ -605,6 +663,7 @@ export async function getStaffCommunity(eventId: string, postCursor?: string) {
     authorName: post.author.displayName,
     authorEmail: post.author.email,
     openReports: post.reports.length,
+    poll: "pollOptions" in post ? staffPoll(post.pollOptions) : [],
     photo: staffPhoto(post.photo),
     revisions: post.revisions.map((revision) => ({
       body: revision.body,
@@ -636,6 +695,7 @@ export async function getStaffCommunity(eventId: string, postCursor?: string) {
       postBody: report.post.body,
       postStatus: report.post.status,
       postPhoto: staffPhoto(report.post.photo),
+      postPoll: staffPoll(report.post.pollOptions),
     })),
   };
 }
@@ -694,10 +754,78 @@ async function requirePostingParticipation(
   }
 }
 
+/**
+ * Who may be mentioned: only people whose name the community already shows as the author of a visible post or reply, so
+ * suggestions and mentions reveal nothing about who is registered. Never the writer themself.
+ */
+function mentionableAccount(eventId: string, selfId: string, photosOn: boolean): Prisma.AttendeeAccountWhereInput {
+  return {
+    id: { not: selfId },
+    communityPosts: { some: { eventId, status: "PUBLISHED", authorDeletedAt: null, AND: [sharedThread(photosOn)] } },
+  };
+}
+
+/** The suggestions for "@" while writing, under the same checks as posting. */
+export async function getCommunityMentionSuggestions(account: AttendeeIdentity, eventId: string, query: string) {
+  const { event, settings } = await openCommunityAccess(account, eventId);
+  if (!settings.isEnabled) throw new CommunityError("COMMUNITY_DISABLED", "The attendee community is not enabled.", 409);
+  await requirePostingParticipation(getPrisma(), event.id, account.id, settings.conductVersion);
+  const people = await getPrisma().attendeeAccount.findMany({
+    where: {
+      AND: [mentionableAccount(event.id, account.id, await readyEventPhotoVisibility(event.id))],
+      ...(query ? { displayName: { contains: query, mode: "insensitive" as const } } : {}),
+    },
+    orderBy: [{ displayName: "asc" }, { id: "asc" }],
+    take: 8,
+    select: { id: true, displayName: true },
+  });
+  return people.map((person) => ({ id: person.id, name: person.displayName }));
+}
+
+/** The picked ids that pass the suggestion rule and whose "@Name" is in the text, in the order picked. */
+async function validMentions(
+  tx: Prisma.TransactionClient,
+  input: { eventId: string; selfId: string; photosOn: boolean; body: string; ids: string[]; limit: number },
+) {
+  if (input.ids.length === 0 || input.limit <= 0) return [];
+  const found = await tx.attendeeAccount.findMany({
+    where: { AND: [{ id: { in: input.ids } }, mentionableAccount(input.eventId, input.selfId, input.photosOn)] },
+    select: { id: true, displayName: true },
+  });
+  const named = new Set(found.filter((person) => textMentions(input.body, person.displayName)).map((person) => person.id));
+  return [...new Set(input.ids)].filter((id) => named.has(id)).slice(0, input.limit);
+}
+
+/** A mention is directed at the person, like a reply: only "None" turns it off. */
+async function notifyMentioned(
+  tx: Prisma.TransactionClient,
+  input: { eventId: string; actorId: string; postId: string; accountIds: string[] },
+) {
+  if (input.accountIds.length === 0) return [];
+  const participants = await tx.communityParticipation.findMany({
+    where: { eventId: input.eventId, accountId: { in: input.accountIds }, notificationPreference: { in: ["REPLIES", "ALL"] } },
+    select: { accountId: true },
+  });
+  const recipients = participants.map((participant) => participant.accountId);
+  if (recipients.length > 0) {
+    await tx.communityNotification.createMany({
+      data: recipients.map((recipientAccountId) => ({
+        eventId: input.eventId,
+        recipientAccountId,
+        actorAccountId: input.actorId,
+        postId: input.postId,
+        kind: "MENTION" as const,
+      })),
+      skipDuplicates: true,
+    });
+  }
+  return recipients;
+}
+
 export async function createCommunityPost(
   account: AttendeeIdentity,
   eventId: string,
-  input: { body: string; parentId?: string | null; topic?: CommunityTopic },
+  input: { body: string; parentId?: string | null; topic?: CommunityTopic; poll?: { options: string[] }; mentionIds?: string[] },
 ) {
   const { event, settings } = await openCommunityAccess(account, eventId);
   if (!settings.isEnabled) throw new CommunityError("COMMUNITY_DISABLED", "The attendee community is not enabled.", 409);
@@ -709,7 +837,12 @@ export async function createCommunityPost(
     );
   }
 
-  const photosOn = input.parentId ? await readyEventPhotoVisibility(event.id) : false;
+  if (input.parentId && input.poll) {
+    throw new CommunityError("COMMUNITY_POLL_NOT_ALLOWED", "A reply cannot have a poll.", 400);
+  }
+
+  const mentionIds = input.mentionIds ?? [];
+  const photosOn = input.parentId || mentionIds.length > 0 ? await readyEventPhotoVisibility(event.id) : false;
   return getPrisma().$transaction(async (tx) => {
     await requirePostingParticipation(tx, event.id, account.id, settings.conductVersion);
     const parent = input.parentId
@@ -729,8 +862,22 @@ export async function createCommunityPost(
         body: input.body,
         // A reply belongs to its post's topic, so it keeps the default.
         topic: parent ? "GENERAL" : input.topic ?? "GENERAL",
+        ...(input.poll ? { pollOptions: { create: input.poll.options.map((text, position) => ({ text, position })) } } : {}),
       },
     });
+    const mentioned = await validMentions(tx, {
+      eventId: event.id,
+      selfId: account.id,
+      photosOn: Boolean(photosOn),
+      body: input.body,
+      ids: mentionIds,
+      limit: communityMentionLimit,
+    });
+    if (mentioned.length > 0) {
+      await tx.communityMention.createMany({ data: mentioned.map((accountId) => ({ postId: post.id, accountId })) });
+    }
+    // One notification each for this post: being mentioned takes the place of the reply or new post one.
+    const told = new Set(await notifyMentioned(tx, { eventId: event.id, actorId: account.id, postId: post.id, accountIds: mentioned }));
     const participants = await tx.communityParticipation.findMany({
       where: {
         eventId: event.id,
@@ -746,7 +893,8 @@ export async function createCommunityPost(
         participant.notificationPreference === "ALL"
         || (parent && participant.accountId === parent.authorAccountId)
       ))
-      .map((participant) => participant.accountId);
+      .map((participant) => participant.accountId)
+      .filter((accountId) => !told.has(accountId));
     if (recipients.length > 0) {
       await tx.communityNotification.createMany({
         data: recipients.map((recipientAccountId) => ({
@@ -863,13 +1011,15 @@ export async function moderatedPhotoIds(eventId: string) {
 export async function editCommunityPost(
   account: AttendeeIdentity,
   eventId: string,
-  input: { postId: string; body: string },
+  input: { postId: string; body: string; mentionIds?: string[] },
 ) {
   const { event, settings } = await openCommunityAccess(account, eventId);
   if (!settings.isEnabled) throw new CommunityError("COMMUNITY_DISABLED", "The attendee community is not enabled.", 409);
   const photosOn = await readyEventPhotoVisibility(event.id);
   return getPrisma().$transaction(async (tx) => {
     await requirePostingParticipation(tx, event.id, account.id, settings.conductVersion);
+    // Held against voting, so a question cannot change while a vote for it is being saved.
+    await tx.$queryRaw`SELECT "id" FROM "CommunityPost" WHERE "id" = ${input.postId} FOR UPDATE`;
     const post = await tx.communityPost.findFirst({
       where: {
         id: input.postId,
@@ -881,15 +1031,47 @@ export async function editCommunityPost(
         photoId: null,
         AND: [sharedThread(photosOn)],
       },
-      select: { id: true, body: true, parentId: true },
+      select: {
+        id: true,
+        body: true,
+        parentId: true,
+        parent: { select: { status: true, authorDeletedAt: true } },
+        _count: { select: { pollVotes: true } },
+      },
     });
     if (!post) throw new CommunityError("COMMUNITY_POST_NOT_EDITABLE", "Only your active community posts can be edited.", 409);
     if (post.body === input.body) return post;
+    if (post._count.pollVotes > 0) {
+      throw new CommunityError("COMMUNITY_POLL_LOCKED", "This poll has votes, so its question cannot be changed. You can delete the post instead.", 409);
+    }
     await tx.communityPostRevision.create({ data: { postId: post.id, body: post.body } });
     const updated = await tx.communityPost.update({
       where: { id: post.id },
       data: { body: input.body, lastEditedAt: new Date() },
     });
+    // Mentions follow the text. Only people not already mentioned here are told.
+    const before = await tx.communityMention.findMany({
+      where: { postId: post.id },
+      select: { accountId: true, ...mentionSelect },
+    });
+    const kept = before.filter((mention) => textMentions(input.body, mention.account.displayName));
+    const dropped = before.filter((mention) => !kept.includes(mention)).map((mention) => mention.accountId);
+    if (dropped.length > 0) await tx.communityMention.deleteMany({ where: { postId: post.id, accountId: { in: dropped } } });
+    const added = await validMentions(tx, {
+      eventId: event.id,
+      selfId: account.id,
+      photosOn,
+      body: input.body,
+      ids: (input.mentionIds ?? []).filter((id) => !before.some((mention) => mention.accountId === id)),
+      limit: communityMentionLimit - kept.length,
+    });
+    if (added.length > 0) {
+      await tx.communityMention.createMany({ data: added.map((accountId) => ({ postId: post.id, accountId })) });
+      // Under a hidden or deleted post, nobody is told.
+      if (!post.parent || (post.parent.status === "PUBLISHED" && !post.parent.authorDeletedAt)) {
+        await notifyMentioned(tx, { eventId: event.id, actorId: account.id, postId: post.id, accountIds: added });
+      }
+    }
     await tx.auditLog.create({
       data: {
         eventId: event.id,
@@ -935,6 +1117,10 @@ export async function deleteCommunityPost(
       where: { id: post.id },
       data: { authorDeletedAt: new Date(), pinnedAt: null },
     });
+    // The poll, its votes and the mentions go. A reported poll keeps its options, like the text, for staff to review.
+    await tx.communityPollVote.deleteMany({ where: { postId: post.id } });
+    await tx.communityPollOption.deleteMany({ where: { postId: post.id, post: { is: { reports: { none: {} } } } } });
+    await tx.communityMention.deleteMany({ where: { postId: post.id } });
     await tx.auditLog.create({
       data: {
         eventId: event.id,
@@ -999,6 +1185,52 @@ export async function reportCommunityPost(
     }
     throw error;
   }
+}
+
+/**
+ * Cast, change or take back (`optionId: null`) this account's one vote. It asks for what an Amen asks for. Returns the
+ * poll as the voter now sees it.
+ */
+export async function setCommunityPollVote(
+  account: AttendeeIdentity,
+  eventId: string,
+  input: { postId: string; optionId: string | null },
+) {
+  const { event, settings } = await openCommunityAccess(account, eventId);
+  if (!settings.isEnabled) throw new CommunityError("COMMUNITY_DISABLED", "The attendee community is not enabled.", 409);
+  const photosOn = await readyEventPhotoVisibility(event.id);
+  return getPrisma().$transaction(async (tx) => {
+    await requirePostingParticipation(tx, event.id, account.id, settings.conductVersion);
+    await tx.$queryRaw`SELECT "id" FROM "CommunityPost" WHERE "id" = ${input.postId} FOR SHARE`;
+    const post = await tx.communityPost.findFirst({
+      where: {
+        id: input.postId,
+        eventId: event.id,
+        parentId: null,
+        status: "PUBLISHED",
+        authorDeletedAt: null,
+        pollOptions: { some: input.optionId ? { id: input.optionId } : {} },
+        AND: [sharedThread(photosOn)],
+      },
+      select: { id: true, authorAccountId: true },
+    });
+    if (!post) throw new CommunityError("COMMUNITY_POST_NOT_FOUND", "That poll is no longer available.", 404);
+    if (input.optionId) {
+      await tx.communityPollVote.upsert({
+        where: { postId_accountId: { postId: post.id, accountId: account.id } },
+        create: { postId: post.id, accountId: account.id, optionId: input.optionId },
+        update: { optionId: input.optionId },
+      });
+    } else {
+      await tx.communityPollVote.deleteMany({ where: { postId: post.id, accountId: account.id } });
+    }
+    const options = await tx.communityPollOption.findMany({
+      where: { postId: post.id },
+      orderBy: { position: "asc" },
+      select: { id: true, text: true, votes: { where: { accountId: account.id }, select: { id: true } }, _count: { select: { votes: true } } },
+    });
+    return pollRecord(options, post.authorAccountId === account.id, false);
+  });
 }
 
 /**

@@ -17,6 +17,57 @@ export function parseCommunityTopic(value: string | null | undefined): Community
   return (communityTopics as readonly string[]).includes(upper) ? upper as CommunityTopic : null;
 }
 
+export const communityPollMinOptions = 2;
+export const communityPollMaxOptions = 5;
+export const communityPollOptionMaxLength = 80;
+export const communityMentionLimit = 5;
+
+const wordCharacter = /[\p{L}\p{M}\p{N}_]/u;
+
+/** Where "@name" stands in the text as a whole mention: not part of an address or of a longer word. */
+function mentionAt(body: string, at: number, name: string) {
+  const end = at + name.length + 1;
+  return body[at] === "@" && body.startsWith(name, at + 1)
+    && !wordCharacter.test(body.charAt(at - 1)) && !wordCharacter.test(body.charAt(end));
+}
+
+export function textMentions(body: string, name: string) {
+  if (!name) return false;
+  for (let at = body.indexOf("@"); at !== -1; at = body.indexOf("@", at + 1)) {
+    if (mentionAt(body, at, name)) return true;
+  }
+  return false;
+}
+
+/** The text cut into plain runs and mentions of these names, for highlighting. The longest name wins. */
+export function splitMentions(body: string, names: readonly string[]) {
+  const ordered = [...names].filter(Boolean).sort((a, b) => b.length - a.length);
+  const parts: Array<{ text: string; mention: boolean }> = [];
+  let from = 0;
+  for (let at = body.indexOf("@"); at !== -1; at = body.indexOf("@", at + 1)) {
+    if (at < from) continue;
+    const name = ordered.find((candidate) => mentionAt(body, at, candidate));
+    if (!name) continue;
+    if (at > from) parts.push({ text: body.slice(from, at), mention: false });
+    from = at + name.length + 1;
+    parts.push({ text: body.slice(at, from), mention: true });
+  }
+  if (from < body.length) parts.push({ text: body.slice(from), mention: false });
+  return parts;
+}
+
+const pollSchema = z.object({
+  options: z.array(
+    z.string().trim().min(1, "Fill in every option.").max(communityPollOptionMaxLength, `Keep each option to ${communityPollOptionMaxLength} characters.`),
+  )
+    .min(communityPollMinOptions, "A poll needs at least two options.")
+    .max(communityPollMaxOptions, "A poll can have up to five options.")
+    .refine((options) => new Set(options.map((option) => option.toLowerCase())).size === options.length, "Each option must be different."),
+}).strict();
+
+/** Account ids picked from the suggestions. The server keeps only those it would suggest itself. */
+const mentionIdsSchema = z.array(z.string().trim().min(1).max(100)).max(20);
+
 export const defaultCommunityCloseAfterDays = 30;
 /** How long after the event its community posts, replies, reports and notifications are kept. */
 export const defaultCommunityRetentionDays = 365;
@@ -63,6 +114,13 @@ export const attendeeCommunityActionSchema = z.discriminatedUnion("action", [
     body: z.string().trim().min(2, "Write at least two characters.").max(1_500),
     parentId: z.string().trim().min(1).max(100).nullable().optional(),
     topic: z.enum(communityTopics).optional(),
+    poll: pollSchema.optional(),
+    mentionIds: mentionIdsSchema.optional(),
+  }).strict(),
+  z.object({
+    action: z.literal("SET_POLL_VOTE"),
+    postId: z.string().trim().min(1).max(100),
+    optionId: z.string().trim().min(1).max(100).nullable(),
   }).strict(),
   z.object({
     action: z.literal("SET_AMEN"),
@@ -73,6 +131,7 @@ export const attendeeCommunityActionSchema = z.discriminatedUnion("action", [
     action: z.literal("EDIT_POST"),
     postId: z.string().trim().min(1).max(100),
     body: z.string().trim().min(2, "Write at least two characters.").max(1_500),
+    mentionIds: mentionIdsSchema.optional(),
   }).strict(),
   z.object({
     action: z.literal("DELETE_POST"),

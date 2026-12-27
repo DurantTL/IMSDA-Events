@@ -8,6 +8,9 @@ const db = vi.hoisted(() => ({
   communityPost: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   eventCommunitySettings: { findUnique: vi.fn(), upsert: vi.fn() },
   communityReaction: { createMany: vi.fn(), deleteMany: vi.fn() },
+  communityPollVote: { deleteMany: vi.fn() },
+  communityPollOption: { deleteMany: vi.fn() },
+  communityMention: { deleteMany: vi.fn() },
   communityNotification: { findMany: vi.fn(), count: vi.fn(), updateMany: vi.fn(), createMany: vi.fn() },
   communityReport: { create: vi.fn() },
   auditLog: { create: vi.fn() },
@@ -56,7 +59,7 @@ function row(id: string, over: Record<string, unknown> = {}) {
   return {
     id, parentId: null, body: `Body ${id}`, status: "PUBLISHED", topic: "GENERAL", pinnedAt: null,
     authorDeletedAt: null, lastEditedAt: null, createdAt: new Date("2026-10-10T12:00:00Z"), authorAccountId: "account-2",
-    author: { displayName: "Other Person" }, reports: [], reactions: [], _count: { reactions: 0 }, replies: [], ...over,
+    author: { displayName: "Other Person" }, reports: [], reactions: [], _count: { reactions: 0 }, mentions: [], pollOptions: [], replies: [], ...over,
   };
 }
 

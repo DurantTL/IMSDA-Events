@@ -27,12 +27,12 @@ function row(state: Partial<{ status: string; recheckRequiredAt: Date | null; ta
   return {
     id: "post-1", parentId: null, body: "Sunset", status: "PUBLISHED", topic: "GENERAL", pinnedAt: null,
     authorDeletedAt: null, lastEditedAt: null, createdAt: new Date("2026-10-10T12:00:00Z"), authorAccountId,
-    author: { displayName: "Synthetic Person" }, reports: [], reactions: [{ id: "a" }], _count: { reactions: 3 },
+    author: { displayName: "Synthetic Person" }, reports: [], reactions: [{ id: "a" }], _count: { reactions: 3 }, mentions: [], pollOptions: [],
     photo: { id: "photo-1", status: "APPROVED", recheckRequiredAt: null, takedowns: [], ...state },
     replies: [{
       id: "reply-1", parentId: "post-1", body: "Lovely", status: "PUBLISHED", topic: "GENERAL", pinnedAt: null,
       authorDeletedAt: null, lastEditedAt: null, createdAt: new Date("2026-10-10T13:00:00Z"), authorAccountId: "account-2",
-      author: { displayName: "Other Person" }, reports: [], reactions: [], _count: { reactions: 0 }, photo: null,
+      author: { displayName: "Other Person" }, reports: [], reactions: [], _count: { reactions: 0 }, mentions: [], pollOptions: [], photo: null,
     }],
   };
 }

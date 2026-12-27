@@ -73,6 +73,27 @@ post preserves its audit trail while replacing its body in attendee views.
 Notifications are in-app only: `NONE`, replies to the participant's posts, or
 all new activity. No email is sent by changing this preference.
 
+A new top-level post may carry a poll (not a reply or a photo post): the text is
+the question, with two to five options of up to 80 characters that are never
+edited. Each account has one vote, which it may change or take back while the
+community is open, under the same checks as Amen (so pausing new posts does not
+stop it). Counts and percentages, never who voted, show to a viewer who has voted,
+to the author, and to everyone once the community is read-only. A poll with votes
+keeps its text. Hiding or removing the post hides the poll. When the author
+deletes it the votes and options go; a post that was reported keeps its option
+text, with its own, for staff. Staff moderation shows options and counts.
+
+Typing "@" in a post or reply suggests only people who already show as the author
+of a visible post or reply in this community, never the writer, so suggestions
+reveal nothing about who is registered. The server applies the same rule to every
+id sent, keeps only mentions whose "@Name" is in the text (at most five a post),
+and highlights them. A mention sends one in-app notification unless the person
+chose None; editing tells only people newly mentioned. Photo descriptions take no
+mentions.
+
+Votes and mention rows are deleted with their post, at retention, and for the
+accounts of an anonymized person (`modules/community/erasure.ts`).
+
 Retention is measured from the event end, and each event's community is its own.
 The authenticated outbox sweep also deletes community posts after the configured
 number of days (one year unless event staff chose another); database cascades

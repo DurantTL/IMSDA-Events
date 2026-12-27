@@ -471,6 +471,7 @@ enum CommunityNotificationPreference {
 }
 
 enum CommunityNotificationKind {
+  MENTION
   NEW_POST
   REPLY
 }
@@ -1462,6 +1463,8 @@ model AttendeeAccount {
   communityPosts               CommunityPost[]          @relation("CommunityPostAuthor")
   communityReports             CommunityReport[]        @relation("CommunityReportReporter")
   communityReactions           CommunityReaction[]      @relation("CommunityReactionAccount")
+  communityPollVotes           CommunityPollVote[]      @relation("CommunityPollVoteAccount")
+  communityMentions            CommunityMention[]       @relation("CommunityMentionAccount")
   communityNotifications       CommunityNotification[]  @relation("CommunityNotificationRecipient")
   communityNotificationActions CommunityNotification[]  @relation("CommunityNotificationActor")
   /// The person this attendee account is explicitly linked to, if any.
@@ -6280,6 +6283,10 @@ model CommunityPost {
   notifications CommunityNotification[]
   revisions     CommunityPostRevision[]
   reactions     CommunityReaction[]
+  /// A top-level post with options is a poll; its text is the question.
+  pollOptions   CommunityPollOption[]
+  pollVotes     CommunityPollVote[]
+  mentions      CommunityMention[]
 
   @@index([eventId, status, createdAt])
   @@index([eventId, parentId, topic, createdAt])
@@ -6296,6 +6303,51 @@ model CommunityReaction {
 
   post    CommunityPost   @relation(fields: [postId], references: [id], onDelete: Cascade)
   account AttendeeAccount @relation("CommunityReactionAccount", fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, accountId])
+  @@index([accountId])
+}
+
+/// Two to five choices of a poll post. They are never edited.
+model CommunityPollOption {
+  id       String @id @default(cuid())
+  postId   String
+  position Int
+  text     String
+
+  post  CommunityPost       @relation(fields: [postId], references: [id], onDelete: Cascade)
+  votes CommunityPollVote[]
+
+  @@unique([postId, position])
+  @@unique([id, postId])
+}
+
+/// One vote per account per poll. Who voted is never shown to anyone.
+model CommunityPollVote {
+  id        String   @id @default(cuid())
+  postId    String
+  optionId  String
+  accountId String
+  createdAt DateTime @default(now())
+
+  post    CommunityPost       @relation(fields: [postId], references: [id], onDelete: Cascade)
+  option  CommunityPollOption @relation(fields: [optionId, postId], references: [id, postId], onDelete: Cascade)
+  account AttendeeAccount     @relation("CommunityPollVoteAccount", fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, accountId])
+  @@index([optionId])
+  @@index([accountId])
+}
+
+/// A person named with "@" in a post or reply.
+model CommunityMention {
+  id        String   @id @default(cuid())
+  postId    String
+  accountId String
+  createdAt DateTime @default(now())
+
+  post    CommunityPost   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  account AttendeeAccount @relation("CommunityMentionAccount", fields: [accountId], references: [id], onDelete: Cascade)
 
   @@unique([postId, accountId])
   @@index([accountId])

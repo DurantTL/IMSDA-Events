@@ -11,9 +11,11 @@ import {
   editCommunityPost,
   markCommunityNotificationsRead,
   getAttendeeCommunityPostPage,
+  getCommunityMentionSuggestions,
   reportCommunityPost,
   searchAttendeeCommunityPosts,
   setCommunityAmen,
+  setCommunityPollVote,
   updateCommunityNotifications,
 } from "@/modules/community/repository";
 import { logError } from "@/lib/logger";
@@ -70,12 +72,12 @@ async function postHandler(
     // A club role that still owes its emailed sign-in code (#1410) has not finished signing in.
     if (await attendeeSignInStepPending()) return signInStepRequired();
     const input = attendeeCommunityActionSchema.parse(await request.json());
-    if (input.action === "CREATE_POST" || input.action === "SET_AMEN") {
+    if (input.action === "CREATE_POST" || input.action === "SET_AMEN" || input.action === "SET_POLL_VOTE") {
       rateLimit = await checkAttendeeCommunityPostRateLimit(
         request,
         current.account.id,
         eventId,
-        input.action === "SET_AMEN" ? "amen" : input.parentId ? "reply" : "post",
+        input.action === "SET_AMEN" ? "amen" : input.action === "SET_POLL_VOTE" ? "vote" : input.parentId ? "reply" : "post",
       );
       if (!rateLimit.allowed) {
         return applyRateLimitHeaders(
@@ -84,6 +86,7 @@ async function postHandler(
         );
       }
     }
+    let poll: unknown;
     switch (input.action) {
       case "ACCEPT_CONDUCT":
         await acceptCommunityConduct(current.account, eventId);
@@ -96,6 +99,9 @@ async function postHandler(
         break;
       case "SET_AMEN":
         await setCommunityAmen(current.account, eventId, input);
+        break;
+      case "SET_POLL_VOTE":
+        poll = await setCommunityPollVote(current.account, eventId, input);
         break;
       case "EDIT_POST":
         await editCommunityPost(current.account, eventId, input);
@@ -111,7 +117,7 @@ async function postHandler(
         break;
     }
     return rateLimit
-      ? applyRateLimitHeaders(json({ ok: true }), rateLimit)
+      ? applyRateLimitHeaders(json({ ok: true, ...(poll ? { poll } : {}) }), rateLimit)
       : json({ ok: true });
   } catch (error) {
     const response = apiError(error);
@@ -141,6 +147,10 @@ async function getHandler(
     // A club role that still owes its emailed sign-in code (#1410) has not finished signing in.
     if (await attendeeSignInStepPending()) return signInStepRequired();
     const params = new URL(request.url).searchParams;
+    const mention = params.get("mention");
+    if (mention !== null) {
+      return json({ people: await getCommunityMentionSuggestions(current.account, eventId, attendeeCommunitySearchSchema.parse(mention)) });
+    }
     const cursor = params.get("cursor");
     const topic = parseCommunityTopic(params.get("topic"));
     if (cursor !== null) {

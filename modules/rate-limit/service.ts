@@ -826,13 +826,13 @@ export async function checkPublicMerchandiseQuoteRateLimit(
  * make it possible to flood an event's attendee timeline. Posts and replies
  * deliberately have separate, event-scoped attendee buckets: a helpful
  * conversation can have more replies without permitting rapid new threads.
- * Amen taps have their own, wider bucket.
+ * Amen taps and poll votes have their own, wider buckets.
  */
 export async function checkAttendeeCommunityPostRateLimit(
   request: Request,
   accountId: string,
   eventId: string,
-  kind: "post" | "reply" | "amen",
+  kind: "post" | "reply" | "amen" | "vote",
 ) {
   const configuration = getRateLimitConfiguration();
   const accountEvent = hashRateLimitIdentifier(

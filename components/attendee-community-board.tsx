@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bell, CheckCircle2, Flag, Heart, Lock, MessageCircle, Pencil, Pin, Send, ShieldCheck, Trash2 } from "lucide-react";
+import { BarChart3, Bell, CheckCircle2, Flag, Heart, Lock, MessageCircle, Pencil, Pin, Send, ShieldCheck, Trash2 } from "lucide-react";
 import { EVENT_PHOTO_RETENTION_DAYS } from "@/modules/event-photos/domain";
+import { MentionText, MentionTextarea, type MentionPick } from "@/components/community-mention-field";
+import { CommunityPoll, CommunityPollFields, type CommunityPollData } from "@/components/community-poll";
 import { CommunityRecentPhotos, CommunitySharePhoto, type CommunityPhotos } from "@/components/community-event-photos";
 import { initialsFor, InitialsAvatar } from "@/components/initials-avatar";
 import { useConfirm } from "@/components/use-confirm";
@@ -13,7 +15,7 @@ import { eventPhotoStateLabels } from "@/components/attendee-event-photos";
 import { EventPhotoTakedownRequest, eventPhotoTakedownSentText, type EventPhotoTakedownDraft } from "@/components/event-photo-takedown";
 import { useDebouncedCallback, useSearchTicket } from "@/components/search-as-you-type";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
-import { communityTopicLabels, communityTopics, parseCommunityTopic, type CommunityTopic } from "@/modules/community/domain";
+import { communityTopicLabels, communityTopics, parseCommunityTopic, textMentions, type CommunityTopic } from "@/modules/community/domain";
 import type { EventPhotoState } from "@/modules/event-photos/visibility";
 import styles from "./attendee-community-board.module.css";
 
@@ -33,6 +35,8 @@ export type AttendeeCommunityPost = {
   authorDeleted: boolean;
   editedAt: string | null;
   photo: { id: string; state: EventPhotoState } | null;
+  mentions: string[];
+  poll: CommunityPollData | null;
   replies: AttendeeCommunityPost[];
 };
 
@@ -62,7 +66,7 @@ export type AttendeeCommunityBoardData = {
   nextPostCursor: string | null;
   notifications: Array<{
     id: string;
-    kind: "NEW_POST" | "REPLY";
+    kind: "NEW_POST" | "REPLY" | "MENTION";
     read: boolean;
     createdAt: string;
     actorName: string;
@@ -79,7 +83,34 @@ type CommunitySearchResult = {
   createdAt: string;
   authorName: string;
   isOwn: boolean;
+  mentions: string[];
 };
+
+/** A saved draft list (mention choices, poll options) from this device, or nothing. */
+function storedList<T>(raw: string): T[] | null {
+  try {
+    const value = JSON.parse(raw) as unknown;
+    return Array.isArray(value) ? value as T[] : null;
+  } catch {
+    return null;
+  }
+}
+
+function mentionIds(body: string, picked: MentionPick[]) {
+  return picked.filter((person) => textMentions(body, person.name)).map((person) => person.id);
+}
+
+/** The Edit box of one's own post or reply, with the same "@" suggestions as writing a new one. */
+function EditFields({ endpoint, body, label }: { endpoint: string; body: string; label: string }) {
+  const [value, setValue] = useState(body);
+  const [picked, setPicked] = useState<MentionPick[]>([]);
+  return (
+    <>
+      <MentionTextarea aria-label={label} endpoint={endpoint} maxLength={1500} name="body" onPickedChange={setPicked} onValueChange={setValue} picked={picked} required rows={3} value={value} />
+      {mentionIds(value, picked).map((id) => <input key={id} name="mention" type="hidden" value={id} />)}
+    </>
+  );
+}
 
 function dateTime(value: string) {
   return formatInConferenceTime(value, { dateStyle: "medium", timeStyle: "short" });
@@ -129,6 +160,11 @@ export function AttendeeCommunityBoard({
   const { confirm, confirmDialog } = useConfirm();
   const [error, setError] = useState("");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // Who was chosen from the "@" suggestions, by draft, and the options of a poll being written.
+  const [picks, setPicks] = useState<Record<string, MentionPick[]>>({});
+  const [pollOptions, setPollOptions] = useState<string[] | null>(null);
+  const [votePending, setVotePending] = useState<ReadonlySet<string>>(new Set());
+  const voteInFlight = useRef(new Set<string>());
   const [topic, setTopic] = useState<CommunityTopic | null>(initialTopic);
   const [composeTopic, setComposeTopic] = useState<CommunityTopic>(initialTopic ?? "GENERAL");
   const [searchQuery, setSearchQuery] = useState("");
@@ -173,6 +209,8 @@ export function AttendeeCommunityBoard({
   const endpoint = `/api/attendee/events/${encodeURIComponent(community.eventId)}/community`;
   const draftPrefix = `imsda-community-draft:${community.eventId}:`;
   const noticeKey = `imsda-community-notice:${community.eventId}`;
+  const picksPrefix = `imsda-community-mentions:${community.eventId}:`;
+  const pollKey = `imsda-community-poll:${community.eventId}`;
   const unread = community.notifications.filter((notification) => !notification.read);
   const readable = community.settings.isEnabled && !community.expired && community.participation.conductAccepted;
   // Reading, reporting and removing your own go on after closing; nothing new is added.
@@ -190,21 +228,29 @@ export function AttendeeCommunityBoard({
     if (preview || community.closed) return;
     const frame = window.requestAnimationFrame(() => {
       try {
+        const options = storedList<string>(window.localStorage.getItem(pollKey) ?? "");
+        if (options) setPollOptions(options);
         const recovered: Record<string, string> = {};
+        const chosen: Record<string, MentionPick[]> = {};
         for (let index = 0; index < window.localStorage.length; index += 1) {
           const storageKey = window.localStorage.key(index);
+          if (storageKey?.startsWith(picksPrefix)) {
+            const list = storedList<MentionPick>(window.localStorage.getItem(storageKey) ?? "");
+            if (list) chosen[storageKey.slice(picksPrefix.length)] = list;
+          }
           if (!storageKey?.startsWith(draftPrefix)) continue;
           const body = window.localStorage.getItem(storageKey);
           if (body) recovered[storageKey.slice(draftPrefix.length)] = body;
         }
         if (Object.keys(recovered).length > 0) setDrafts(recovered);
+        setPicks(chosen);
       } catch {
         // Draft recovery is a convenience. Private browsing or storage policy
         // must never prevent an attendee from using the community.
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [draftPrefix, preview, community.closed]);
+  }, [draftPrefix, picksPrefix, pollKey, preview, community.closed]);
 
   // A confirmation carried over the reload that follows a new post or reply.
   useEffect(() => {
@@ -221,6 +267,26 @@ export function AttendeeCommunityBoard({
     return () => window.cancelAnimationFrame(frame);
   }, [noticeKey]);
 
+  function keep(storageKey: string, value: string) {
+    try {
+      if (value) window.localStorage.setItem(storageKey, value);
+      else window.localStorage.removeItem(storageKey);
+    } catch {
+      // See draft-recovery note above.
+    }
+  }
+
+  function savePicks(parentId: string | undefined, picked: MentionPick[]) {
+    const key = draftKey(parentId);
+    setPicks((current) => ({ ...current, [key]: picked }));
+    keep(`${picksPrefix}${key}`, picked.length > 0 ? JSON.stringify(picked) : "");
+  }
+
+  function savePoll(options: string[] | null) {
+    setPollOptions(options);
+    keep(pollKey, options ? JSON.stringify(options) : "");
+  }
+
   function saveDraft(parentId: string | undefined, body: string) {
     const key = draftKey(parentId);
     setDrafts((current) => ({ ...current, [key]: body }));
@@ -234,6 +300,8 @@ export function AttendeeCommunityBoard({
 
   function clearDraft(parentId?: string) {
     const key = draftKey(parentId);
+    savePicks(parentId, []);
+    if (!parentId) savePoll(null);
     setDrafts((current) => {
       const next = { ...current };
       delete next[key];
@@ -252,8 +320,9 @@ export function AttendeeCommunityBoard({
       headers: { "content-type": "application/json" },
       ...(method === "DELETE" ? {} : { body: JSON.stringify(body) }),
     });
-    const result = await response.json() as { message?: string };
+    const result = await response.json() as { message?: string; poll?: CommunityPollData };
     if (!response.ok) throw new Error(result.message ?? "The community action failed.");
+    return result;
   }
 
   async function action(key: string, body: Record<string, unknown>, onSuccess?: () => void, url?: string, method?: string) {
@@ -321,6 +390,23 @@ export function AttendeeCommunityBoard({
     }
   }
 
+  /** A vote updates in place, so the reader keeps their spot; the server sends back the results. */
+  async function vote(post: AttendeeCommunityPost, optionId: string | null) {
+    if (voteInFlight.current.has(post.id) || optionId === post.poll?.myOptionId) return;
+    voteInFlight.current.add(post.id);
+    setVotePending(new Set(voteInFlight.current));
+    setError("");
+    try {
+      const { poll } = await send({ action: "SET_POLL_VOTE", postId: post.id, optionId });
+      if (poll) setPosts((current) => updatePost(current, post.id, (item) => ({ ...item, poll })));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The community action failed.");
+    } finally {
+      voteInFlight.current.delete(post.id);
+      setVotePending(new Set(voteInFlight.current));
+    }
+  }
+
   /** A photo post is deleted with its photo, through the photo's own delete, in one step. */
   async function deletePhotoPost(post: AttendeeCommunityPost, photoId: string) {
     if (!(await confirm({
@@ -346,10 +432,10 @@ export function AttendeeCommunityBoard({
     }, url);
   }
 
-  async function deleteOwn(id: string, kind: "post" | "reply") {
+  async function deleteOwn(id: string, kind: "post" | "reply", hasPoll: boolean) {
     if (!(await confirm({
       title: `Delete your ${kind}?`,
-      body: <p>{`Your ${kind} is removed from the board.`}</p>,
+      body: <p>{`Your ${kind} is removed from the board.${hasPoll ? " Its poll and votes are removed too." : ""}`}</p>,
       confirmLabel: `Delete ${kind}`,
       destructive: true,
     }))) return;
@@ -358,9 +444,12 @@ export function AttendeeCommunityBoard({
 
   function submitPost(event: React.FormEvent<HTMLFormElement>, parentId?: string) {
     event.preventDefault();
+    const body = drafts[draftKey(parentId)] ?? "";
     void action(`create:${draftKey(parentId)}`, {
       action: "CREATE_POST",
-      body: drafts[draftKey(parentId)] ?? "",
+      body,
+      mentionIds: mentionIds(body, picks[draftKey(parentId)] ?? []),
+      ...(!parentId && pollOptions ? { poll: { options: pollOptions } } : {}),
       parentId: parentId ?? null,
       ...(parentId ? {} : { topic: composeTopic }),
     }, () => {
@@ -393,7 +482,7 @@ export function AttendeeCommunityBoard({
   function submitEdit(event: React.FormEvent<HTMLFormElement>, postId: string) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    void action(`edit:${postId}`, { action: "EDIT_POST", postId, body: String(form.get("body") ?? "") });
+    void action(`edit:${postId}`, { action: "EDIT_POST", postId, body: String(form.get("body") ?? ""), mentionIds: form.getAll("mention").map(String) });
   }
 
   // Server-side topic filter and paging: each load takes a ticket so an older answer never replaces a newer one.
@@ -529,7 +618,15 @@ export function AttendeeCommunityBoard({
           </div>
         </header>
         {photo && !open && <p className={styles.waiting}>{photo.state === "WAITING" ? "Waiting for approval" : eventPhotoStateLabels[photo.state]}</p>}
-        {post.body && <p className={visible ? styles.body : `${styles.body} ${styles.tombstone}`}>{post.body}</p>}
+        {post.body && <p className={visible ? styles.body : `${styles.body} ${styles.tombstone}`}><MentionText body={post.body} names={post.mentions} /></p>}
+        {post.poll && (
+          <CommunityPoll
+            onVote={preview || readOnly ? undefined : (optionId) => void vote(post, optionId)}
+            pending={votePending.has(post.id)}
+            poll={post.poll}
+            question={post.body}
+          />
+        )}
         {photo && (preview ? (
           <p className={styles.note}>This post has a photo. It is not shown in the preview.</p>
         ) : (
@@ -560,11 +657,14 @@ export function AttendeeCommunityBoard({
               <details className={styles.disclosure}>
                 <summary className={styles.pill}><MessageCircle size={16} aria-hidden="true" /> Reply</summary>
                 <form className={styles.form} onSubmit={(event) => submitPost(event, post.id)}>
-                  <textarea
+                  <MentionTextarea
                     aria-label={`Reply to ${post.authorName}`}
+                    endpoint={endpoint}
                     maxLength={1500}
                     name="body"
-                    onChange={(event) => saveDraft(post.id, event.target.value)}
+                    onPickedChange={(picked) => savePicks(post.id, picked)}
+                    onValueChange={(value) => saveDraft(post.id, value)}
+                    picked={picks[draftKey(post.id)] ?? []}
                     required
                     rows={3}
                     value={drafts[draftKey(post.id)] ?? ""}
@@ -581,16 +681,17 @@ export function AttendeeCommunityBoard({
             )}
             {post.isOwn && !photo && (
               <>
-                {!readOnly && (
+                {!readOnly && (post.poll?.totalVotes ?? 0) > 0 && <span className={styles.note}>The question cannot be edited once people have voted.</span>}
+                {!readOnly && !((post.poll?.totalVotes ?? 0) > 0) && (
                   <details className={styles.disclosure}>
                     <summary className={styles.pill}><Pencil size={16} aria-hidden="true" /> Edit</summary>
                     <form className={styles.form} onSubmit={(event) => submitEdit(event, post.id)}>
-                      <textarea aria-label={`Edit your ${kind}`} defaultValue={post.body} maxLength={1500} name="body" required rows={3} />
+                      <EditFields body={post.body} endpoint={endpoint} label={`Edit your ${kind}`} />
                       <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">{working === `edit:${post.id}` ? "Saving…" : "Save changes"}</button>
                     </form>
                   </details>
                 )}
-                <button className={`secondary-button ${styles.pill}`} disabled={busy} onClick={() => void deleteOwn(post.id, kind)} type="button">
+                <button className={`secondary-button ${styles.pill}`} disabled={busy} onClick={() => void deleteOwn(post.id, kind, Boolean(post.poll))} type="button">
                   <Trash2 size={16} aria-hidden="true" /> {working === `delete:${post.id}` ? "Deleting…" : "Delete"}
                 </button>
               </>
@@ -749,7 +850,7 @@ export function AttendeeCommunityBoard({
                         <span className={`${styles.tag} ${styles.tagTopic}`}>{communityTopicLabels[result.topic]}</span>
                       </div>
                     </header>
-                    <p className={styles.body}>{result.body}</p>
+                    <p className={styles.body}><MentionText body={result.body} names={result.mentions} /></p>
                   </article>
                 ))}
               </section>
@@ -758,16 +859,23 @@ export function AttendeeCommunityBoard({
             {!preview && !readOnly && community.settings.allowNewPosts && (
               <form className={`${styles.card} ${styles.form} ${styles.compose}`} onSubmit={submitPost}>
                 <label htmlFor="community-post-body">Start a conversation</label>
-                <textarea
+                <MentionTextarea
+                  endpoint={endpoint}
                   id="community-post-body"
                   maxLength={1500}
                   name="body"
-                  onChange={(event) => saveDraft(undefined, event.target.value)}
-                  placeholder="Share a helpful update, question, encouragement, or event moment."
+                  onPickedChange={(picked) => savePicks(undefined, picked)}
+                  onValueChange={(value) => saveDraft(undefined, value)}
+                  picked={picks[draftKey()] ?? []}
+                  placeholder={pollOptions ? "Ask your question." : "Share a helpful update, question, encouragement, or event moment. Type @ to mention someone."}
                   required
                   rows={3}
                   value={drafts[draftKey()] ?? ""}
                 />
+                <button aria-expanded={pollOptions !== null} className={`secondary-button ${styles.pill} ${styles.pollToggle}`} onClick={() => savePoll(pollOptions ? null : ["", ""])} type="button">
+                  <BarChart3 size={16} aria-hidden="true" /> {pollOptions ? "Remove poll" : "Add a poll"}
+                </button>
+                {pollOptions && <CommunityPollFields onChange={savePoll} options={pollOptions} />}
                 <fieldset className={styles.composeTopics}>
                   <legend>Topic</legend>
                   {communityTopics.map((value) => (
@@ -829,7 +937,7 @@ export function AttendeeCommunityBoard({
                 value={community.participation.notificationPreference}
               >
                 <option value="NONE">None</option>
-                <option value="REPLIES">Replies to my posts</option>
+                <option value="REPLIES">Replies and mentions</option>
                 <option value="ALL">All new activity</option>
               </select>
             </label>}
@@ -842,7 +950,7 @@ export function AttendeeCommunityBoard({
                       <li key={notification.id}>
                         <a href={`#post-${notification.postId}`}>
                           <strong translate="no">{notification.actorName}</strong>
-                          {notification.kind === "REPLY" ? " replied" : " posted"} · {notification.excerpt}
+                          {notification.kind === "REPLY" ? " replied" : notification.kind === "MENTION" ? " mentioned you" : " posted"} · {notification.excerpt}
                         </a>
                       </li>
                     ))}

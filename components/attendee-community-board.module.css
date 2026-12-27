@@ -66,6 +66,7 @@
 .form textarea, .form select, .search input { width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--field-bg); color: var(--ink); padding: 10px 12px; font-family: inherit; font-size: var(--type-public-body); }
 .compose > label, .search > label { font-size: var(--type-public-body); font-weight: 800; }
 .search input { border-radius: var(--radius-pill); padding-inline: 18px; }
+.layout .pollToggle { justify-self: start; }
 .composeTopics { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; border: 0; margin: 0; padding: 0; }
 .composeTopics legend { padding: 0 0 6px; color: var(--muted); font-size: var(--type-public-label); }
 .composeTopics input { width: 18px; height: 18px; margin: 0; }

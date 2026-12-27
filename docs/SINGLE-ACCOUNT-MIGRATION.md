@@ -154,6 +154,8 @@ resolver helper in slice (b) should expose so no page reads the two columns sepa
 | CommunityReport | `reporterAccountId` | AttendeeAccount | FK, Cascade, required | C |
 | CommunityReport | `resolvedByUserId` | User | FK, SetNull, optional | U |
 | CommunityReaction | `accountId` | AttendeeAccount | FK, Cascade, required | C (one row per post and account: drop duplicates before repointing) |
+| CommunityPollVote | `accountId` | AttendeeAccount | FK, Cascade, required | C (one row per poll and account: drop duplicates before repointing) |
+| CommunityMention | `accountId` | AttendeeAccount | FK, Cascade, required | C (one row per post and account: drop duplicates before repointing) |
 | CommunityNotification | `recipientAccountId` | AttendeeAccount | FK, Cascade, required | C |
 | CommunityNotification | `actorAccountId` | AttendeeAccount | FK, Cascade, required | C |
 | ClubChatMembership | `accountId` | AttendeeAccount | FK, Cascade, required | C (one row per group and account: drop duplicates before repointing) |

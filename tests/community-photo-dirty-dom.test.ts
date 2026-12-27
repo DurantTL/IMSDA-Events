@@ -18,7 +18,7 @@ const community: AttendeeCommunityBoardData = {
 };
 const newPost = {
   id: "post-new", parentId: null, body: "Synthetic new post", status: "PUBLISHED", topic: "GENERAL", pinned: false, amenCount: 0, hasAmen: false,
-  createdAt: "2027-05-01T15:00:00.000Z", authorName: "Synthetic Person", isOwn: true, isReported: false, authorDeleted: false, editedAt: null, replies: [],
+  createdAt: "2027-05-01T15:00:00.000Z", authorName: "Synthetic Person", isOwn: true, isReported: false, authorDeleted: false, editedAt: null, replies: [], mentions: [], poll: null,
 };
 
 let mounted: Mounted;
