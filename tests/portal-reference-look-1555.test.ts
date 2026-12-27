@@ -119,7 +119,7 @@ describe("L9: the attendee account uses the club portal's shared pieces (#1555)"
 
   it("uses the club portal's underline tabs, fed by accountPortalNavItems", () => {
     const tabs = read("components/account-portal-tabs.tsx");
-    expect(tabs).toContain('<ClubPortalNav items={items} label="Your account" menuLabel="Account menu" />');
+    expect(tabs).toContain('<ClubPortalNav items={items.map((item) => ({ ...item, label: w(item.label) }))} label={w("Your account")} menuLabel={w("Account menu")} />');
     expect(portalLayout).toContain("<AccountPortalTabsProvider items={items}>");
     expect(portalLayout).not.toContain("<ClubPortalNav");
     expect(portalLayout).not.toContain("AccountSectionNav");

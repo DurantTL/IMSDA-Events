@@ -7,7 +7,7 @@ import { securityCheckConfigForPage } from "@/modules/security/security-check-co
 import { loadBranding } from "@/modules/system-admin/branding";
 import { PublicSiteBar } from "@/components/public-site-bar";
 import { LanguageSwitch } from "@/components/i18n/language-switch";
-import { EnglishContent, PageLanguage } from "@/components/i18n/page-language";
+import { PageLanguage } from "@/components/i18n/page-language";
 import { getPageLanguage } from "@/modules/i18n/server";
 import { translator } from "@/modules/i18n/translate";
 
@@ -30,7 +30,7 @@ export default async function AttendeeForgotPasswordPage() {
 
   return (
     <PageLanguage language={language}>
-      <EnglishContent language={language}><PublicSiteBar hideAccount /></EnglishContent>
+      <PublicSiteBar hideAccount />
       <main className="auth-page">
         <section className="auth-card">
           <BackToEventsLink />

@@ -146,12 +146,21 @@ export default async function AttendeeAccountOverviewPage() {
   // One owing registration and it is the one without a card: name it as past. Any mix says "including".
   const onlyPastDue = uncardedDueCount === 1 && amountDue.registrationCount === 1;
   const dueAmount = <span translate="no">{formatCents(amountDue.totalCents)}</span>;
+  // The event's name comes from the English scope ("for Fall Retreat"); several registrations are counted instead.
+  const dueKey = amountDue.registrationCount === 1
+    ? (onlyPastDue ? "home.due.onePast" : uncardedDue ? "home.due.oneWithPast" : "home.due.one")
+    : uncardedDue ? "home.due.manyWithPast" : "home.due.many";
   const dueLine = amountDue.totalCents > 0 && (
-    <p className="account-overview-alert attendee-ov-due" lang={english}>
+    <p className="account-overview-alert attendee-ov-due">
       <CircleDollarSign size={16} aria-hidden="true" />{" "}
-      {uncardedDue
-        ? <span>{dueAmount} still due {amountDue.scope}{onlyPastDue ? " (a past registration)" : ", including past registrations"}. <Link className="empty-state-link" href="/account/registrations">See my registrations</Link></span>
-        : <span>{dueAmount} still due {amountDue.scope}</span>}
+      <span>
+        {rich(messageTemplate(language, dueKey), {
+          amount: dueAmount,
+          event: amountDue.scope.replace(/^for /, ""),
+          count: amountDue.registrationCount,
+        })}
+        {uncardedDue && <>. <Link className="empty-state-link" href="/account/registrations">{t("home.seeRegistrations")}</Link></>}
+      </span>
     </p>
   );
   const helpSlug = upcoming[0]?.event.slug;
@@ -161,7 +170,7 @@ export default async function AttendeeAccountOverviewPage() {
 
   return (
     <PageLanguage language={language}>
-      <AccountPageBanner label={t("home.bannerLabel")} tabsLang={english} title={rich(messageTemplate(language, "home.hello"), { name: <span translate="no">{account.displayName}</span> })}>
+      <AccountPageBanner label={t("home.bannerLabel")} title={rich(messageTemplate(language, "home.hello"), { name: <span translate="no">{account.displayName}</span> })}>
         <p>{t("home.intro")}</p>
       </AccountPageBanner>
 

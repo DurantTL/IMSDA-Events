@@ -1,5 +1,6 @@
 "use client";
 
+import { useUi } from "@/components/i18n/shared-words";
 import { CircleHelp, X } from "lucide-react";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -24,6 +25,9 @@ export function FormsHelp({ contact, className, labelClassName, label = "Help", 
   /** Wraps the words in a span with this class (and names the button with aria-label), so a phone header can show the icon alone (#1894). */
   labelClassName?: string;
 }) {
+  // In the page's language on a translated page (#2057); the popup itself stays English.
+  const { w, lang } = useUi();
+  const text = w(label);
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   const dialogRef = useAccessibleDialog<HTMLElement>(open, close);
@@ -32,14 +36,14 @@ export function FormsHelp({ contact, className, labelClassName, label = "Help", 
     <>
       <button
         aria-haspopup="dialog"
-        aria-label={labelClassName ? label : undefined}
+        aria-label={labelClassName ? text : undefined}
         className={className ?? `text-button ${styles.trigger}`}
         data-forms-help-trigger=""
         onClick={() => setOpen(true)}
         type="button"
       >
         <CircleHelp aria-hidden="true" size={16} />
-        {labelClassName ? <span className={labelClassName}>{label}</span> : label}
+        {labelClassName ? <span className={labelClassName}>{text}</span> : text}
       </button>
       {open && createPortal(
         <div
@@ -47,7 +51,7 @@ export function FormsHelp({ contact, className, labelClassName, label = "Help", 
           onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}
           role="presentation"
         >
-          <section aria-labelledby="forms-help-title" aria-modal="true" className={`modal-card ${styles.card}`} ref={dialogRef} role="dialog" tabIndex={-1}>
+          <section aria-labelledby="forms-help-title" aria-modal="true" className={`modal-card ${styles.card}`} ref={dialogRef} role="dialog" tabIndex={-1} lang={lang()}>
             <div className={styles.head}>
               <h2 id="forms-help-title">Help</h2>
               <button aria-label="Close" className={`icon-button modal-close-button ${styles.close}`} onClick={close} type="button">

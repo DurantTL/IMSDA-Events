@@ -16,7 +16,7 @@ import { hasPendingAttendeeSignInCode } from "@/modules/attendee-accounts/sign-i
 import { accountNeedsSignInStep } from "@/modules/attendee-accounts/sign-in-gate";
 import { PublicSiteBar } from "@/components/public-site-bar";
 import { LanguageSwitch } from "@/components/i18n/language-switch";
-import { EnglishContent, PageLanguage } from "@/components/i18n/page-language";
+import { PageLanguage } from "@/components/i18n/page-language";
 import { getPageLanguage } from "@/modules/i18n/server";
 import { messageTemplate, translator } from "@/modules/i18n/translate";
 import { rich } from "@/components/i18n/rich";
@@ -56,7 +56,7 @@ export default async function SignInCodePage({
 
   return (
     <PageLanguage language={language}>
-      <EnglishContent language={language}><PublicSiteBar hideAccount /></EnglishContent>
+      <PublicSiteBar hideAccount />
       <main className="auth-page">
         <section className="auth-card">
           <BackToEventsLink />

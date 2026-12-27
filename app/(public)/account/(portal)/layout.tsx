@@ -1,5 +1,7 @@
 import { EnglishContent } from "@/components/i18n/page-language";
 import { getPageLanguage } from "@/modules/i18n/server";
+import { sharedWordsFor } from "@/modules/i18n/ui-words";
+import { ShellWords } from "@/components/i18n/shell-words";
 import { AccountContent } from "@/components/account-content";
 import { PageUseBeacon } from "@/components/page-use-beacon";
 import { AccountWorkspaceMenuProvider } from "@/components/account-workspace-menu-context";
@@ -135,7 +137,7 @@ export default async function AccountPortalLayout({ children }: { children: Reac
   });
   const workspaceMenuItems = workspaceMenuNavItems(items, acting?.role ?? null);
 
-  // Chrome around the pages is English; on a Spanish page it says so (#2057).
+  // The bar follows a translated page's language; the banners stay English and say so (#2057).
   const { language } = await getPageLanguage();
 
   return (
@@ -146,7 +148,7 @@ export default async function AccountPortalLayout({ children }: { children: Reac
       <AccountInstallPromptCapture />
       <AccountPortalTabsProvider items={items}>
         <AccountWorkspaceMenuProvider items={workspaceMenuItems}>
-          <EnglishContent language={language}>
+          <ShellWords words={sharedWordsFor(language)}>
           <AccountShellBar
             identity={acting ? undefined : chromeAccount?.displayName}
             acting={acting ? { role: acting.role ?? null } : null}
@@ -159,7 +161,7 @@ export default async function AccountPortalLayout({ children }: { children: Reac
             signOut={accountSignOutMode({ hasAttendeeAccount: Boolean(account), hasStaffSession: Boolean(staffSession.user), actingAsClubRole: Boolean(acting) })}
             help={<PublicBarHelp />}
           />
-          </EnglishContent>
+          </ShellWords>
           <EnglishContent language={language}><ActAsBanner acting={acting} inAccount /></EnglishContent>
           {/* Published event announcements, a thin dismissible strip under the bar on every account page (family, club, coordinator). */}
           {chromeAccount && <EnglishContent language={language}><AccountAnnouncementBanner accountId={chromeAccount.id} announcements={bannerAnnouncements} className={shellStyles.strip} /></EnglishContent>}

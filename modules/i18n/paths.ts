@@ -9,6 +9,7 @@ export const translatedPaths = [
   "/account/registrations",
   "/account/profile",
   "/manage/[token]",
+  "/events/[eventSlug]",
 ];
 
 /** The request header `proxy.ts` sets on a translated page's request (a client-supplied value is removed). */

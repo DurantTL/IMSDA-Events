@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { ChevronDown, UserRound } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { NavigationLink } from "@/components/navigation-link";
+import { useUi } from "@/components/i18n/shared-words";
 import type { AccountNavItem } from "@/components/account-section-nav";
 import { isAccountNavItemActive } from "@/components/account-nav-model";
 import { useAccountWorkspaceItems } from "@/components/account-workspace-menu-context";
@@ -16,6 +17,7 @@ import styles from "@/components/account-workspace-menu.module.css";
  * nothing when there are none.
  */
 export function AccountWorkspaceMenu({ items }: { items?: AccountNavItem[] }) {
+  const { w } = useUi();
   const fromLayout = useAccountWorkspaceItems();
   const list = items ?? fromLayout;
   const pathname = usePathname();
@@ -44,12 +46,12 @@ export function AccountWorkspaceMenu({ items }: { items?: AccountNavItem[] }) {
         }
       }}
     >
-      <summary aria-label="Your account" className={`${mastheadStyles.action} ${styles.trigger}`}><UserRound aria-hidden="true" size={16} /><span className={mastheadStyles.label}>Your account</span><ChevronDown aria-hidden="true" className={mastheadStyles.label} size={16} /></summary>
-      <nav aria-label="Your account destinations" className={styles.panel}>
+      <summary aria-label={w("Your account")} className={`${mastheadStyles.action} ${styles.trigger}`}><UserRound aria-hidden="true" size={16} /><span className={mastheadStyles.label}>{w("Your account")}</span><ChevronDown aria-hidden="true" className={mastheadStyles.label} size={16} /></summary>
+      <nav aria-label={w("Your account destinations")} className={styles.panel}>
         <ul className={styles.list}>
           {list.map((item) => <li key={item.href}>
             <NavigationLink className={styles.link} href={item.href} prefetch={false} aria-current={isAccountNavItemActive(pathname, item) ? "page" : undefined} onClick={() => { if (details.current) details.current.open = false; }}>
-              {item.href === "/account" ? "Account overview" : item.label}
+              {w(item.href === "/account" ? "Account overview" : item.label)}
             </NavigationLink>
           </li>)}
         </ul>

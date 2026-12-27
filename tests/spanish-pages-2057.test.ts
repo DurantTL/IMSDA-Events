@@ -37,6 +37,7 @@ const translatedFiles = [
   "components/verified-email-explainer.tsx",
   "components/attendee-account-settings.tsx",
   "components/attendee-profile-form.tsx",
+  "app/(public)/events/[eventSlug]/page.tsx",
 ];
 
 /**
@@ -44,21 +45,19 @@ const translatedFiles = [
  * page (it describes parent approval, so it waits for approved wording), and the sample text of a developer-only box.
  */
 const allowed: Record<string, string[]> = {
-  // The amount due is payment wording: left in English (marked lang="en") until it is approved for translation.
-  "app/(public)/account/(portal)/page.tsx": ["still due", "(a past registration)", ", including past registrations", "See my registrations"],
   // Payment, cancellation and refund wording stays English inside elements marked lang="en".
   "app/(public)/account/(portal)/registrations/page.tsx": [
-    "remaining",
     "This account reaches every registration whose contact email is your verified address, and nothing else. It is never matched on your name.",
     "Contact details can be updated with a fresh emailed code. Changes to attendance, rooms, activities, or transfers go through the event team. A cancellation is a request the event team reviews; sending one does not cancel or refund anything.",
   ],
   "app/(public)/manage/[token]/page.tsx": [
-    "Estimated total", "No payment is due online. The total is an estimate from the price of each person", "( each)",
-    "Payment summary", "Saved order", "Subtotal", "Promo code", "Discounted subtotal", "Card processing",
-    "Registration total", "Successful payments, net of refunds", "Refunds recorded", "Amount due now",
+    "No payment is due online. The total is an estimate from the price of each person", "( each)",
+    "Successful payments, net of refunds", "Refunds recorded",
     "Keep this link private", "Anyone with this link can view this registration", "and update its contact details", ", people, locations, and classes", ". It expires",
     "You have paid", "more than the total. Contact the event team.",
   ],
+  // The metadata of an event that isn't published (never a page in another language).
+  "app/(public)/events/[eventSlug]/page.tsx": ["Event registration unavailable", "This event registration page is not available."],
   "components/verified-email-explainer.tsx": [
     "Every registration whose contact email is this address appears under My registrations. Registrations are matched on the address, never on a name, so one made with a different address will not appear.",
     "It does not by itself give staff, club or admin access. Those need their own grant, or an invitation you accept.",
@@ -184,6 +183,9 @@ describe("translated files", () => {
     expect(isTranslatedPath("/manage/abc/more")).toBe(false);
     expect(isTranslatedPath("/account/groups")).toBe(false);
     expect(isTranslatedPath("/register/x")).toBe(false);
+    expect(isTranslatedPath("/events/fall-retreat")).toBe(true);
+    expect(isTranslatedPath("/events")).toBe(false);
+    expect(isTranslatedPath("/events/fall-retreat/day-passes")).toBe(false);
   });
 });
 

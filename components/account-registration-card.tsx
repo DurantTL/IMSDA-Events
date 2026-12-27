@@ -3,6 +3,8 @@ import { NavigationLink as Link } from "@/components/navigation-link";
 import { ArrowRight, CalendarDays, MapPin } from "lucide-react";
 import { eventCardDates, registrationAnchorId, registrationMoneySummary, registrationStateLabel, registrationViewLink } from "@/modules/attendee-accounts/registration-card";
 import type { AttendeeRegistrationSummary } from "@/modules/attendee-accounts/registrations-repository";
+import { sharedStatus } from "@/modules/i18n/status-words";
+import { uiWordsFor } from "@/modules/i18n/ui-words";
 import { formatDate, translator, type Language, type Translate } from "@/modules/i18n/translate";
 
 /** A waitlisted record has asked for places, not taken them, so it never says "registered" (#1111). */
@@ -56,7 +58,7 @@ export function AccountRegistrationCard({
    * My registrations. My registrations leaves this off, where that record's details are already inline.
    */
   viewFallback?: boolean;
-  /** The page's language (#2057). The registration's own status and money words stay English. */
+  /** The page's language (#2057). Status and money labels are translated; payment sentences stay English. */
   language?: Language;
   /** Contextual secondary actions, below the money block (My registrations, #1176). */
   children?: ReactNode;
@@ -64,6 +66,8 @@ export function AccountRegistrationCard({
   const Heading = headingLevel === 3 ? "h3" : "h4";
   const t = translator(language);
   const english = language === "es" ? "en" : undefined;
+  const words = uiWordsFor(language);
+  const word = (text: string) => sharedStatus(words, text) ?? <span lang="en">{text}</span>;
   const dates = cardDates(language, registration.event);
   const money = registrationMoneySummary(registration);
   const people = registration.attendeeNames.length;
@@ -82,8 +86,8 @@ export function AccountRegistrationCard({
           </div>
           <div className="attendee-ov-card-title">
             <Heading id={headingId} translate="no">{registration.event.name}</Heading>
-            <span className={`status-chip ${REGISTRATION_STATUS_CHIP_TONE[registration.status.tone]}`} lang={english}>
-              {registrationStateLabel(registration)}
+            <span className={`status-chip ${REGISTRATION_STATUS_CHIP_TONE[registration.status.tone]}`}>
+              {word(registrationStateLabel(registration))}
             </span>
           </div>
         </div>
@@ -99,9 +103,9 @@ export function AccountRegistrationCard({
           <p className="attendee-ov-people"><span className="attendee-ov-people-label">{t("card.included")} </span><span translate="no">{registration.attendeeNames.join(", ")}</span></p>
         )}
         <div className={`attendee-ov-money attendee-ov-money-${money.tone}`}>
-          <div lang={english}>
-            <p className="attendee-ov-money-headline">{money.headline}</p>
-            {money.detail && <p className="attendee-ov-money-detail">{money.detail}</p>}
+          <div>
+            <p className="attendee-ov-money-headline">{word(money.headline)}</p>
+            {money.detail && <p className="attendee-ov-money-detail" lang={english}>{money.detail}</p>}
           </div>
           {view && (
             <Link className={`${primary ? "primary-button" : "secondary-button"} attendee-ov-action`} href={view.href}>

@@ -189,6 +189,8 @@ const files = ["app", "components", "modules"].flatMap((dir) => sourceFiles(join
  */
 const allowlist: Record<string, string[]> = {
   "Registration received": ["components/public-registration-form.tsx", "modules/communications/templates.ts"],
+  // The Spanish line (#2057) looks up and reads back the approved text that waitlistStatusText builds.
+  "old waitlist formats": ["modules/i18n/messages/en.ts", "modules/i18n/status-words.ts"],
 };
 
 /** `only` narrows a rule to the files where the word names a registration or request status (other records legitimately say it). */
