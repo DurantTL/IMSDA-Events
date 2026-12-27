@@ -22,6 +22,7 @@ const client = {
   organization: { findUnique: mocks.orgFindUnique, findMany: mocks.orgFindMany, deleteMany: mocks.orgDeleteMany },
   clubRosterMember: { deleteMany: mocks.rosterDeleteMany },
   clubDirectorGrant: { deleteMany: mocks.grantDeleteMany },
+  clubHonorArchiveEntry: { count: vi.fn(async () => 0) },
   $transaction: async (work: (tx: unknown) => Promise<unknown>) => work(client),
 };
 
@@ -105,6 +106,11 @@ describe("deleting Clubs and churches (#386)", () => {
     const check = await getOrganizationDeletionCheck("club-1");
     expect(check.blockers).toEqual([]);
     expect(check.removes).toEqual({ rosterMembers: 12, clubRoles: 2, invites: 1, monthlyReports: 3, providerIdentifiers: 0, documents: 0 });
+  });
+
+  it("counts the past-member archive honors a club deletion removes, without reading names", async () => {
+    client.clubHonorArchiveEntry.count.mockResolvedValueOnce(3);
+    expect((await getOrganizationDeletionCheck("club-1")).removes.pastMemberHonors).toBe(3);
   });
 
   it("counts a club's uploaded documents in what a deletion removes (#1708)", async () => {
