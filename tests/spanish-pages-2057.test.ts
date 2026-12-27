@@ -57,6 +57,7 @@ const allowed: Record<string, string[]> = {
     "Payment summary", "Saved order", "Subtotal", "Promo code", "Discounted subtotal", "Card processing",
     "Registration total", "Successful payments, net of refunds", "Refunds recorded", "Amount due now",
     "Keep this link private", "Anyone with this link can view this registration", "and update its contact details", ", people, locations, and classes", ". It expires",
+    "You have paid", "more than the total. Contact the event team.",
   ],
   "components/verified-email-explainer.tsx": [
     "Every registration whose contact email is this address appears under My registrations. Registrations are matched on the address, never on a name, so one made with a different address will not appear.",
