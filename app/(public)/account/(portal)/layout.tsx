@@ -26,7 +26,8 @@ import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee
 import { signInStepRedirectPath } from "@/modules/attendee-accounts/portal-second-step";
 import { HelpReturnTracker } from "@/components/help-return";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
-import { accountNeedsSignInStep } from "@/modules/attendee-accounts/sign-in-gate";
+import { accountNeedsSecondStep, accountNeedsSignInStep } from "@/modules/attendee-accounts/sign-in-gate";
+import { TwoStepBanner } from "@/components/two-step-banner";
 import { isAreaCoordinator } from "@/modules/organizations/area-coordinators";
 import { listDirectedClubs } from "@/modules/organizations/director-access";
 import { canViewLeaderDirectory } from "@/modules/leader-directory/domain";
@@ -101,6 +102,10 @@ export default async function AccountPortalLayout({ children }: { children: Reac
     : [[], false, [], false];
 
   const openClubInvite = await openClubInvitePromise;
+  // A club role (or coordinator, or instructor) with no two-step sign-in yet is reminded on every account page (#1410).
+  const twoStepNotSetUp = chromeAccount && via === "attendee" && !acting
+    ? (await accountNeedsSecondStep(chromeAccount.id, sessionId)) === "SETUP"
+    : false;
   // A youth account under 18 has no contact-sharing or networking tabs.
   const social = chromeAccount ? mayUseSocialFeatures(chromeAccount) : false;
   // Exhibitor tabs (#87): only for someone listed on a booth, or who has shared their card. A failed lookup hides them.
@@ -158,6 +163,7 @@ export default async function AccountPortalLayout({ children }: { children: Reac
           <EnglishContent language={language}><ActAsBanner acting={acting} inAccount /></EnglishContent>
           {/* Published event announcements, a thin dismissible strip under the bar on every account page (family, club, coordinator). */}
           {chromeAccount && <EnglishContent language={language}><AccountAnnouncementBanner accountId={chromeAccount.id} announcements={bannerAnnouncements} className={shellStyles.strip} /></EnglishContent>}
+          {twoStepNotSetUp && <EnglishContent language={language}><TwoStepBanner clubName={clubs.length === 1 ? clubs[0]!.name : null} hasClubs={clubs.length > 0} /></EnglishContent>}
           <AccountContent>{children}</AccountContent>
           <PageUseBeacon />
         </AccountWorkspaceMenuProvider>

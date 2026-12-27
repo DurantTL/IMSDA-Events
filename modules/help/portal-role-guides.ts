@@ -47,7 +47,7 @@ export const newDirectorGuides: readonly PortalGuide[] = [
     changes: ["Your account gets a second way to prove it is you. Nothing about your club changes."],
     steps: [
       "Sign in with your email and password. If the Check your email page opens, type the six-digit code we emailed you.",
-      "Choose Enter your code, then set up two-step sign-in. Later, you can open Profile in the account tabs instead.",
+      "Choose Sign in. The two-step sign-in page opens. If you skip it, choose Set up two-step sign-in in the reminder at the top of your account pages.",
       "Choose Set up two-step sign-in.",
       "Pick This phone or computer. It is marked Easiest. A passkey lets you confirm with your fingerprint, face or PIN.",
       "Choose Continue.",

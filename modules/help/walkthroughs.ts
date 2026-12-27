@@ -43,8 +43,8 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     summary: "Sign in with your email and password, then type the six-digit code we email you.",
     needs: ["Your account email and password.", "Access to that email inbox."],
     changes: ["Nothing. You sign in to your account."],
-    verify: ["Your account Overview opens.", "The code page does not show an error."],
-    next: "Set up two-step sign-in so you can skip the emailed code next time.",
+    verify: ["The two-step sign-in setup page opens, or your account if you already set it up.", "The code page does not show an error."],
+    next: "Set up two-step sign-in so you can open your club and skip the emailed code next time.",
     destinationIds: ["portal-overview", "portal-security"],
     keywords: ["sign in", "first sign-in", "log in", "login", "emailed code", "six-digit code", "code", "password", "step by step", "walkthrough", "screenshots"],
     sourceFiles: [
@@ -61,7 +61,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
       { id: "check-email", text: "We email you a six-digit code. Open that email and find the code.", alt: "The Check your email page, saying a six-digit code was sent, with the empty Sign-in code box marked." },
       { id: "enter-code", text: "Type the six digits in the Sign-in code box.", alt: "The Check your email page with the six digits typed in the Sign-in code box, which is marked." },
       { id: "confirm-code", text: "Choose Sign in.", alt: "The Check your email page with the code typed in and the Sign in button marked." },
-      { id: "signed-in", text: "You are signed in. Your account Overview opens.", alt: "The account Overview page, which opens after the code is accepted, with its welcome heading marked." },
+      { id: "signed-in", text: "Two-step sign-in setup opens next. Set it up now, or choose Not now.", alt: "The Turn on two-step sign-in page, which opens after the code is accepted, with its heading marked." },
     ],
   },
   {
@@ -74,7 +74,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
     verify: ["The page says Two-step sign-in is on.", "Club pages open without an emailed code."],
     next: "Add your leaders and staff so they set up their own two-step sign-in.",
     destinationIds: ["portal-security", "club-home"],
-    keywords: ["two-step", "two step", "2fa", "passkey", "easiest", "fingerprint", "face", "security", "tired of codes", "step by step", "walkthrough", "screenshots"],
+    keywords: ["two-step", "two step", "2fa", "passkey", "easiest", "fingerprint", "face", "security", "tired of codes", "not now", "step by step", "walkthrough", "screenshots"],
     sourceFiles: [
       "app/(public)/account/two-step/page.tsx",
       "app/(public)/account/sign-in/code/page.tsx",
@@ -84,7 +84,7 @@ export const directorWalkthroughs: readonly WalkthroughDefinition[] = [
       "components/one-time-code-input.tsx", "components/passkey-unlock-button.tsx", "components/two-step-setup.module.css", "components/sign-in-code-form.module.css"],
     steps: [
       { id: "code-page", text: "Sign in with your email and password. On the Check your email page, type the six-digit code we emailed you.", alt: "The Check your email page with the six-digit code typed in the Sign-in code box, which is marked." },
-      { id: "code-link", text: "Choose Enter your code, then set up two-step sign-in.", alt: "The Check your email page with the link Enter your code, then set up two-step sign-in marked." },
+      { id: "confirm-code", text: "Choose Sign in. Two-step sign-in setup opens.", alt: "The Check your email page with the code typed in and the Sign in button marked." },
       { id: "start", text: "Choose Set up two-step sign-in.", alt: "The Turn on two-step sign-in page with the Set up two-step sign-in button marked." },
       { id: "choose-passkey", text: "Pick This phone or computer. It is the one marked Easiest.", alt: "The choice of how to confirm it is you, with This phone or computer marked Easiest." },
       { id: "continue", text: "Choose Continue.", alt: "The choice of how to confirm it is you, with This phone or computer picked and the Continue button marked." },

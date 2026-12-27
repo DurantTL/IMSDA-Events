@@ -11,7 +11,7 @@ import { TwoStepGate } from "@/components/two-step-setup";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { getAttendeeMfaStatus } from "@/modules/attendee-accounts/mfa-service";
 import { getPasskeySettings } from "@/modules/attendee-accounts/passkeys";
-import { attendeeReturnDestination, attendeeSignInPathFor, signInCodePathFor } from "@/modules/attendee-accounts/return-destination";
+import { attendeeReturnDestination, attendeeSignInPathFor, signInCodePathFor, skipTwoStepPathFor } from "@/modules/attendee-accounts/return-destination";
 import { accountNeedsSecondStep, accountNeedsSignInStep } from "@/modules/attendee-accounts/sign-in-gate";
 import { listDirectedClubs } from "@/modules/organizations/director-access";
 
@@ -114,6 +114,7 @@ export default async function TwoStepPage({
         mfaStatus={mfaStatus}
         passkeySettings={passkeySettings}
         next={next || undefined}
+        skipHref={skipTwoStepPathFor(next)}
       />
     </main>
   );
