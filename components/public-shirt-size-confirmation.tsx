@@ -49,8 +49,14 @@ export function PublicShirtSizeConfirmation({
     !selections[attendee.id]
   )).length;
 
-  /** The status chip; its confirmed form carries an English date, which is dropped when translated. */
-  const statusText = (label: string) => (translated && label.startsWith("Confirmed ") ? w("Confirmed") : <span lang={lang(label)}>{w(label)}</span>);
+  /** The status chip. Its confirmed form carries the date, written again for a translated page. */
+  const statusText = (attendee: ShirtSizeAttendee) => {
+    if (translated && attendee.shirtSizeConfirmedAt) {
+      return w("Confirmed {date}", { date: new Intl.DateTimeFormat("es-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(attendee.shirtSizeConfirmedAt)) });
+    }
+    const { label } = shirtSizeStatus(attendee);
+    return translated ? <span lang={lang(label)}>{w(label)}</span> : label;
+  };
 
   function updateSelection(attendeeId: string, shirtSize: ShirtSize | "") {
     setSelections((current) => ({ ...current, [attendeeId]: shirtSize }));
@@ -139,7 +145,7 @@ export function PublicShirtSizeConfirmation({
                 <strong translate="no">{attendee.name}</strong>
               </span>
               <em className={shirtSizeStatus(attendee).isConfirmed ? "is-confirmed" : ""}>
-                {statusText(shirtSizeStatus(attendee).label)}
+                {statusText(attendee)}
               </em>
             </span>
             <select

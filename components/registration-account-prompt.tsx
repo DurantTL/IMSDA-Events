@@ -33,7 +33,7 @@ export function RegistrationAccountPrompt({
   /** A team registered without an account: one sentence, the buttons and one short line. */
   brief?: boolean;
 }) {
-  const { w } = useUi();
+  const { w, lang } = useUi();
   const externalNavigation = embedded
     ? { target: "_blank" as const, rel: "noopener noreferrer" }
     : {};
@@ -66,9 +66,13 @@ export function RegistrationAccountPrompt({
           </a>
         </div>
         <small>
-          {w(brief
-            ? "No account is required. Your confirmation code still works."
-            : "No account is required. Your confirmation code and private link still manage this registration. We verify the account email before matching registrations, and setup does not change the registration holder, attendees, or payment history. If an account already uses this email, no duplicate account is created.")}
+          {brief ? w("No account is required. Your confirmation code still works.") : (
+            <>
+              {w("No account is required. Your confirmation code and private link still manage this registration.")}{" "}
+              {/* Email matching and record handling stay English until the wording is approved (#2057). */}
+              <span lang={lang()}>We verify the account email before matching registrations, and setup does not change the registration holder, attendees, or payment history. If an account already uses this email, no duplicate account is created.</span>
+            </>
+          )}
         </small>
       </div>
     </section>

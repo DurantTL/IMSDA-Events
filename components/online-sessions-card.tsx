@@ -73,27 +73,27 @@ export function OnlineSessionsCard({ view, endpointBase, disabledReason }: {
       {view.sessions.length === 0 ? (
         <p className={styles.note}>{w("The event team hasn't added any sessions yet. Check back closer to the event.")}</p>
       ) : (
-        <ul className={styles.list} lang={lang()}>
+        <ul className={styles.list}>
           {view.sessions.map((session) => (
             <li className={styles.session} key={session.id}>
-              <h3 className={styles.title}>{session.title}</h3>
-              <p className={styles.note}>{session.whenLabel}</p>
-              {session.description && <p className={styles.note}>{session.description}</p>}
+              <h3 className={styles.title} lang={lang()}>{session.title}</h3>
+              <p className={styles.note} lang={lang()}>{session.whenLabel}</p>
+              {session.description && <p className={styles.note} lang={lang()}>{session.description}</p>}
               <div className={styles.actions}>
                 {session.join.state === "OPEN" ? (
                   <button aria-busy={busy === `${session.id}:join` || undefined} className="primary-button" disabled={Boolean(disabledReason) || busy !== ""} onClick={() => open(session.id, "join")} type="button">
-                    {w("Join")}<span className="sr-only"> {session.title}</span>
+                    {w("Join")}<span className="sr-only" lang={lang()}> {session.title}</span>
                   </button>
                 ) : (
-                  <span className={styles.state}>{session.join.label}</span>
+                  <span className={styles.state} lang={lang()}>{session.join.label}</span>
                 )}
                 {session.recording && (
                   <button aria-busy={busy === `${session.id}:recording` || undefined} className="secondary-button" disabled={Boolean(disabledReason) || busy !== ""} onClick={() => open(session.id, "recording")} type="button">
-                    {session.recording.label}<span className="sr-only">: {session.title}</span>
+                    <span lang={lang()}>{session.recording.label}</span><span className="sr-only" lang={lang()}>: {session.title}</span>
                   </button>
                 )}
               </div>
-              {problem?.id === session.id && <p className="inline-notice error" role="alert" lang={lang(problem.text) ?? (lang() ? "es" : undefined)}>{problem.text}</p>}
+              {problem?.id === session.id && <p className="inline-notice error" role="alert" lang={lang(problem.text)}>{problem.text}</p>}
             </li>
           ))}
         </ul>

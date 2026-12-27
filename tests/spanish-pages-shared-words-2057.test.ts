@@ -115,3 +115,9 @@ describe("the event page's server lines", () => {
       .toBe("La inscripción en línea está disponible hasta el 1 de mayo de 2027. Queda 1 cupo.");
   });
 });
+
+describe("announcement labels", () => {
+  it.each(["Urgent", "Important", "Update", "Featured notice", "Registration update", "Attendee update"])("%s has a Spanish line", (label) => {
+    expect(words[label]).toBeTruthy();
+  });
+});

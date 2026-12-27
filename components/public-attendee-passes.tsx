@@ -18,7 +18,7 @@ export function PublicAttendeePasses({
   attendees,
   walletProviders = [],
 }: PublicAttendeePassesProps) {
-  const { w, translated } = useUi();
+  const { w, lang, translated } = useUi();
   if (attendees.length === 0) return null;
 
   return (
@@ -54,7 +54,7 @@ export function PublicAttendeePasses({
               />
               <p id={descriptionId}>
                 <ShieldCheck size={15} aria-hidden="true" />
-                {w("This signed QR contains no name, email, phone number, or payment details.")}
+                <span lang={lang()}>This signed QR contains no name, email, phone number, or payment details.</span>
               </p>
               <div lang={translated ? "en" : undefined} style={{ display: "contents" }}><WalletPassLinks
                 attendeeName={attendee.name}

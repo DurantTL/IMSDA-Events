@@ -41,8 +41,8 @@ export function supportOfficeName(shortName: string, kind: "youth" | "general") 
 /** The help sentence. In English it names the office; translated, it points at the address below. */
 function ErrorHelp({ supportEmail, supportOffice }: { supportEmail?: string | null; supportOffice?: string | null }) {
   const { w, translated } = useUi();
-  if (translated) return w(supportEmail ? "It’s not your fault. Try again, and if it keeps happening, write to the address below." : "It’s not your fault. Try again, and if it keeps happening, tell the people who run this site.");
-  return `It\u2019s not your fault. Try again, and if it keeps happening, ${supportEmail ? `email ${supportOffice || "the support team"}` : "tell the people who run this site"}.`;
+  if (translated) return w(supportEmail ? "It's not your fault. Try again, and if it keeps happening, write to the address below." : "It's not your fault. Try again, and if it keeps happening, tell the people who run this site.");
+  return `It's not your fault. Try again, and if it keeps happening, ${supportEmail ? `email ${supportOffice || "the support team"}` : "tell the people who run this site"}.`;
 }
 
 /**
@@ -63,7 +63,7 @@ export function ErrorBoundaryView({ error, retry, variant, supportEmail, support
     <section className="app-error-card" role="alert">
       <span className="app-error-icon"><CircleAlert size={30} aria-hidden="true" /></span>
       <p className="eyebrow"><UiWord text="Something went wrong" /></p>
-      <Heading><UiWord text="This page couldn’t load" /></Heading>
+      <Heading><UiWord text="This page couldn't load" /></Heading>
       <p><ErrorHelp supportEmail={supportEmail} supportOffice={supportOffice} /></p>
       <div className="app-error-actions">
         <button className="primary-button app-error-action" onClick={() => retry()} type="button">

@@ -25,6 +25,7 @@ import { registrationThemeStyle, resolveRegistrationBranding, resolveRegistratio
 import { PublicMetricsBeacon } from "@/components/public-metrics-beacon";
 import { SiteNoticesView } from "@/components/site-notices-view";
 import { calendarDateIn } from "@/modules/calendar/domain";
+import { formatInTimeZone } from "@/modules/calendar/conference-format";
 import { activeNotices } from "@/modules/site-content/hub-content-domain";
 import type { getPublishedHubContent } from "@/modules/site-content/hub-content";
 import type { getAutoEventInfoCards } from "@/modules/event-info-cards/repository";
@@ -377,7 +378,7 @@ export function PublicEventLandingView({
               <h2 id="public-event-updates-title">{w("Event updates")}</h2>
             </div>
           </header>
-          <ul className="public-event-announcement-list" lang={english}>
+          <ul className="public-event-announcement-list">
             {landing.announcements.map((announcement, index) => {
               const headingId = `public-event-announcement-${index}`;
               return (
@@ -392,15 +393,17 @@ export function PublicEventLandingView({
                   >
                     <div className="public-event-announcement-meta">
                       <span className="public-event-announcement-priority">
-                        {announcement.priorityLabel}
+                        {w(announcement.priorityLabel)}
                       </span>
-                      <span>{announcement.placementLabel}</span>
+                      <span>{w(announcement.placementLabel)}</span>
                       <time dateTime={announcement.publishedAt}>
-                        Published {announcement.publishedLabel}
+                        {words
+                          ? w("Published {date}", { date: formatInTimeZone(announcement.publishedAt, landing.event.timezone, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }, "es-US") })
+                          : <>Published {announcement.publishedLabel}</>}
                       </time>
                     </div>
-                    <h3 id={headingId}>{announcement.title}</h3>
-                    <p>{announcementBodyForDisplay(announcement.body)}</p>
+                    <h3 id={headingId} lang={english}>{announcement.title}</h3>
+                    <p lang={english}>{announcementBodyForDisplay(announcement.body)}</p>
                   </article>
                 </li>
               );

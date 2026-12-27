@@ -1,7 +1,7 @@
 /**
  * The public event page's lines that the server writes with a date or a number in them (#2057): the registration status
  * and its explanation. Each English pattern maps to a `ui.event.*` line. Anything that matches none comes back null, so
- * the page shows it as written and marks it English. `tests/spanish-pages-event-2057.test.ts` checks every lifecycle state.
+ * the page shows it as written and marks it English. `tests/spanish-pages-shared-words-2057.test.ts` checks every lifecycle state.
  */
 import { formatDate, type Language } from "@/modules/i18n/translate";
 import { uiWord, type UiWords } from "@/lib/ui-words";

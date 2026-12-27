@@ -84,7 +84,7 @@ export function PublicRegistrationFiles({ token, initialFields, readOnly = false
       <div className="public-manage-card-heading">
         <p className="public-registration-eyebrow">{w("Files")}</p>
         <h2 id="registration-files-title" tabIndex={-1}>{w(fields.some((field) => field.canAdd) ? "Add your files" : "Your files")}</h2>
-        {!readOnly && <p>{w("Don’t upload insurance cards or medical documents here.")}</p>}
+        {!readOnly && <p lang={lang()}>Don&apos;t upload insurance cards or medical documents here.</p>}
       </div>
       <p className={styles.note} role="status">{notice}</p>
       <ul className={styles.fields}>
