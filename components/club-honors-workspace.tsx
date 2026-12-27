@@ -73,6 +73,7 @@ export function ClubHonorsWorkspace({
   readOnly = false,
   canVoid = false,
   canSignOff = false,
+  canArchive = false,
   staff = false,
   initialHonorFilter = "",
   initialStatusFilter = "",
@@ -87,6 +88,8 @@ export function ClubHonorsWorkspace({
   canVoid?: boolean;
   /** A director or deputy may mark an honor complete from its requirements (the server checks again); a registrar sees a note instead. */
   canSignOff?: boolean;
+  /** The club's own director or deputy may open the past-member archive (ADR 0025). */
+  canArchive?: boolean;
   staff?: boolean;
   /** Start with the honor or status filter already chosen (the page's own filters, preset). */
   initialHonorFilter?: string;
@@ -408,6 +411,11 @@ export function ClubHonorsWorkspace({
               {!readOnly && (
                 <Link className="secondary-button" href={`/account/clubs/${encodeURIComponent(organizationId)}/honors/import`}>
                   Import a spreadsheet
+                </Link>
+              )}
+              {!readOnly && canArchive && (
+                <Link className="secondary-button" href={`/account/clubs/${encodeURIComponent(organizationId)}/honors/archive`}>
+                  Past members
                 </Link>
               )}
             </div>

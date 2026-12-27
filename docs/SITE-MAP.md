@@ -150,6 +150,7 @@ person's role allows. Print views open from the page named and have no tab of th
 | `/account/clubs/[organizationId]/honors` | Director, deputy, registrar | Club tabs: Roster, Honors pill | Members' honors |
 | `/account/clubs/[organizationId]/honors/[honorId]` | Director, deputy, registrar | An honor in a member's history on Honors | One honor's requirements, with the credit line |
 | `/account/clubs/[organizationId]/exports/honors` | Director, deputy, registrar | Print on Honors | Printable honors report |
+| `/account/clubs/[organizationId]/honors/archive` | Director, deputy | Past members on Honors | Past members' names and honors; delete one or all |
 | `/account/clubs/[organizationId]/honors/import` | Director, deputy, registrar | Import a spreadsheet on Honors | Check a club's honors spreadsheet, save the honors, undo a save |
 | `/account/clubs/[organizationId]/class-tracking` | Director, deputy, registrar | Club tabs: Roster, Class tracking pill | Earned awards and class completions |
 | `/account/clubs/[organizationId]/class-tracking/[personId]` | Director, deputy, registrar | A member on Class tracking | One member's class history |

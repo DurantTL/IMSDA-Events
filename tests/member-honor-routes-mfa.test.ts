@@ -24,6 +24,9 @@ const mocks = vi.hoisted(() => ({
   listMemberHonorHistory: vi.fn(),
   auditClubHonorsExport: vi.fn(),
   saveHonorsGridImport: vi.fn(),
+  addToHonorArchive: vi.fn(),
+  acting: vi.fn(() => null as unknown),
+  deleteFromHonorArchive: vi.fn(),
   undoHonorsGridImport: vi.fn(),
 }));
 
@@ -48,8 +51,9 @@ vi.mock("@/lib/prisma", () => ({
 }));
 vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAttendee: mocks.getCurrentAttendee }));
 vi.mock("@/modules/organizations/director-access", () => ({ listDirectedClubs: mocks.listDirectedClubs }));
-vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingContext: async () => null }));
+vi.mock("@/modules/organizations/staff-act-as", () => ({ currentStaffActingContext: async () => mocks.acting() }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
+vi.mock("@/modules/honors/archive-repository", () => ({ addToHonorArchive: mocks.addToHonorArchive, deleteFromHonorArchive: mocks.deleteFromHonorArchive }));
 vi.mock("@/modules/honors/grid-import-repository", () => ({ saveHonorsGridImport: mocks.saveHonorsGridImport, undoHonorsGridImport: mocks.undoHonorsGridImport }));
 vi.mock("@/modules/honors/member-honor-repository", async () => {
   const actual = await vi.importActual<typeof import("@/modules/honors/member-honor-repository")>("@/modules/honors/member-honor-repository");
@@ -70,6 +74,7 @@ import { GET as CSV_GET } from "@/app/api/attendee/clubs/[organizationId]/honors
 import { GET as MEMBER_GET, POST as MEMBER_POST } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honors/route";
 import { POST as PREVIEW_POST } from "@/app/api/attendee/clubs/[organizationId]/honors/import-preview/route";
 import { DELETE as IMPORT_DELETE, POST as IMPORT_POST } from "@/app/api/attendee/clubs/[organizationId]/honors/import/route";
+import { DELETE as ARCHIVE_DELETE, POST as ARCHIVE_POST } from "@/app/api/attendee/clubs/[organizationId]/honors/archive/route";
 import { DELETE as REMOVE_DELETE } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honors/[entryId]/route";
 import { POST as VOID_POST } from "@/app/api/attendee/clubs/[organizationId]/roster/[memberId]/honors/[entryId]/void/route";
 
@@ -345,5 +350,58 @@ describe("honors spreadsheet save and undo route", () => {
       expect((await IMPORT_POST(send("POST", body), ctx())).status).toBe(400);
     }
     expect(mocks.saveHonorsGridImport).not.toHaveBeenCalled();
+  });
+});
+
+describe("past-member archive route", () => {
+  const send = (method: "POST" | "DELETE", body: unknown) => new Request("https://events.imsda.test/api/attendee/x", { method, headers: { origin: "https://events.imsda.test", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const entries = [{ name: "Morgan Former", honorIds: ["honor-1"] }];
+  const calls = async () => [
+    (await ARCHIVE_POST(send("POST", { entries }), ctx())).status,
+    (await ARCHIVE_DELETE(send("DELETE", { all: true }), ctx())).status,
+  ];
+
+  beforeEach(() => {
+    mocks.addToHonorArchive.mockReset().mockResolvedValue({ added: 1, skippedOnRoster: 0 });
+    mocks.deleteFromHonorArchive.mockReset().mockResolvedValue({ deleted: 1 });
+  });
+
+  it("lets the club's director and deputy add and delete", async () => {
+    for (const role of ["DIRECTOR", "DEPUTY"]) {
+      mocks.listDirectedClubs.mockResolvedValue([{ ...club, role }]);
+      expect(await calls()).toEqual([200, 200]);
+    }
+    expect((await ARCHIVE_DELETE(send("DELETE", { nameKey: "former morgan" }), ctx())).status).toBe(200);
+    expect(mocks.deleteFromHonorArchive).toHaveBeenLastCalledWith("club-1", "former morgan", expect.anything());
+  });
+
+  it("refuses a registrar, a reporter, another club, an Area Coordinator and a signed-out visitor", async () => {
+    for (const role of ["REGISTRAR", "REPORTER"]) {
+      mocks.listDirectedClubs.mockResolvedValue([{ ...club, role }]);
+      expect(await calls()).toEqual([403, 403]);
+    }
+    mocks.listDirectedClubs.mockResolvedValue([{ ...club, organizationId: "club-2" }]);
+    expect(await calls()).toEqual([404, 404]);
+    mocks.listDirectedClubs.mockResolvedValue([]);
+    mocks.findAreaGrant.mockResolvedValue({ revokedAt: null, expiresAt: null });
+    expect(await calls()).toEqual([404, 404]);
+    mocks.getCurrentAttendee.mockResolvedValue({ account: null, via: null, sessionId: null });
+    expect(await calls()).toEqual([401, 401]);
+    expect(mocks.addToHonorArchive).not.toHaveBeenCalled();
+    expect(mocks.deleteFromHonorArchive).not.toHaveBeenCalled();
+  });
+});
+
+describe("past-member archive and staff acting as a director", () => {
+  it("refuses them, so conference staff never see or change the names", async () => {
+    mocks.addToHonorArchive.mockReset();
+    mocks.deleteFromHonorArchive.mockReset();
+    mocks.acting.mockReturnValue({ userId: "staff-1", actAsId: "act-1", role: "CLUB_DIRECTOR", organizationId: "club-1" });
+    const send = (method: "POST" | "DELETE", body: unknown) => new Request("https://events.imsda.test/api/attendee/x", { method, headers: { origin: "https://events.imsda.test", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    expect((await ARCHIVE_POST(send("POST", { entries: [{ name: "Morgan Former", honorIds: ["honor-1"] }] }), ctx())).status).toBe(403);
+    expect((await ARCHIVE_DELETE(send("DELETE", { all: true }), ctx())).status).toBe(403);
+    expect(mocks.addToHonorArchive).not.toHaveBeenCalled();
+    expect(mocks.deleteFromHonorArchive).not.toHaveBeenCalled();
+    mocks.acting.mockReturnValue(null);
   });
 });

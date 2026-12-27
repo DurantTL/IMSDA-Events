@@ -1,6 +1,6 @@
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { buildHonorsGridPreview, defaultMeaning, summarizeHonorsGrid, type GridRosterMember } from "@/modules/honors/grid-import-domain";
+import { buildArchiveEntries, buildHonorsGridPreview, defaultMeaning, summarizeHonorsGrid, type GridRosterMember } from "@/modules/honors/grid-import-domain";
 import { closeHonor, closeName, honorWords, withinOneEdit } from "@/modules/honors/grid-match-domain";
 import { HONORS_GRID_MAX_BYTES, readHonorsGridFile } from "@/modules/honors/grid-import-file";
 import { readXlsxMatrices } from "@/modules/imports/xlsx-reader";
@@ -149,13 +149,13 @@ describe("honors spreadsheet preview", () => {
     ], honors, roster);
     expect(result.sheets.map((sheet) => sheet.read)).toEqual([true, false]);
     expect(result.honors.map((honor) => honor.label)).toEqual(["Birds", "Knot Tying"]);
-    expect(result.people.map((person) => person.label)).toEqual(["Jordan Example", "Sam Sample"]);
+    expect(result.people.map((person) => person.label)).toEqual(["Jordan Example", "Sam Sample", "Riley Test"]);
     expect(result.hiddenRows).toBe(1);
-    expect(result.codes).toEqual([{ code: "1", count: 2, keyLabel: "Needs" }, { code: "2", count: 1, keyLabel: "Has" }, { code: "?", count: 1, keyLabel: "" }]);
-    expect(result.codes.map((entry) => defaultMeaning(entry.keyLabel))).toEqual(["NEEDS", "HAS", ""]);
+    expect(result.codes).toEqual([{ code: "2", count: 2, keyLabel: "Has" }, { code: "1", count: 2, keyLabel: "Needs" }, { code: "?", count: 1, keyLabel: "" }]);
+    expect(result.codes.map((entry) => defaultMeaning(entry.keyLabel))).toEqual(["HAS", "NEEDS", ""]);
     expect(defaultMeaning("Had")).toBe("");
     const summary = summarizeHonorsGrid(result, nothing, roster, { "2": "HAS", "1": "NEEDS" });
-    expect(summary).toMatchObject({ newRecords: 3, toOrder: 2, notIncluded: 1, totalMarks: 4 });
+    expect(summary).toMatchObject({ newRecords: 4, toOrder: 2, notIncluded: 1, totalMarks: 5 });
     expect(summary.records).toContainEqual({ memberId: "m3", honorId: "birds", meaning: "HAS" });
   });
 
@@ -354,5 +354,50 @@ describe("the shared workbook reader", () => {
     const [sheet] = readXlsxMatrices(bytes, { maxRows: 10, maxColumns: 80, hiddenRows: true });
     expect(sheet!.matrix).toEqual([["Name"], ["Sam Sample"]]);
     expect([...sheet!.hidden]).toEqual([1]);
+  });
+});
+
+describe("past members on hidden rows", () => {
+  const matrix = [["Name", "Birds", "Knot Tying"], ["Jordan Example", "X", ""], ["Morgan Former", "X", "X"], ["Riley Test", "", "X"], ["Jordan Example", "", "X"]];
+  const result = buildHonorsGridPreview([{ name: "S", matrix, hidden: new Set([2, 3, 4]) }], honors, roster);
+
+  it("offers only people who aren't on the roster, and saves a hidden roster name like any other", () => {
+    expect(result.past.map((person) => person.label)).toEqual(["Morgan Former"]);
+    expect(result.people.map((person) => [person.label, person.memberId])).toEqual([["Jordan Example", "m3"], ["Riley Test", "m2"]]);
+  });
+
+  it("keeps only earned honors for the archive", () => {
+    expect(buildArchiveEntries(result.past, result, {}, { X: "HAS" })).toEqual([{ name: "Morgan Former", honorIds: ["birds", "knots"] }]);
+    expect(buildArchiveEntries(result.past, result, {}, { X: "IN_PROGRESS" })).toEqual([]);
+    expect(buildArchiveEntries(result.past, result, {}, {})).toEqual([]);
+  });
+});
+
+describe("hidden rows that are, or may be, current members", () => {
+  const read = (matrix: string[][], hidden: number[]) => buildHonorsGridPreview([{ name: "S", matrix, hidden: new Set(hidden) }], honors, roster);
+
+  it("keeps a hidden row's marks when the visible row is empty or has other marks", () => {
+    const empty = read([["Name", "Birds", "Knot Tying"], ["Jordan Example", "X", "X"], ["Jordan Example", "", ""], ["Sam Sample", "X", ""]], [1]);
+    expect(empty.people.find((person) => person.memberId === "m3")?.honorKeys).toEqual(["birds", "knot tying"]);
+    const other = read([["Name", "Birds", "Knot Tying"], ["Jordan Example", "X", ""], ["Jordan Example", "", "X"]], [1]);
+    expect(other.people.map((person) => [person.memberId, person.honorKeys])).toEqual([["m3", ["knot tying", "birds"]]]);
+    expect([...empty.past, ...other.past]).toEqual([]);
+  });
+
+  it("offers a misspelled or reversed current name for matching, not for the archive", () => {
+    const result = read([["Name", "Birds"], ["Sam Sample", "X"], ["Jordon Example", "X"], ["Test Riley", "X"]], [2, 3]);
+    expect(result.past).toEqual([]);
+    expect(result.people.map((person) => person.label)).toEqual(["Sam Sample", "Jordon Example", "Test Riley"]);
+  });
+
+  it("offers a first name or initial of a current member for matching", () => {
+    const result = read([["Name", "Birds"], ["Sam Sample", "X"], ["Jordan", "X"], ["Jordan E", "X"], ["J Example", "X"]], [2, 3, 4]);
+    expect(result.past).toEqual([]);
+    expect(result.people).toHaveLength(4);
+  });
+
+  it("flags a past name on two rows", () => {
+    const result = read([["Name", "Birds"], ["Sam Sample", "X"], ["Morgan Former", "X"], ["Morgan Former", "X"]], [2, 3]);
+    expect(result.past.map((person) => [person.label, person.repeated])).toEqual([["Morgan Former", true]]);
   });
 });

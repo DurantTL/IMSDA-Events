@@ -4,7 +4,8 @@
  * needed appears on it; a second save adds nothing; a save completes an honor
  * that had been corrected back to in progress, and undo brings that back;
  * another club's waiting patch is left alone; an ordered patch stays ordered;
- * and a second undo or another club's save is refused. Uses fictitious rows it
+ * a second undo or another club's save is refused; and the past-member archive
+ * stays with its club and can be deleted. Uses fictitious rows it
  * creates and removes itself.
  *
  *   npm run test:honors-grid-import
@@ -118,6 +119,23 @@ async function main() {
   const theirs = await need(cy.personId, honors.c);
   assert(theirs?.organizationId === clubs.other && theirs.status === "NEEDED", "a patch waiting at a club where the member is still active is left alone");
   console.log("ok  another club's waiting patch is not taken");
+
+  // ---------------------------------------------------------------- past-member archive (ADR 0025)
+  const { addToHonorArchive, listHonorArchive, deleteFromHonorArchive } = await import("../modules/honors/archive-repository");
+  const entries = [{ name: "Morgan  Former", honorIds: [honors.a, honors.b] }, { name: "Sample, ada", honorIds: [honors.a] }];
+  const added = await addToHonorArchive(clubs.main, entries, actor);
+  assert(added.added === 2 && added.skippedOnRoster === 1, "a name on the roster is left out of the archive");
+  assert((await addToHonorArchive(clubs.main, [{ name: "morgan former", honorIds: [honors.a] }], actor)).added === 0, "one person is listed once");
+  assert((await listHonorArchive(clubs.other)).length === 0, "another club sees nothing");
+  const [person] = await listHonorArchive(clubs.main);
+  assert(person?.name === "Morgan Former" && person.honors.length === 2, "the archive holds the name and honors");
+  assert((await deleteFromHonorArchive(clubs.other, person.nameKey, actor)).deleted === 0, "another club deletes nothing");
+  assert((await deleteFromHonorArchive(clubs.main, person.nameKey, actor)).deleted === 2, "one name is deleted");
+  await addToHonorArchive(clubs.main, entries, actor);
+  assert((await deleteFromHonorArchive(clubs.main, null, actor)).deleted === 2 && (await listHonorArchive(clubs.main)).length === 0, "the whole archive is deleted");
+  const logged = await prisma.auditLog.findMany({ where: { action: { startsWith: "CLUB_HONOR_ARCHIVE" }, entityId: clubs.main } });
+  assert(logged.length > 0 && !JSON.stringify(logged).includes("Morgan"), "audit rows carry no name");
+  console.log("ok  the past-member archive keeps names and honors to its own club and can be deleted");
 
   await cleanup();
 }
