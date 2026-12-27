@@ -92,6 +92,8 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
   async function send(method: "POST" | "DELETE", body: unknown, failure: string) {
     setSaving(true);
     setDialogError("");
+    // Cleared first, so the same message twice in a row still takes focus and is read out.
+    setDone("");
     try {
       const response = await fetch(endpoint, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const answer = await response.json().catch(() => ({})) as { message?: string };

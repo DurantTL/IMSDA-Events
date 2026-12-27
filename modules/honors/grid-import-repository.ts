@@ -13,12 +13,12 @@ import {
   activeRosterPersons,
   MemberHonorError,
   type MemberHonorActor,
-  restoreSupersededBy,
   supersedeInProgressEntries,
   today,
   voidableEntrySelect,
   writeVoid,
 } from "@/modules/honors/member-honor-repository";
+import { SUPERSEDED_VOID_REASON } from "@/modules/honors/member-honor-domain";
 import { honorNeedSourceId, syncHonorOrderNeeds } from "@/modules/honors/order-source";
 import { lockPersonHonor, personHonorKey } from "@/modules/honors/person-honor-lock";
 
@@ -221,6 +221,36 @@ export async function listHonorsGridImports(organizationId: string): Promise<Hon
 }
 
 /**
+ * In-progress entries that the voided completions replaced (#790) come back, all at once. They are looked up from the
+ * people's own superseded entries and each one's audit rows, both indexed, so a large save doesn't search the whole log.
+ */
+async function restoreReplaced(
+  tx: Prisma.TransactionClient,
+  entries: ReadonlyArray<{ personId: string; honorId: string }>,
+  voidedIds: ReadonlySet<string>,
+) {
+  if (voidedIds.size === 0) return;
+  const superseded = await tx.memberHonorEntry.findMany({
+    where: {
+      personId: { in: [...new Set(entries.map((entry) => entry.personId))] },
+      honorId: { in: [...new Set(entries.map((entry) => entry.honorId))] },
+      void: { reason: SUPERSEDED_VOID_REASON },
+    },
+    select: { id: true },
+  });
+  if (superseded.length === 0) return;
+  const rows = await tx.auditLog.findMany({
+    where: { entityType: "MemberHonorEntry", entityId: { in: superseded.map((entry) => entry.id) }, action: "MEMBER_HONOR_VOIDED" },
+    select: { entityId: true, metadata: true },
+  });
+  const restore = rows.flatMap((row) => {
+    const by = row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata) ? row.metadata.supersededByEntryId : null;
+    return row.entityId && typeof by === "string" && voidedIds.has(by) ? [row.entityId] : [];
+  });
+  if (restore.length > 0) await tx.memberHonorEntryVoid.deleteMany({ where: { entryId: { in: restore }, reason: SUPERSEDED_VOID_REASON } });
+}
+
+/**
  * Takes one spreadsheet save back: its entries are voided (never deleted), and
  * the patch records it made or moved are put back, and in-progress entries a
  * saved completion replaced come back. A patch already ordered stays ordered.
@@ -238,14 +268,14 @@ export async function undoHonorsGridImport(organizationId: string, batchId: stri
       .sort((a, b) => a.key.localeCompare(b.key));
     for (const entry of keys) await lockPersonHonor(tx, entry.personId, entry.honorId);
     // Read again under the locks: one may have been voided or removed by hand meanwhile.
-    let voided = 0;
+    const voidedIds = new Set<string>();
     for (const entry of await tx.memberHonorEntry.findMany(select)) {
       if (entry.void) continue;
       await writeVoid(tx, entry, UNDO_REASON, voidedBy, { actorUserId: "userId" in actor ? actor.userId : undefined, metadata: { importBatchId: batchId, ...who.metadata } });
-      voided += 1;
-      // In-progress entries this one replaced come back.
-      await restoreSupersededBy(tx, entry.id);
+      voidedIds.add(entry.id);
     }
+    await restoreReplaced(tx, keys, voidedIds);
+    const voided = voidedIds.size;
     await tx.clubOrderNeed.deleteMany({ where: { id: { in: found.createdNeedIds }, status: "AWARDED", batchId: null } });
     await tx.clubOrderNeed.updateMany({ where: { id: { in: found.flippedNeedIds }, status: "AWARDED", batchId: null }, data: { status: "NEEDED" } });
     await writeAuditLog({
