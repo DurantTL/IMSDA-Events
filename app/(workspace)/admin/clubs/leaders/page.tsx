@@ -31,7 +31,7 @@ export default async function ClubLeadersPage({
   const filters = parseLeaderFilters(query);
   const page = parsePageParam(query.page);
   const invitesView = filters.status !== "current";
-  const [current, invited, drafts, clubs, viewer, needTwoStep] = await Promise.all([
+  const [current, invited, drafts, clubs, viewer, reminderRecipients] = await Promise.all([
     invitesView ? null : listClubLeaders(filters, page),
     invitesView ? listClubLeaderInvites(filters, page) : null,
     filters.status === "draft" ? countDraftClubInvites(filters.clubId) : null,
@@ -55,7 +55,7 @@ export default async function ClubLeadersPage({
         hrefFor={hrefFor}
         invites={invited?.invites ?? []}
         leaders={current?.leaders ?? []}
-        needTwoStep={needTwoStep.length}
+        remindable={reminderRecipients.map((person) => person.accountId)}
         slice={sliceFromCount([...(invited?.invites ?? current?.leaders ?? [])], shown.page, shown.total, shown.pageSize)}
       />
     </>

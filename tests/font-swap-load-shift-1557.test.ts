@@ -45,7 +45,7 @@ describe("web font swap does not move the page (#1557)", () => {
       [intro + SECURITY_NOTES.club.text.length, SECURITY_NOTES.club.lines],
       [HELP_NOTES.withEvent.text.length, HELP_NOTES.withEvent.lines],
       [HELP_NOTES.noEvent.text.length, HELP_NOTES.noEvent.lines],
-    ]).toEqual([[83, 3], [131, 4], [166, 5], [90, 3], [99, 3]]);
+    ]).toEqual([[83, 3], [131, 4], [165, 5], [90, 3], [99, 3]]);
   });
 
   it("keeps club form filter selects at least 44px tall", () => {

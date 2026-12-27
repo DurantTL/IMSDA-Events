@@ -509,15 +509,15 @@ describe("Overview page (#1175)", () => {
     expect(html).toMatch(/class="secondary-button"[^>]*href="\/events"/);
   });
 
-  it("keeps the authenticator label for a director without one, filling it only when nothing else is primary", async () => {
+  it("keeps the two-step label for a director without it, filling it only when nothing else is primary", async () => {
     mocks.clubs = [{ organizationId: "club-1", name: "Synthetic Club", role: "DIRECTOR" }];
     mocks.registrations = [registration("a", "CONFIRMED")];
     let html = await render();
-    expect(html).toContain("Set up an authenticator");
+    expect(html).toContain("Set up two-step sign-in");
     expect(html.match(/primary-button/g)).toHaveLength(1);
     mocks.registrationsFail = true;
     html = await render();
-    expect(html).toContain("Set up an authenticator");
+    expect(html).toContain("Set up two-step sign-in");
     expect(html.match(/primary-button/g)).toHaveLength(1);
     expect(html).toMatch(/class="primary-button account-overview-link"/);
   });

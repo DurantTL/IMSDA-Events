@@ -286,7 +286,7 @@ export default async function AttendeeAccountOverviewPage() {
               {t("home.cardIntro")}{" "}
               {t(securityKey)}
             </p>
-            <Link className={`${authenticatorPrimary ? "primary-button" : "secondary-button"} account-overview-link`} href="/account/profile">
+            <Link className={`${authenticatorPrimary ? "primary-button" : "secondary-button"} account-overview-link`} href={needsAuthenticator ? twoStepPathFor("/account") : "/account/profile"}>
               <UserRound size={14} aria-hidden="true" /> {needsAuthenticator ? t("home.setUpAuthenticator") : t("home.profileSecurity")} <ArrowRight size={14} aria-hidden="true" />
             </Link>
           </section>

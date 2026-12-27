@@ -71,16 +71,19 @@ export function signInCodePathFor(target: string | null | undefined): string {
   return pathWithNext(SIGN_IN_CODE_PATH, target);
 }
 
-/** Account pages that stay closed until two-step sign-in is done, so skipping setup must not lead back to them. */
-const SECOND_STEP_AREAS = ["clubs", "area", "area-clubs", "club-registration", "instructor", "visiting-club"];
+/**
+ * Account pages known to open without two-step sign-in. Anything else under /account may send the person straight back to
+ * setup, so "Not now" only returns to these (`""` is the overview).
+ */
+const OPEN_WITHOUT_TWO_STEP = ["", "booth", "booth-leads", "events", "groups", "help", "networking", "profile", "registrations", "security", "shared-contacts"];
 
 /** Where "Not now" on the two-step setup screen goes: the page the person wanted when it opens without two-step, otherwise their registrations. */
 export function skipTwoStepPathFor(target: string | null | undefined): string {
   const fallback = "/account/registrations";
   const safe = attendeeReturnDestination(target, "");
-  const [root, area] = safe.split(/[?#]/, 1)[0].toLowerCase().split("/").filter(Boolean);
-  if (!safe || (root === "account" && area !== undefined && SECOND_STEP_AREAS.includes(area))) return fallback;
-  return safe;
+  if (!safe) return fallback;
+  const [root, area = ""] = safe.split(/[?#]/, 1)[0].toLowerCase().split("/").filter(Boolean);
+  return root === "account" && !OPEN_WITHOUT_TWO_STEP.includes(area) ? fallback : safe;
 }
 
 /** `/account/two-step/recover`, carrying `target` as `?next=` only when it is a safe destination. */

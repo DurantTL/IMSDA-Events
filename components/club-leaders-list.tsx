@@ -24,15 +24,15 @@ export function ClubLeadersList({
   invites = [],
   emailConfigured = true,
   drafts = { all: 0, club: null },
-  needTwoStep = 0,
+  remindable = [],
 }: {
   leaders: readonly ClubLeader[];
   /** The Invited and Draft views list these instead of `leaders`. */
   invites?: readonly ClubInviteRecord[];
   emailConfigured?: boolean;
   drafts?: { all: number; club: number | null };
-  /** People in the current club and role filters with no two-step sign-in (all pages). */
-  needTwoStep?: number;
+  /** Account ids of the people in the current club and role filters who can be sent a two-step reminder (all pages). */
+  remindable?: readonly string[];
   clubs: readonly { id: string; name: string }[];
   filters: ClubLeaderFilters;
   canOpenPeople: boolean;
@@ -85,9 +85,9 @@ export function ClubLeadersList({
       {rows.length === 0
         ? (showingInvites ? null : <p className={styles.count} role="status">No current club leaders found.</p>)
         : <ListPager hrefFor={hrefFor} label="Club leader pages" noun={noun} nounOne={nounOne} part="count" slice={position} />}
-      {!showingInvites && emailConfigured && needTwoStep > 0 ? (
+      {!showingInvites && emailConfigured && remindable.length > 0 ? (
         <p className={styles.count}>
-          <TwoStepReminderButton count={needTwoStep} clubId={filters.clubId} role={filters.role} />
+          <TwoStepReminderButton count={remindable.length} clubId={filters.clubId} role={filters.role} />
         </p>
       ) : null}
       {showingInvites ? (
@@ -114,7 +114,7 @@ export function ClubLeadersList({
                   <span translate="no">{leader.clubName}</span> · {leader.roleLabel}{" "}
                   <span className={`status-chip ${leader.twoStepOn ? "green" : "gold"}`}>{leader.twoStepOn ? "Two-step on" : "Two-step not set up"}</span>
                 </p>
-                {!leader.twoStepOn && emailConfigured ? (
+                {remindable.includes(leader.accountId) && emailConfigured ? (
                   <TwoStepReminderButton accountId={leader.accountId} name={leader.name || leader.email} className={`secondary-button ${styles.rowAction}`} />
                 ) : null}
                 {canEditName ? (

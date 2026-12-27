@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
   createManyAndReturn: vi.fn(),
+  earlier: vi.fn(),
   twoStepOn: vi.fn(),
   configured: vi.fn(),
   audit: vi.fn(),
@@ -12,7 +13,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({
   getPrisma: () => ({
     clubDirectorGrant: { findMany: mocks.findMany },
-    messageOutbox: { createManyAndReturn: mocks.createManyAndReturn },
+    messageOutbox: { createManyAndReturn: mocks.createManyAndReturn, findMany: mocks.earlier },
   }),
 }));
 vi.mock("@/lib/env", () => ({ getServerEnv: () => ({ APP_BASE_URL: "https://events.example.test" }) }));
@@ -37,6 +38,7 @@ beforeEach(() => {
   mocks.findMany.mockResolvedValue([grant("a", "Alpha"), grant("a", "Beta"), grant("b", "Alpha"), grant("c", "Alpha")]);
   mocks.twoStepOn.mockResolvedValue(new Set(["c"]));
   mocks.createManyAndReturn.mockResolvedValue([{ id: "m1" }]);
+  mocks.earlier.mockResolvedValue([]);
 });
 
 describe("two-step reminders", () => {
@@ -52,6 +54,19 @@ describe("two-step reminders", () => {
     expect(data[1].subjectSnapshot).toBe("Finish two-step sign-in to open Alpha");
     expect(result).toEqual({ sent: 1, alreadyReminded: 1, messageIds: ["m1"] });
     expect(mocks.audit).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a failed reminder be sent again the same day, under a new key", async () => {
+    await sendTwoStepReminders({ clubId: null, role: null }, "staff-1", now);
+    const first = mocks.createManyAndReturn.mock.calls[0]![0].data[0].idempotencyKey as string;
+
+    mocks.earlier.mockResolvedValue([{ idempotencyKey: first, status: "FAILED" }]);
+    await sendTwoStepReminders({ clubId: null, role: null }, "staff-1", now);
+    expect(mocks.createManyAndReturn.mock.calls[1]![0].data[0].idempotencyKey).toBe(`${first}:2`);
+
+    mocks.earlier.mockResolvedValue([{ idempotencyKey: first, status: "SENT" }]);
+    await sendTwoStepReminders({ clubId: null, role: null }, "staff-1", now);
+    expect(mocks.createManyAndReturn.mock.calls[2]![0].data[0].idempotencyKey).toBe(first);
   });
 
   it("asks only for active accounts, and for the one person when named", async () => {
@@ -73,7 +88,7 @@ describe("where Not now goes", () => {
   it("returns to a page that opens without two-step, else registrations", () => {
     expect(skipTwoStepPathFor("/account")).toBe("/account");
     expect(skipTwoStepPathFor("/forms/camp-survey")).toBe("/forms/camp-survey");
-    for (const closed of ["/account/clubs", "/account/clubs/x/roster", "/account/area-clubs/overview", "/account/club-registration/honors", "/account/instructor", "", "https://evil.example/"]) {
+    for (const closed of ["/account/clubs", "/account/clubs/x/roster", "/account/area-clubs/overview", "/account/club-registration/honors", "/account/instructor", "/account/leader-directory", "/account/waitlists", "/account/visiting-club/x", "", "https://evil.example/"]) {
       expect(skipTwoStepPathFor(closed)).toBe("/account/registrations");
     }
   });

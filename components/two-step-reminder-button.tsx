@@ -37,6 +37,8 @@ export function TwoStepReminderButton({
   const people = count === 1 ? "1 person" : `${count} people`;
 
   async function send() {
+    // `aria-disabled`, not `disabled`: a disabled button drops keyboard focus while sending.
+    if (busy) return;
     const confirmed = await confirm(accountId
       ? {
         title: `Email a reminder to ${name}?`,
@@ -71,9 +73,9 @@ export function TwoStepReminderButton({
   return (
     <>
       {confirmDialog}
-      <button className={className} type="button" onClick={send} disabled={busy}>
+      <button className={className} type="button" onClick={send} aria-disabled={busy}>
         <Send aria-hidden="true" size={14} />{" "}
-        {accountId ? <>Email reminder<span className="sr-only"> to {name}</span></> : `Email reminder to all not set up (${count})`}
+        {busy ? "Sending…" : accountId ? <>Email reminder<span className="sr-only"> to {name}</span></> : `Email reminder to all not set up (${count})`}
       </button>
       {status && <span role="status">{status}</span>}
       {error && <span className="form-error" role="alert">{error}</span>}

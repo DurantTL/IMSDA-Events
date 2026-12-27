@@ -69,7 +69,19 @@ export async function sendTwoStepReminders(selection: TwoStepReminderSelection, 
   const portalUrl = new URL("/account/clubs", getServerEnv().APP_BASE_URL).toString();
   const day = formatInConferenceTime(now, { year: "numeric", month: "2-digit", day: "2-digit" });
   const correlationId = randomUUID();
-  // The key holds the day, so a second press (or two people pressing at once) adds nothing for the same person.
+  // The key holds the day, so a second press (or two people pressing at once) adds nothing for the same person. A reminder
+  // that failed or was cancelled doesn't count: the next press gets a numbered key of its own.
+  const baseKey = (accountId: string) => `club-two-step-reminder:${accountId}:${day}`;
+  const earlier = await prisma.messageOutbox.findMany({
+    where: { OR: recipients.map((recipient) => ({ idempotencyKey: { startsWith: baseKey(recipient.accountId) } })) },
+    select: { idempotencyKey: true, status: true },
+  });
+  const keyFor = (accountId: string) => {
+    const mine = earlier.filter((message) => message.idempotencyKey.startsWith(baseKey(accountId)));
+    const reached = mine.find((message) => message.status !== "FAILED" && message.status !== "CANCELLED");
+    if (reached) return reached.idempotencyKey;
+    return mine.length === 0 ? baseKey(accountId) : `${baseKey(accountId)}:${mine.length + 1}`;
+  };
   const created = await prisma.messageOutbox.createManyAndReturn({
     data: recipients.map((recipient) => {
       const content = twoStepReminderEmail({
@@ -93,7 +105,7 @@ export async function sendTwoStepReminders(selection: TwoStepReminderSelection, 
         subjectSnapshot: content.subject,
         bodyTextSnapshot: content.bodyText,
         metadata: { trigger: "CLUB_TWO_STEP_REMINDER", accountEmail: true, realDelivery: true },
-        idempotencyKey: `club-two-step-reminder:${recipient.accountId}:${day}`,
+        idempotencyKey: keyFor(recipient.accountId),
         correlationId,
         status: "PENDING" as const,
       };
