@@ -112,7 +112,7 @@ export const SYSTEM_SETUP_STEPS: Record<SystemSetupId, SetupHelp> = {
       REDEPLOY,
     ],
     settingNames: ["SQUARE_APPLICATION_ID", "SQUARE_ACCESS_TOKEN", "SQUARE_LOCATION_ID", "SQUARE_ENVIRONMENT", "SQUARE_ENABLE_PRODUCTION (production only)"],
-    docsLink: "README.md",
+    docsLink: "docs/DEVELOPING.md",
     whenDone: "Square payments reads set up here, Square reachable can be tested with Test connections, and card payment shows on registration pages.",
   },
   "square-webhook": {
@@ -125,7 +125,7 @@ export const SYSTEM_SETUP_STEPS: Record<SystemSetupId, SetupHelp> = {
       REDEPLOY,
     ],
     settingNames: ["SQUARE_WEBHOOK_SIGNATURE_KEY (or SQUARE_WEBHOOK_SECRET)", "SQUARE_WEBHOOK_NOTIFICATION_URL (only if different)"],
-    docsLink: "README.md",
+    docsLink: "docs/DEVELOPING.md",
     whenDone: "Square payment confirmations reads set up, and Square notices shows the time of the last notice after a payment.",
   },
   "apple-pay": {
@@ -135,7 +135,7 @@ export const SYSTEM_SETUP_STEPS: Record<SystemSetupId, SetupHelp> = {
       "Back here, press Test connections.",
     ],
     settingNames: ["SQUARE_APPLICATION_ID", "SQUARE_ACCESS_TOKEN", "SQUARE_LOCATION_ID"],
-    docsLink: "README.md",
+    docsLink: "docs/DEVELOPING.md",
     whenDone: "Apple Pay domain file shows OK with a time after Test connections. Apple Pay then appears at checkout on supported devices.",
   },
   "email-provider": {
