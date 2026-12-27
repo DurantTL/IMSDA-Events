@@ -35,7 +35,7 @@ Every other dimension is checked against a fixed list on the server (`modules/pu
 
 A staff password sign-in that hands off to two-step verification counts nothing at the password step: it counts as worked (`staff-mfa`) only when the code is accepted, and as failed (`staff-mfa`) when the code is refused. A passkey failure counts only when the passkey itself fails verification, not for a malformed request or a server error.
 
-The staff workspace is never measured: its page speed, missing pages and images are ignored. Web vitals are reported once per page load by one component in the root layout.
+Public analytics never measure the staff workspace: its page speed, missing pages and images are ignored. Signed-in page counts are separate (see the last section). Web vitals are reported once per page load by one component in the root layout.
 
 ## What is not counted
 
@@ -89,3 +89,19 @@ A second pair of tables holds page-level counts; see `docs/decisions/0020-public
 - **Error labels:** only the error type (for example `TypeError`) plus, when present, a code from a small allowlist (a Prisma code such as `P2002`, or an operating-system code such as `ECONNRESET`). The message text is never stored.
 - **Missing pages:** counted once, as not found; the view is not sent for them.
 - **Retention:** 25 months, deleted in `prunePublicMetrics`. A `/word/…` route seen fewer than 5 times in total is deleted once its row is older than 30 days.
+
+## Signed-in page use (separate from public analytics)
+
+The rule is: measure page use, never what named people do. Page: `/admin/analytics/usage` (system administrators only; last 30 days, 90 days or 12 months).
+
+- `InternalPageDaily`: one row per day, area (`staff` or `portal`), route pattern and role group, with views, slow loads (a full page load whose first byte took 1 second or more) and errors (the "This page couldn't load" screen was shown). No user, account, club, event, session or device id, and no address or user agent.
+- **Separate beacon:** `/api/page-use`, sent only from the signed-in layouts and pages. It reads the session only to pick the role group and keeps nothing else. The public beacons above still read no session.
+- **Route patterns:** the list in `modules/page-use/routes.ts`, checked against the app's pages by `tests/page-use.test.ts`. A signed-in path that matches none is `other`, shown as "Other or unknown addresses".
+- **Excluded entirely:** pages mainly about health, emergencies and incidents, medical information, Sterling Volunteers, baptism follow-up, youth accounts and the youth directory, kitchen and dietary reports, the scholarship fund and the check-in book, plus the honor class rosters and the club event packets, which show dietary details (`isSensitiveRoute`). The words are matched against the page's pattern, so an event whose address contains one of them is still counted. A page where such a detail is one field among others, such as `/account/profile` or `/people/attendees`, is counted (the visit only). `/more/ledger-health` is left out because its name matches a word.
+- **Folded together:** every `/admin` page and the other system-administrator-only pages are one line, "Administrator pages". Pages only a few role holders open (finance, communications, imports, team, setup and people-merging tools; Area Coordinator, instructor, exhibitor booth and visiting club pages) are one line in each area, "Pages for a few role holders" (`foldedRoute`). The individual page is never stored.
+- **Role groups:** staff (every staff role, including system administrators), club and area leaders, and families and other account holders. A staff member viewing the portal, or acting as a club role, is not counted.
+- **Small counts:** numbers under 5 are not shown, applied on the server. Pages no role group viewed 5 times, including never-opened ones, are listed by name as "fewer than 5 views".
+- **What can still point to one person:** counts are views, not people. A shared line, or any page that in practice has one regular user, can still mostly reflect one person; this includes the "Administrator pages" line when there is one administrator. Comparing two periods can reveal a difference under 5, and the database keeps the small daily counts that the page hides.
+- **Errors:** counted when the error screen is shown on a staff, account portal or signed-in event page. A failure that replaces a whole layout, or one on the check-in station, select-event or archived-events pages, is not counted.
+- **Opting out:** Global Privacy Control and Do Not Track, as above. **Same origin only.** Hits are batched in memory and written every 5 seconds; the keys come from a fixed list, so memory and rows are bounded. As with the public counts, there is no per-person limit.
+- **Retention:** 13 months, deleted by the outbox sweep.

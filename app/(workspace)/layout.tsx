@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { opensWithoutEvent } from "@/components/no-event-paths";
 import { STAFF_APP_COLOR, STAFF_MANIFEST_PATH, staffAppName } from "@/lib/staff-web-app";
+import { PageUseBeacon } from "@/components/page-use-beacon";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { WorkspaceShell } from "@/components/workspace-shell";
 import { StaffInstallPromptCapture } from "@/components/staff-install-card";
@@ -81,6 +82,7 @@ export default async function WorkspaceLayout({ children }: { children: React.Re
       {/* Loads the install-prompt listener on every staff page, so a prompt fired before Home opens is kept (#1836). */}
       <StaffInstallPromptCapture />
       {children}
+      <PageUseBeacon />
     </WorkspaceShell>
   );
 }

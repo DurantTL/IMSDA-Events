@@ -11,6 +11,7 @@ import { pruneExpiredCommunityContent } from "@/modules/community/repository";
 import { deleteExpiredClubChatMessages } from "@/modules/club-chat/retention";
 import { pruneAlertFeed } from "@/modules/notifications/feed";
 import { prunePublicMetrics } from "@/modules/public-metrics/repository";
+import { prunePageUse } from "@/modules/page-use/repository";
 import { publishDueEventPageSections } from "@/modules/events/page-schedule-sweep";
 import { sweepClassWaitlists } from "@/modules/honors/waitlist-repository";
 import { sendDueClassChangeEmails } from "@/modules/honors/class-change-emails";
@@ -135,6 +136,10 @@ async function postHandler(request: Request) {
     const publicMetricsRetention = await prunePublicMetrics().catch((error) => {
       logError("The public analytics retention sweep failed after a successful outbox sweep", error);
       return null;
+    });
+    // Signed-in page use counts older than 13 months. Counts only, so like the line above it never fails the sweep.
+    await prunePageUse().catch((error) => {
+      logError("The signed-in page use retention sweep failed after a successful outbox sweep", error);
     });
     // Form file uploads (#151): files past the end of their retention year are deleted. Counts only. Its failure must
     // not make a successful outbox sweep look failed, but it does count against the retention clean-up row below.

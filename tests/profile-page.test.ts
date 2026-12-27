@@ -41,6 +41,7 @@ vi.mock("@/modules/account-merge/person", () => ({
 }));
 vi.mock("next/navigation", () => ({
   redirect: mocks.redirect,
+  usePathname: () => "/profile",
   permanentRedirect: (to: string) => { throw new Error(`PERMANENT_REDIRECT ${to}`); },
 }));
 vi.mock("next/headers", () => ({

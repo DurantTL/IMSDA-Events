@@ -3,6 +3,7 @@
 import { ExactValue } from "@/components/exact-value";
 import { useEffect } from "react";
 import { recordErrorId } from "@/lib/recent-error-ids";
+import { sendPageUse } from "@/components/page-use-beacon";
 import { CircleAlert, RotateCw } from "lucide-react";
 import { BrandLink } from "@/components/brand-link";
 import { NEUTRAL_ORGANIZATION_NAME, withThe } from "@/modules/system-admin/branding-domain";
@@ -44,7 +45,9 @@ export function ErrorBoundaryView({ error, retry, variant, supportEmail, support
   useEffect(() => {
     console.error(error);
     recordErrorId(error.digest);
-  }, [error]);
+    // A signed-in page that failed to load is counted (no message or id). The public boundary sends nothing.
+    if (variant !== "public") sendPageUse({ error: true });
+  }, [error, variant]);
 
   const Heading = variant === "workspace" ? "h2" : "h1";
   const card = (

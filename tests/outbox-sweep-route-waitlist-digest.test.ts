@@ -42,6 +42,7 @@ vi.mock("@/lib/logger", async () => {
   const actual = await vi.importActual<typeof import("@/lib/logger")>("@/lib/logger");
   return { ...actual, logError: mocks.logError };
 });
+vi.mock("@/modules/page-use/repository", () => ({ prunePageUse: vi.fn(async () => 0) }));
 vi.mock("@/modules/communications/outbox-sweep", () => ({
   isAuthorizedSweepRequest: mocks.isAuthorizedSweepRequest,
   sweepOutbox: mocks.sweepOutbox,
