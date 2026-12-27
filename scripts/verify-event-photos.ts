@@ -10,7 +10,8 @@
  * - nobody under 18 gives a yes for themself, a stale page cannot turn a No into a yes, and cancelling or
  *   substituting a child with a yes withdraws it;
  * - failed file clean-up is retried and files no row points to are swept;
- * - photos and files go when the uploader is anonymized, 90 days after the event, and with the event.
+ * - photos and files go when the uploader is anonymized, 90 days after the event, and with the event;
+ * - community polls and @mentions (same community) keep their visibility, one-vote and removal rules.
  *
  *   npm run test:event-photos
  */
@@ -286,6 +287,78 @@ async function main() {
     await prisma.communityPost.deleteMany({ where: { eventId: ids.event } });
   }
 
+  // Community polls and @mentions, against the real tables (the community is on from the photo posts above).
+  async function verifyPollsAndMentions() {
+    const community = await import("@/modules/community/repository");
+    const asker = await family("asker", []);
+    const voter = await family("voter", []);
+    const lurker = await family("lurker", []);
+    for (const person of [asker, voter, lurker]) await community.acceptCommunityConduct(person.account, ids.event);
+    const feed = async (who: typeof asker) => (await community.getAttendeeCommunityPostPage(who.account, ids.event)).posts;
+    const suggestions = async (who: typeof asker, query = "") => (await community.getCommunityMentionSuggestions(who.account, ids.event, query)).map((person) => person.name);
+    const notices = async (postId: string) => (await prisma.communityPost.findUniqueOrThrow({ where: { id: postId } })).mentionNoticeCount;
+    const mentionsOf = async (who: typeof asker) => prisma.communityNotification.count({ where: { recipientAccountId: who.account.id, kind: "MENTION" } });
+
+    assert(!(await suggestions(asker)).includes("Sample voter"), "someone who has not posted is never suggested");
+    const hello = await community.createCommunityPost(voter.account, ids.event, { body: "Hello from the voter" });
+    assert((await suggestions(asker, "vot")).includes("Sample voter") && !(await suggestions(voter)).includes("Sample voter"), "a visible author is suggested, never the writer");
+
+    const poll = await community.createCommunityPost(asker.account, ids.event, {
+      body: "Which time, @Sample voter and @Sample lurker?",
+      poll: { options: ["Morning", "Evening"] },
+      mentionRefs: [hello.id],
+    });
+    assert((await prisma.communityMention.count({ where: { postId: poll.id } })) === 1, "only a visible author is stored as mentioned");
+    assert((await mentionsOf(voter)) === 1 && (await mentionsOf(lurker)) === 0, "only the mentioned author is told");
+    const seenBy = async (who: typeof asker) => (await feed(who)).find((item) => item.id === poll.id)!;
+    assert((await seenBy(voter)).mentions.join() === "Sample voter", "the mention is highlighted");
+    assert((await seenBy(voter)).poll!.totalVotes === null && (await seenBy(asker)).poll!.totalVotes === 0, "results are hidden until a vote, except from the author");
+    const [morning, evening] = (await seenBy(voter)).poll!.options.map((option) => option.id);
+    await community.setCommunityPollVote(voter.account, ids.event, { postId: poll.id, optionId: morning! });
+    const changed = await community.setCommunityPollVote(voter.account, ids.event, { postId: poll.id, optionId: evening! });
+    assert(changed!.totalVotes === 1 && changed!.options[1]!.votes === 1 && changed!.myOptionId === evening, "one vote, which can change");
+    await refused(() => community.editCommunityPost(asker.account, ids.event, { postId: poll.id, body: "A different question" }), "COMMUNITY_POLL_LOCKED", "a poll is never edited");
+    const taken = await community.setCommunityPollVote(voter.account, ids.event, { postId: poll.id, optionId: null });
+    assert(taken!.totalVotes === null && taken!.myOptionId === null, "a vote can be taken back");
+    const note = await community.createCommunityPost(asker.account, ids.event, { body: "See you, @Sample voter", mentionRefs: [hello.id] });
+    assert((await notices(note.id)) === 1 && (await mentionsOf(voter)) === 2, "the post counts its notice");
+    await community.editCommunityPost(asker.account, ids.event, { postId: note.id, body: "See you all" });
+    assert((await mentionsOf(voter)) === 1, "dropping a name removes its unread notice");
+    assert((await prisma.communityNotification.count({ where: { postId: note.id, recipientAccountId: voter.account.id, kind: "NEW_POST" } })) === 0, "no new post notice for someone who did not ask for all activity");
+    await community.editCommunityPost(asker.account, ids.event, { postId: note.id, body: "See you, @Sample voter", mentionRefs: [hello.id] });
+    assert((await notices(note.id)) === 2 && (await mentionsOf(voter)) === 2, "and each notice sent counts towards five");
+
+    // An option of another poll is refused, in the service and by the foreign key.
+    const second = await community.createCommunityPost(asker.account, ids.event, { body: "Second poll", poll: { options: ["One", "Two"] } });
+    await refused(() => community.setCommunityPollVote(voter.account, ids.event, { postId: second.id, optionId: morning! }), "COMMUNITY_POST_NOT_FOUND", "another poll's option");
+    await refused(() => prisma.communityPollVote.create({ data: { postId: second.id, optionId: morning!, accountId: voter.account.id } }), "P2003", "the database keeps a vote with its poll");
+
+    await community.setCommunityPollVote(voter.account, ids.event, { postId: poll.id, optionId: morning! });
+    await community.moderateCommunityPost(ids.event, ids.staff, { postId: poll.id, status: "HIDDEN" });
+    assert((await seenBy(voter)).poll === null, "a hidden post hides its poll");
+    await refused(() => community.setCommunityPollVote(voter.account, ids.event, { postId: poll.id, optionId: evening! }), "COMMUNITY_POST_NOT_FOUND", "no vote on a hidden post");
+    const staff = (await community.getStaffCommunity(ids.event))!.posts.find((item) => item.id === poll.id)!;
+    assert(JSON.stringify(staff.poll) === JSON.stringify([{ text: "Morning", votes: 1 }, { text: "Evening", votes: 0 }]), "staff see options and counts only");
+    await community.moderateCommunityPost(ids.event, ids.staff, { postId: poll.id, status: "PUBLISHED" });
+
+    await community.setCommunityPollVote(voter.account, ids.event, { postId: second.id, optionId: (await feed(voter)).find((item) => item.id === second.id)!.poll!.options[0]!.id });
+    await anonymizePerson({ personId: voter.personId, approvedByUserId: ids.admin, approvalReference: "synthetic request 11" });
+    assert((await prisma.communityPollVote.count({ where: { accountId: voter.account.id } })) === 0, "anonymizing deletes the person's votes");
+    assert((await prisma.communityMention.count({ where: { accountId: voter.account.id } })) === 0, "and the mentions of them");
+    assert((await prisma.communityPost.count({ where: { id: hello.id } })) === 1, "their posts follow the community's own rules");
+
+    await community.setCommunityPollVote(lurker.account, ids.event, { postId: poll.id, optionId: morning! });
+    await community.deleteCommunityPost(asker.account, ids.event, { postId: poll.id });
+    assert((await prisma.communityPollOption.count({ where: { postId: poll.id } })) === 0 && (await prisma.communityPollVote.count({ where: { postId: poll.id } })) === 0, "deleting removes the poll and votes");
+    await community.setCommunityPollVote(lurker.account, ids.event, { postId: second.id, optionId: (await feed(lurker)).find((item) => item.id === second.id)!.poll!.options[0]!.id });
+    await community.reportCommunityPost(lurker.account, ids.event, { postId: second.id, reason: "OTHER" });
+    await community.deleteCommunityPost(asker.account, ids.event, { postId: second.id });
+    assert((await prisma.communityPollOption.count({ where: { postId: second.id } })) === 2 && (await prisma.communityPollVote.count({ where: { postId: second.id } })) === 0, "a reported poll keeps its options for staff, without votes");
+
+    await community.pruneExpiredCommunityContent(new Date(Date.now() + 1000 * DAY));
+    assert((await prisma.communityPollOption.count({ where: { post: { eventId: ids.event } } })) === 0 && (await prisma.communityPost.count({ where: { eventId: ids.event } })) === 0, "retention removes it all");
+  }
+
   // Visibility. The community shows the same page's photos (recentEventPhotos).
   const inCommunity = async () => recentEventPhotos((await repo.getAttendeePhotoPage(other.account, P))!).some((photo) => photo.id === first.id);
   assert(!(await inCommunity()), "a pending photo is not in another attendee's community");
@@ -556,6 +629,7 @@ async function main() {
   await refused(() => repo.uploadEventPhoto(young.account, ids.event, fields, withGps), "UNDER_18", "upload where the address is an under-18 attendee's own");
 
   await verifyCommunityPosts();
+  await verifyPollsAndMentions();
 
   // Event deletion removes files too.
   await repo.uploadEventPhoto(parent.account, ids.event, fields, withGps);

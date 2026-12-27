@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 // Attendee group override reasons (#89) are proven by `npm run test:attendee-groups`.
 vi.mock("@/modules/attendee-groups/person-records", () => ({ clearOverrideReasonsForPerson: vi.fn() }));
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/community/erasure", () => ({ removeCommunityVotesAndMentionsForPerson: vi.fn() }));
 vi.mock("@/modules/event-photos/erasure", () => ({ markEventPhotosForRemoval: vi.fn(), removeMarkedEventPhotos: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: mocks.getPrisma }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));

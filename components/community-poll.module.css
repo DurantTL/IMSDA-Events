@@ -1,0 +1,23 @@
+/* A poll inside a community card: rounded choice rows with a result bar behind each. */
+.poll { display: grid; gap: 8px; min-width: 0; margin: 0 0 12px; }
+.poll:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.poll ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.option { position: relative; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; width: 100%; min-width: 0; min-height: 44px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-info); background: var(--card); color: var(--ink); padding: 8px 14px; font-family: inherit; font-size: var(--type-public-body); text-align: left; }
+button.option { cursor: pointer; }
+button.option:hover { border-color: var(--imsda-purple); }
+button.option:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.chosen { border-color: var(--imsda-purple); border-width: 2px; }
+.bar { position: absolute; inset: 0 auto 0 0; background: var(--imsda-purple-soft); }
+.text, .result { position: relative; min-width: 0; overflow-wrap: anywhere; }
+.text { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-weight: 700; }
+.mine { border-radius: var(--radius-pill); background: var(--imsda-gold-soft); color: var(--gold-text); padding: 2px 10px; font-size: var(--type-public-label); }
+.result { margin-left: auto; color: var(--imsda-navy); font-size: var(--type-public-label); font-weight: 700; }
+.foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.foot p { margin: 0; color: var(--muted); font-size: var(--type-public-label); }
+
+.fields { display: grid; gap: 8px; min-width: 0; margin: 0; border: 0; padding: 0; }
+.fields legend { padding: 0 0 6px; color: var(--muted); font-size: var(--type-public-label); }
+.field { display: flex; gap: 8px; align-items: center; }
+.field input { flex: 1; width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--field-border); border-radius: var(--radius-element); background: var(--field-bg); color: var(--ink); padding: 10px 12px; font-family: inherit; font-size: var(--type-public-body); }
+.field .remove { display: inline-flex; flex: none; padding: 0; align-items: center; justify-content: center; width: 44px; height: 44px; min-height: 44px; border-radius: var(--radius-pill); }
+.fields .add, .foot .add { justify-self: start; display: inline-flex; gap: 6px; align-items: center; min-height: 44px; border-radius: var(--radius-pill); font-size: var(--type-button); font-weight: 700; }

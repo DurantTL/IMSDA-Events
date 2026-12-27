@@ -13,7 +13,7 @@ const community: AttendeeCommunityBoardData = {
   posts: [{
     id: "post-1", parentId: null, body: "Who is driving from Ames?", status: "PUBLISHED", topic: "RIDES", pinned: true,
     amenCount: 2, hasAmen: true, createdAt: "2026-10-08T15:00:00.000Z", authorName: "Synthetic Person",
-    isOwn: false, isReported: false, authorDeleted: false, editedAt: null, photo: null, replies: [],
+    isOwn: false, isReported: false, authorDeleted: false, editedAt: null, photo: null, replies: [], mentions: [], poll: null,
   }],
   nextPostCursor: null,
   notifications: [],

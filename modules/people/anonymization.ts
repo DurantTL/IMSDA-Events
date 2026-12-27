@@ -11,6 +11,7 @@ import { removeMemberPhotosForPerson } from "@/modules/profile-photos/member-pho
 import { markEventPhotosForRemoval, removeMarkedEventPhotos } from "@/modules/event-photos/erasure";
 import { removeClubFormFilesForPerson } from "@/modules/club-forms/files";
 import { removeClubChatPushForPerson } from "@/modules/club-chat/push-removal";
+import { removeCommunityVotesAndMentionsForPerson } from "@/modules/community/erasure";
 import { removeFormUploadsForPerson } from "@/modules/form-uploads/repository";
 import { lockRetentionHoldsForRemoval } from "@/modules/legal-holds/removal-guard";
 import { erasePersonRecords, PersonRecordsBusyError, removedPersonRecords, type PersonRecordSummary } from "@/modules/people/anonymization-records";
@@ -129,6 +130,7 @@ export async function anonymizePerson(input: AnonymizePersonInput) {
     await clearExhibitorLeadsForPerson(tx, person.id);
     await clearNetworkingForPerson(tx, person.id);
     await removeClubChatPushForPerson(tx, person.id);
+    await removeCommunityVotesAndMentionsForPerson(tx, person.id);
     // The guard on anonymizedAt makes two racing requests write once.
     const changed = await tx.person.updateMany({
       where: { id: person.id, anonymizedAt: null },

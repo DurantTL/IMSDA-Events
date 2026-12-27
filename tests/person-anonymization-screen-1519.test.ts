@@ -17,6 +17,7 @@ vi.mock("@/modules/attendee-groups/person-records", () => ({ clearOverrideReason
 vi.mock("@/modules/people/person-merge-repository", () => ({ listMergedRecordIds: mocks.listMergedRecordIds }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/community/erasure", () => ({ removeCommunityVotesAndMentionsForPerson: vi.fn() }));
 vi.mock("@/modules/event-photos/erasure", () => ({ markEventPhotosForRemoval: vi.fn(), removeMarkedEventPhotos: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: mocks.getPrisma }));
 vi.mock("@/lib/request-context", () => ({ withRequestContext: (handler: unknown) => handler }));

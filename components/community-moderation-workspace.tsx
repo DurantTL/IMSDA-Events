@@ -40,6 +40,7 @@ type StaffCommunity = {
     authorName: string;
     authorEmail: string;
     openReports: number;
+    poll: StaffPoll;
     photo: StaffPostPhoto;
     revisions: Array<{ body: string; createdAt: string }>;
     replies: Array<{
@@ -73,8 +74,21 @@ type StaffCommunity = {
     postBody: string;
     postStatus: string;
     postPhoto: StaffPostPhoto;
+    postPoll: StaffPoll;
   }>;
 };
+
+type StaffPoll = Array<{ text: string; votes: number }>;
+
+/** Options and counts only; who voted is never shown. */
+function PollSummary({ poll }: { poll: StaffPoll }) {
+  if (poll.length === 0) return null;
+  return (
+    <ul className={styles.wrap} aria-label="Poll results">
+      {poll.map((option, index) => <li key={index}><small>{`${option.text}: ${option.votes} ${option.votes === 1 ? "vote" : "votes"}`}</small></li>)}
+    </ul>
+  );
+}
 
 type StaffPostPhoto = { state: EventPhotoState; photosOn: boolean } | null;
 
@@ -305,6 +319,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
           <article className="community-report-card" key={report.id}>
             <header><strong>{report.reason.toLowerCase()}</strong><time>{when(report.createdAt)}</time></header>
             <p className={styles.wrap}>“{report.postBody || "No text"}”</p>
+            <PollSummary poll={report.postPoll} />
             <PhotoNote photo={report.postPhoto} />
             <dl>
               <div><dt>Post author</dt><dd className={styles.wrap}>{report.authorName} · {report.authorEmail}</dd></div>
@@ -339,6 +354,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
               <span className={`status-chip ${post.status === "PUBLISHED" ? "green" : "gold"}`}>{post.status.toLowerCase()}</span>
             </header>
             <p className={styles.wrap}>{post.body || (post.photo ? "" : "The photo and its text were deleted.")}</p>
+            <PollSummary poll={post.poll} />
             <PhotoNote photo={post.photo} />
             <small>{when(post.createdAt)} · {communityTopicLabels[post.topic]}{post.pinnedAt ? " · pinned" : ""} · {post.amenCount} Amen · {post.openReports} open reports{post.authorDeletedAt ? ` · author deleted ${when(post.authorDeletedAt)}` : ""}{post.lastEditedAt ? ` · last edited ${when(post.lastEditedAt)}` : ""}</small>
             {post.revisions.length > 0 && (

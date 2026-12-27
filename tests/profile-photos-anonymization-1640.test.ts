@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({ removePhotos: vi.fn(), transaction: vi.fn() })
 vi.mock("@/modules/attendee-groups/person-records", () => ({ clearOverrideReasonsForPerson: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/club-chat/push-removal", () => ({ removeClubChatPushForPerson: vi.fn() }));
+vi.mock("@/modules/community/erasure", () => ({ removeCommunityVotesAndMentionsForPerson: vi.fn() }));
 vi.mock("@/modules/event-photos/erasure", () => ({ markEventPhotosForRemoval: vi.fn(), removeMarkedEventPhotos: vi.fn() }));
 vi.mock("@/modules/form-uploads/repository", () => ({ removeFormUploadsForPerson: vi.fn(async () => null) }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ $transaction: mocks.transaction }) }));
