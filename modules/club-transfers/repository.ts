@@ -1544,7 +1544,8 @@ async function approveRegistrationMoveOnce(tx: Prisma.TransactionClient, moveId:
     if (classIds.length > 0) await tx.$executeRaw`SELECT id FROM "HonorOffering" WHERE id IN (${Prisma.join(classIds)}) ORDER BY id FOR UPDATE`;
   }
   // A session fee credit still waiting on the old registration is posted first, and the move read again (#2428).
-  if (move.fromRegistrationId && await reconcileSessionFees(tx, { eventId: move.eventId, registrationId: move.fromRegistrationId, actorUserId: actor.userId })) {
+  if (move.fromRegistrationId) {
+    await reconcileSessionFees(tx, { eventId: move.eventId, registrationId: move.fromRegistrationId, actorUserId: actor.userId });
     move = await findMove();
   }
   // Described as still pending, so the same blocker rules the list shows apply here.
@@ -1688,6 +1689,10 @@ async function approveRegistrationMoveOnce(tx: Prisma.TransactionClient, moveId:
   } catch (error) {
     if (error instanceof ClubTeamError) throw new MemberTransferError("MOVE_BLOCKED", error.message);
     throw error;
+  }
+  // A side whose total the move raised may now have room for a session fee credit that stopped at $0 (#2428).
+  for (const registrationId of [fromRegistrationId, toRegistrationId]) {
+    await reconcileSessionFees(tx, { eventId: move.eventId, registrationId, actorUserId: actor.userId });
   }
 
   await tx.memberTransferRegistrationMove.update({ where: { id: moveId }, data: { toRegistrationId } });

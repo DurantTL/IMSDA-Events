@@ -73,6 +73,26 @@ export async function reconcileSessionFees(tx: Tx, { eventId, registrationId, ac
   return posted;
 }
 
+/** Marks a line that puts back part of a credit, so it isn't counted as absorbed twice. */
+const heldBackReason = "Session fee credit held back";
+
+/**
+ * A session fee credit that stopped at $0 is later absorbed by a charge. Call this before taking that charge off again
+ * (a meal credit or lower quantity, an asset waiver): if the reduction would go below $0, the shortfall is put back as
+ * a session fee line, no more than the credit absorbed, so it waits again. The reconcile can't post it straight back,
+ * since the total it leaves is $0. Returns the cents posted (zero or more).
+ */
+export async function holdBackSessionCredit(tx: Tx, input: ReconcileInput & { reductionCents: number }) {
+  const { eventId, registrationId, actorUserId } = input;
+  const lines = await tx.registrationAdjustment.findMany({ where: { eventId, registrationId, kind: "SESSION_FEE" }, select: { amountCents: true, reason: true } });
+  const absorbed = -lines.filter((line) => line.amountCents < 0 || line.reason === heldBackReason).reduce((total, line) => total + line.amountCents, 0);
+  if (absorbed <= 0) return 0;
+  const registration = await tx.registration.findFirst({ where: { id: registrationId, eventId }, select: { totalAmount: true } });
+  const shortfall = input.reductionCents - Math.round(Number(registration?.totalAmount ?? 0) * 100);
+  if (shortfall <= 0 || shortfall > absorbed) return 0;
+  return postSessionFeeAdjustment(tx, { eventId, registrationId, actorUserId, amountCents: shortfall, attendeeId: null, reason: heldBackReason });
+}
+
 /**
  * What an amendment's reconcile will post (zero or negative), for its quote: the fees of the people being removed, and
  * any credit that stopped at $0 earlier and fits now.

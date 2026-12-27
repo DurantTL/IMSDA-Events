@@ -16,6 +16,7 @@ const dependencies = vi.hoisted(() => ({
 // here only that the lifecycle calls it before the status flips, and passes its report and messages on (#880).
 vi.mock("@/modules/event-sessions/fees", () => ({
   reconcileSessionFees: vi.fn(async () => 0),
+  holdBackSessionCredit: vi.fn(async () => 0),
   plannedSessionFeeCredit: vi.fn(async () => 0),
   dropSessionSignupsForAttendees: vi.fn(async () => {}),
 }));

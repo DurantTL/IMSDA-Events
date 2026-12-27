@@ -13,7 +13,7 @@ import {
 } from "@/modules/issued-assets/returns-domain";
 import { lockAssets, requireEvent, rowHolderKey, transact, type Tx } from "@/modules/issued-assets/service";
 import { sameHolder } from "@/modules/issued-assets/domain";
-import { reconcileSessionFees } from "@/modules/event-sessions/fees";
+import { holdBackSessionCredit, reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { AdjustmentError, postAssetAdjustment } from "@/modules/registrations/adjustments";
 import { depositHeldCents as heldFrom, lateRefundSchema } from "@/modules/issued-assets/returns-domain";
 import { foundAfterKept } from "@/modules/issued-assets/corrections";
@@ -319,6 +319,8 @@ export async function waiveCharge(eventId: string, actorUserId: string, rawInput
       if (!active) {
         registrationInactive = true;
       } else {
+        // A session fee credit the charge absorbed waits again if the waiver would go below $0 (#2428).
+        await holdBackSessionCredit(tx, { eventId, registrationId: charge.registrationId!, actorUserId, reductionCents: charge.amountCents });
         try {
           reversal = await postAssetAdjustment(tx, {
             eventId, registrationId: charge.registrationId!, actorUserId, amountCents: -charge.amountCents,

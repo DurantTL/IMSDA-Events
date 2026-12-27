@@ -3,7 +3,7 @@ import "server-only";
 import { Prisma, type MealChangeType, type MealSettlement } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { reconcileSessionFees } from "@/modules/event-sessions/fees";
+import { holdBackSessionCredit, reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { AdjustmentError, postMealAdjustment } from "@/modules/registrations/adjustments";
 import {
   cancellationEntries,
@@ -147,11 +147,21 @@ type EntryInput = {
 };
 
 /** Writes ledger entries for a change, charges first so a substitution never dips the registration below what it paid. */
-async function postEntries(tx: Tx, eventId: string, changeId: string, actor: Actor, entries: EntryInput[], options: { skipBelowPaidCheck?: boolean } = {}) {
+type PostOptions = {
+  skipBelowPaidCheck?: boolean;
+  /** Told the cents of an absorbed session fee credit that were put back so a meal credit fits (#2428). */
+  onHeldBack?: (cents: number) => void;
+};
+
+async function postEntries(tx: Tx, eventId: string, changeId: string, actor: Actor, entries: EntryInput[], options: PostOptions = {}) {
   const ordered = [...entries].sort((a, b) => b.draft.amountCents - a.draft.amountCents);
   for (const entry of ordered) {
     let adjustmentId: string | null = null;
     if (entry.settlement === "REGISTRATION_ADJUSTMENT" && entry.selection.registrationId) {
+      if (entry.draft.amountCents < 0) {
+        const heldBack = await holdBackSessionCredit(tx, { eventId, registrationId: entry.selection.registrationId, actorUserId: actor.userId, reductionCents: -entry.draft.amountCents });
+        if (heldBack) options.onHeldBack?.(heldBack);
+      }
       try {
         adjustmentId = await postMealAdjustment(tx, {
           eventId, registrationId: entry.selection.registrationId, actorUserId: actor.userId, amountCents: entry.draft.amountCents,
@@ -387,7 +397,7 @@ function settlementForStatus(selection: { registrationId: string | null; source:
   return base === "REGISTRATION_ADJUSTMENT" && registrationStatus !== null && !isLiveRegistrationStatus(registrationStatus) ? "REGISTRATION_NOT_LIVE" : base;
 }
 
-async function cancelCore(tx: Tx, eventId: string, actor: Actor, selection: SelectionRow, type: MealChangeType, reason: string, settlement: MealSettlement = settlementOf(selection), options: { skipBelowPaidCheck?: boolean } = {}) {
+async function cancelCore(tx: Tx, eventId: string, actor: Actor, selection: SelectionRow, type: MealChangeType, reason: string, settlement: MealSettlement = settlementOf(selection), options: PostOptions = {}) {
   const updated = await tx.eventMealSelection.update({ where: { id: selection.id }, data: { status: "CANCELLED", cancelledAt: new Date() } });
   await syncSelectionTickets(tx, updated);
   const change = await recordChange(tx, eventId, actor, { selectionId: selection.id, type, reason, before: view(selection), after: view(updated) });
@@ -617,6 +627,7 @@ export async function plannedAttendeeMealCredit(tx: Tx, input: {
  */
 export async function cancelMealSelectionsForAttendees(tx: Tx, input: {
   eventId: string; registrationId: string; attendeeIds: readonly string[]; actorUserId: string | null; expectedCreditCents: number;
+  onHeldBack?: (cents: number) => void;
 }) {
   if (input.attendeeIds.length === 0) return 0;
   const rows = await tx.eventMealSelection.findMany({
@@ -633,7 +644,7 @@ export async function cancelMealSelectionsForAttendees(tx: Tx, input: {
   for (const selection of rows) {
     const settlement = settlementForStatus(selection, registrationStatus);
     // The amendment priced the combined new total against what was paid (`prepareAmendment`), so only that comparison is skipped here.
-    await cancelCore(tx, input.eventId, actor, selection, "CANCELLED", "The attendee was removed from the registration.", settlement, { skipBelowPaidCheck: true });
+    await cancelCore(tx, input.eventId, actor, selection, "CANCELLED", "The attendee was removed from the registration.", settlement, { skipBelowPaidCheck: true, onHeldBack: input.onHeldBack });
     if (settlement === "REGISTRATION_ADJUSTMENT") {
       postedCents += cancellationEntries({ quantity: selection.quantity, unitPriceCents: selection.unitPriceCents, payer: selection.payer }).reduce((total, entry) => total + entry.amountCents, 0);
     }

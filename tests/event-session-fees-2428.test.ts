@@ -13,7 +13,7 @@ vi.mock("@/modules/registrations/adjustments", () => ({ postSessionFeeAdjustment
 
 import { adjustmentCharges } from "@/modules/cancellation-policy/adjustment-charge";
 import { feeCentsFromText, feeText, sessionInputSchema } from "@/modules/event-sessions/domain";
-import { plannedSessionFeeCredit, reconcileSessionFees } from "@/modules/event-sessions/fees";
+import { holdBackSessionCredit, plannedSessionFeeCredit, reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { staffRemoveSignup } from "@/modules/event-sessions/signups";
 
 const tx = (status: string, lines: Array<[string | null, number]>, signups: Array<[string, number]>) => ({
@@ -56,6 +56,25 @@ describe("reconcileSessionFees", () => {
     await expect(quote([["a", 500], ["a", -200]], [])).resolves.toBe(-300);
     await expect(quote([["a", 500]], [["a", 500]])).resolves.toBe(0);
     await expect(quote([["a", 500]], [], "CANCELLED")).resolves.toBe(0);
+  });
+});
+
+describe("putting back an absorbed credit before a reduction", () => {
+  const client = (totalAmount: number, lines: Array<[number, string]>) => ({
+    registrationAdjustment: { findMany: vi.fn(async () => lines.map(([amountCents, reason]) => ({ amountCents, reason }))) },
+    registration: { findFirst: vi.fn(async () => ({ totalAmount })) },
+  }) as never;
+  const held = (totalAmount: number, reductionCents: number, lines: Array<[number, string]>) =>
+    holdBackSessionCredit(client(totalAmount, lines), { eventId: "e", registrationId: "r", actorUserId: null, reductionCents });
+  const absorbed: Array<[number, string]> = [[500, "Session fee"], [-500, "Session fee taken off"]];
+
+  it("posts only the shortfall, and no more than the credit absorbed", async () => {
+    await expect(held(3, 800, absorbed)).resolves.toBe(500);
+    await expect(held(6, 800, absorbed)).resolves.toBe(200);
+    await expect(held(2, 800, absorbed)).resolves.toBe(0);
+    await expect(held(10, 800, absorbed)).resolves.toBe(0);
+    await expect(held(3, 800, [[500, "Session fee"]])).resolves.toBe(0);
+    await expect(held(3, 800, [...absorbed, [500, "Session fee credit held back"]])).resolves.toBe(0);
   });
 });
 

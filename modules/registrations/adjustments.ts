@@ -532,13 +532,13 @@ export async function postMealAdjustment(
 
 /**
  * Posts one session fee charge or credit (#2428) to a registration as a SESSION_FEE adjustment line, inside the
- * caller's transaction; `reconcileSessionFees` is the only caller. Submitted or confirmed registrations only and never
+ * caller's transaction; the two callers are in `modules/event-sessions/fees.ts`. Submitted or confirmed registrations only and never
  * below $0 (a credit stops there). Unlike a meal, it may take the total below what was paid: leaving a session is never
  * refused, nothing is refunded by itself, and the difference stays as credit. Returns the cents posted.
  */
 export async function postSessionFeeAdjustment(
   tx: Client,
-  input: { eventId: string; registrationId: string; actorUserId: string | null; amountCents: number; attendeeId: string | null },
+  input: { eventId: string; registrationId: string; actorUserId: string | null; amountCents: number; attendeeId: string | null; reason?: string },
 ) {
   const registration = await loadRegistration(tx, input.eventId, input.registrationId);
   const amountCents = Math.max(input.amountCents, -registration.totalCents);
@@ -550,7 +550,7 @@ export async function postSessionFeeAdjustment(
       registrationId: input.registrationId,
       kind: "SESSION_FEE",
       amountCents,
-      reason: amountCents < 0 ? "Session fee taken off" : "Session fee",
+      reason: input.reason ?? (amountCents < 0 ? "Session fee taken off" : "Session fee"),
       registrationAttendeeId: input.attendeeId,
       createdByUserId: input.actorUserId,
       createdByNameSnapshot: input.actorUserId ? await actorName(tx, input.actorUserId) : "Session sign-up",

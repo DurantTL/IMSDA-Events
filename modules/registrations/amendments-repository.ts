@@ -1839,6 +1839,8 @@ async function amendRegistrationInner(
         });
         // Meals (#210): a removed attendee's active meal selections are cancelled and credited at the price charged, before the
         // attendee row goes. The credit posts to the registration as MEAL lines, so the final total below carries it.
+        // Session fee credit put back so a meal credit fit (#2428); it is on top of the priced total.
+        let heldBackCents = 0;
         if (prepared.removedAttendees.length > 0) {
           try {
             await cancelMealSelectionsForAttendees(tx, {
@@ -1847,6 +1849,7 @@ async function amendRegistrationInner(
               attendeeIds: prepared.removedAttendees.map((attendee) => attendee.id),
               actorUserId: actor.kind === "STAFF" || actor.kind === "STAFF_ACTING_DIRECTOR" ? actor.id : null,
               expectedCreditCents: prepared.mealCreditCents,
+              onHeldBack: (cents) => { heldBackCents += cents; },
             });
           } catch (error) {
             throw mealErrorToAmendment(error);
@@ -2041,7 +2044,7 @@ async function amendRegistrationInner(
           where: { id: registrationId },
           data: {
             // Session fee credits are posted below as their own lines, which bring this to the quoted total (#2428).
-            totalAmount: prepared.totalBeforeSessionCreditCents / 100,
+            totalAmount: (prepared.totalBeforeSessionCreditCents + heldBackCents) / 100,
             ...(prepared.locationChange ? { locationId: prepared.locationChange.to } : {}),
           },
         });
@@ -2239,7 +2242,7 @@ async function amendRegistrationInner(
           operationId: amendmentId,
           previousTotalCents: ledgerPreviousCents,
           // The session fee credit wrote its own entries.
-          finalTotalCents: prepared.totalBeforeSessionCreditCents,
+          finalTotalCents: prepared.totalBeforeSessionCreditCents + heldBackCents,
           // A change already carried by meal lines still gets a zero entry, so the backfill never adds it again.
           recordZero: ledgerPreviousCents !== cents(prepared.registration.totalAmount) || prepared.finalTotalCents !== prepared.totalBeforeSessionCreditCents,
           actor: amendmentLedgerActor(actor),

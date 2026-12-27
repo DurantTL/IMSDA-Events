@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/modules/event-sessions/fees", () => ({
   holdRegistration: vi.fn(async () => {}),
   reconcileSessionFees: vi.fn(async () => 0),
+  holdBackSessionCredit: vi.fn(async () => 0),
   plannedSessionFeeCredit: vi.fn(async () => 0),
   dropSessionSignupsForAttendees: vi.fn(async () => {}),
 }));
