@@ -15,6 +15,7 @@ import { InstructorInviteAccept } from "@/components/instructor-invite-accept";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-second-step";
 import { getAttendeeMfaStatus } from "@/modules/attendee-accounts/mfa-service";
+import { accountHasTwoStepOn } from "@/modules/attendee-accounts/two-step-status";
 import { accountAmountDue, upcomingRegistrations } from "@/modules/attendee-accounts/account-overview";
 import { overviewPrimaryCardId } from "@/modules/attendee-accounts/registration-card";
 import { listRegistrationsForVerifiedEmail } from "@/modules/attendee-accounts/registrations-repository";
@@ -123,13 +124,14 @@ export default async function AttendeeAccountOverviewPage() {
   const registrations = registrationsResult.registrations;
   const upcoming = upcomingRegistrations(registrations);
   const amountDue = accountAmountDue(registrations);
-  const authenticatorOn = mfaStatus.status === "ACTIVE";
+  // Either method counts: a passkey is enough, so an authenticator app alone is not what this card asks about.
+  const twoStepOn = mfaStatus.status === "ACTIVE" || (await accountHasTwoStepOn(account.id));
   const hasWorkspaceCards = Boolean(areaCoordinator) || clubs.length > 0 || Boolean(isInstructor);
   // Exactly one filled primary per screen, in this order: an invite's Accept (when one is showing), else the first
   // card with a View registration (any card when none has one), else Find events in the empty states, else (registrations failed to load) a club
   // director's authenticator prompt. The prompt's wording never changes; only its fill does.
   const inviteShowing = invites.length > 0 || areaInvites.length > 0 || instructorInvites.length > 0;
-  const needsAuthenticator = !authenticatorOn && clubs.length > 0;
+  const needsAuthenticator = !twoStepOn && clubs.length > 0;
   const cardPrimary = !inviteShowing && upcoming.length > 0;
   const primaryCardId = overviewPrimaryCardId(upcoming);
   const findEventsPrimary = !inviteShowing && registrationsResult.ok && upcoming.length === 0;
@@ -154,8 +156,8 @@ export default async function AttendeeAccountOverviewPage() {
   );
   const helpSlug = upcoming[0]?.event.slug;
   const helpNote = helpSlug ? HELP_NOTES.withEvent : HELP_NOTES.noEvent;
-  const securityNote = authenticatorOn ? SECURITY_NOTES.on : clubs.length > 0 ? SECURITY_NOTES.club : SECURITY_NOTES.off;
-  const securityKey = authenticatorOn ? "home.security.on" : clubs.length > 0 ? "home.security.club" : "home.security.off";
+  const securityNote = twoStepOn ? SECURITY_NOTES.on : clubs.length > 0 ? SECURITY_NOTES.club : SECURITY_NOTES.off;
+  const securityKey = twoStepOn ? "home.security.on" : clubs.length > 0 ? "home.security.club" : "home.security.off";
 
   return (
     <PageLanguage language={language}>
@@ -279,7 +281,7 @@ export default async function AttendeeAccountOverviewPage() {
         <aside className="attendee-ov-side" aria-label={t("home.sideLabel")}>
           <section className="public-manage-card account-overview-card">
             <p className="public-registration-eyebrow">
-              {authenticatorOn ? <ShieldCheck size={15} aria-hidden="true" /> : <ShieldAlert size={15} aria-hidden="true" />} {t("home.accountEyebrow")}
+              {twoStepOn ? <ShieldCheck size={15} aria-hidden="true" /> : <ShieldAlert size={15} aria-hidden="true" />} {t("home.accountEyebrow")}
             </p>
             <p className="attendee-ov-email" translate="no">{emailWithBreaks(account.verifiedEmail)}</p>
             <p {...reservedHelp(securityNote.lines)}>
