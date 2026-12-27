@@ -1,5 +1,5 @@
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
-import { eventSessionsApiError, jsonNoStore, requireEventSessionsAccess } from "@/modules/event-sessions/api";
+import { eventSessionsApiError, jsonNoStore, mayChangeSessionFees, requireEventSessionsAccess } from "@/modules/event-sessions/api";
 import { sessionInputSchema } from "@/modules/event-sessions/domain";
 import { createSession, loadSchedule } from "@/modules/event-sessions/repository";
 import { withRequestContext } from "@/lib/request-context";
@@ -22,7 +22,7 @@ async function postHandler(request: Request, context: { params: Promise<{ eventI
   try {
     const { eventId } = await context.params;
     const access = await requireEventSessionsAccess(eventId);
-    return jsonNoStore(await createSession(eventId, sessionInputSchema.parse(await request.json()), access.user.id), 201);
+    return jsonNoStore(await createSession(eventId, sessionInputSchema.parse(await request.json()), access.user.id, mayChangeSessionFees(access)), 201);
   } catch (error) {
     return eventSessionsApiError(error);
   }

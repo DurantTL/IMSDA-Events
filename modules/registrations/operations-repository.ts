@@ -16,6 +16,7 @@ import {
   registrationOperationFingerprint,
   substitutedFormResponses,
 } from "@/modules/registrations/operations-domain";
+import { reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { enforceTeamRegistrationRules } from "@/modules/club-teams/registration-guard";
 import { deliverPermissionMessages } from "@/modules/club-teams/permission-repository";
 import { isAgeFieldKey } from "@/modules/forms/definition";
@@ -881,6 +882,8 @@ export async function substituteRegistrationAttendee(
         formResponses: keptResponses as Prisma.InputJsonValue,
       },
     });
+    // The person replaced loses their session sign-ups (a database trigger), so their fees come off (#2428).
+    await reconcileSessionFees(tx, { eventId, registrationId, actorUserId: actor.id });
     // The same team rules as any other change to the team, inside this transaction, so a refused one saves nothing.
     // The replacement's row gives way to a seat they already hold on another team of the club (#2080).
     if (onTeamEvent) permissionMessageIds.push(...(await enforceTeamRegistrationRules(tx, registrationId, { actorUserId: actor.id, notifyApprovers, sharedCoachIncoming: { attendeeIds: [attendeeId] } })).queuedMessageIds);

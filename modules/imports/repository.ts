@@ -12,6 +12,7 @@ import { getPrisma } from "@/lib/prisma";
 import { assertEventOpenForMoney, EventClosedError } from "@/modules/events/money-lock";
 import { logError } from "@/lib/logger";
 import { refreshBackgroundCheckMatchesForRegistrations } from "@/modules/background-checks/refresh-after-write";
+import { reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { dropSessionSignups, keepSessionSignups } from "@/modules/event-sessions/same-person";
 import { createImportSnapshotIdentity, CsvImportError, parseImportCsv, type NormalizedImportData, type ParsedImportRow } from "@/modules/imports/csv-parser";
 import { parseWr26Bundle, type Wr26BundleFile } from "@/modules/imports/wr26-bundle";
@@ -922,6 +923,8 @@ async function commitImportRunInner(eventId: string, importRunId: string, actorU
         && (record.proposedAction === "CREATE" || record.proposedAction === "UPDATE")
       ) {
         await syncImportedDetails(tx, eventId, registrationId, data, people, contactForRegistration);
+        // A changed status or person can have dropped session sign-ups, or brought the registration back (#2428).
+        await reconcileSessionFees(tx, { eventId, registrationId, actorUserId });
         touchedRegistrationIds.add(registrationId);
       }
       await tx.importRecord.update({ where: { id: record.id }, data: {

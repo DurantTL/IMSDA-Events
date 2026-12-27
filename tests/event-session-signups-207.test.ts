@@ -45,8 +45,8 @@ describe("sign-up rules (#207)", () => {
 
   it("keeps a typed name from running as a spreadsheet formula", () => {
     const csv = rosterCsv({
-      timeZone: "America/Chicago", occurrenceId: "t1", title: "Workshop", when: "Saturday", location: "", leader: "", capacity: null, cancelled: false, eligible: [],
-      entries: [{ signupId: "s", name: "=1+1", confirmationCode: "ABC", attendeeType: "", addedBy: "Staff", addedAt: "2027-01-01T00:00:00.000Z", notes: [] }],
+      timeZone: "America/Chicago", occurrenceId: "t1", title: "Workshop", when: "Saturday", location: "", leader: "", capacity: null, feeCents: 0, cancelled: false, eligible: [],
+      entries: [{ signupId: "s", name: "=1+1", confirmationCode: "ABC", attendeeType: "", addedBy: "Staff", addedAt: "2027-01-01T00:00:00.000Z", feeCents: 0, notes: [] }],
     });
     expect(csv).not.toContain(",=1+1");
   });

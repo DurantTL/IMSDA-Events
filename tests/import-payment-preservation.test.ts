@@ -7,6 +7,11 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/modules/event-sessions/fees", () => ({
+  reconcileSessionFees: vi.fn(async () => 0),
+  plannedSessionFeeCredit: vi.fn(async () => 0),
+  removeSessionSignupsForAttendees: vi.fn(async () => 0),
+}));
 vi.mock("server-only", () => ({}));
 
 const mocks = vi.hoisted(() => ({

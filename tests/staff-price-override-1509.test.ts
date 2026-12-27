@@ -113,7 +113,7 @@ describe("setting one person's price", () => {
 
   it("leaves meal and item lines out of the person's current price", async () => {
     await createRegistrationAdjustment("event-1", "reg-1", "user-1", override(10000));
-    expect(mocks.adjustmentAggregate).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ registrationAttendeeId: "att-2", kind: { notIn: ["MEAL", "ASSET"] } }) }));
+    expect(mocks.adjustmentAggregate).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ registrationAttendeeId: "att-2", kind: { notIn: ["MEAL", "ASSET", "SESSION_FEE"] } }) }));
   });
 
   it("raises the person's price: a positive line and a CHARGE ledger entry", async () => {

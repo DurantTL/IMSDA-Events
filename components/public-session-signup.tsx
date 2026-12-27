@@ -1,7 +1,10 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Money } from "@/components/exact-value";
 import { useConfirm } from "@/components/use-confirm";
+import { formatCents } from "@/modules/payments/format-cents";
 import type { RegistrantPerson, RegistrantSessionView, RegistrantTime } from "@/modules/event-sessions/signup-domain";
 import styles from "@/components/public-session-signup.module.css";
 
@@ -21,15 +24,17 @@ export function PublicSessionSignup({ token, initialView }: { token: string; ini
     if (focusId) document.getElementById(focusId)?.focus();
   }, [focusId, message]);
   const { confirm, confirmDialog } = useConfirm();
+  const router = useRouter();
   const timeById = new Map(view.times.map((time) => [time.id, time]));
 
-  async function send(method: "POST" | "DELETE", attendeeId: string, occurrenceId: string, done: string) {
+  /** `feeCents` is what this change adds or takes off, so the balance elsewhere on the page is read again. */
+  async function send(method: "POST" | "DELETE", attendeeId: string, occurrenceId: string, done: string, feeCents: number) {
     setBusy(attendeeId);
     setMessage(null);
     setFocusId(null);
     try {
       const response = await fetch(`/api/public/manage/${encodeURIComponent(token)}/sessions`, {
-        method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ attendeeId, occurrenceId }), cache: "no-store",
+        method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ attendeeId, occurrenceId, ...(method === "POST" ? { expectedFeeCents: feeCents } : {}) }), cache: "no-store",
       });
       const body = await response.json().catch(() => ({})) as { view?: RegistrantSessionView | null; message?: string };
       if (!response.ok || body.view === undefined) throw new Error(body.message ?? "That didn't work. Reload the page and try again.");
@@ -38,6 +43,7 @@ export function PublicSessionSignup({ token, initialView }: { token: string; ini
       setView(body.view);
       setPicked((current) => ({ ...current, [attendeeId]: "" }));
       setMessage({ attendeeId, text: done, failed: false });
+      if (feeCents > 0) router.refresh();
     } catch (error) {
       setMessage({ attendeeId, text: error instanceof TypeError ? "Check your connection and try again." : (error as Error).message, failed: true });
     } finally {
@@ -47,8 +53,10 @@ export function PublicSessionSignup({ token, initialView }: { token: string; ini
   }
 
   async function remove(entry: RegistrantPerson, time: RegistrantTime) {
-    if (!(await confirm({ title: "Remove this session?", body: `${entry.name} will give up their place in ${time.title}, ${time.when}.`, confirmLabel: "Remove", cancelLabel: "Keep it", destructive: true }))) return;
-    await send("DELETE", entry.attendeeId, time.id, "Removed.");
+    const fee = entry.fees[time.id] ?? 0;
+    const money = fee > 0 ? ` The ${formatCents(fee)} fee comes off the balance. Nothing is refunded automatically.` : "";
+    if (!(await confirm({ title: "Remove this session?", body: `${entry.name} will give up their place in ${time.title}, ${time.when}.${money}`, confirmLabel: "Remove", cancelLabel: "Keep it", destructive: true }))) return;
+    await send("DELETE", entry.attendeeId, time.id, "Removed.", fee);
   }
 
   function person(entry: RegistrantPerson, index: number) {
@@ -72,6 +80,12 @@ export function PublicSessionSignup({ token, initialView }: { token: string; ini
                     <br />
                     {time.when}
                     {time.cancelled && <> (cancelled)</>}
+                    {!time.cancelled && (entry.fees[id] ?? 0) > 0 && (
+                      <>
+                        <br />
+                        Session fee: <Money cents={entry.fees[id]!} />
+                      </>
+                    )}
                     {time.hidden && (
                       <>
                         <br />
@@ -92,7 +106,7 @@ export function PublicSessionSignup({ token, initialView }: { token: string; ini
             className={styles.add}
             onSubmit={(event) => {
               event.preventDefault();
-              if (value) void send("POST", entry.attendeeId, value, "Signed up.");
+              if (value) void send("POST", entry.attendeeId, value, "Signed up.", timeById.get(value)?.feeCents ?? 0);
             }}
           >
             <label htmlFor={selectId}>Add a session for <span translate="no">{entry.name}</span></label>
@@ -100,7 +114,7 @@ export function PublicSessionSignup({ token, initialView }: { token: string; ini
               <option value="">Choose a session</option>
               {choices.map((time) => (
                 <option disabled={Boolean(entry.unavailable[time.id])} key={time.id} translate="no" value={time.id}>
-                  {time.title} · {time.when}{entry.unavailable[time.id] ? ` (${entry.unavailable[time.id]})` : ""}
+                  {time.title} · {time.when}{time.feeCents > 0 ? ` · ${formatCents(time.feeCents)} fee` : ""}{entry.unavailable[time.id] ? ` (${entry.unavailable[time.id]})` : ""}
                 </option>
               ))}
             </select>
@@ -120,12 +134,14 @@ export function PublicSessionSignup({ token, initialView }: { token: string; ini
         <p className="public-registration-eyebrow">Sessions</p>
         <h2 id="session-signup-title">Session sign-up</h2>
         <p>{view.readOnly ? "These are the sessions signed up for." : "Choose sessions for each person. You can change this until a session starts."}</p>
+        {!view.readOnly && view.times.some((time) => time.feeCents > 0) && <p>Some sessions have a fee. It is added to your balance when you sign up.</p>}
       </div>
       <ul className={styles.times}>
         {view.times.filter((time) => !time.hidden).map((time) => (
           <li key={time.id}>
             <strong translate="no">{time.title}</strong>
             <span>{time.when}</span>
+            {time.feeCents > 0 && <span>Fee: <Money cents={time.feeCents} /> per person</span>}
             {time.location && <span>Location: <span translate="no">{time.location}</span></span>}
             {time.leader && <span>Leader: <span translate="no">{time.leader}</span></span>}
             {spots(time) && <span>{spots(time)}</span>}

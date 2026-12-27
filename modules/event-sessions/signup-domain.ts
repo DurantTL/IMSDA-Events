@@ -2,6 +2,7 @@
  * Session sign-up (#207): the rules that need no database, shared by the registrant and staff paths. Times are
  * event-local `YYYY-MM-DDTHH:mm`, so text order is time order.
  */
+import { feeText } from "@/modules/event-sessions/domain";
 import { toCsv } from "@/modules/reporting/csv";
 export type TimeSpan = { startsAt: string; endsAt: string };
 
@@ -63,6 +64,8 @@ export type RegistrantTime = {
   leader: string;
   /** Null means no limit. */
   spotsLeft: number | null;
+  /** What signing up now adds to the balance; 0 is free. */
+  feeCents: number;
   cancelled: boolean;
   started: boolean;
 };
@@ -73,6 +76,8 @@ export type RegistrantPerson = {
   signedUp: string[];
   /** The other listed times this person can't pick, with why. */
   unavailable: Record<string, string>;
+  /** The fee each held time was signed up at, for the ones that had one. */
+  fees: Record<string, number>;
 };
 
 export type RegistrantSessionView = { readOnly: boolean; times: RegistrantTime[]; people: RegistrantPerson[] };
@@ -84,6 +89,8 @@ export type RosterEntry = {
   attendeeType: string;
   addedBy: "Registrant" | "Staff";
   addedAt: string;
+  /** The fee they signed up at. */
+  feeCents: number;
   /** What staff should look at, for example after a schedule change. */
   notes: string[];
 };
@@ -96,6 +103,8 @@ export type Roster = {
   location: string;
   leader: string;
   capacity: number | null;
+  /** The fee a new sign-up would be charged. */
+  feeCents: number;
   cancelled: boolean;
   entries: RosterEntry[];
   /** Who staff may add now. */
@@ -104,7 +113,7 @@ export type Roster = {
 
 export function rosterCsv(roster: Roster) {
   return toCsv([
-    ["Session", "When", "Name", "Confirmation code", "Attendee type", "Added by", "Needs a look"],
-    ...roster.entries.map((entry) => [roster.title, roster.when, entry.name, entry.confirmationCode, entry.attendeeType, entry.addedBy, entry.notes.join("; ")]),
+    ["Session", "When", "Name", "Confirmation code", "Attendee type", "Added by", "Fee", "Needs a look"],
+    ...roster.entries.map((entry) => [roster.title, roster.when, entry.name, entry.confirmationCode, entry.attendeeType, entry.addedBy, feeText(entry.feeCents), entry.notes.join("; ")]),
   ]);
 }

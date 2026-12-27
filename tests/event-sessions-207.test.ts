@@ -50,7 +50,7 @@ const state: ScheduleState = {
   signupOpen: false,
   signupCounts: {},
   attendeeTypes: [{ id: "t1", label: "Adult", isActive: true }],
-  sessions: [{ id: "s1", title: "=Workshop", instructions: "+bring", isVisible: false, cancelled: true, attendeeTypeIds: ["t1"], updatedAt: "2027-01-01T00:00:00.000Z" }],
+  sessions: [{ id: "s1", title: "=Workshop", instructions: "+bring", isVisible: false, cancelled: true, feeCents: 0, attendeeTypeIds: ["t1"], updatedAt: "2027-01-01T00:00:00.000Z" }],
   occurrences: [{ id: "o1", sessionId: "s1", ...time, locationText: "-Hall", leaderName: "@lead", capacity: null, cancelled: false, updatedAt: "2027-01-01T00:00:00.000Z" }],
 };
 
@@ -122,6 +122,19 @@ describe("session schedule permissions and module switch (#207)", () => {
   ])("refuses a cross-origin request to %s", async (_name, call) => {
     expect((await call()).status).toBe(403);
     for (const mock of changes()) expect(mock).not.toHaveBeenCalled();
+  });
+
+  it("lets only someone who may change prices set a session fee (#2428)", async () => {
+    await addSession(send({ ...session, feeCents: 500 }), context);
+    expect(mocks.repository.createSession).toHaveBeenLastCalledWith("event-1", expect.objectContaining({ feeCents: 500 }), "u1", true);
+    // Registration management granted on its own, without the form permission that changes event prices.
+    mocks.findActiveMembership.mockImplementation(async () => ({ eventId: "event-1", userId: "u1", role: "READ_ONLY_STAFF", status: "ACTIVE", permissions: ["MANAGE_REGISTRATION"] }));
+    await addSession(send({ ...session, feeCents: 500 }), context);
+    expect(mocks.repository.createSession).toHaveBeenLastCalledWith("event-1", expect.anything(), "u1", false);
+    await editSession(send({ ...session, feeCents: 0, updatedAt: version }, "PATCH"), context);
+    expect(mocks.repository.updateSession).toHaveBeenLastCalledWith("event-1", "s1", expect.anything(), "u1", false);
+    mocks.repository.createSession.mockRejectedValue(new EventSessionError("FEE_NOT_ALLOWED", "No."));
+    expect((await addSession(send({ ...session, feeCents: 500 }), context)).status).toBe(403);
   });
 
   it("answers 409 to an edit made from an old version, and requires the version", async () => {

@@ -10,6 +10,8 @@ import { mealTicketFieldKeys } from "@/modules/meals/domain";
  * attributed to the selection's attendee; a selection that nets to $0 is dropped, because charge and credit cancel and
  * the registrant owes and is owed nothing for it. A meal ordered on the registration form is priced by the form and
  * posts no adjustment, so it already appears once, as a form price line (classified as a meal by `mealFieldKeys`).
+ *
+ * Session fees (#2428) are netted per person the same way, so a fee that was taken off again shows nothing.
  */
 const kindWords: Record<string, string> = {
   SCHOLARSHIP: "Scholarship",
@@ -19,6 +21,7 @@ const kindWords: Record<string, string> = {
   MEAL: "Meal",
   ASSET: "Keys and items charge",
   PRICE_OVERRIDE: "Price override",
+  SESSION_FEE: "Session fee",
 };
 
 export type AdjustmentRow = {
@@ -43,7 +46,7 @@ export function adjustmentCharge(adjustment: AdjustmentRow, attendeeIds: readonl
   return {
     id: `adjustment:${adjustment.id}`,
     source: "ADJUSTMENT",
-    label: isMeal ? "Meal (staff meal order)" : `${kindWords[adjustment.kind] ?? "Adjustment"} (adjustment)`,
+    label: isMeal ? "Meal (staff meal order)" : adjustment.kind === "SESSION_FEE" ? "Session fee" : `${kindWords[adjustment.kind] ?? "Adjustment"} (adjustment)`,
     amountCents: adjustment.amountCents,
     category: isMeal ? "MEAL" : "ADJUSTMENT",
     fieldKey: null,
@@ -51,11 +54,24 @@ export function adjustmentCharge(adjustment: AdjustmentRow, attendeeIds: readonl
   };
 }
 
-/** Every adjustment as a charge entry, with linked MEAL adjustments netted per meal selection. */
+/** Every adjustment as a charge entry, with linked MEAL adjustments netted per meal selection and session fees per person. */
 export function adjustmentCharges(adjustments: readonly AdjustmentRow[], attendeeIds: readonly string[]): ChargeEntry[] {
   const entries: ChargeEntry[] = [];
   const meals = new Map<string, { entry: ChargeEntry; index: number }>();
+  const fees = new Map<string | null, ChargeEntry>();
   for (const adjustment of adjustments) {
+    if (adjustment.kind === "SESSION_FEE") {
+      const attendeeId = attendeeOf(adjustment.registrationAttendeeId, attendeeIds);
+      const existing = fees.get(attendeeId);
+      if (existing) {
+        existing.amountCents += adjustment.amountCents;
+        continue;
+      }
+      const entry = { ...adjustmentCharge(adjustment, attendeeIds), id: `session-fee:${attendeeId ?? "registration"}` };
+      fees.set(attendeeId, entry);
+      entries.push(entry);
+      continue;
+    }
     const link = adjustment.kind === "MEAL" ? adjustment.mealLedgerEntry : null;
     if (!link) {
       entries.push(adjustmentCharge(adjustment, attendeeIds));
@@ -79,7 +95,7 @@ export function adjustmentCharges(adjustments: readonly AdjustmentRow[], attende
     entries.push(entry);
   }
   // A selection whose charge and credits cancel owes nothing either way.
-  const dropped = new Set([...meals.values()].filter(({ entry }) => entry.amountCents === 0).map(({ entry }) => entry));
+  const dropped = new Set([...[...meals.values()].map(({ entry }) => entry), ...fees.values()].filter((entry) => entry.amountCents === 0));
   return entries.filter((entry) => !dropped.has(entry));
 }
 

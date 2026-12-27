@@ -41,7 +41,7 @@ import { EmptyState, NoMatchesState } from "@/components/empty-state";
 
 type PaymentRecord = RegistrationRecord["payments"][number];
 type AdjustmentRecord = RegistrationRecord["adjustments"][number];
-type AdjustmentKind = "SCHOLARSHIP" | "DISCOUNT" | "PROMO_CODE" | "CORRECTION" | "MEAL" | "ASSET" | "PRICE_OVERRIDE";
+type AdjustmentKind = "SCHOLARSHIP" | "DISCOUNT" | "PROMO_CODE" | "CORRECTION" | "MEAL" | "ASSET" | "PRICE_OVERRIDE" | "SESSION_FEE";
 
 const adjustmentKindLabels: Record<AdjustmentKind, string> = {
   SCHOLARSHIP: "Scholarship",
@@ -49,6 +49,7 @@ const adjustmentKindLabels: Record<AdjustmentKind, string> = {
   PROMO_CODE: "Promo code",
   CORRECTION: "Correction",
   MEAL: "Meals",
+  SESSION_FEE: "Session fee",
   ASSET: "Keys and items",
   PRICE_OVERRIDE: "Price override",
 };
@@ -356,7 +357,7 @@ export function FinanceWorkspace({
                           </strong>
                           <small>{adjustment.reason} · {adjustment.createdBy} · {new Date(adjustment.createdAt).toLocaleDateString()}</small>
                         </span>
-                        {canManage && adjustment.kind !== "MEAL" && adjustment.kind !== "ASSET" && !adjustment.reversesAdjustmentId && !adjustment.reversed && (activeFinancialStatuses.has(selected.status) || (selected.status === "CANCELLED" && adjustment.kind === "SCHOLARSHIP" && Boolean(adjustment.fundAward))) && (
+                        {canManage && adjustment.kind !== "MEAL" && adjustment.kind !== "ASSET" && adjustment.kind !== "SESSION_FEE" && !adjustment.reversesAdjustmentId && !adjustment.reversed && (activeFinancialStatuses.has(selected.status) || (selected.status === "CANCELLED" && adjustment.kind === "SCHOLARSHIP" && Boolean(adjustment.fundAward))) && (
                           <button className="text-button" type="button" onClick={() => { setSelectedAdjustment(adjustment); setError(""); setModal("reverse"); }}>Reverse</button>
                         )}
                       </div>

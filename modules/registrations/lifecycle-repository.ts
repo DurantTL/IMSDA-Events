@@ -5,6 +5,7 @@ import { locationHasRoom, remainingLocationSeats } from "@/modules/event-locatio
 import { EventLocationError, locationTransactionTimeoutMs } from "@/modules/event-locations/errors";
 import { noteLodgingOnAdmission } from "@/modules/lodging/registration-form";
 import { locationWaitlistPlace, recordLocationWaitlistChange } from "@/modules/event-locations/waitlist";
+import { reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { reconcileSharedCoachSeats } from "@/modules/club-teams/shared-coach-seats";
 import { ClubTeamError } from "@/modules/club-teams/errors";
 import { admissionOverLimits } from "@/modules/registrations/admission-limits";
@@ -605,6 +606,8 @@ async function promoteWithinTransaction(
     where: { id: registration.id },
     data: { status: "SUBMITTED", cancelledAt: null },
   });
+  // Sign-ups were dropped when it stopped being active; their fees come off now that it is active again (#2428).
+  await reconcileSessionFees(tx, { eventId: registration.eventId, registrationId: registration.id, actorUserId });
   await settleSharedCoaches(tx, registration, actorUserId, { incoming: true });
   if (!registration.waitlistEntry) {
     throw new RegistrationLifecycleError(
@@ -1246,6 +1249,8 @@ async function reactivateRegistrationInner(
       where: { id: registration.id },
       data: { status: targetStatus, cancelledAt: null },
     });
+    // Sign-ups were dropped by the cancellation; their fees come off now that it is active again (#2428).
+    await reconcileSessionFees(tx, { eventId, registrationId: registration.id, actorUserId });
     await settleSharedCoaches(tx, registration, actorUserId, { incoming: true });
     if (registration.waitlistEntry?.status === "REMOVED") {
       await tx.registrationWaitlistEntry.update({

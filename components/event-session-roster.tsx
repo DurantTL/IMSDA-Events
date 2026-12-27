@@ -11,7 +11,7 @@ import { useConfirm } from "@/components/use-confirm";
 import { sendJson } from "@/components/use-field-errors";
 import { sortOrderText, sortRows, type SortState } from "@/lib/list-sort";
 import { paginate } from "@/lib/pagination";
-import { signedUpText } from "@/modules/event-sessions/domain";
+import { feeText, signedUpText } from "@/modules/event-sessions/domain";
 import type { Roster, RosterEntry } from "@/modules/event-sessions/signup-domain";
 import styles from "@/components/event-sessions.module.css";
 
@@ -75,10 +75,10 @@ export function EventSessionRoster({ eventId, eventName, initial }: { eventId: s
       {confirmDialog}
       <div className={styles.printOnly} data-testid="session-roster-print">
         <p><span translate="no">{eventName}</span></p>
-        <p><strong translate="no">{roster.title}</strong>, {roster.when}{roster.cancelled && " (Cancelled)"}. Signed up: {count}.</p>
+        <p><strong translate="no">{roster.title}</strong>, {roster.when}{roster.cancelled && " (Cancelled)"}. Signed up: {count}. Fee: {feeText(roster.feeCents)}.</p>
         <ul>
           {roster.entries.map((entry) => (
-            <li key={entry.signupId}><span translate="no">{entry.name}</span> (<span translate="no">{entry.confirmationCode}</span>){entry.notes.length > 0 && `: ${entry.notes.join("; ")}`}</li>
+            <li key={entry.signupId}><span translate="no">{entry.name}</span> (<span translate="no">{entry.confirmationCode}</span>){entry.feeCents > 0 && `, fee ${feeText(entry.feeCents)}`}{entry.notes.length > 0 && `: ${entry.notes.join("; ")}`}</li>
           ))}
         </ul>
       </div>
@@ -89,8 +89,9 @@ export function EventSessionRoster({ eventId, eventName, initial }: { eventId: s
           {roster.when}
           {roster.location && <>. Location: <span translate="no">{roster.location}</span></>}
           {roster.leader && <>. Leader: <span translate="no">{roster.leader}</span></>}
-          . Signed up: {count}.
+          . Signed up: {count}. Fee: {feeText(roster.feeCents)}.
         </p>
+        {roster.feeCents > 0 && <p className={styles.muted}>Adding someone charges the fee to their registration. Removing them takes off the fee they signed up at; nothing is refunded automatically.</p>}
         {roster.cancelled && <p className={styles.muted}>This time is cancelled, so nobody can be added.</p>}
         {overFull && <p className={styles.muted}>More people are signed up than the capacity. Remove someone or raise the capacity.</p>}
         {roster.entries.length > 0 && (
@@ -131,6 +132,7 @@ export function EventSessionRoster({ eventId, eventName, initial }: { eventId: s
                   <SortableHeader active={sort.key === "code"} direction={sort.dir} label="Confirmation" onSort={() => sort.toggle("code")} />
                   <SortableHeader active={sort.key === "type"} direction={sort.dir} label="Attendee type" onSort={() => sort.toggle("type")} />
                   <SortableHeader active={sort.key === "addedBy"} direction={sort.dir} label="Added by" onSort={() => sort.toggle("addedBy")} />
+                  <th role="columnheader" scope="col">Fee</th>
                   <th role="columnheader" scope="col">Needs a look</th>
                   <th role="columnheader" scope="col"><span className="sr-only">Actions</span></th>
                 </tr>
@@ -142,6 +144,7 @@ export function EventSessionRoster({ eventId, eventName, initial }: { eventId: s
                     <td {...cardCell("Confirmation")} translate="no">{entry.confirmationCode}</td>
                     <td {...cardCell("Attendee type")} translate="no">{entry.attendeeType || "Not set"}</td>
                     <td {...cardCell("Added by")}>{entry.addedBy}</td>
+                    <td {...cardCell("Fee")}>{feeText(entry.feeCents)}</td>
                     <td {...cardCell("Needs a look")}>{entry.notes.length > 0 ? <span className="status-chip coral">{entry.notes.join("; ")}</span> : "No"}</td>
                     <td {...cardCell(null)}>
                       <div className={`${styles.actions} ${styles.rowActions}`}>

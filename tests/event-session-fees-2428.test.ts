@@ -1,0 +1,76 @@
+/** Session fees (#2428): the rules that need no database. The posting paths are proven by `npm run test:event-sessions`. */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ post: vi.fn(async (_tx: unknown, input: { amountCents: number }) => input.amountCents) }));
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/modules/registrations/adjustments", () => ({ postSessionFeeAdjustment: mocks.post }));
+
+import { adjustmentCharges } from "@/modules/cancellation-policy/adjustment-charge";
+import { feeCentsFromText, feeText, sessionInputSchema } from "@/modules/event-sessions/domain";
+import { plannedSessionFeeCredit, reconcileSessionFees } from "@/modules/event-sessions/fees";
+
+const tx = (status: string, lines: Array<[string | null, number]>, signups: Array<[string, number]>) => ({
+  registration: { findFirst: vi.fn(async () => ({ status })) },
+  registrationAdjustment: { findMany: vi.fn(async () => lines.map(([registrationAttendeeId, amountCents]) => ({ registrationAttendeeId, amountCents }))) },
+  eventSessionSignup: { findMany: vi.fn(async () => signups.map(([attendeeId, feeCents]) => ({ attendeeId, feeCents }))) },
+}) as never;
+
+const run = (client: never) => reconcileSessionFees(client, { eventId: "e", registrationId: "r", actorUserId: null });
+const posted = () => mocks.post.mock.calls.map(([, input]) => [(input as unknown as { attendeeId: string | null }).attendeeId, input.amountCents]);
+
+beforeEach(() => {
+  mocks.post.mockClear();
+});
+
+describe("reconcileSessionFees", () => {
+  it("posts only the difference between the sign-ups and the lines, charges first", async () => {
+    await expect(run(tx("CONFIRMED", [["a", 500], ["b", 700]], [["a", 500], ["a", 250], ["c", 100]]))).resolves.toBe(-350);
+    expect(posted()).toEqual([["a", 250], ["c", 100], ["b", -700]]);
+  });
+
+  it("posts nothing when they already match", async () => {
+    await run(tx("SUBMITTED", [["a", 500], ["a", -500], ["a", 300]], [["a", 300]]));
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it("credits the lines of a removed person, which no longer name anyone", async () => {
+    await run(tx("SUBMITTED", [[null, 500]], []));
+    expect(posted()).toEqual([[null, -500]]);
+  });
+
+  it("leaves a cancelled or waitlisted registration as it is", async () => {
+    for (const status of ["CANCELLED", "WAITLISTED", "DRAFT"]) await run(tx(status, [["a", 500]], []));
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it("quotes the credit for people an amendment removes", async () => {
+    const client = tx("CONFIRMED", [["a", 500], ["a", -200]], []);
+    await expect(plannedSessionFeeCredit(client, { registrationId: "r", attendeeIds: ["a"], registrationStatus: "CONFIRMED" })).resolves.toBe(-300);
+    await expect(plannedSessionFeeCredit(client, { registrationId: "r", attendeeIds: ["a"], registrationStatus: "CANCELLED" })).resolves.toBe(0);
+  });
+});
+
+describe("the fee itself", () => {
+  it("reads dollars as cents and refuses anything else", () => {
+    expect(["", "5", "7.5", "$7.50"].map(feeCentsFromText)).toEqual([0, 500, 750, 750]);
+    for (const typed of ["-1", "7.505", "five"]) expect(feeCentsFromText(typed)).toBeNaN();
+    expect([feeText(0), feeText(750)]).toEqual(["Free", "$7.50"]);
+  });
+
+  it("is optional on the session form and never negative or fractional", () => {
+    const base = { title: "Synthetic" };
+    expect(sessionInputSchema.parse(base).feeCents).toBeUndefined();
+    for (const feeCents of [-1, 0.5, Number.NaN]) expect(sessionInputSchema.safeParse({ ...base, feeCents }).success).toBe(false);
+  });
+});
+
+describe("cancellation calculation", () => {
+  const line = (id: string, amountCents: number, registrationAttendeeId = "a") => ({ id, kind: "SESSION_FEE", amountCents, registrationAttendeeId });
+
+  it("nets session fee lines per person and drops what was taken off again", () => {
+    expect(adjustmentCharges([line("1", 500), line("2", -500), line("3", 300), line("4", 900, "b"), line("5", -900, "b")], ["a", "b"])).toEqual([
+      expect.objectContaining({ id: "session-fee:a", label: "Session fee", amountCents: 300, category: "ADJUSTMENT", attendeeId: "a" }),
+    ]);
+  });
+});

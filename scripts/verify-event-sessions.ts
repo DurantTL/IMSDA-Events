@@ -6,11 +6,13 @@ import { approveRegistrationMove } from "@/modules/club-transfers/repository";
 import {
   EventSessionError, createOccurrence, createSession, loadSchedule, setOccurrenceCancelled, setSessionCancelled, updateOccurrence, updateSession,
 } from "@/modules/event-sessions/repository";
+import { plannedSessionFeeCredit, removeSessionSignupsForAttendees } from "@/modules/event-sessions/fees";
 import { dropSessionSignups, keepSessionSignups } from "@/modules/event-sessions/same-person";
 import {
   getRegistrantSessionView, loadRoster, registrantRemoveSignup, registrantSignUp, setSignupOpen, staffRemoveSignup, staffSignUp,
 } from "@/modules/event-sessions/signups";
-import { cancelRegistration } from "@/modules/registrations/lifecycle-repository";
+import { reverseRegistrationAdjustment } from "@/modules/registrations/adjustments";
+import { cancelRegistration, reactivateRegistration } from "@/modules/registrations/lifecycle-repository";
 import { substituteRegistrationAttendee } from "@/modules/registrations/operations-repository";
 
 /** Real-database check of the session schedule (#207): synthetic rows only, removed at the end. */
@@ -68,7 +70,7 @@ async function verifyInterleaved(actorId: string) {
   };
   const registration = async (label: string) => {
     const holder = await person(`Holder${label}`);
-    const row = await prisma.registration.create({ data: { eventId, accountHolderPersonId: holder.id, confirmationCode: `${run}-i-${label}`, status: "SUBMITTED", totalAmount: 0, submittedAt: new Date() } });
+    const row = await prisma.registration.create({ data: { eventId, accountHolderPersonId: holder.id, confirmationCode: `${run}-i-${label}`, status: "SUBMITTED", totalAmount: 100, submittedAt: new Date() } });
     const member = await person(`Member${label}`);
     const attendee = await prisma.registrationAttendee.create({ data: { eventId, registrationId: row.id, personId: member.id, attendeeType: "Adult", attendeeTypeDefinitionId: type.id, position: 0, profileSnapshot: { firstName: member.firstName, lastName: member.lastName } } });
     return { id: row.id, attendeeId: attendee.id, personId: member.id };
@@ -76,7 +78,7 @@ async function verifyInterleaved(actorId: string) {
   try {
     await prisma.event.update({ where: { id: eventId }, data: { isPublished: true } });
     await prisma.eventModule.create({ data: { eventId, moduleKey: "event-sessions" } });
-    const { id: sessionId } = await createSession(eventId, { title: "Synthetic open", instructions: "", isVisible: true, attendeeTypeIds: [] }, actorId);
+    const { id: sessionId } = await createSession(eventId, { title: "Synthetic open", instructions: "", isVisible: true, attendeeTypeIds: [], feeCents: 500 }, actorId, true);
     const time = (await createOccurrence(eventId, sessionId, { startsAt: "2027-06-05T09:00", endsAt: "2027-06-05T10:00", locationText: "", leaderName: "", capacity: null }, actorId)).id;
     const held = (attendeeId: string) => prisma.eventSessionSignup.findMany({ where: { eventId, attendeeId }, select: { registrationId: true } });
     const removals = () => prisma.auditLog.count({ where: { eventId, action: "EVENT_SESSION_SIGNUP_REMOVED" } });
@@ -113,6 +115,12 @@ async function verifyInterleaved(actorId: string) {
     const move = await prisma.memberTransferRegistrationMove.create({ data: { transferId: transfer.id, eventId, registrationAttendeeId: source.attendeeId, fromRegistrationId: source.id } });
     await interleaved(sessionId, () => staffSignUp(eventId, time, source.attendeeId, actorId), () => approveRegistrationMove(move.id, "", { userId: actorId }));
     assert.deepEqual(await held(source.attendeeId), [{ registrationId: destination.id }]);
+    // The fee goes with the person: the line moves with them and both totals follow.
+    for (const [registrationId, feeCents] of [[source.id, 0], [destination.id, 500]] as const) {
+      const sum = await prisma.registrationAdjustment.aggregate({ where: { registrationId, kind: "SESSION_FEE" }, _sum: { amountCents: true } });
+      assert.equal(sum._sum.amountCents ?? 0, feeCents);
+      assert.equal(Math.round(Number((await prisma.registration.findUniqueOrThrow({ where: { id: registrationId } })).totalAmount) * 100), 10_000 + feeCents);
+    }
 
     // A corrected name can give the same person a new record: the sign-up stays, and no removal is written.
     const corrected = await person("Corrected");
@@ -146,13 +154,8 @@ async function verifyInterleaved(actorId: string) {
       await tx.$executeRaw`SELECT set_config('imsda.event_deletion', 'on', true)`;
       await tx.registrationOperation.deleteMany({ where: { eventId } });
     });
-    await prisma.clubEventRegistration.deleteMany({ where: { eventId } });
-    await prisma.registrationAttendee.deleteMany({ where: { eventId } });
-    await prisma.registration.deleteMany({ where: { eventId } });
-    await prisma.event.deleteMany({ where: { id: eventId } });
-    await prisma.clubRosterMember.deleteMany({ where: { organizationId: { in: organizations } } });
-    await prisma.organization.deleteMany({ where: { id: { in: organizations } } });
-    await prisma.person.deleteMany({ where: { id: { in: people } } });
+    // Session fees wrote ledger rows, which are append-only, so this event stays in the throwaway database.
+    await prisma.event.update({ where: { id: eventId }, data: { isPublished: false } });
   }
 }
 
@@ -272,6 +275,110 @@ async function verifySignups(actorId: string) {
   }
 }
 
+/** Fees (#2428): the charge is always the fees of the live sign-ups, whatever removed or restored them. */
+async function verifyFees(actorId: string) {
+  const { event, type } = await makeEvent("fees");
+  const eventId = event.id;
+  const person = (firstName: string) => prisma.person.create({ data: { firstName, lastName: "Synthetic" } });
+  const registration = async (label: string, attendees: number) => {
+    const holder = await person(`Holder${label}`);
+    const row = await prisma.registration.create({ data: { eventId, accountHolderPersonId: holder.id, confirmationCode: `${run}-f-${label}`, status: "SUBMITTED", totalAmount: 100, submittedAt: new Date() } });
+    const ids: string[] = [];
+    for (let index = 0; index < attendees; index += 1) {
+      const member = await person(`Member${label}${index}`);
+      ids.push((await prisma.registrationAttendee.create({ data: { eventId, registrationId: row.id, personId: member.id, attendeeType: "Adult", attendeeTypeDefinitionId: type.id, position: index, profileSnapshot: { firstName: member.firstName, lastName: member.lastName } } })).id);
+    }
+    return { id: row.id, ids, access: { registrationId: row.id, eventId } };
+  };
+  const total = async (id: string) => Math.round(Number((await prisma.registration.findUniqueOrThrow({ where: { id } })).totalAmount) * 100);
+  const lines = (registrationId: string) => prisma.registrationAdjustment.findMany({ where: { registrationId, kind: "SESSION_FEE" }, orderBy: { createdAt: "asc" } });
+  const charged = async (registrationId: string) => (await lines(registrationId)).reduce((sum, line) => sum + line.amountCents, 0);
+  /** The total and the lines agree, and both are what is expected. */
+  const owes = async (id: string, feeCents: number, message: string) => {
+    assert.equal(await charged(id), feeCents, message);
+    assert.equal(await total(id), 10_000 + feeCents, message);
+  };
+  try {
+    await prisma.event.update({ where: { id: eventId }, data: { isPublished: true } });
+    await prisma.eventModule.create({ data: { eventId, moduleKey: "event-sessions" } });
+    await setSignupOpen(eventId, true, actorId);
+    const base = { instructions: "", isVisible: true, attendeeTypeIds: [] as string[] };
+    await refused(createSession(eventId, { ...base, title: "Synthetic paid", feeCents: 1000 }, actorId), "FEE_NOT_ALLOWED");
+    const { id: sessionId } = await createSession(eventId, { ...base, title: "Synthetic paid", feeCents: 1000 }, actorId, true);
+    const at = (hour: number) => ({ startsAt: `2027-06-05T${String(hour).padStart(2, "0")}:00`, endsAt: `2027-06-05T${String(hour + 1).padStart(2, "0")}:00`, locationText: "", leaderName: "", capacity: null });
+    const times: string[] = [];
+    for (const hour of [9, 10, 11]) times.push((await createOccurrence(eventId, sessionId, at(hour), actorId)).id);
+    const [nine, ten, eleven] = times as [string, string, string];
+
+    // Signing up charges the fee; a staff change to the fee needs the price permission and leaves sign-ups alone.
+    const one = await registration("one", 2);
+    const [a, b] = one.ids as [string, string];
+    assert.equal((await getRegistrantSessionView(one.access))!.times[0]!.feeCents, 1000);
+    await refused(registrantSignUp(one.access, { attendeeId: a, occurrenceId: nine, expectedFeeCents: 0 }), "FEE_CHANGED");
+    await registrantSignUp(one.access, { attendeeId: a, occurrenceId: nine, expectedFeeCents: 1000 });
+    await owes(one.id, 1000, "a sign-up charges the fee");
+    const version = async () => (await loadSchedule(eventId)).sessions[0]!.updatedAt;
+    await refused(updateSession(eventId, sessionId, { ...base, title: "Synthetic paid", feeCents: 1500, updatedAt: await version() }, actorId), "FEE_NOT_ALLOWED");
+    await updateSession(eventId, sessionId, { ...base, title: "Synthetic paid", updatedAt: await version() }, actorId);
+    await updateSession(eventId, sessionId, { ...base, title: "Synthetic paid", feeCents: 1500, updatedAt: await version() }, actorId, true);
+    await owes(one.id, 1000, "a later fee change leaves a sign-up alone");
+    // Several sign-ups for one registration at once post each fee once.
+    await Promise.all([staffSignUp(eventId, ten, a, actorId), staffSignUp(eventId, nine, b, actorId), registrantSignUp(one.access, { attendeeId: b, occurrenceId: ten })]);
+    await owes(one.id, 5500, "concurrent sign-ups are each charged once");
+    assert.equal((await lines(one.id)).length, 4);
+    const [first] = await lines(one.id);
+    await assert.rejects(reverseRegistrationAdjustment(eventId, one.id, first!.id, actorId, "Synthetic"), (error: unknown) => (error as { code?: string }).code === "SESSION_FEE_ADJUSTMENT_NOT_REVERSIBLE");
+
+    // Cancelling a time or the session takes the fee off; restoring it puts it back, once.
+    await setOccurrenceCancelled(eventId, sessionId, nine, true, actorId);
+    await setOccurrenceCancelled(eventId, sessionId, nine, true, actorId);
+    await owes(one.id, 3000, "a cancelled time is credited");
+    await setSessionCancelled(eventId, sessionId, true, actorId);
+    await owes(one.id, 0, "a cancelled session is credited");
+    await setSessionCancelled(eventId, sessionId, false, actorId);
+    await owes(one.id, 3000, "a restored session is charged again, a cancelled time is not");
+    await setOccurrenceCancelled(eventId, sessionId, nine, false, actorId);
+    await owes(one.id, 5500, "a restored time is charged again");
+
+    // A paid registration can still leave: the difference stays as credit and nothing is refunded.
+    await prisma.payment.create({ data: { eventId, registrationId: one.id, amount: 155, status: "SUCCEEDED", method: "CASH", receivedAt: new Date() } });
+    await registrantRemoveSignup(one.access, { attendeeId: a, occurrenceId: nine });
+    await owes(one.id, 4500, "a paid registration is credited when a sign-up is removed");
+    assert.equal(await prisma.refund.count({ where: { payment: { registrationId: one.id } } }), 0);
+
+    // Removing a person in an amendment credits their fees while the lines still name them.
+    await prisma.$transaction(async (tx) => {
+      assert.equal(await plannedSessionFeeCredit(tx, { registrationId: one.id, attendeeIds: [b], registrationStatus: "SUBMITTED" }), -3000);
+      assert.equal(await removeSessionSignupsForAttendees(tx, { eventId, registrationId: one.id, attendeeIds: [b], actorUserId: actorId }), -3000);
+      await tx.registrationAttendee.delete({ where: { id: b } });
+    });
+    await owes(one.id, 1500, "a removed person's fees are credited");
+
+    // A replacement starts with nothing to pay.
+    await substituteRegistrationAttendee(eventId, one.id, a, { clientRequestId: randomUUID(), firstName: "Replacement", lastName: "Synthetic", email: "", phone: "", reason: "" }, { id: actorId, displayName: "Synthetic Staff" });
+    await owes(one.id, 0, "a substitution takes the replaced person's fees off");
+
+    // Cancellation keeps the charge, as it does a meal charge; reinstating takes it off, since the sign-ups are gone.
+    const two = await registration("two", 1);
+    await staffSignUp(eventId, eleven, two.ids[0]!, actorId);
+    await cancelRegistration(eventId, two.id, actorId, "Synthetic");
+    await owes(two.id, 1500, "a cancelled registration keeps its charges");
+    await setOccurrenceCancelled(eventId, sessionId, eleven, true, actorId);
+    await owes(two.id, 1500, "a cancelled registration is left alone by a session change");
+    await setOccurrenceCancelled(eventId, sessionId, eleven, false, actorId);
+    await reactivateRegistration(eventId, two.id, actorId, "Synthetic");
+    await owes(two.id, 0, "reinstating credits sign-ups that no longer exist");
+
+    // A sign-up and a session cancellation at the same moment end consistent either way.
+    const three = await registration("three", 1);
+    await Promise.allSettled([staffSignUp(eventId, ten, three.ids[0]!, actorId), setSessionCancelled(eventId, sessionId, true, actorId)]);
+    await owes(three.id, 0, "no charge survives a concurrent cancellation");
+  } finally {
+    // Ledger rows are append-only, so this event stays in the throwaway database, unpublished so nothing lists it.
+    await prisma.event.update({ where: { id: eventId }, data: { isPublished: false } });
+  }
+}
+
 async function main() {
   const actor = await prisma.user.create({ data: { email: `${run}@example.org`, displayName: "Synthetic Staff" } });
   const first = await makeEvent("a");
@@ -335,6 +442,7 @@ async function main() {
     assert.equal(await prisma.eventSessionAttendeeType.count({ where: { sessionId } }), 0);
     await verifySignups(actor.id);
     await verifyInterleaved(actor.id);
+    await verifyFees(actor.id);
     console.log("Session schedule verified.");
   } finally {
     await prisma.auditLog.deleteMany({ where: { eventId: { in: [eventId, other.event.id] } } });

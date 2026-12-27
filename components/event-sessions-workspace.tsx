@@ -21,6 +21,8 @@ import {
   MAX_SESSION_TITLE_LENGTH,
   audienceText,
   capacityText,
+  feeCentsFromText,
+  feeText,
   occurrenceInputSchema,
   occurrenceTimeProblem,
   scheduleRows,
@@ -40,10 +42,10 @@ type Section = "signup" | "sessions" | "times";
 type Dialog = { kind: "session"; session: SessionView | null } | { kind: "time"; session: SessionView; occurrence: OccurrenceView | null } | null;
 type Row = ReturnType<typeof scheduleRows>[number];
 
-const SESSION_COLUMNS = ["title", "times", "visibility"] as const;
+const SESSION_COLUMNS = ["title", "times", "fee", "visibility"] as const;
 type SessionColumn = (typeof SESSION_COLUMNS)[number];
 const SESSION_SORT: SortState<SessionColumn> = { key: "title", dir: "asc" };
-const sessionWords: Record<SessionColumn, string> = { title: "title", times: "number of times", visibility: "visibility" };
+const sessionWords: Record<SessionColumn, string> = { title: "title", times: "number of times", fee: "fee", visibility: "visibility" };
 
 const TIME_COLUMNS = ["when", "session", "location", "leader", "signups"] as const;
 type TimeColumn = (typeof TIME_COLUMNS)[number];
@@ -58,7 +60,7 @@ const timeWords: Record<TimeColumn, string> = { when: "start time", session: "se
 const PAGE_SIZE = 25;
 
 /** The sessions and the schedule of their times (#207). The server checks permission, the module switch and the times on every call. */
-export function EventSessionsWorkspace({ eventId, eventName, initial, canConfigure }: { eventId: string; eventName: string; initial: ScheduleState; canConfigure: boolean }) {
+export function EventSessionsWorkspace({ eventId, eventName, initial, canConfigure, canSetFees }: { eventId: string; eventName: string; initial: ScheduleState; canConfigure: boolean; canSetFees: boolean }) {
   const base = `/api/events/${encodeURIComponent(eventId)}/sessions`;
   const [state, setState] = useState(initial);
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -76,6 +78,7 @@ export function EventSessionsWorkspace({ eventId, eventName, initial, canConfigu
   const sessions = sortRows(state.sessions, sessionSort.key, sessionSort.dir, {
     title: (session) => session.title,
     times: (session) => timeCount(session.id),
+    fee: (session) => session.feeCents,
     visibility: (session) => visibilityText(session.isVisible),
   });
   const all = scheduleRows(state);
@@ -114,9 +117,10 @@ export function EventSessionsWorkspace({ eventId, eventName, initial, canConfigu
     await reload(at);
   }
 
-  async function setCancelled(at: Section, id: string, url: string, name: string, cancelled: boolean) {
+  async function setCancelled(at: Section, id: string, url: string, name: string, cancelled: boolean, feeCents: number) {
     const what = at === "sessions" ? "session" : "time";
-    if (cancelled && !(await confirm({ title: `Cancel ${name}?`, body: `The ${what} stays on the schedule marked Cancelled. You can restore it.`, confirmLabel: `Cancel ${what}`, cancelLabel: "Keep it", destructive: true }))) return;
+    const money = feeCents > 0 ? " Session fees for its sign-ups come off their balances, and go back on if you restore it. Nothing is refunded automatically." : "";
+    if (cancelled && !(await confirm({ title: `Cancel ${name}?`, body: `The ${what} stays on the schedule marked Cancelled. You can restore it.${money}`, confirmLabel: `Cancel ${what}`, cancelLabel: "Keep it", destructive: true }))) return;
     setBusy(id);
     setMessage(null);
     const result = await sendJson(url, "PUT", { cancelled });
@@ -150,7 +154,7 @@ export function EventSessionsWorkspace({ eventId, eventName, initial, canConfigu
               {row.off && " (Cancelled)"}
               {row.locationText && <>. Location: <span translate="no">{row.locationText}</span></>}
               {row.leaderName && <>. Leader: <span translate="no">{row.leaderName}</span></>}
-              . Capacity: {capacityText(row.capacity)}. Open to: <span translate="no">{audienceText(row.session, state.attendeeTypes)}</span>.
+              . Capacity: {capacityText(row.capacity)}. Fee: {feeText(row.session.feeCents)}. Open to: <span translate="no">{audienceText(row.session, state.attendeeTypes)}</span>.
               {row.session.instructions && <><br /><span translate="no">{row.session.instructions}</span></>}
             </li>
           ))}
@@ -184,7 +188,7 @@ export function EventSessionsWorkspace({ eventId, eventName, initial, canConfigu
           <EmptyState announce={false} className="empty-state" title="No sessions yet">A session is a seminar, workshop or activity. Choose Add session, then add the times it happens.</EmptyState>
         ) : (
           <div className="report-table-wrap">
-            <SortOrderNote>{sortOrderText(sessionWords[sessionSort.key ?? "title"], sessionSort.dir, sessionSort.key === "times" ? "number" : "text")}</SortOrderNote>
+            <SortOrderNote>{sortOrderText(sessionWords[sessionSort.key ?? "title"], sessionSort.dir, sessionSort.key === "times" || sessionSort.key === "fee" ? "number" : "text")}</SortOrderNote>
             <table className="report-table table-cards" role="table">
               <caption className="sr-only">Sessions</caption>
               <thead role="rowgroup">
@@ -192,6 +196,7 @@ export function EventSessionsWorkspace({ eventId, eventName, initial, canConfigu
                   <SortableHeader active={sessionSort.key === "title"} direction={sessionSort.dir} label="Title" onSort={() => sessionSort.toggle("title")} />
                   <th role="columnheader" scope="col">Open to</th>
                   <SortableHeader active={sessionSort.key === "times"} direction={sessionSort.dir} label="Times" onSort={() => sessionSort.toggle("times")} />
+                  <SortableHeader active={sessionSort.key === "fee"} direction={sessionSort.dir} label="Fee" onSort={() => sessionSort.toggle("fee")} />
                   <SortableHeader active={sessionSort.key === "visibility"} direction={sessionSort.dir} label="Visibility" onSort={() => sessionSort.toggle("visibility")} />
                   <th role="columnheader" scope="col">Status</th>
                   <th role="columnheader" scope="col"><span className="sr-only">Actions</span></th>
@@ -203,17 +208,18 @@ export function EventSessionsWorkspace({ eventId, eventName, initial, canConfigu
                     <th className={styles.wrap} role="rowheader" scope="row" translate="no">{session.title}</th>
                     <td {...cardCell("Open to")} translate="no">{audienceText(session, state.attendeeTypes)}</td>
                     <td {...cardCell("Times")}>{timeCount(session.id)}</td>
+                    <td {...cardCell("Fee")}>{feeText(session.feeCents)}</td>
                     <td {...cardCell("Visibility")}>{visibilityText(session.isVisible)}</td>
                     <td {...cardCell("Status")}>{status(session.cancelled)}</td>
                     <td {...cardCell(null)}>
                       <div className={`${styles.actions} ${styles.rowActions}`}>
                         {session.cancelled ? (
-                          <button aria-label={`Restore ${session.title}`} className="secondary-button" disabled={busy === session.id} onClick={() => void setCancelled("sessions", session.id, `${sessionUrl(session.id)}/status`, session.title, false)} type="button">{busy === session.id ? "Saving…" : "Restore"}</button>
+                          <button aria-label={`Restore ${session.title}`} className="secondary-button" disabled={busy === session.id} onClick={() => void setCancelled("sessions", session.id, `${sessionUrl(session.id)}/status`, session.title, false, session.feeCents)} type="button">{busy === session.id ? "Saving…" : "Restore"}</button>
                         ) : (
                           <>
                             <button aria-label={`Add a time for ${session.title}`} className="secondary-button" onClick={() => open({ kind: "time", session, occurrence: null })} type="button">Add time</button>
                             <button aria-label={`Edit ${session.title}`} className="secondary-button" onClick={() => open({ kind: "session", session })} type="button">Edit</button>
-                            <button aria-label={`Cancel the session ${session.title}`} className="secondary-button" disabled={busy === session.id} onClick={() => void setCancelled("sessions", session.id, `${sessionUrl(session.id)}/status`, session.title, true)} type="button">{busy === session.id ? "Saving…" : "Cancel session"}</button>
+                            <button aria-label={`Cancel the session ${session.title}`} className="secondary-button" disabled={busy === session.id} onClick={() => void setCancelled("sessions", session.id, `${sessionUrl(session.id)}/status`, session.title, true, session.feeCents)} type="button">{busy === session.id ? "Saving…" : "Cancel session"}</button>
                           </>
                         )}
                       </div>
@@ -277,11 +283,11 @@ export function EventSessionsWorkspace({ eventId, eventName, initial, canConfigu
                             {row.session.cancelled ? (
                               <span className={styles.muted}>Session cancelled</span>
                             ) : row.cancelled ? (
-                              <button aria-label={`Restore ${name}`} className="secondary-button" disabled={busy === row.id} onClick={() => void setCancelled("times", row.id, url, name, false)} type="button">{busy === row.id ? "Saving…" : "Restore"}</button>
+                              <button aria-label={`Restore ${name}`} className="secondary-button" disabled={busy === row.id} onClick={() => void setCancelled("times", row.id, url, name, false, row.session.feeCents)} type="button">{busy === row.id ? "Saving…" : "Restore"}</button>
                             ) : (
                               <>
                                 <button aria-label={`Edit ${name}`} className="secondary-button" onClick={() => open({ kind: "time", session: row.session, occurrence: row })} type="button">Edit</button>
-                                <button aria-label={`Cancel the time ${name}`} className="secondary-button" disabled={busy === row.id} onClick={() => void setCancelled("times", row.id, url, name, true)} type="button">{busy === row.id ? "Saving…" : "Cancel time"}</button>
+                                <button aria-label={`Cancel the time ${name}`} className="secondary-button" disabled={busy === row.id} onClick={() => void setCancelled("times", row.id, url, name, true, row.session.feeCents)} type="button">{busy === row.id ? "Saving…" : "Cancel time"}</button>
                               </>
                             )}
                           </div>
@@ -299,7 +305,7 @@ export function EventSessionsWorkspace({ eventId, eventName, initial, canConfigu
 
       {dialog?.kind === "session" && (
         <EditorDialog className={styles.dialog} closeLabel="Close the session form" onRequestClose={requestClose} title={dialog.session ? "Edit session" : "Add session"}>
-          <SessionForm base={base} onCancel={requestClose} onDirty={() => setDirty(true)} onSaved={saved} session={dialog.session} types={state.attendeeTypes} />
+          <SessionForm base={base} canSetFees={canSetFees} onCancel={requestClose} onDirty={() => setDirty(true)} onSaved={saved} session={dialog.session} types={state.attendeeTypes} />
         </EditorDialog>
       )}
       {dialog?.kind === "time" && (
@@ -313,22 +319,24 @@ export function EventSessionsWorkspace({ eventId, eventName, initial, canConfigu
 
 type FormProps = { base: string; onCancel: () => void; onDirty: () => void; onSaved: (message: string) => Promise<void> };
 
-function SessionForm({ base, session, types, onCancel, onDirty, onSaved }: FormProps & { session: SessionView | null; types: AttendeeTypeOption[] }) {
+function SessionForm({ base, canSetFees, session, types, onCancel, onDirty, onSaved }: FormProps & { canSetFees: boolean; session: SessionView | null; types: AttendeeTypeOption[] }) {
   const [title, setTitle] = useState(session?.title ?? "");
   const [instructions, setInstructions] = useState(session?.instructions ?? "");
   const [typeIds, setTypeIds] = useState(session?.attendeeTypeIds ?? []);
   const [isVisible, setIsVisible] = useState(session?.isVisible ?? false);
+  const [fee, setFee] = useState(session?.feeCents ? (session.feeCents / 100).toFixed(2) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { summaryRef, summaryItems, ...fields } = useFieldErrors("event-session", { title: "Title", instructions: "Instructions" });
+  const { summaryRef, summaryItems, ...fields } = useFieldErrors("event-session", { title: "Title", instructions: "Instructions", feeCents: "Fee" });
   const offered = types.filter((type) => type.isActive || typeIds.includes(type.id));
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError("");
-    const input = { title, instructions, isVisible, attendeeTypeIds: typeIds };
+    // Someone who can't change prices sends no fee, so the one on file is kept.
+    const input = { title, instructions, isVisible, attendeeTypeIds: typeIds, ...(canSetFees ? { feeCents: feeCentsFromText(fee) } : {}) };
     const parsed = sessionInputSchema.safeParse(input);
-    if (!fields.report(fieldMessages<"title" | "instructions">(parsed.success ? [] : parsed.error.issues))) return;
+    if (!fields.report(fieldMessages<"title" | "instructions" | "feeCents">(parsed.success ? [] : parsed.error.issues))) return;
     setBusy(true);
     const result = session
       ? await sendJson(`${base}/${encodeURIComponent(session.id)}`, "PATCH", { ...input, updatedAt: session.updatedAt })
@@ -354,6 +362,14 @@ function SessionForm({ base, session, types, onCancel, onDirty, onSaved }: FormP
           ))}
           <p className={styles.muted}>Check none to leave it open to everyone. Changing this keeps sign-ups already made.</p>
         </fieldset>
+      )}
+      {canSetFees ? (
+        <>
+          <label className={styles.field}>Fee in dollars (optional)<input {...fields.props("feeCents")} autoComplete="off" inputMode="decimal" onChange={(event) => { fields.changed("feeCents"); setFee(event.target.value); onDirty(); }} value={fee} />{fields.message("feeCents")}</label>
+          <p className={styles.muted}>Charged to the registration for each person who signs up. Leave it empty for no fee. A change applies to new sign-ups only.</p>
+        </>
+      ) : (
+        <p className={styles.muted}>Fee: {feeText(session?.feeCents ?? 0)}. Setting a fee needs permission to change prices; ask your event administrator.</p>
       )}
       <label className={styles.check}><input checked={isVisible} onChange={(event) => { setIsVisible(event.target.checked); onDirty(); }} type="checkbox" />Mark as visible to attendees</label>
       <p className={styles.muted}>Registrants see it only while sign-up is open.</p>
