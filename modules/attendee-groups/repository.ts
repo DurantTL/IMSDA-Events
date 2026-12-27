@@ -28,9 +28,11 @@ import {
   type PairRule,
   type RuleKind,
 } from "@/modules/attendee-groups/constraints";
+import { stationAttendeeTypeLabel } from "@/modules/checkin-stations/domain";
 import { isModuleEnabled } from "@/modules/event-modules/service";
 import { eventStartDate, minorStatusAt, personAgeFromAnswers } from "@/modules/guardian-authority/domain";
 import { resolveCanonicalPersonIds } from "@/modules/people/person-merge-repository";
+import { compareByName } from "@/lib/list-sort";
 import { formatPersonName } from "@/lib/person-name";
 
 /**
@@ -63,6 +65,7 @@ const liveAttendee = { countsForEvent: true, registration: { status: { in: ["SUB
 const attendeeSelect = {
   id: true, personId: true, registrationId: true, attendeeType: true, profileSnapshot: true,
   person: { select: { firstName: true, lastName: true, anonymizedAt: true } },
+  attendeeTypeDefinition: { select: { label: true } },
   registration: { select: { confirmationCode: true, contactSnapshot: true, accountHolderPerson: { select: { firstName: true, lastName: true, anonymizedAt: true } } } },
 } satisfies Prisma.RegistrationAttendeeSelect;
 
@@ -72,10 +75,9 @@ const jsonRecord = (value: unknown) => (value && typeof value === "object" && !A
 function contactNameOf(registration: Prisma.RegistrationAttendeeGetPayload<{ select: typeof attendeeSelect }>["registration"]) {
   const holder = registration.accountHolderPerson;
   const contact = holder.anonymizedAt ? {} : jsonRecord(registration.contactSnapshot);
-  return formatPersonName({
-    firstName: typeof contact.firstName === "string" ? contact.firstName : holder.firstName,
-    lastName: typeof contact.lastName === "string" ? contact.lastName : holder.lastName,
-  });
+  const text = (value: unknown) => (typeof value === "string" ? value : null);
+  // A blank contact name falls back to the account holder.
+  return formatPersonName({ firstName: text(contact.firstName), lastName: text(contact.lastName) }) || formatPersonName(holder);
 }
 
 function attendeeView(row: Prisma.RegistrationAttendeeGetPayload<{ select: typeof attendeeSelect }>): AttendeeView {
@@ -87,7 +89,7 @@ function attendeeView(row: Prisma.RegistrationAttendeeGetPayload<{ select: typeo
     id: row.id, personId: row.personId, firstName, lastName,
     name: formatPersonName({ firstName, lastName }) || "Attendee",
     confirmationCode: row.registration.confirmationCode,
-    attendeeType: row.attendeeType,
+    attendeeType: row.attendeeTypeDefinition?.label.trim() || stationAttendeeTypeLabel(row.attendeeType),
     registrationId: row.registrationId,
     contactName: contactNameOf(row.registration),
   };
@@ -347,6 +349,15 @@ export async function loadLabelScope(eventId: string, scope: { groupId: string }
     name: "groupId" in scope ? names.get(scope.groupId)! : type.name,
     groupByAttendee: new Map(rows.flatMap((row) => (names.has(row.groupId) ? [[row.attendeeId as string, names.get(row.groupId)!] as const] : []))),
   };
+}
+
+/** The registrations of a group's current members, once each, in roster order: who "Email this group" reaches right now. */
+export async function loadGroupRegistrationIds(eventId: string, groupId: string) {
+  const prisma = getPrisma();
+  const group = await prisma.attendeeGroup.findFirst({ where: { id: groupId, eventId, removedAt: null }, select: { id: true } });
+  if (!group) throw new AttendeeGroupError("NOT_FOUND", "That group no longer exists.");
+  const members = (await currentMemberships(prisma, { eventId, groupId })).map((row) => attendeeView(row.attendee!)).sort(compareByName);
+  return [...new Set(members.map((member) => member.registrationId))];
 }
 
 async function lockType(tx: Tx, eventId: string, groupTypeId: string) {

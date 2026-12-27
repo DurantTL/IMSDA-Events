@@ -27,6 +27,7 @@ import {
   removeGroupType,
   removeRule,
   updateGroupType,
+  loadGroupRegistrationIds,
   loadGroupsState,
   loadLabelScope,
   loadRoster,
@@ -90,6 +91,16 @@ async function lists() {
   assert(roster.unassigned.some((row) => row.id === third.attendeeId && row.contactName === "Synthetic Contact"), "who is in none, with the registration contact");
   assert(!roster.unassigned.some((row) => row.id === second.attendeeId || row.id === first.attendeeId), "a cancelled person and a member are not unassigned");
   assert(!JSON.stringify(roster).includes("contact@example.org"), "no contact address in the lists");
+  assert((await loadGroupRegistrationIds(eventId, bus.id)).join() === first.registrationId, "a group email reaches current members' registrations only");
+  assert((await outcome(loadGroupRegistrationIds(otherEventId, bus.id))) === "NOT_FOUND", "another event's group is not emailed");
+
+  await prisma.registration.update({ where: { id: third.registrationId }, data: { contactSnapshot: { firstName: " ", lastName: "" } } });
+  const label = await prisma.eventAttendeeType.create({ data: { eventId, code: "shuttle_rider", label: "Shuttle rider" } });
+  await prisma.registrationAttendee.update({ where: { id: third.attendeeId }, data: { attendeeTypeDefinitionId: label.id } });
+  const blank = (await loadTypeRoster(eventId, buses.id)).unassigned;
+  assert(blank.find((row) => row.id === third.attendeeId)!.contactName === "Synthetic Member 72", "a blank contact falls back to the account holder");
+  assert(blank.find((row) => row.id === third.attendeeId)!.attendeeType === "Shuttle rider", "the configured attendee type label");
+  assert((await loadRoster(eventId, bus.id)).members[0]!.attendee.attendeeType === "Adult", "a code is shown as words");
 
   for (const scope of [{ groupId: bus.id }, { groupTypeId: buses.id }]) {
     const labels = await loadLabelScope(eventId, scope);
@@ -207,7 +218,7 @@ async function constraints() {
     await prisma.registrationAttendee.update({ where: { id: member.attendeeId }, data: { registrationId: parent!.registrationId } });
   }
   const buses = await createGroupType(eventId, typeInput("Bus", { keepRegistrationsTogether: true }), actor);
-  const busOne = await createGroup(eventId, buses.id, input("Shuttle one", 8), actor);
+  const busOne = await createGroup(eventId, buses.id, input("Bus one", 8), actor);
   const busTwo = await createGroup(eventId, buses.id, input("Bus two", 8), actor);
   await assignAttendee(eventId, busOne.id, parent!.attendeeId, actor);
   await withReason(busTwo.id, child!.attendeeId, "Synthetic registration reason");

@@ -79,8 +79,8 @@ export default async function PrintableNameBadgesPage({
     positionField?: string;
     size?: string;
     /** Labels for one attendee group, or for every group of a type (#89). */
-    group?: string;
-    groupType?: string;
+    group?: string | string[];
+    groupType?: string | string[];
     showGroup?: string;
   }>;
 }) {
@@ -96,11 +96,13 @@ export default async function PrintableNameBadgesPage({
     );
   }
 
-  const scope = typeof query.group === "string" && query.group ? { groupId: query.group }
-    : typeof query.groupType === "string" && query.groupType ? { groupTypeId: query.groupType }
+  // Asking for a group at all narrows the page. Anything but one non-empty id is no group, never the whole event.
+  const scoped = query.group !== undefined || query.groupType !== undefined;
+  const scope = typeof query.group === "string" && query.group && query.groupType === undefined ? { groupId: query.group }
+    : typeof query.groupType === "string" && query.groupType && query.group === undefined ? { groupTypeId: query.groupType }
     : null;
   let groupScope: Awaited<ReturnType<typeof loadLabelScope>> | null = null;
-  if (scope) {
+  if (scoped) {
     // Group labels also need what viewing attendee groups needs, and the module on. No AttendeeGroupsGate here: it
     // draws a page header, and this page has the shell's.
     if (!permissions.includes("MANAGE_REGISTRATION")) {
@@ -118,7 +120,7 @@ export default async function PrintableNameBadgesPage({
         </section>
       );
     }
-    groupScope = await loadLabelScope(event.id, scope).catch((error: unknown) => {
+    groupScope = scope && await loadLabelScope(event.id, scope).catch((error: unknown) => {
       if (error instanceof AttendeeGroupError && error.code === "NOT_FOUND") return null;
       throw error;
     });
@@ -204,6 +206,11 @@ export default async function PrintableNameBadgesPage({
               only takes meals tied to a day, so meals bought on the registration
               form do not import into it yet. Use “start at label” when part of the first sheet was
               already used.
+            </p>
+          ) : groupScope ? (
+            <p>
+              Print name badges for {scope && "groupId" in scope ? "one attendee group" : "every group of one type"} at {event.name} on
+              the matching Avery product. Use “start at label” when part of the first sheet was already used.
             </p>
           ) : (
             <p>
@@ -368,7 +375,7 @@ export default async function PrintableNameBadgesPage({
       {printableCount === 0 ? (
         <>
           {groupScope ? (
-            <EmptyState action={{ label: "Back to Attendee groups", href: `/more/attendee-groups?event=${encodeURIComponent(event.id)}` }} actionClass="secondary-button" canCreate className="empty-state panel" headingLevel={3} title="No labels to print yet">Nobody is in these groups yet. Add people on Attendee groups.</EmptyState>
+            <EmptyState action={{ label: "Back to Attendee groups", href: `/more/attendee-groups?event=${encodeURIComponent(event.id)}` }} actionClass="secondary-button" canCreate className="empty-state panel" headingLevel={3} title="No labels to print yet">{scope && "groupId" in scope ? "Nobody is in this group yet." : "Nobody is in these groups yet."} Add people on Attendee groups.</EmptyState>
           ) : (
           <EmptyState className="empty-state panel" headingLevel={3} hint={isWristband ? "Wristbands appear here for registered attendees under 12 on the event's first day." : "Badges appear here automatically once someone registers."} icon={<ContactRound aria-hidden="true" size={26} />} title={isWristband ? "No wristbands to print yet" : "No badges to print yet"}>{isWristband ? "No registered attendee is under 12 on the event's first day." : "Each registered attendee gets a badge. None have registered for this event yet."}</EmptyState>
           )}

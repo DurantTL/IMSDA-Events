@@ -225,3 +225,14 @@ describe("attendee group lists and labels (#89)", () => {
     expect(mocks.repository.loadLabelScope).not.toHaveBeenCalled();
   });
 });
+
+describe("attendee group badge scope (#89)", () => {
+  it("treats a repeated, empty or doubled group parameter as a group that does not exist", async () => {
+    mocks.page.context.mockResolvedValue({ event: { id: "event-1" }, permissions: ["MANAGE_CHECK_IN", "MANAGE_REGISTRATION"], user: { id: "u1", globalRole: null } });
+    for (const query of [{ group: "" }, { group: ["g1", "g2"] }, { groupType: "" }, { groupType: ["t1", "t1"] }, { group: "g1", groupType: "t1" }]) {
+      const shown = await BadgesPage({ searchParams: Promise.resolve({ event: "event-1", ...query }) });
+      expect(JSON.stringify(shown), JSON.stringify(query)).toContain("That group no longer exists");
+    }
+    expect(mocks.repository.loadLabelScope).not.toHaveBeenCalled();
+  });
+});

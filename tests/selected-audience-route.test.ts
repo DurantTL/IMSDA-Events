@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => {
   };
 });
 
+vi.mock("server-only", () => ({}));
 vi.mock("@/modules/access/authorization", () => ({
   AccessDeniedError: mocks.AccessDeniedError,
   requirePermission: mocks.requirePermission,

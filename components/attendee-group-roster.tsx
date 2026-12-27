@@ -5,7 +5,7 @@ import { useState } from "react";
 import { assignWithReason, rememberFocus } from "@/components/attendee-group-assign";
 import { AttendeeGroupProblems } from "@/components/attendee-group-rules";
 import { AttendeeRosterLine } from "@/components/attendee-group-type-roster";
-import { EmailRegistrationsButton } from "@/components/email-registrations-button";
+import { EmailGroupButton } from "@/components/email-group-button";
 import { ExportLink } from "@/components/export-link";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
 import { ListPager } from "@/components/list-pager";
@@ -31,9 +31,6 @@ const accessors: Record<Column, (member: RosterMember) => string> = {
 const sortWords: Record<Column, string> = { name: "last name", code: "registration code" };
 const PAGE_SIZE = 25;
 const HISTORY_PAGE_SIZE = 10;
-
-/** A group email starts as an announcement staff write themselves; the group's name is never put into it for them. */
-const EMAIL_DRAFT = { templateKey: "EVENT_ANNOUNCEMENT", title: "", body: "" } as const;
 
 /** One group's members and history (#89). Printing prints every member, whatever page is showing. */
 export function AttendeeGroupRoster({ eventId, eventName, initial, canEmail, canPrintLabels }: { eventId: string; eventName: string; initial: RosterView; canEmail: boolean; canPrintLabels: boolean }) {
@@ -114,7 +111,7 @@ export function AttendeeGroupRoster({ eventId, eventName, initial, canEmail, can
           <button className="secondary-button" onClick={() => window.print()} type="button"><Printer aria-hidden="true" size={15} /> Print list</button>
           <ExportLink className="secondary-button" href={`${base}/export`}><Download aria-hidden="true" size={15} /> Download CSV</ExportLink>
           {canPrintLabels && <Link className="secondary-button" href={`/check-in/badges?event=${encodeURIComponent(eventId)}&group=${encodeURIComponent(group.id)}`}><Tags aria-hidden="true" size={15} /> Name labels</Link>}
-          {canEmail && <EmailRegistrationsButton eventId={eventId} initialDraft={EMAIL_DRAFT} label="Email this group" registrationIds={rows.map((member) => member.attendee.registrationId)} />}
+          {canEmail && rows.length > 0 && <EmailGroupButton attendeeGroupId={group.id} eventId={eventId} />}
         </div>
         <FormMessage alwaysMounted message={message?.text ?? ""} tone={message?.tone ?? "success"} />
         {rows.length === 0 ? (

@@ -4,8 +4,9 @@ import styles from "@/components/attendee-groups.module.css";
 /** One roster line: the name, attendee type, registration code and contact. */
 export function AttendeeRosterLine({ attendee }: { attendee: AttendeeView }) {
   return (
-    <li translate="no">
-      <strong>{attendee.name}</strong>, {attendee.attendeeType}, {attendee.confirmationCode}, contact {attendee.contactName}
+    <li>
+      <strong translate="no">{attendee.name}</strong>, {attendee.attendeeType}, <span translate="no">{attendee.confirmationCode}</span>
+      {attendee.contactName && <>, contact <span translate="no">{attendee.contactName}</span></>}
     </li>
   );
 }
