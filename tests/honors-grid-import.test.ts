@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildHonorsGridPreview, defaultMeaning, summarizeHonorsGrid, type GridRosterMember } from "@/modules/honors/grid-import-domain";
 import { closeHonor, closeName, honorWords, withinOneEdit } from "@/modules/honors/grid-match-domain";
 import { HONORS_GRID_MAX_BYTES, readHonorsGridFile } from "@/modules/honors/grid-import-file";
+import { readXlsxMatrices } from "@/modules/imports/xlsx-reader";
 
 // Synthetic names only.
 const honors = [
@@ -334,5 +335,24 @@ describe("reading an honors spreadsheet file", () => {
     expect(() => readHonorsGridFile(new Uint8Array(HONORS_GRID_MAX_BYTES + 1))).toThrow(/5 MB/);
     expect(() => readHonorsGridFile(new Uint8Array([0x50, 0x4b, 3, 4, 0, 0]))).toThrow(/could not be read/);
     expect(() => readHonorsGridFile(new Uint8Array([0xff, 0xfe, 0x00, 0xd8]))).toThrow(/could not be read/);
+  });
+});
+
+describe("what counts as earned", () => {
+  it("presets only plain key words and plain written Needs", () => {
+    expect([defaultMeaning("Has"), defaultMeaning("Needs patch"), defaultMeaning("Has not started"), defaultMeaning("Needs to finish")]).toEqual(["HAS", "NEEDS", "", ""]);
+    const result = preview([["Name", "Birds", "Knot Tying"], ["Jordan Example", "Needs 2 more requirements", "Needs"], ["", "(1)", "=", "Needs"]]);
+    expect(result.otherValues).toEqual(["Needs 2 more requirements"]);
+    expect(result.people[0]!.marks).toEqual([{ honorKey: "knot tying", code: "1" }]);
+  });
+});
+
+describe("the shared workbook reader", () => {
+  it("allows styled empty cells past a narrow column limit, and reads hidden written as true", () => {
+    const blank = Array.from({ length: 100 }, () => "<c s=\"1\"/>").join("");
+    const bytes = zip({ "xl/workbook.xml": "<workbook/>", "xl/worksheets/sheet1.xml": `<worksheet><sheetData><row r="1">${cell("A1", "Name")}</row><row r="2" hidden="true">${cell("A2", "Sam Sample")}${blank}</row></sheetData></worksheet>` });
+    const [sheet] = readXlsxMatrices(bytes, { maxRows: 10, maxColumns: 80, hiddenRows: true });
+    expect(sheet!.matrix).toEqual([["Name"], ["Sam Sample"]]);
+    expect([...sheet!.hidden]).toEqual([1]);
   });
 });

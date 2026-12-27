@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "@/components/club-honors-grid-preview.module.css";
 import { HonorCombobox, type HonorComboboxOption } from "@/components/honor-combobox";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -12,6 +12,7 @@ import { dateTimeInZone } from "@/lib/format-date-time";
 import { formatPersonName } from "@/lib/person-name";
 import { CONFERENCE_TIME_ZONE } from "@/modules/calendar/domain";
 import { anyClassLabel } from "@/modules/club-rosters/domain";
+import { GRID_IMPORT_MAX_RECORDS } from "@/modules/honors/grid-import-schemas";
 import { defaultMeaning, summarizeHonorsGrid, type GridPreview, type GridRosterMember, type MarkMeaning } from "@/modules/honors/grid-import-domain";
 import type { HonorsGridImport, HonorsGridSaveResult } from "@/modules/honors/grid-import-repository";
 
@@ -44,6 +45,11 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
   const [saving, setSaving] = useState(false);
   const [dialogError, setDialogError] = useState("");
   const [done, setDone] = useState("");
+  const doneMessage = useRef<HTMLParagraphElement>(null);
+  // The button that was pressed is gone after a save or an undo, so focus (and the screen) goes to what happened.
+  useEffect(() => {
+    if (done) doneMessage.current?.focus();
+  }, [done]);
   const [result, setResult] = useState<Result | null>(null);
   const [personChoices, setPersonChoices] = useState<Record<string, string>>({});
   const [honorChoices, setHonorChoices] = useState<Record<string, string>>({});
@@ -118,7 +124,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
     const answer = await send("DELETE", { batchId: undoing.batchId }, "That save could not be undone.") as { voided: number } | null;
     if (!answer) return;
     setUndoing(null);
-    setDone(`Undone. ${count(answer.voided, "honor record was", "honor records were")} voided.`);
+    setDone(`Undone. ${count(answer.voided, "honor record was", "honor records were")} voided. Any patch already ordered stays on that order.`);
     router.refresh();
   }
 
@@ -207,7 +213,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
           <SubmitButton label="Check spreadsheet" submitting={busy} submittingLabel="Checking…" />
         </form>
         {error && <div className="inline-notice error" id="honors-grid-error" role="alert">{error}</div>}
-        <div role="status">{done && <p>{done}</p>}</div>
+        <div role="status">{done && <p ref={doneMessage} tabIndex={-1}>{done}</p>}</div>
       </section>
 
       {result && summary && (
@@ -243,7 +249,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
                       <span className={styles.note}>{count(total, "mark", "marks")}</span>
                     </span>
                     <select
-                      aria-label={`What ${code} means`}
+                      aria-label={keyLabel ? `What ${code} (${keyLabel}) means` : code === "?" ? "What the question mark means" : `What ${code} means`}
                       onChange={(event) => setMeaningChoices((previous) => ({ ...previous, [code]: event.target.value as MarkMeaning }))}
                       value={meanings[code] ?? ""}
                     >
@@ -366,7 +372,10 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
           <section className={`public-manage-card ${styles.card}`} aria-labelledby="honors-grid-save">
             <h2 id="honors-grid-save">Save</h2>
             <p>{`${count(summary.newRecords, "new honor record", "new honor records")} will be saved, with no completion date.`}</p>
-            <button className="primary-button" disabled={summary.records.length === 0} onClick={() => { setDialogError(""); setConfirming(true); }} type="button">Save honors</button>
+            {summary.records.length > GRID_IMPORT_MAX_RECORDS && (
+              <p>{`That is ${summary.records.length.toLocaleString("en-US")} honors. Save at most ${GRID_IMPORT_MAX_RECORDS.toLocaleString("en-US")} at once: set a kind of mark to Don't save, or split the spreadsheet.`}</p>
+            )}
+            <button className="primary-button" disabled={summary.records.length === 0 || summary.records.length > GRID_IMPORT_MAX_RECORDS} onClick={() => { setDialogError(""); setConfirming(true); }} type="button">Save honors</button>
           </section>
         </>
       )}
@@ -389,7 +398,7 @@ export function ClubHonorsGridPreview({ organizationId, honorOptions, imports, c
       )}
 
       <ConfirmDialog busy={saving} busyLabel="Saving…" confirmLabel="Save honors" error={dialogError} onCancel={() => setConfirming(false)} onConfirm={save} open={confirming} title="Save these honors?">
-        <p>{summary && `${count(summary.newRecords, "new honor record", "new honor records")} will be added to your members' records.`}</p>
+        <p>{summary && `${count(summary.newRecords, "new honor record", "new honor records")} will be added to your members' records. Any patch marked as in hand comes off the order list.`}</p>
       </ConfirmDialog>
       <ConfirmDialog busy={saving} busyLabel="Undoing…" confirmLabel="Undo save" destructive error={dialogError} onCancel={() => setUndoing(null)} onConfirm={undo} open={undoing !== null} title="Undo this save?">
         <p>The honor records it added will be voided. They stay in each member&apos;s history.</p>

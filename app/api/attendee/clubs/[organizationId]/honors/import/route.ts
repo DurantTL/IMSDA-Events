@@ -11,8 +11,7 @@ type RouteContext = { params: Promise<{ organizationId: string }> };
 /** Room for the largest save the schema allows. */
 const MAX_BODY_BYTES = 600_000;
 
-async function readJson(request: Request, maxBytes: number): Promise<unknown> {
-  const text = await readBodyWithLimit(request, maxBytes);
+function parseJson(text: string | null): unknown {
   try {
     return JSON.parse(text ?? "");
   } catch {
@@ -27,7 +26,9 @@ async function postHandler(request: Request, context: RouteContext) {
   try {
     const { organizationId } = await context.params;
     const actor = await requireHonorsEditAccess(organizationId);
-    const { records } = honorsGridSaveSchema.parse(await readJson(request, MAX_BODY_BYTES));
+    const text = await readBodyWithLimit(request, MAX_BODY_BYTES);
+    if (text === null) return Response.json({ error: "INVALID_HONOR_ENTRY_REQUEST", message: "That is too many honors at once. Split the spreadsheet." }, { status: 413 });
+    const { records } = honorsGridSaveSchema.parse(parseJson(text));
     return Response.json(await saveHonorsGridImport(organizationId, records, actor), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return memberHonorApiError(error, "Saving the spreadsheet honors");
@@ -41,7 +42,7 @@ async function deleteHandler(request: Request, context: RouteContext) {
   try {
     const { organizationId } = await context.params;
     const actor = await requireHonorsVoidAccess(organizationId);
-    const { batchId } = honorsGridUndoSchema.parse(await readJson(request, 1_000));
+    const { batchId } = honorsGridUndoSchema.parse(parseJson(await readBodyWithLimit(request, 1_000)));
     return Response.json(await undoHonorsGridImport(organizationId, batchId, actor), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return memberHonorApiError(error, "Undoing the spreadsheet save");

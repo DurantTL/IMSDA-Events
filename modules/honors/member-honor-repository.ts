@@ -397,6 +397,20 @@ export async function listClubHonorsPage(organizationId: string, clubYear: strin
 }
 
 /** Voids one entry inside `tx`: the reason rules, the double-void check, the void row and its audit row. */
+/**
+ * Brings back the in-progress entries a Completed entry replaced (#790): they are found by the audit row written when
+ * it replaced them, since the void row itself does not name it.
+ */
+export async function restoreSupersededBy(tx: Prisma.TransactionClient, entryId: string) {
+  const replaced = await tx.auditLog.findMany({
+    where: { action: "MEMBER_HONOR_VOIDED", entityType: "MemberHonorEntry", metadata: { path: ["supersededByEntryId"], equals: entryId } },
+    select: { entityId: true },
+  });
+  const ids = replaced.map((row) => row.entityId).filter((id): id is string => Boolean(id));
+  if (ids.length === 0) return 0;
+  return (await tx.memberHonorEntryVoid.deleteMany({ where: { entryId: { in: ids }, reason: SUPERSEDED_VOID_REASON } })).count;
+}
+
 export async function writeVoid(
   tx: Prisma.TransactionClient,
   entry: { id: string; honorId: string; organizationId: string; honor: { name: string }; void: { id: string } | null },
@@ -542,15 +556,7 @@ async function deleteEntry(
   // Entries this one replaced (#790) are found by the audit row written when it replaced them: the void row itself does not name it.
   let restoredEntries = 0;
   if (options.restoreSuperseded) {
-    const replaced = await tx.auditLog.findMany({
-      where: { action: "MEMBER_HONOR_VOIDED", entityType: "MemberHonorEntry", metadata: { path: ["supersededByEntryId"], equals: entry.id } },
-      select: { entityId: true },
-    });
-    const replacedIds = replaced.map((row) => row.entityId).filter((id): id is string => Boolean(id));
-    if (replacedIds.length > 0) {
-      const restored = await tx.memberHonorEntryVoid.deleteMany({ where: { entryId: { in: replacedIds }, reason: SUPERSEDED_VOID_REASON } });
-      restoredEntries = restored.count;
-    }
+    restoredEntries = await restoreSupersededBy(tx, entry.id);
   }
   await tx.memberHonorEntry.delete({ where: { id: entry.id } });
   // The patch request follows the entry: with no non-voided Completed entry

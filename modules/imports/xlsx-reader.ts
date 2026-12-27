@@ -226,7 +226,8 @@ function matrixFromSheetXml(xml: string, shared: string[], limits: SheetLimits, 
     let cells = 0;
     for (const cell of elements(rowElement.inner, "c")) {
       cells += 1;
-      if (cells > (limits.maxColumns === Number.MAX_SAFE_INTEGER ? MAX_CELLS_PER_ROW : limits.maxColumns)) throw new XlsxSizeError("A sheet has too many columns to read.");
+      // A caller with a wider limit raises this; a narrower one never lowers it, so styled empty cells stay harmless.
+      if (cells > (limits.maxColumns === Number.MAX_SAFE_INTEGER ? MAX_CELLS_PER_ROW : Math.max(MAX_CELLS_PER_ROW, limits.maxColumns))) throw new XlsxSizeError("A sheet has too many columns to read.");
       const reference = attribute(cell.attributes, "r");
       const index = reference ? columnIndex(reference) : next;
       // The position moves on even for a cell that is skipped below: a cell without a reference takes the next column.
@@ -259,7 +260,7 @@ function matrixFromSheetXml(xml: string, shared: string[], limits: SheetLimits, 
       limits.cellsLeft -= row.length;
       if (matrix.length >= limits.maxRows || limits.cellsLeft < 0) throw new XlsxSizeError("That Excel file is too large to read.");
     }
-    if (hidden && attribute(rowElement.attributes, "hidden") === "1") hidden.add(matrix.length);
+    if (hidden && ["1", "true"].includes(attribute(rowElement.attributes, "hidden") ?? "")) hidden.add(matrix.length);
     matrix.push(row);
   }
   return matrix.filter((row) => row.some((cell) => cell.trim() !== ""));

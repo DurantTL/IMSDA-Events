@@ -5,6 +5,7 @@ import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { firstLinkedItemId } from "@/modules/club-orders/domain";
+import { clubYearFor } from "@/modules/club-rosters/domain";
 import { lockClubOrders } from "@/modules/club-orders/repository";
 import type { GridRecord } from "@/modules/honors/grid-import-domain";
 import {
@@ -12,6 +13,7 @@ import {
   activeRosterPersons,
   MemberHonorError,
   type MemberHonorActor,
+  restoreSupersededBy,
   supersedeInProgressEntries,
   today,
   voidableEntrySelect,
@@ -78,8 +80,13 @@ export async function saveHonorsGridImport(
     const personIds = [...new Set(ordered.map((record) => record.personId))];
     const held = new Set<string>();
     const started = new Set<string>();
-    for (const entry of await tx.memberHonorEntry.findMany({ where: { personId: { in: personIds }, honorId: { in: honorIds }, void: null }, select: { personId: true, honorId: true, status: true } })) {
-      (entry.status === "COMPLETED" ? held : started).add(honorNeedSourceId(entry.personId, entry.honorId));
+    // The latest entry that isn't voided is what counts, as on the Honors page and the order list.
+    const seen = new Set<string>();
+    for (const entry of await tx.memberHonorEntry.findMany({ where: { personId: { in: personIds }, honorId: { in: honorIds }, void: null }, orderBy: { seq: "desc" }, select: { personId: true, honorId: true, status: true } })) {
+      const sourceId = honorNeedSourceId(entry.personId, entry.honorId);
+      if (!seen.has(sourceId) && entry.status === "COMPLETED") held.add(sourceId);
+      seen.add(sourceId);
+      if (entry.status === "IN_PROGRESS") started.add(sourceId);
     }
 
     const entryIds: string[] = [];
@@ -89,7 +96,7 @@ export async function saveHonorsGridImport(
       const sourceId = honorNeedSourceId(record.personId, record.honorId);
       const status = record.meaning === "IN_PROGRESS" ? "IN_PROGRESS" as const : "COMPLETED" as const;
       if (record.meaning === "HAS" && honors.get(record.honorId)!.kind === "STANDARD") inHand.push({ sourceId, personId: record.personId, honorId: record.honorId });
-      if (held.has(sourceId) || (status === "IN_PROGRESS" && started.has(sourceId))) {
+      if (held.has(sourceId) || (status === "IN_PROGRESS" && seen.has(sourceId))) {
         skipped += 1;
         continue;
       }
@@ -111,7 +118,7 @@ export async function saveHonorsGridImport(
       }, tx);
     }
 
-    const { createdNeedIds, flippedNeedIds } = await markPatchesInHand(tx, organizationId, inHand, honors);
+    const { createdNeedIds, flippedNeedIds } = await markPatchesInHand(tx, organizationId, inHand, honors, now);
     const detail: ImportDetail = { batchId, added: entryIds.length, entryIds, createdNeedIds, flippedNeedIds };
     if (entryIds.length + createdNeedIds.length + flippedNeedIds.length > 0) {
       await writeAuditLog({
@@ -137,14 +144,23 @@ async function markPatchesInHand(
   organizationId: string,
   inHand: ReadonlyArray<{ sourceId: string; personId: string; honorId: string }>,
   honors: ReadonlyMap<string, { name: string }>,
+  now: Date,
 ) {
   if (inHand.length === 0) return { createdNeedIds: [] as string[], flippedNeedIds: [] as string[] };
   const existing = await tx.clubOrderNeed.findMany({
     where: { sourceType: "HONOR", sourceId: { in: inHand.map((need) => need.sourceId) } },
-    select: { id: true, sourceId: true, status: true },
+    select: { id: true, sourceId: true, status: true, personId: true, organizationId: true },
   });
-  // Ordered, received and handed-out patches are left as they are.
-  const flippedNeedIds = existing.filter((need) => need.status === "NEEDED").map((need) => need.id);
+  // Ordered, received and handed-out patches are left as they are. A waiting patch of another club is only taken
+  // when the member is no longer active there, the same rule the order list uses to move one.
+  const waiting = existing.filter((need) => need.status === "NEEDED");
+  const elsewhere = waiting.filter((need) => need.organizationId !== organizationId);
+  const activeThere = elsewhere.length === 0 ? [] : await tx.clubRosterMember.findMany({
+    where: { status: "ACTIVE", clubYear: clubYearFor(now), OR: elsewhere.map((need) => ({ personId: need.personId, organizationId: need.organizationId })) },
+    select: { personId: true, organizationId: true },
+  });
+  const kept = new Set(activeThere.map((member) => `${member.personId}:${member.organizationId}`));
+  const flippedNeedIds = waiting.filter((need) => !kept.has(`${need.personId}:${need.organizationId}`)).map((need) => need.id);
   if (flippedNeedIds.length > 0) {
     await tx.clubOrderNeed.updateMany({ where: { id: { in: flippedNeedIds }, status: "NEEDED" }, data: { status: "AWARDED", organizationId } });
   }
@@ -206,8 +222,8 @@ export async function listHonorsGridImports(organizationId: string): Promise<Hon
 
 /**
  * Takes one spreadsheet save back: its entries are voided (never deleted), and
- * the patch records it made or moved are put back. In-progress entries that a
- * saved completion replaced stay voided.
+ * the patch records it made or moved are put back, and in-progress entries a
+ * saved completion replaced come back. A patch already ordered stays ordered.
  */
 export async function undoHonorsGridImport(organizationId: string, batchId: string, actor: MemberHonorActor, now = new Date()) {
   const who = actorAuditFields(actor);
@@ -227,6 +243,8 @@ export async function undoHonorsGridImport(organizationId: string, batchId: stri
       if (entry.void) continue;
       await writeVoid(tx, entry, UNDO_REASON, voidedBy, { actorUserId: "userId" in actor ? actor.userId : undefined, metadata: { importBatchId: batchId, ...who.metadata } });
       voided += 1;
+      // In-progress entries this one replaced come back.
+      await restoreSupersededBy(tx, entry.id);
     }
     await tx.clubOrderNeed.deleteMany({ where: { id: { in: found.createdNeedIds }, status: "AWARDED", batchId: null } });
     await tx.clubOrderNeed.updateMany({ where: { id: { in: found.flippedNeedIds }, status: "AWARDED", batchId: null }, data: { status: "NEEDED" } });

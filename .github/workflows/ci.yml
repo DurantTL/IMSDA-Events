@@ -524,6 +524,7 @@ jobs:
       # skip voided entries, double and racing voids, DB CHECKs, and the Honors Weekend
       # write-back never re-creating a voided completion (#591).
       - run: npm run test:honor-entry-void
+      - run: npm run test:honors-grid-import
       # Real-database check of Honors Weekend class instructors (#833): staff invite and assign, only the invited
       # verified email accepts, an instructor reads and marks only their own classes and gets name and club only
       # (planted contact, health, guardian and birth-date data never reaches them), every other class looks alike,

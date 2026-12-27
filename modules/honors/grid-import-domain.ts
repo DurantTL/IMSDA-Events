@@ -92,7 +92,8 @@ function cellCode(value: string, keyed: boolean) {
 
 /** A note written out in place of the code, like "Needs, order elsewhere", is read as the key's Needs code. */
 function writtenNeeds(value: string, key: ReadonlyMap<string, string>) {
-  if (!/^needs?\b/i.test(value.trim())) return null;
+  // Only a plain "Needs", or one that goes on to say where to order: "Needs 2 more requirements" is not earned.
+  if (!/^needs?(\s*[,;(-].*\b(order|advent ?source)\b.*)?$/i.test(value.trim())) return null;
   return [...key].find(([, label]) => defaultMeaning(label) === "NEEDS")?.[0] ?? null;
 }
 
@@ -109,8 +110,9 @@ function findKey(matrix: readonly string[][], into: Map<string, string>) {
 
 /** The starting choice for a mark, only where the sheet's own key says it plainly: the director can change it. */
 export function defaultMeaning(keyLabel: string): MarkMeaning {
-  if (/^has\b/i.test(keyLabel)) return "HAS";
-  return /^needs?\b/i.test(keyLabel) ? "NEEDS" : "";
+  const label = keyLabel.trim();
+  if (/^has( it)?$/i.test(label)) return "HAS";
+  return /^needs?( (it|patch))?$/i.test(label) ? "NEEDS" : "";
 }
 
 /** A banner spaced out letter by letter reads as one word once the spaces are gone. */
@@ -438,16 +440,20 @@ export function buildHonorsGridPreview(
   rows.forEach((row, position) => {
     // A row with no marks adds nothing (section titles have none), but it has already counted toward a repeated name.
     if (row.marks.length === 0) return;
-    const key = repeatedNames.has(row.name) ? `${row.name} #${position + 1}` : row.name;
-    let entry = personByKey.get(key);
+    const personKey = repeatedNames.has(row.name) ? `${row.name} #${position + 1}` : row.name;
+    let entry = personByKey.get(personKey);
     if (!entry) {
       if (personByKey.size >= GRID_MAX_PEOPLE) throw new HonorsGridError(`That file has more than ${GRID_MAX_PEOPLE} people. Split it into smaller files.`);
       entry = { label: row.label, name: row.name, tabs: new Set(), marks: new Map() };
-      personByKey.set(key, entry);
+      personByKey.set(personKey, entry);
     }
     entry.tabs.add(row.tab);
-    // One mark per honor: the first one read stands.
-    for (const mark of row.marks) if (!entry.marks.has(mark.honorKey)) entry.marks.set(mark.honorKey, mark.code);
+    // One mark per honor. Where two differ, the one that says more stands: has, then needs, then the first read.
+    const weight = (code: string) => ({ HAS: 2, NEEDS: 1, IN_PROGRESS: 0, "": 0 })[defaultMeaning(key.get(code) ?? "")];
+    for (const mark of row.marks) {
+      const earlier = entry.marks.get(mark.honorKey);
+      if (earlier === undefined || weight(mark.code) > weight(earlier)) entry.marks.set(mark.honorKey, mark.code);
+    }
   });
 
   if (honorByKey.size === 0 || personByKey.size === 0) {
