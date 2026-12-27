@@ -2241,7 +2241,7 @@ async function amendRegistrationInner(
           // The session fee credit wrote its own entries.
           finalTotalCents: prepared.totalBeforeSessionCreditCents,
           // A change already carried by meal lines still gets a zero entry, so the backfill never adds it again.
-          recordZero: ledgerPreviousCents !== cents(prepared.registration.totalAmount),
+          recordZero: ledgerPreviousCents !== cents(prepared.registration.totalAmount) || prepared.finalTotalCents !== prepared.totalBeforeSessionCreditCents,
           actor: amendmentLedgerActor(actor),
           // The free-text reason stays on the operation: a ledger row can never be erased, so it keeps no free text.
           reason: null,

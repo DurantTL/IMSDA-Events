@@ -1,4 +1,5 @@
 import { recordAttendeeClassChanges, withClassChangeKick } from "@/modules/honors/class-change-log";
+import { reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { appendTotalChange, staffLedgerActor } from "@/modules/ledger/entries";
 import { isSerializationFailure, pauseBeforeRetry } from "@/lib/prisma-errors";
 import { isNotificationEnabled } from "@/modules/notifications/settings";
@@ -1521,7 +1522,8 @@ async function approveRegistrationMoveOnce(tx: Prisma.TransactionClient, moveId:
       ? new MemberTransferError("MOVE_ALREADY_DECIDED", "This registration move was already decided.")
       : new MemberTransferError("MOVE_NOT_FOUND", "That registration move could not be found.");
   }
-  const move = await tx.memberTransferRegistrationMove.findUniqueOrThrow({ where: { id: moveId }, select: moveSelect });
+  const findMove = () => tx.memberTransferRegistrationMove.findUniqueOrThrow({ where: { id: moveId }, select: moveSelect });
+  let move = await findMove();
   // Like a class pick save (#2071): both clubs' registrations, then the person's classes, before anything is counted, so a
   // pick save running at the same time can't take the receiving club's last per-club seat unseen, or add a class that
   // would be left behind on the old registration.
@@ -1540,6 +1542,10 @@ async function approveRegistrationMoveOnce(tx: Prisma.TransactionClient, moveId:
     ]);
     const classIds = [...new Set([...picks, ...places].map((row) => row.offeringId))].sort();
     if (classIds.length > 0) await tx.$executeRaw`SELECT id FROM "HonorOffering" WHERE id IN (${Prisma.join(classIds)}) ORDER BY id FOR UPDATE`;
+  }
+  // A session fee credit still waiting on the old registration is posted first, and the move read again (#2428).
+  if (move.fromRegistrationId && await reconcileSessionFees(tx, { eventId: move.eventId, registrationId: move.fromRegistrationId, actorUserId: actor.userId })) {
+    move = await findMove();
   }
   // Described as still pending, so the same blocker rules the list shows apply here.
   const described = await describeMove(tx, { ...move, status: "PENDING" }, { lockLocation: true });

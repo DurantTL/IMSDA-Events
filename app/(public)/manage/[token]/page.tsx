@@ -17,6 +17,7 @@ import {
 import { MerchandiseCardPurchase } from "@/components/merchandise-card-purchase";
 import { merchandiseCardAvailable } from "@/modules/merchandise/card-payments";
 import { BrandLink } from "@/components/brand-link";
+import overpaidStyles from "./overpaid-notice.module.css";
 import { PhotoPermissionPanel } from "@/components/photo-permission-panel";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { accountPromptVisible } from "@/modules/forms/account-prompt";
@@ -447,7 +448,7 @@ export default async function PublicManagePage({
             </dl>
             )}
             {view.payment.totalCents !== null && view.payment.paidCents !== null && view.payment.paidCents > view.payment.totalCents && (
-              <p>You have paid <span translate="no">{formatCents(view.payment.paidCents - view.payment.totalCents)}</span> more than the total. Contact the event team.</p>
+              <p className={overpaidStyles.overpaid}>You have paid <span translate="no">{formatCents(view.payment.paidCents - view.payment.totalCents)}</span> more than the total. Contact the event team.</p>
             )}
             {/* Only for an active registration, like the confirmation email: not waitlisted or cancelled. */}
             {(view.registration.status === "SUBMITTED" || view.registration.status === "CONFIRMED") && (

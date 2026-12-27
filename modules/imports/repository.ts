@@ -12,7 +12,7 @@ import { getPrisma } from "@/lib/prisma";
 import { assertEventOpenForMoney, EventClosedError } from "@/modules/events/money-lock";
 import { logError } from "@/lib/logger";
 import { refreshBackgroundCheckMatchesForRegistrations } from "@/modules/background-checks/refresh-after-write";
-import { reconcileSessionFees } from "@/modules/event-sessions/fees";
+import { holdRegistration, reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { dropSessionSignups, keepSessionSignups } from "@/modules/event-sessions/same-person";
 import { createImportSnapshotIdentity, CsvImportError, parseImportCsv, type NormalizedImportData, type ParsedImportRow } from "@/modules/imports/csv-parser";
 import { parseWr26Bundle, type Wr26BundleFile } from "@/modules/imports/wr26-bundle";
@@ -876,6 +876,8 @@ async function commitImportRunInner(eventId: string, importRunId: string, actorU
         finalStatus = ImportRecordStatus.CREATED;
         created += 1;
       } else if (record.proposedAction === "UPDATE" && record.matchedRegistrationId) {
+        // Held before anything is read, so a sign-up running now is in the total and the fee sum below (#2428).
+        await holdRegistration(tx, eventId, record.matchedRegistrationId);
         const registration = await tx.registration.findFirst({ where: { id: record.matchedRegistrationId, eventId }, include: { accountHolderPerson: true, attendees: { orderBy: { createdAt: "asc" }, take: 1 }, staffInvitation: { select: { id: true } } } });
         if (!registration) throw new ImportOperationError("IMPORT_CONFLICT", `Registration ${data.confirmationCode} changed after preview.`);
         if (registration.staffInvitation) throw new ImportOperationError("IMPORT_CONFLICT", `Registration ${data.confirmationCode} is a staff invitation registration, which an import does not change.`);

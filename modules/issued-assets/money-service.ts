@@ -13,6 +13,7 @@ import {
 } from "@/modules/issued-assets/returns-domain";
 import { lockAssets, requireEvent, rowHolderKey, transact, type Tx } from "@/modules/issued-assets/service";
 import { sameHolder } from "@/modules/issued-assets/domain";
+import { reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { AdjustmentError, postAssetAdjustment } from "@/modules/registrations/adjustments";
 import { depositHeldCents as heldFrom, lateRefundSchema } from "@/modules/issued-assets/returns-domain";
 import { foundAfterKept } from "@/modules/issued-assets/corrections";
@@ -277,6 +278,8 @@ export async function postCharge(eventId: string, actorUserId: string, rawInput:
       summary: `Recorded a ${input.category.toLowerCase()} charge of ${formatCentsPlain(chargeCents)}${adjustmentId ? " and posted it to the registration" : ""}.`,
       metadata: { amountCents: chargeCents, depositOffsetCents: offset, category: input.category, issuanceId: row.id, posted: adjustmentId !== null, registrationId },
     }, tx);
+    // The raised total can have room for a session fee credit that stopped at $0 (#2428).
+    if (adjustmentId && registrationId) await reconcileSessionFees(tx, { eventId, registrationId, actorUserId });
     return { chargeEntryId: entry.id, amountCents: entry.amountCents, offsetCents: offset, posted: adjustmentId !== null, replayed: false };
   });
 }

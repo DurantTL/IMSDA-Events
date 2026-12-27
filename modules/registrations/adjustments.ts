@@ -493,8 +493,8 @@ export async function postMealAdjustment(
   input: {
     eventId: string; registrationId: string; actorUserId: string | null; amountCents: number; reason: string; attendeeId: string | null;
     /**
-     * Skips only the "not below what was paid" comparison. For the amendment that removes an attendee, whose combined new
-     * total `prepareAmendment` already checked against what was paid; every other check still applies.
+     * Skips only the "not below what was paid" comparison, for a caller that checked the combined change itself: the
+     * amendment that removes an attendee, and a meal swap that does not lower the total. Every other check still applies.
      */
     skipBelowPaidCheck?: boolean;
   },

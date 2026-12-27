@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   isNotificationEnabled: vi.fn(),
 }));
 
+vi.mock("@/modules/event-sessions/fees", () => ({ reconcileSessionFees: vi.fn(async () => 0) }));
 vi.mock("@/modules/notifications/settings", () => ({ isNotificationEnabled: mocks.isNotificationEnabled }));
 // Where a shared coach counts (#2080) is settled by its own module (shared-coach-seats-2080.test.ts); here only how a move calls it.
 const sharedCoachMocks = vi.hoisted(() => ({ reconcileSharedCoachSeats: vi.fn(async () => ({ changes: [], repriced: [] })) }));

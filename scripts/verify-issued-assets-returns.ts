@@ -302,13 +302,17 @@ async function main() {
   await expectAssetError(postCharge(eventId, staffId, { action: "charge", issuanceId: lost219.id, category: "DAMAGE", amountCents: 2500, reason: "Lost key", post: true }, CHECK_IN), "MONEY_PERMISSION_REQUIRED", "check-in staff recording a damage charge");
   await expectAssetError(postCharge(eventId, financeId, { action: "charge", issuanceId: returned220.id, category: "REPLACEMENT", amountCents: 2500, reason: "It came back", post: true }, FINANCE), "CHARGE_NOT_ALLOWED", "a replacement charge for a key that came back");
   assert((await caught(postCharge(eventId, financeId, { action: "charge", issuanceId: lost219.id, category: "REPLACEMENT", amountCents: 2500, reason: "", post: true }, FINANCE))) !== null, "a charge needs a reason");
-  const totalBeforeCharge = await registrationTotal(dana);
+  // A session fee credit still waiting (#2428): a fee line with no sign-up behind it, $5 of the total.
+  await prisma.registration.update({ where: { id: dana.registrationId }, data: { totalAmount: { increment: 5 } } });
+  await prisma.registrationAdjustment.create({ data: { eventId, registrationId: dana.registrationId, kind: "SESSION_FEE", amountCents: 500, reason: "Session fee", createdByNameSnapshot: "Synthetic" } });
+  // Without the waiting credit, which the charge posts.
+  const totalBeforeCharge = await registrationTotal(dana) - 5;
   const chargeKey = `charge-${randomUUID()}`;
   const charge = await postCharge(eventId, staffId, { action: "charge", issuanceId: lost219.id, category: "REPLACEMENT", amountCents: 2500, reason: "Replacement fee for K-219", post: true, idempotencyKey: chargeKey }, CHECK_IN);
   assert(charge.posted && !charge.replayed, "check-in staff record the standard replacement fee and post it to the registration");
   assert((await postCharge(eventId, staffId, { action: "charge", issuanceId: lost219.id, category: "REPLACEMENT", amountCents: 2500, reason: "Replacement fee for K-219", post: true, idempotencyKey: chargeKey }, CHECK_IN)).replayed, "a retry of the charge with its key writes nothing twice");
   await expectAssetError(postCharge(eventId, financeId, { action: "charge", issuanceId: lost219.id, category: "REPLACEMENT", amountCents: 2500, reason: "Again", post: true }, FINANCE), "CHARGE_EXISTS", "charging the same loss twice");
-  assert((await registrationTotal(dana)) === totalBeforeCharge + 25, "the charge shows in the registration total");
+  assert((await registrationTotal(dana)) === totalBeforeCharge + 25, "the charge shows in the registration total, and the waiting session fee credit is posted with it");
   const chargeEntry = await prisma.assetLedgerEntry.findUniqueOrThrow({ where: { id: charge.chargeEntryId }, include: { adjustment: true } });
   assert(chargeEntry.kind === "CHARGE" && chargeEntry.settlement === "REGISTRATION_ADJUSTMENT" && chargeEntry.adjustment?.kind === "ASSET" && chargeEntry.adjustment.amountCents === 2500 && chargeEntry.actorUserId === staffId && chargeEntry.reason.length > 0, "the charge is an append-only ledger entry linked to an ASSET adjustment line");
   await expectAssetError(waiveCharge(eventId, staffId, { action: "waive", chargeEntryId: charge.chargeEntryId, reason: "Guest found it" }, CHECK_IN), "MONEY_PERMISSION_REQUIRED", "check-in staff waiving a charge");

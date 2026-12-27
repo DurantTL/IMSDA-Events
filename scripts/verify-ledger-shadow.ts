@@ -279,6 +279,21 @@ async function main() {
   assert((await ledgerOf(fixed.id)).length === beforeCancel, "cancelling keeps every entry and adds none");
   await assertSum(fixed.id, 7_500, "a cancelled registration");
 
+  // Session fees (#2428): an amendment that replaces a signed-up person leaves the priced total alone; the fee credit is its
+  // own entry, and the amendment still writes a zero entry, so the backfill never counts its change again.
+  const { createOccurrence, createSession } = await import("../modules/event-sessions/repository");
+  const { staffSignUp } = await import("../modules/event-sessions/signups");
+  await prisma.eventModule.create({ data: { eventId, moduleKey: "event-sessions" } });
+  const { id: sessionId } = await createSession(eventId, { title: "Synthetic paid", instructions: "", isVisible: true, attendeeTypeIds: [], feeCents: 500 }, userId, true);
+  const { id: timeId } = await createOccurrence(eventId, sessionId, { startsAt: "2027-06-16T09:00", endsAt: "2027-06-16T10:00", locationText: "", leaderName: "", capacity: null }, userId);
+  const signedUp = await prisma.registration.findUniqueOrThrow({ where: { id: plain.id }, include: { attendees: { include: { person: true }, orderBy: { position: "asc" } } } });
+  await staffSignUp(eventId, timeId, signedUp.attendees[1]!.id, userId, now);
+  await assertSum(plain.id, 20_500, "a session fee");
+  const feeAnswers = await prisma.registration.findUniqueOrThrow({ where: { id: plain.id }, include: { attendees: { include: { person: true }, orderBy: { position: "asc" } } } });
+  const swappedPerson = await amend(feeAnswers, 1, 1, "Someone else comes instead");
+  const feeEntries = await assertSum(plain.id, 20_000, "an amendment that removes a signed-up person");
+  assert(feeEntries.some((entry) => entry.sourceType === "AMENDMENT" && entry.sourceId === swappedPerson.amendment.id && entry.amountCents === 0), "the amendment writes a zero entry beside the fee credit");
+
   // Zero total, staff-created: a 0-cent charge so every registration has an entry. Stored through the real function.
   const { createRegistration } = await import("../modules/registrations/repository");
   const zero = await createRegistration(eventId, {

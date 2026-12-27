@@ -438,6 +438,22 @@ async function main() {
   assert(ticketRows.some((row) => row.confirmationCode === formRegistration.confirmationCode && row.serviceDate === "" && row.attendeeName.length > 0), "a form ticket good for any service has no service date");
   assert(csv.startsWith("ticket_id,reg_id,guest_name,") && !ticketRows.some((row) => row.source === "WALK_UP"), "the CSV has the café scanner's columns and no walk-up orders");
 
+  // ---- Session fees (#2428) beside meal money -------------------------------------------------------------------------------
+  // A session fee credit that stopped at $0 (a fee line with no sign-up behind it) is posted when a meal raises the total.
+  const stuck = await makeRegistration("stuck", { total: 5 });
+  await prisma.registrationAdjustment.create({ data: { eventId, registrationId: stuck.id, kind: "SESSION_FEE", amountCents: 500, reason: "Session fee", createdByNameSnapshot: "Synthetic" } });
+  await createMealOrder(eventId, userId, { registrationId: stuck.id, registrationAttendeeId: stuck.attendeeId, mealType: "LUNCH", serviceId: service("Wednesday lunch").id, ageGroup: "ADULT", quantity: 1, clientRequestId: randomUUID() });
+  const stuckFees = await prisma.registrationAdjustment.aggregate({ where: { registrationId: stuck.id, kind: "SESSION_FEE" }, _sum: { amountCents: true } });
+  assert(await totalOf(stuck.id) === 800 && stuckFees._sum.amountCents === 0, "the waiting session fee credit is posted with the meal charge");
+  // Already paid above the total: a swap to a dearer meal is allowed, one to a cheaper meal is refused.
+  const overpaid = await makeRegistration("swapover", { total: 0 });
+  const swapOrder = await createMealOrder(eventId, userId, { registrationId: overpaid.id, registrationAttendeeId: overpaid.attendeeId, mealType: "BREAKFAST", serviceId: service("Wednesday breakfast").id, ageGroup: "ADULT", quantity: 1, clientRequestId: randomUUID() });
+  await prisma.payment.create({ data: { eventId, registrationId: overpaid.id, amount: 20, status: "SUCCEEDED", method: "CASH", receivedAt: before } });
+  await substituteMealSelection(eventId, swapOrder, userId, { mealType: "LUNCH", serviceId: service("Wednesday lunch").id, reason: "Dearer meal" });
+  assert(await totalOf(overpaid.id) === 800, "a swap that raises the total is not refused for an earlier overpayment");
+  const swapped = await prisma.eventMealSelection.findFirstOrThrow({ where: { registrationId: overpaid.id, status: "ACTIVE" } });
+  await expectMealError(substituteMealSelection(eventId, swapped.id, userId, { mealType: "BREAKFAST", serviceId: service("Wednesday breakfast").id, reason: "Cheaper meal" }), "TOTAL_BELOW_PAID", "a swap that lowers an overpaid total");
+
   // ---- Walk-up orders -----------------------------------------------------------------------------------------------------
   const thursdayLunch = service("Thursday lunch");
   await updateMealService(eventId, thursdayLunch.id, userId, { name: "Thursday lunch", mealType: "LUNCH", serviceDate: thursdayLunch.serviceDate, startTime: thursdayLunch.startTime, endTime: thursdayLunch.endTime, location: "Cafeteria", ticketing: "TICKETED", capacity: 6 });

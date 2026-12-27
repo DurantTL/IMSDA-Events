@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { loadEnvConfig } from "@next/env";
 import { PrismaClient } from "@prisma/client";
 import { approveRegistrationMove } from "@/modules/club-transfers/repository";
+import { commitImportRun } from "@/modules/imports/repository";
 import {
   EventSessionError, createOccurrence, createSession, loadSchedule, setOccurrenceCancelled, setSessionCancelled, updateOccurrence, updateSession,
 } from "@/modules/event-sessions/repository";
@@ -121,6 +122,27 @@ async function verifyInterleaved(actorId: string) {
       assert.equal(sum._sum.amountCents ?? 0, feeCents);
       assert.equal(Math.round(Number((await prisma.registration.findUniqueOrThrow({ where: { id: registrationId } })).totalAmount) * 100), 10_000 + feeCents);
     }
+
+    // A sheet re-import at the same moment keeps the fee on top of the sheet's total.
+    const imported = await registration("import");
+    const importedRow = await prisma.registration.findUniqueOrThrow({ where: { id: imported.id }, include: { accountHolderPerson: true } });
+    const importRun = await prisma.importRun.create({
+      data: {
+        eventId, startedByUserId: actorId, sourceSystem: "SYNTHETIC_SHEET", sourceRunKey: `${run}-import`,
+        records: {
+          create: {
+            sourceRow: 1, sourceRecordKey: `${run}-row`, confirmationCode: importedRow.confirmationCode, status: "READY", proposedAction: "UPDATE",
+            matchedPersonId: importedRow.accountHolderPersonId, matchedRegistrationId: imported.id, rawSnapshot: {},
+            normalizedData: {
+              sourceId: `${run}-row`, confirmationCode: importedRow.confirmationCode, firstName: importedRow.accountHolderPerson.firstName, lastName: importedRow.accountHolderPerson.lastName,
+              email: "", phone: "", attendeeType: "ATTENDEE", status: "SUBMITTED", totalAmountCents: 10_000, submittedAt: null,
+            },
+          },
+        },
+      },
+    });
+    await interleaved(sessionId, () => staffSignUp(eventId, time, imported.attendeeId, actorId), () => commitImportRun(eventId, importRun.id, actorId));
+    assert.equal(Math.round(Number((await prisma.registration.findUniqueOrThrow({ where: { id: imported.id } })).totalAmount) * 100), 10_500);
 
     // A corrected name can give the same person a new record: the sign-up stays, and no removal is written.
     const corrected = await person("Corrected");
