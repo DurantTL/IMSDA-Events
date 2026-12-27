@@ -23,15 +23,45 @@ nothing of it. Event photos (docs/decisions/0023) appear as a "Recent photos"
 strip of the newest 12 the photos page would show, in All topics only and not
 in search results, with that page's upload form for sharing. The strip is
 separate from the posts so their pinned-first order and paging stay unchanged.
-Deleting and removal requests stay on the photos page. Neither appears in the
-staff preview, and the strip and upload show only while the viewer can use the
-feed.
+Removal requests stay on the photos page. The strip and upload show only while
+the viewer can use the feed, and neither appears in the staff preview.
 
-The community closes `closeAfterDays` (default 30) after the event ends. From
-then on attendees get no posts, replies, notifications or search results and
-every write, including deleting their own post, is refused. Staff moderation is
-unchanged, and so is retention pruning. A save cannot set the community to stay
-open longer than posts are kept.
+A photo shared from the community's share box also becomes a General post
+(`CommunityPost.photoId`) whose text is the photo's description; sharing from
+there follows the posting rules, and is off while new posts are paused. Photos
+uploaded on the photos page make no post. Others see a photo post, its replies,
+counts, search hits and notifications only while event photos would show them
+the photo (`modules/event-photos/visibility.ts`); every attendee read and write
+of posts goes through that. Its author sees it marked while it waits or is
+hidden, without Amen or replies. It takes its place in the feed, and sends
+"all new activity" notifications, at the photo's first approval. It cannot be
+edited. Its author's "Delete photo and post" deletes the photo. On that and any
+other deletion of an approved photo (staff removal, anonymization, the photos'
+90-day clean-up) the post loses its text and, if it has replies or reports, is
+left as a deleted post is, keeping them; after the clean-up it says the photo is
+no longer available (`modules/community/photo-posts.ts`). A post with neither,
+or whose photo was never approved, is deleted outright. Others can ask for a
+post's photo to be removed from the post, with the photos page's own request. Hiding or removing the post in moderation
+also takes the photo out of the strip; the photos page is unchanged. The
+staff preview says a post has a photo but does not show it.
+
+The community closes `closeAfterDays` (default 30) after the event ends. It is
+then read-only until `retentionDays` after the event, when its posts are
+deleted. The same people read it under the same checks (community on, event
+not archived, active registration, current conduct version accepted, photo
+visibility): feed, topics, search, replies, photo posts, notifications and
+"Recent photos". Posts, replies, edits, Amen, photo sharing, the notification
+choice, accepting the conduct agreement and new notifications are refused, so
+nobody new gets in. Reporting a post, asking for a photo to be removed,
+deleting your own post or photo and marking notifications read still work.
+From the deletion date attendees get nothing and those are refused too.
+Turning the community off still hides it at once; pausing new posts or replies
+changes nothing once it is closed. The conduct text cannot be
+changed once closed, since nobody could accept a new version. A photo approved
+after closing keeps its place from when it was shared and sends nothing. "Who is coming"
+keeps the networking rules. Staff moderation is unchanged, and so is retention
+pruning. A save cannot set the community to stay open longer than posts are
+kept.
 
 Posting requires acceptance of the current conduct version. Changing the
 conduct text increments that version, so every participant must accept the
@@ -43,6 +73,7 @@ post preserves its audit trail while replacing its body in attendee views.
 Notifications are in-app only: `NONE`, replies to the participant's posts, or
 all new activity. No email is sent by changing this preference.
 
-Retention is measured from the event end. The authenticated outbox sweep also
-deletes community posts after the configured number of days; database cascades
+Retention is measured from the event end, and each event's community is its own.
+The authenticated outbox sweep also deletes community posts after the configured
+number of days (one year unless event staff chose another); database cascades
 remove their replies, reports, and notifications.

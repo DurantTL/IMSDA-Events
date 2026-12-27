@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
 import { isLockTimeoutError } from "@/lib/prisma-errors";
+import { defaultCommunityRetentionDays, formerCommunityRetentionDays } from "@/modules/community/domain";
 import { asEventMessageTemplateKey } from "@/modules/event-templates/domain";
 import {
   buildClonePlan,
@@ -422,7 +423,9 @@ export async function cloneEvent(actorUserId: string, rawInput: unknown) {
         copied.moduleToggles = 4;
         const community = config.moduleToggles.community;
         if (community) {
-          await tx.eventCommunitySettings.create({ data: { eventId: event.id, ...community, updatedByUserId: actorUserId } });
+          // A source still on the former default takes the current one.
+          const retentionDays = community.retentionDays === formerCommunityRetentionDays ? defaultCommunityRetentionDays : community.retentionDays;
+          await tx.eventCommunitySettings.create({ data: { eventId: event.id, ...community, retentionDays, updatedByUserId: actorUserId } });
           copied.moduleToggles += 1;
         }
         // Team rules (#809) carry over, but not the dates that belong to one year.

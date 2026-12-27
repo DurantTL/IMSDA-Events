@@ -14,7 +14,7 @@ const db = vi.hoisted(() => ({
   networkingMeeting: { findMany: vi.fn() },
   networkingBlock: { findMany: vi.fn() },
 }));
-const mocks = vi.hoisted(() => ({ photosOn: vi.fn(), adults: vi.fn(), community: vi.fn() }));
+const mocks = vi.hoisted(() => ({ photosOn: vi.fn(), adults: vi.fn(), community: vi.fn(), moderated: vi.fn(async () => new Set<string>()) }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
@@ -39,7 +39,7 @@ vi.mock("@/modules/attendee-accounts/event-hub-repository", () => ({
   getAttendeeEventHub: async () => ({ event: { name: "Sample Retreat", slug: "sample-retreat" }, announcements: [] }),
   getStaffEventHubPreview: vi.fn(),
 }));
-vi.mock("@/modules/community/repository", () => ({ getAttendeeCommunity: mocks.community, getStaffCommunityPreview: vi.fn() }));
+vi.mock("@/modules/community/repository", () => ({ getAttendeeCommunity: mocks.community, getStaffCommunityPreview: vi.fn(), moderatedPhotoIds: mocks.moderated }));
 vi.mock("@/modules/event-modules/service", () => ({ isModuleEnabled: mocks.photosOn }));
 vi.mock("@/modules/event-photos/consent", () => ({ withdrawEndedPhotoPermissions: vi.fn(), permittedChildren: vi.fn() }));
 vi.mock("@/modules/event-photos/age", () => ({ accountIsKnownMinor: async () => false }));
@@ -51,7 +51,7 @@ import AttendeeCommunityPage from "@/app/(public)/account/events/[eventSlug]/com
 import { recentEventPhotos, RECENT_EVENT_PHOTOS } from "@/modules/event-photos/domain";
 
 const community = {
-  eventId: "event-1", eventName: "Sample Retreat", closed: false, closesAt: "2027-07-01T17:00:00.000Z",
+  eventId: "event-1", eventName: "Sample Retreat", closed: false, closesAt: "2027-07-01T17:00:00.000Z", expired: false, deletesAt: "2028-07-01T17:00:00.000Z",
   settings: { isEnabled: true, allowNewPosts: true, allowReplies: true, conductVersion: 1, conductText: "Be kind.", retentionDays: 90 },
   participation: { conductAccepted: true, notificationPreference: "NONE" },
   posts: [], nextPostCursor: null, notifications: [],
@@ -164,7 +164,7 @@ describe("event photos in the community", () => {
   });
 
   it.each([
-    ["closed", { closed: true }],
+    ["past deleting its posts", { closed: true, expired: true }],
     ["not open yet", { settings: { ...community.settings, isEnabled: false } }],
     ["waiting on the agreement", { participation: { ...community.participation, conductAccepted: false } }],
   ])("offers no upload while the community is %s", async (_label, over) => {
@@ -173,6 +173,22 @@ describe("event photos in the community", () => {
     expect(html).not.toContain("Share a photo");
     expect(html).not.toContain("Recent photos");
     expect((await boardProps()).photos).toMatchObject({ recent: [], canUpload: false, href: "/account/events/sample-retreat/photos" });
+  });
+
+  it("keeps Recent photos on a read-only community, with no upload", async () => {
+    mocks.community.mockResolvedValue({ ...community, closed: true });
+    const html = await render();
+    expect(html).toContain("Recent photos");
+    expect(html).not.toContain("Share a photo");
+    expect(html).toContain("is read-only");
+    expect((await boardProps()).photos).toMatchObject({ canUpload: false });
+    expect((await boardProps()).photos!.recent.map((photo) => photo.id).sort()).toEqual(["shared", "waiting-own"]);
+  });
+
+  it("leaves off a photo whose community post the event team hid", async () => {
+    mocks.moderated.mockResolvedValueOnce(new Set(["shared"]));
+    const { photos: passed } = await boardProps();
+    expect(passed!.recent.map((photo) => photo.id)).not.toContain("shared");
   });
 
   it("passes the board the photos while the feed is usable", async () => {

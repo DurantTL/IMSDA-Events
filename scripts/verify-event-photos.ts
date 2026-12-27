@@ -129,6 +129,163 @@ async function main() {
     assert(!bytes.includes("synthetic-owner-marker"), "no owner text survives");
   }
 
+  // Community posts that carry a photo follow the same visibility.
+  async function verifyCommunityPosts() {
+    const community = await import("@/modules/community/repository");
+    const author = await family("author", []);
+    const reader = await family("reader", []);
+    await prisma.eventCommunitySettings.create({
+      data: { eventId: ids.event, isEnabled: true, conductText: "Be kind to everyone at this synthetic event, please." },
+    });
+    for (const person of [author, reader]) await community.acceptCommunityConduct(person.account, ids.event);
+    await community.updateCommunityNotifications(reader.account, ids.event, "ALL");
+    await community.updateCommunityNotifications(author.account, ids.event, "ALL");
+    const shared = { ...fields, caption: "Sunset marker words", shareToCommunity: "yes" as const };
+    const feed = async (who: typeof author) => (await community.getAttendeeCommunityPostPage(who.account, ids.event)).posts;
+    const inbox = async (who: typeof author) => (await community.getAttendeeCommunity(who.account, P))!.notifications.length;
+    const unread = async (who: typeof author) => (await community.getAttendeeCommunitySummary(who.account, P))!.unreadCount;
+    const found = async (who: typeof author) => (await community.searchAttendeeCommunityPosts(who.account, ids.event, "marker")).length;
+
+    await prisma.eventCommunitySettings.update({ where: { eventId: ids.event }, data: { allowNewPosts: false } });
+    const before = await files();
+    await refused(() => repo.uploadEventPhoto(author.account, ids.event, shared, withGps), "COMMUNITY_POSTS_DISABLED", "sharing while posts are paused");
+    assert((await files()) === before, "a refused share stores no file");
+    await prisma.eventCommunitySettings.update({ where: { eventId: ids.event }, data: { allowNewPosts: true } });
+    await prisma.communityParticipation.updateMany({ where: { accountId: author.account.id }, data: { acceptedConductVersion: null } });
+    await refused(() => repo.uploadEventPhoto(author.account, ids.event, shared, withGps), "COMMUNITY_CONDUCT_REQUIRED", "sharing before the agreement");
+    await community.acceptCommunityConduct(author.account, ids.event);
+
+    const plain = await repo.uploadEventPhoto(author.account, ids.event, fields, withGps);
+    assert((await prisma.communityPost.count({ where: { photoId: plain.id } })) === 0, "the photos page makes no post");
+    await repo.deleteOwnEventPhoto(author.account, ids.event, plain.id);
+
+    const photo = await repo.uploadEventPhoto(author.account, ids.event, shared, withGps);
+    const post = await prisma.communityPost.findUniqueOrThrow({ where: { photoId: photo.id } });
+    const hiddenFromReader = async (when: string) => {
+      assert((await feed(reader)).length === 0, `${when}: no post in another feed`);
+      assert((await found(reader)) === 0 && (await found(author)) === 0, `${when}: not in search`);
+      assert((await inbox(reader)) === 0 && (await unread(reader)) === 0, `${when}: no notification or unread count`);
+      assert((await community.getStaffCommunityPreview(ids.event))!.posts.length === 0, `${when}: not in the staff preview`);
+      await refused(() => community.setCommunityAmen(reader.account, ids.event, { postId: post.id, amen: true }), "COMMUNITY_POST_NOT_FOUND", `${when}: no Amen`);
+      await refused(() => community.createCommunityPost(reader.account, ids.event, { body: "A reply", parentId: post.id }), "COMMUNITY_POST_NOT_FOUND", `${when}: no reply`);
+      await refused(() => community.reportCommunityPost(reader.account, ids.event, { postId: post.id, reason: "OTHER" }), "COMMUNITY_POST_NOT_FOUND", `${when}: no report`);
+    };
+    const own = async () => (await feed(author))[0];
+    await hiddenFromReader("waiting");
+    assert((await own())?.photo?.state === "WAITING", "the author sees the waiting post");
+    await refused(() => community.editCommunityPost(author.account, ids.event, { postId: post.id, body: "Changed words" }), "COMMUNITY_POST_NOT_EDITABLE", "a photo post is not edited");
+    await refused(() => community.deleteCommunityPost(author.account, ids.event, { postId: post.id }), "COMMUNITY_POST_NOT_EDITABLE", "a photo post is not deleted alone");
+    assert((await community.getStaffCommunity(ids.event))!.posts.find((item) => item.id === post.id)?.photo?.state === "WAITING", "staff moderation says it waits");
+
+    await community.createCommunityPost(reader.account, ids.event, { body: "An earlier text post" });
+    await prisma.communityNotification.deleteMany({ where: { recipientAccountId: author.account.id } });
+    await repo.approveEventPhoto(ids.event, ids.staff, { photoId: photo.id, childrenConfirmed: false, withdrawalsSeen: await seen() });
+    assert((await feed(reader))[0]!.id === post.id, "the post takes its place at approval, above what was posted while it waited");
+    assert((await inbox(reader)) === 1 && (await unread(reader)) === 1, "approval tells people who asked for all activity");
+    await community.setCommunityAmen(reader.account, ids.event, { postId: post.id, amen: true });
+    await community.createCommunityPost(reader.account, ids.event, { body: "A marker reply", parentId: post.id });
+    assert((await own())!.amenCount === 1 && (await own())!.replies.length === 1, "Amen and reply show once approved");
+    assert((await found(reader)) === 2 && (await unread(author)) === 1, "found in search and the author is told of the reply");
+
+    const goneForReader = async (when: string, authorState: string) => {
+      assert((await feed(reader)).every((item) => item.id !== post.id), `${when}: the post leaves other feeds`);
+      assert((await found(reader)) === 0 && (await found(author)) === 0, `${when}: post and replies leave search`);
+      assert((await inbox(reader)) === 0 && (await unread(author)) === 0 && (await inbox(author)) === 0, `${when}: notifications leave`);
+      assert((await community.getStaffCommunityPreview(ids.event))!.posts.every((item) => item.id !== post.id), `${when}: not in the preview`);
+      await refused(() => community.setCommunityAmen(reader.account, ids.event, { postId: post.id, amen: false }), "COMMUNITY_POST_NOT_FOUND", `${when}: no Amen change`);
+      const mine = (await feed(author)).find((item) => item.id === post.id);
+      assert(mine?.photo?.state === authorState && mine.replies.length === 0 && mine.amenCount === 0, `${when}: the author sees only their marked post`);
+    };
+    await repo.requestEventPhotoTakedown(reader.account, ids.event, photo.id, { reason: "OTHER" });
+    await goneForReader("taken down", "HIDDEN");
+    const request = (await repo.getStaffEventPhotos(ids.event))!.takedowns[0]!.takedowns[0]!.id;
+    await repo.dismissEventPhotoTakedown(ids.event, ids.staff, request);
+    assert((await own())!.replies.length === 1, "everything returns when the request is dismissed");
+    await prisma.eventPhoto.update({ where: { id: photo.id }, data: { recheckRequiredAt: new Date() } });
+    await goneForReader("waiting for a re-check", "HIDDEN");
+    await prisma.eventPhoto.update({ where: { id: photo.id }, data: { recheckRequiredAt: null } });
+
+    await prisma.eventModule.deleteMany({ where: { eventId: ids.event, moduleKey: "event-photos" } });
+    assert((await feed(author)).every((item) => item.id !== post.id) && (await feed(reader)).every((item) => item.id !== post.id), "module off hides photo posts from everyone");
+    assert((await found(reader)) === 0 && (await unread(author)) === 0, "module off hides search and counts");
+    await prisma.eventModule.create({ data: { eventId: ids.event, moduleKey: "event-photos" } });
+
+    // Moderation hiding the post takes the photo out of the community's recent photos, not the photos page.
+    const inStrip = async () => recentEventPhotos((await repo.getAttendeePhotoPage(reader.account, P))!, await community.moderatedPhotoIds(ids.event)).some((item) => item.id === photo.id);
+    assert(await inStrip(), "an approved photo is in the strip");
+    for (const status of ["HIDDEN", "REMOVED"] as const) {
+      await community.moderateCommunityPost(ids.event, ids.staff, { postId: post.id, status });
+      assert(!(await inStrip()), `${status}: the photo leaves the strip`);
+      assert((await repo.getAttendeePhotoPage(reader.account, P))!.shared.some((item) => item.id === photo.id), `${status}: still on the photos page`);
+    }
+    await community.moderateCommunityPost(ids.event, ids.staff, { postId: post.id, status: "PUBLISHED" });
+    await community.reportCommunityPost(reader.account, ids.event, { postId: post.id, reason: "OTHER" });
+
+    const retired = async (id: string, label: string) => {
+      const row = await prisma.communityPost.findUniqueOrThrow({ where: { id }, include: { replies: true, reports: true } });
+      assert(row.body === "" && row.photoId === null, `${label}: the post keeps no photo or text`);
+      return row;
+    };
+    await repo.deleteOwnEventPhoto(author.account, ids.event, photo.id);
+    const gone = await retired(post.id, "uploader delete");
+    assert(gone.authorDeletedAt && gone.replies.length === 1 && gone.reports.length === 1, "it reads as deleted by its author and keeps replies and reports");
+    assert((await feed(reader)).find((item) => item.id === post.id)?.replies.length === 1, "others still see the reply");
+    await refused(() => community.moderateCommunityPost(ids.event, ids.staff, { postId: post.id, status: "PUBLISHED" }), "COMMUNITY_POST_NOT_EDITABLE", "nothing to show again");
+
+    const lone = await repo.uploadEventPhoto(author.account, ids.event, { ...shared, caption: "" }, withGps);
+    await repo.approveEventPhoto(ids.event, ids.staff, { photoId: lone.id, childrenConfirmed: false, withdrawalsSeen: await seen() });
+    const lonePost = (await prisma.communityPost.findUniqueOrThrow({ where: { photoId: lone.id } })).id;
+    assert((await community.getAttendeeCommunity(reader.account, P))!.notifications.some((item) => item.postId === lonePost && item.excerpt === "Shared a photo"), "a photo with no description still says something");
+    await repo.deleteOwnEventPhoto(author.account, ids.event, lone.id);
+    assert((await prisma.communityPost.count({ where: { id: lonePost } })) === 0, "a post with no reply or report goes altogether");
+
+    // A reply still being written when the photo is deleted is waited for and kept, not cascaded away with the post.
+    const raced = await repo.uploadEventPhoto(author.account, ids.event, shared, withGps);
+    await repo.approveEventPhoto(ids.event, ids.staff, { photoId: raced.id, childrenConfirmed: false, withdrawalsSeen: await seen() });
+    const racedPost = (await prisma.communityPost.findUniqueOrThrow({ where: { photoId: raced.id } })).id;
+    let written = () => {};
+    const replyWritten = new Promise<void>((resolve) => { written = resolve; });
+    const replying = prisma.$transaction(async (tx) => {
+      await tx.communityPost.create({ data: { eventId: ids.event, authorAccountId: reader.account.id, parentId: racedPost, body: "A raced reply" } });
+      written();
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }, { timeout: 10_000 });
+    await replyWritten;
+    await Promise.all([replying, repo.deleteOwnEventPhoto(author.account, ids.event, raced.id)]);
+    assert((await retired(racedPost, "raced reply")).replies.length === 1, "the reply written during the delete is kept");
+
+    const waiting = await repo.uploadEventPhoto(author.account, ids.event, shared, withGps);
+    await repo.deleteOwnEventPhoto(author.account, ids.event, waiting.id);
+    assert((await prisma.communityPost.count({ where: { eventId: ids.event, body: shared.caption } })) === 0, "a never-approved post goes altogether");
+
+    const second = await repo.uploadEventPhoto(author.account, ids.event, shared, withGps);
+    await repo.rejectEventPhoto(ids.event, ids.staff, second.id);
+    assert((await prisma.communityPost.count({ where: { photoId: second.id } })) === 0, "a photo not approved takes its post");
+    const third = await repo.uploadEventPhoto(author.account, ids.event, shared, withGps);
+    await repo.approveEventPhoto(ids.event, ids.staff, { photoId: third.id, childrenConfirmed: false, withdrawalsSeen: await seen() });
+    const thirdPost = (await prisma.communityPost.findUniqueOrThrow({ where: { photoId: third.id } })).id;
+    await community.createCommunityPost(reader.account, ids.event, { body: "Kept reply", parentId: thirdPost });
+    await repo.removeEventPhoto(ids.event, ids.staff, third.id);
+    assert((await retired(thirdPost, "staff removal")).status === "REMOVED", "a removed photo leaves a removed post");
+    const aged = await repo.uploadEventPhoto(reader.account, ids.event, shared, withGps);
+    await repo.approveEventPhoto(ids.event, ids.staff, { photoId: aged.id, childrenConfirmed: false, withdrawalsSeen: await seen() });
+    const agedPost = (await prisma.communityPost.findUniqueOrThrow({ where: { photoId: aged.id } })).id;
+    await community.createCommunityPost(author.account, ids.event, { body: "Kept reply", parentId: agedPost });
+    const ends = await prisma.event.findUniqueOrThrow({ where: { id: ids.event }, select: { startsAt: true, endsAt: true } });
+    await prisma.event.update({ where: { id: ids.event }, data: { startsAt: new Date(Date.now() - 102 * DAY), endsAt: new Date(Date.now() - 100 * DAY) } });
+    await repo.deleteExpiredEventPhotos();
+    await prisma.event.update({ where: { id: ids.event }, data: ends });
+    assert((await retired(agedPost, "photo clean-up")).photoExpiredAt, "the clean-up marks the photo as no longer available");
+    assert((await feed(reader)).find((item) => item.id === agedPost)?.body === "This photo is no longer available.", "the post says so");
+    const fourth = await repo.uploadEventPhoto(author.account, ids.event, shared, withGps);
+    await repo.approveEventPhoto(ids.event, ids.staff, { photoId: fourth.id, childrenConfirmed: false, withdrawalsSeen: await seen() });
+    const fourthPost = (await prisma.communityPost.findUniqueOrThrow({ where: { photoId: fourth.id } })).id;
+    await community.createCommunityPost(reader.account, ids.event, { body: "A reply that stays", parentId: fourthPost });
+    await anonymizePerson({ personId: author.personId, approvedByUserId: ids.admin, approvalReference: "synthetic request 9" });
+    assert((await retired(fourthPost, "anonymization")).replies.length === 1, "anonymizing the uploader keeps others' replies");
+    await prisma.communityPost.deleteMany({ where: { eventId: ids.event } });
+  }
+
   // Visibility. The community shows the same page's photos (recentEventPhotos).
   const inCommunity = async () => recentEventPhotos((await repo.getAttendeePhotoPage(other.account, P))!).some((photo) => photo.id === first.id);
   assert(!(await inCommunity()), "a pending photo is not in another attendee's community");
@@ -397,6 +554,8 @@ async function main() {
   await prisma.registrationAttendee.update({ where: { id: young.childIds[0]! }, data: { formResponses: { age: "14", email: young.account.verifiedEmail } } });
   assert((await consent.getPhotoPermissionView(ids.event, [young.registrationId])).children.length === 0, "nobody is asked about themself");
   await refused(() => repo.uploadEventPhoto(young.account, ids.event, fields, withGps), "UNDER_18", "upload where the address is an under-18 attendee's own");
+
+  await verifyCommunityPosts();
 
   // Event deletion removes files too.
   await repo.uploadEventPhoto(parent.account, ids.event, fields, withGps);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
 import { ListPager } from "@/components/list-pager";
@@ -9,7 +9,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { EventPhotoUploadForm, eventPhotoUploadIntro, sendEventPhotoRequest as send } from "@/components/event-photo-upload-form";
-import { eventPhotoTakedownLabels, eventPhotoTakedownReasons } from "@/modules/event-photos/domain";
+import { EventPhotoTakedownRequest, eventPhotoTakedownSentText } from "@/components/event-photo-takedown";
 import { photoTakedownByEmailText } from "@/modules/event-photos/wording";
 import type { AttendeeEventPhoto, OwnEventPhoto } from "@/modules/event-photos/repository";
 import styles from "@/components/attendee-event-photos.module.css";
@@ -72,16 +72,14 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
     }
   }
 
-  function takedown(event: FormEvent<HTMLFormElement>, photoId: string) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
+  function takedown(request: { reason: string; detail: string }, photoId: string) {
     void run(
       { at: "shared", photoId },
-      "Request sent. The photo is hidden while event staff decide.",
+      eventPhotoTakedownSentText,
       () => send(`${endpoint}/${encodeURIComponent(photoId)}/takedown`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ reason: form.get("reason"), detail: String(form.get("detail") ?? "") }),
+        body: JSON.stringify(request),
       }),
       () => setTakedownDrafts((current) => current.filter((id) => id !== photoId)),
     );
@@ -150,30 +148,13 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
                   {picture(photo)}
                   {photo.caption && <p>{photo.caption}</p>}
                   <p>Shared by <span translate="no">{photo.uploaderName}</span></p>
-                  <details>
-                    <summary className={styles.choice}>Ask for this photo to be removed</summary>
-                    <form
-                      className={styles.form}
-                      onChange={() => setTakedownDrafts((current) => (current.includes(photo.id) ? current : [...current, photo.id]))}
-                      onSubmit={(event) => takedown(event, photo.id)}
-                    >
-                      <label className={styles.field}>
-                        <span>Reason</span>
-                        <select name="reason">
-                          {eventPhotoTakedownReasons.map((reason) => <option key={reason} value={reason}>{eventPhotoTakedownLabels[reason]}</option>)}
-                        </select>
-                      </label>
-                      <label className={styles.field}>
-                        <span>Anything staff should know (optional)</span>
-                        <textarea maxLength={500} name="detail" rows={3} />
-                      </label>
-                      <p>The photo is hidden at once while event staff decide.</p>
-                      <div className={styles.actions}>
-                        <button className="secondary-button" disabled={busy} type="submit">Send removal request</button>
-                      </div>
-                      {message("shared", photo.id)}
-                    </form>
-                  </details>
+                  <EventPhotoTakedownRequest
+                    busy={busy}
+                    onChange={() => setTakedownDrafts((current) => (current.includes(photo.id) ? current : [...current, photo.id]))}
+                    onSubmit={(request) => takedown(request, photo.id)}
+                  >
+                    {message("shared", photo.id)}
+                  </EventPhotoTakedownRequest>
                 </li>
               ))}
             </ul>
@@ -198,7 +179,7 @@ export function AttendeeEventPhotos({ eventId, mine, shared, canUpload, register
         open={deleting !== null}
         title="Delete this photo?"
       >
-        <p>It is removed for everyone and cannot be brought back.</p>
+        <p>It is removed for everyone and cannot be brought back. A community post made with it loses its text too; replies from others stay.</p>
       </ConfirmDialog>
     </>
   );

@@ -4,13 +4,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Bell, CheckCircle2, Flag, Heart, Lock, MessageCircle, Pencil, Pin, Send, ShieldCheck, Trash2 } from "lucide-react";
+import { EVENT_PHOTO_RETENTION_DAYS } from "@/modules/event-photos/domain";
 import { CommunityRecentPhotos, CommunitySharePhoto, type CommunityPhotos } from "@/components/community-event-photos";
 import { initialsFor, InitialsAvatar } from "@/components/initials-avatar";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import { eventPhotoStateLabels } from "@/components/attendee-event-photos";
+import { EventPhotoTakedownRequest, eventPhotoTakedownSentText, type EventPhotoTakedownDraft } from "@/components/event-photo-takedown";
 import { useDebouncedCallback, useSearchTicket } from "@/components/search-as-you-type";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { communityTopicLabels, communityTopics, parseCommunityTopic, type CommunityTopic } from "@/modules/community/domain";
+import type { EventPhotoState } from "@/modules/event-photos/visibility";
 import styles from "./attendee-community-board.module.css";
 
 export type AttendeeCommunityPost = {
@@ -28,14 +32,20 @@ export type AttendeeCommunityPost = {
   isReported: boolean;
   authorDeleted: boolean;
   editedAt: string | null;
+  photo: { id: string; state: EventPhotoState } | null;
   replies: AttendeeCommunityPost[];
 };
 
 export type AttendeeCommunityBoardData = {
   eventId: string;
   eventName: string;
+  /** Past its closing date: read-only, and after `expired` not readable either. */
   closed: boolean;
+  expired: boolean;
   closesAt: string;
+  deletesAt: string;
+  /** Event photos are on, so the feed can hold photo posts. */
+  photosOn?: boolean;
   settings: {
     isEnabled: boolean;
     allowNewPosts: boolean;
@@ -132,6 +142,9 @@ export function AttendeeCommunityBoard({
   const hasUnsentDraft = Object.values(drafts).some((body) => body.trim() !== "");
   // A chosen photo or typed description is not kept on the device, so the reload after an action asks about it.
   const [photoDirty, setPhotoDirty] = useState(false);
+  // Removal requests typed but not sent, by post. Like a chosen photo, they are not kept on the device.
+  const [takedownDrafts, setTakedownDrafts] = useState<Record<string, EventPhotoTakedownDraft>>({});
+  const takedownDraftsNow = useRef(takedownDrafts);
   // Changes after an in-place save, so the post cards start fresh as they would after a reload.
   const [feedVersion, setFeedVersion] = useState(0);
   // Read after a save returns, so a photo chosen while it was saving also counts.
@@ -141,15 +154,33 @@ export function AttendeeCommunityBoard({
     photoDirtyNow.current = dirty;
     setPhotoDirty(dirty);
   };
+  const changeTakedownDraft = (postId: string, draft: EventPhotoTakedownDraft | null) => {
+    const next = { ...takedownDraftsNow.current };
+    if (draft) next[postId] = draft;
+    else delete next[postId];
+    takedownDraftsNow.current = next;
+    setTakedownDrafts(next);
+  };
+  const takedownDirty = Object.keys(takedownDrafts).length > 0;
   const allowNavigation = useUnsavedChangesGuard(
-    hasUnsentDraft || photoDirty,
-    photoDirty ? "You have a photo that is not sent. Leave this page and discard it?" : "You have a post or reply that is not sent. Leave this page and discard it?",
+    hasUnsentDraft || photoDirty || takedownDirty,
+    photoDirty
+      ? "You have a photo that is not sent. Leave this page and discard it?"
+      : takedownDirty
+        ? "You have a removal request that is not sent. Leave this page and discard it?"
+        : "You have a post or reply that is not sent. Leave this page and discard it?",
   );
   const endpoint = `/api/attendee/events/${encodeURIComponent(community.eventId)}/community`;
   const draftPrefix = `imsda-community-draft:${community.eventId}:`;
   const noticeKey = `imsda-community-notice:${community.eventId}`;
   const unread = community.notifications.filter((notification) => !notification.read);
-  const readable = community.settings.isEnabled && !community.closed && community.participation.conductAccepted;
+  const readable = community.settings.isEnabled && !community.expired && community.participation.conductAccepted;
+  // Reading, reporting and removing your own go on after closing; nothing new is added.
+  const readOnly = community.closed;
+  // Photos go sooner than posts; once that day has passed there is nothing more to say about them.
+  const [openedAt] = useState(() => Date.now());
+  const photosGoAt = new Date(community.deletesAt).getTime() - (community.settings.retentionDays - EVENT_PHOTO_RETENTION_DAYS) * 86_400_000;
+  const closedOn = formatInConferenceTime(community.closesAt, { dateStyle: "long" });
 
   function draftKey(parentId?: string) {
     return parentId ?? "new-post";
@@ -215,24 +246,24 @@ export function AttendeeCommunityBoard({
     }
   }
 
-  async function send(body: Record<string, unknown>) {
-    const response = await fetch(endpoint, {
-      method: "POST",
+  async function send(body: Record<string, unknown>, url = endpoint, method = "POST") {
+    const response = await fetch(url, {
+      method,
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+      ...(method === "DELETE" ? {} : { body: JSON.stringify(body) }),
     });
     const result = await response.json() as { message?: string };
     if (!response.ok) throw new Error(result.message ?? "The community action failed.");
   }
 
-  async function action(key: string, body: Record<string, unknown>, onSuccess?: () => void) {
+  async function action(key: string, body: Record<string, unknown>, onSuccess?: () => void, url?: string, method?: string) {
     setWorking(key);
     setError("");
     setNotice("");
     try {
-      await send(body);
+      await send(body, url, method);
       onSuccess?.();
-      if (photoDirtyNow.current) {
+      if (photoDirtyNow.current || Object.keys(takedownDraftsNow.current).length > 0) {
         await refreshInPlace();
         return;
       }
@@ -288,6 +319,31 @@ export function AttendeeCommunityBoard({
       amenInFlight.current.delete(post.id);
       setAmenPending(new Set(amenInFlight.current));
     }
+  }
+
+  /** A photo post is deleted with its photo, through the photo's own delete, in one step. */
+  async function deletePhotoPost(post: AttendeeCommunityPost, photoId: string) {
+    if (!(await confirm({
+      title: "Delete your photo and post?",
+      body: <p>The photo and your post’s text are deleted for good. Replies from others stay, as with any deleted post.</p>,
+      confirmLabel: "Delete photo and post",
+      destructive: true,
+    }))) return;
+    const url = `/api/attendee/events/${encodeURIComponent(community.eventId)}/photos/${encodeURIComponent(photoId)}`;
+    void action(`delete:${post.id}`, {}, undefined, url, "DELETE");
+  }
+
+  /** The photos page's own removal request, so the photo and its post are hidden at once. */
+  function askToRemovePhoto(post: AttendeeCommunityPost, photoId: string, request: { reason: string; detail: string }) {
+    const url = `/api/attendee/events/${encodeURIComponent(community.eventId)}/photos/${encodeURIComponent(photoId)}/takedown`;
+    void action(`takedown:${post.id}`, request, () => {
+      changeTakedownDraft(post.id, null);
+      try {
+        window.sessionStorage.setItem(noticeKey, eventPhotoTakedownSentText);
+      } catch {
+        // The post leaving the board is the confirmation.
+      }
+    }, url);
   }
 
   async function deleteOwn(id: string, kind: "post" | "reply") {
@@ -452,6 +508,12 @@ export function AttendeeCommunityBoard({
     const visible = post.status === "PUBLISHED" && !post.authorDeleted;
     const parentVisible = !parent || (parent.status === "PUBLISHED" && !parent.authorDeleted);
     const kind = parent ? "reply" : "post";
+    const photo = post.photo;
+    // A photo post that is still waiting or hidden is only its uploader's: no Amen or replies yet.
+    const open = !photo || photo.state === "SHARED";
+    const photoUrl = (size: "thumb" | "full") => photo
+      ? `/api/attendee/events/${encodeURIComponent(community.eventId)}/photos/${encodeURIComponent(photo.id)}/file?size=${size}`
+      : "";
     return (
       <article className={parent ? styles.reply : `${styles.card} ${styles.post}`} id={`post-${post.id}`} key={`${post.id}:${feedVersion}`}>
         <header className={styles.postHeader}>
@@ -466,13 +528,24 @@ export function AttendeeCommunityBoard({
             {!parent && <span className={`${styles.tag} ${styles.tagTopic}`}>{communityTopicLabels[post.topic]}</span>}
           </div>
         </header>
-        <p className={visible ? styles.body : `${styles.body} ${styles.tombstone}`}>{post.body}</p>
+        {photo && !open && <p className={styles.waiting}>{photo.state === "WAITING" ? "Waiting for approval" : eventPhotoStateLabels[photo.state]}</p>}
+        {post.body && <p className={visible ? styles.body : `${styles.body} ${styles.tombstone}`}>{post.body}</p>}
+        {photo && (preview ? (
+          <p className={styles.note}>This post has a photo. It is not shown in the preview.</p>
+        ) : (
+          <a className={styles.photo} href={photoUrl("full")} rel="noopener noreferrer" target="_blank">
+            {/* Private, authorized files: the image optimizer must not copy them. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img alt={post.body || `Event photo shared by ${post.authorName}`} loading="lazy" src={photoUrl("full")} />
+          </a>
+        ))}
         {post.editedAt && !post.authorDeleted && <p className={styles.note}>{`Edited ${dateTime(post.editedAt)}`}</p>}
         {visible && (preview ? (
           <p className={styles.note}>{`${post.amenCount} Amen`}</p>
         ) : (
           <div className={styles.actions}>
-            {parentVisible && (
+            {readOnly && open && post.amenCount > 0 && <span className={styles.note}>{`${post.amenCount} Amen`}</span>}
+            {parentVisible && open && !readOnly && (
               <button
                 aria-pressed={post.hasAmen}
                 className={`secondary-button ${styles.pill} ${post.hasAmen ? styles.pillOn : ""}`}
@@ -483,7 +556,7 @@ export function AttendeeCommunityBoard({
                 <Heart size={16} aria-hidden="true" /> Amen <span className={styles.count}>{post.amenCount}</span>
               </button>
             )}
-            {!parent && community.settings.allowReplies && (
+            {!parent && open && !readOnly && community.settings.allowReplies && (
               <details className={styles.disclosure}>
                 <summary className={styles.pill}><MessageCircle size={16} aria-hidden="true" /> Reply</summary>
                 <form className={styles.form} onSubmit={(event) => submitPost(event, post.id)}>
@@ -501,15 +574,22 @@ export function AttendeeCommunityBoard({
                 </form>
               </details>
             )}
-            {post.isOwn && (
+            {post.isOwn && photo && (
+              <button className={`secondary-button ${styles.pill}`} disabled={busy} onClick={() => void deletePhotoPost(post, photo.id)} type="button">
+                <Trash2 size={16} aria-hidden="true" /> {working === `delete:${post.id}` ? "Deleting…" : "Delete photo and post"}
+              </button>
+            )}
+            {post.isOwn && !photo && (
               <>
-                <details className={styles.disclosure}>
-                  <summary className={styles.pill}><Pencil size={16} aria-hidden="true" /> Edit</summary>
-                  <form className={styles.form} onSubmit={(event) => submitEdit(event, post.id)}>
-                    <textarea aria-label={`Edit your ${kind}`} defaultValue={post.body} maxLength={1500} name="body" required rows={3} />
-                    <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">{working === `edit:${post.id}` ? "Saving…" : "Save changes"}</button>
-                  </form>
-                </details>
+                {!readOnly && (
+                  <details className={styles.disclosure}>
+                    <summary className={styles.pill}><Pencil size={16} aria-hidden="true" /> Edit</summary>
+                    <form className={styles.form} onSubmit={(event) => submitEdit(event, post.id)}>
+                      <textarea aria-label={`Edit your ${kind}`} defaultValue={post.body} maxLength={1500} name="body" required rows={3} />
+                      <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">{working === `edit:${post.id}` ? "Saving…" : "Save changes"}</button>
+                    </form>
+                  </details>
+                )}
                 <button className={`secondary-button ${styles.pill}`} disabled={busy} onClick={() => void deleteOwn(post.id, kind)} type="button">
                   <Trash2 size={16} aria-hidden="true" /> {working === `delete:${post.id}` ? "Deleting…" : "Delete"}
                 </button>
@@ -530,6 +610,17 @@ export function AttendeeCommunityBoard({
                   <button className={`primary-button ${styles.primary}`} disabled={busy} type="submit">{working === `report:${post.id}` ? "Sending…" : "Send private report"}</button>
                 </form>
               </details>
+            )}
+            {!post.isOwn && photo && open && (
+              <EventPhotoTakedownRequest
+                busy={busy}
+                className={styles.disclosure}
+                formClassName={styles.form}
+                summaryClassName={styles.pill}
+                draft={takedownDrafts[post.id]}
+                onChange={(draft) => changeTakedownDraft(post.id, draft)}
+                onSubmit={(request) => askToRemovePhoto(post, photo.id, request)}
+              />
             )}
             {post.isReported && <span className={styles.note}><Flag size={14} aria-hidden="true" /> Report sent privately</span>}
           </div>
@@ -583,11 +674,24 @@ export function AttendeeCommunityBoard({
         {error && <p className="inline-notice error" role="alert">{error}</p>}
         {notice && <p className="inline-notice success" role="status">{notice}</p>}
 
-        {community.closed ? (
+        {readOnly && readable && (
+          <section className={`${styles.card} ${styles.state}`}>
+            <Lock size={28} aria-hidden="true" />
+            <h2>This community is read-only</h2>
+            <p>{`It closed on ${closedOn}. ${preview ? "Attendees" : "You"} can read it until ${formatInConferenceTime(community.deletesAt, { dateStyle: "long" })}, when its posts are deleted. No new posts, replies or Amen.${preview ? "" : " You can still report a post or remove your own."}`}</p>
+            {community.photosOn && openedAt < photosGoAt && (
+              <p>{`${community.settings.retentionDays > EVENT_PHOTO_RETENTION_DAYS ? `Photo posts are removed sooner, ${EVENT_PHOTO_RETENTION_DAYS} days after the event. ` : ""}Photos shared before it closed may still appear once staff approve them.`}</p>
+            )}
+          </section>
+        )}
+
+        {community.expired || (community.closed && !community.participation.conductAccepted) ? (
           <section className={`${styles.card} ${styles.state}`}>
             <Lock size={28} aria-hidden="true" />
             <h2>This community has closed</h2>
-            <p>{`It closed on ${formatInConferenceTime(community.closesAt, { dateStyle: "long" })}. Thank you for being part of it. Your event page still has the official updates.`}</p>
+            <p>{community.expired
+              ? `It closed on ${closedOn}. Thank you for being part of it. Your event page still has the official updates.`
+              : `It closed on ${closedOn}. It can be read only by people who had accepted the latest community agreement by then. Your event page still has the official updates.`}</p>
           </section>
         ) : !community.settings.isEnabled ? (
           <section className={`${styles.card} ${styles.state}`}>
@@ -651,7 +755,7 @@ export function AttendeeCommunityBoard({
               </section>
             )}
 
-            {!preview && community.settings.allowNewPosts && (
+            {!preview && !readOnly && community.settings.allowNewPosts && (
               <form className={`${styles.card} ${styles.form} ${styles.compose}`} onSubmit={submitPost}>
                 <label htmlFor="community-post-body">Start a conversation</label>
                 <textarea
@@ -680,7 +784,9 @@ export function AttendeeCommunityBoard({
               </form>
             )}
 
-            {!preview && photos?.canUpload && <CommunitySharePhoto eventId={photos.eventId} onDirtyChange={changePhotoDirty} />}
+            {!preview && !readOnly && photos?.canUpload && community.settings.allowNewPosts && (
+              <CommunitySharePhoto eventId={photos.eventId} onDirtyChange={changePhotoDirty} onShared={() => void loadFeed(topic)} />
+            )}
 
             {/* A strip of its own, so the paged, pinned-first order of the posts stays as it is. */}
             {!preview && photos && !topic && !searchResults && <CommunityRecentPhotos photos={photos} />}
@@ -696,7 +802,7 @@ export function AttendeeCommunityBoard({
               {posts.length === 0 && !loadingFeed && !feedFailed && (
                 <p className={`${styles.card} ${styles.empty}`}>
                   {topic ? `No ${communityTopicLabels[topic]} conversations yet.` : "No conversations yet."}
-                  {!preview && community.settings.allowNewPosts ? " Start one above." : " Check back soon."}
+                  {readOnly ? "" : !preview && community.settings.allowNewPosts ? " Start one above." : " Check back soon."}
                 </p>
               )}
             </section>
@@ -715,7 +821,7 @@ export function AttendeeCommunityBoard({
         {readable && !preview && (
           <section className={`${styles.card} ${styles.sideCard}`}>
             <h2 className={styles.sideHeading}><Bell size={16} aria-hidden="true" /> Notifications</h2>
-            <label className={styles.form}>
+            {!readOnly && <label className={styles.form}>
               <span className={styles.note}>In-app notifications</span>
               <select
                 disabled={busy}
@@ -726,7 +832,7 @@ export function AttendeeCommunityBoard({
                 <option value="REPLIES">Replies to my posts</option>
                 <option value="ALL">All new activity</option>
               </select>
-            </label>
+            </label>}
             {unread.length > 0 ? (
               <>
                 <details className={styles.disclosure}>

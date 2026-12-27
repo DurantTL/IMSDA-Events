@@ -6201,7 +6201,7 @@ model EventCommunitySettings {
   allowReplies    Boolean  @default(true)
   conductVersion  Int      @default(1)
   conductText     String   @default("Be kind, protect privacy, and keep posts focused on the retreat. Do not share another person's personal information without permission. Event staff may hide content that is unsafe, disruptive, or unrelated to the event.")
-  retentionDays   Int      @default(30)
+  retentionDays   Int      @default(365)
   /// Days after the event ends that attendees can still read and post.
   closeAfterDays  Int      @default(30)
   updatedByUserId String?
@@ -6236,6 +6236,10 @@ model CommunityPost {
   eventId           String
   authorAccountId   String
   parentId          String?
+  /// The event photo a top-level post carries (#314). Its text is the photo's description, cleared when the photo is deleted.
+  photoId           String?             @unique
+  /// Set when the photo reached the end of its keeping period and its post was emptied.
+  photoExpiredAt    DateTime?
   body              String
   status            CommunityPostStatus @default(PUBLISHED)
   /// Meaningful on top-level posts only; replies keep the default.
@@ -6253,6 +6257,7 @@ model CommunityPost {
   updatedAt         DateTime            @updatedAt
 
   event         Event                   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  photo         EventPhoto?             @relation(fields: [photoId], references: [id], onDelete: SetNull)
   author        AttendeeAccount         @relation("CommunityPostAuthor", fields: [authorAccountId], references: [id], onDelete: Cascade)
   parent        CommunityPost?          @relation("CommunityPostReplies", fields: [parentId], references: [id], onDelete: Cascade)
   replies       CommunityPost[]         @relation("CommunityPostReplies")
@@ -15510,7 +15515,8 @@ model EventPhoto {
   event     Event                @relation(fields: [eventId], references: [id], onDelete: Cascade)
   uploader  AttendeeAccount?     @relation(fields: [uploaderAccountId], references: [id], onDelete: SetNull)
   decidedBy User?                @relation("EventPhotoDecidedBy", fields: [decidedByUserId], references: [id], onDelete: SetNull)
-  takedowns EventPhotoTakedown[]
+  takedowns     EventPhotoTakedown[]
+  communityPost CommunityPost?
 
   @@index([eventId, status, createdAt])
   @@index([uploaderAccountId, eventId])

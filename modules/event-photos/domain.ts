@@ -31,6 +31,8 @@ export const eventPhotoUploadFieldsSchema = z.object({
   caption: z.string().trim().max(MAX_EVENT_PHOTO_CAPTION_LENGTH, `Keep the description to ${MAX_EVENT_PHOTO_CAPTION_LENGTH} characters or fewer.`).default(""),
   adultConfirmed: z.literal("yes", { message: "Confirm that you are 18 or older." }),
   ownChildrenPermission: z.literal("yes").optional(),
+  /** Sent by the community's share box: the photo also becomes a community post. */
+  shareToCommunity: z.literal("yes").optional(),
 }).refine((value) => value.childrenShown !== "OWN_ONLY" || value.ownChildrenPermission === "yes", {
   message: "Tick the parent or guardian permission to share a photo of your own children.",
   path: ["ownChildrenPermission"],
@@ -81,8 +83,9 @@ export const RECENT_EVENT_PHOTOS = 12;
 export function recentEventPhotos<
   Shared extends { id: string; createdAt: string },
   Own extends { id: string; createdAt: string; state: string },
->(view: { shared: readonly Shared[]; mine: readonly Own[] }): Array<Shared | Own> {
+>(view: { shared: readonly Shared[]; mine: readonly Own[] }, leftOut: ReadonlySet<string> = new Set()): Array<Shared | Own> {
   return [...view.shared, ...view.mine.filter((photo) => photo.state !== "NOT_APPROVED")]
+    .filter((photo) => !leftOut.has(photo.id))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
     .slice(0, RECENT_EVENT_PHOTOS);
 }

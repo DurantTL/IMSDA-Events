@@ -23,6 +23,9 @@ import {
   type EventPhotoUploadFields,
   type eventPhotoTakedownReasons,
 } from "@/modules/event-photos/domain";
+import { createPhotoPost, publishPhotoPost, removePhotoPost, requirePhotoPosting } from "@/modules/community/repository";
+import { retirePhotoPost } from "@/modules/community/photo-posts";
+import { eventPhotoState, visibleToAttendees, type EventPhotoState } from "@/modules/event-photos/visibility";
 import { eventPhotoNotFound, EventPhotoRequestError } from "@/modules/event-photos/errors";
 import { processEventPhoto } from "@/modules/event-photos/processing";
 import { eventPhotoScanner } from "@/modules/event-photos/scan";
@@ -30,19 +33,11 @@ import { OWN_CHILDREN_PERMISSION_VERSION } from "@/modules/event-photos/wording"
 
 /**
  * Attendee event photos (#314, docs/decisions/0023). Another attendee sees a photo only while it is approved, has no
- * open takedown request and is not waiting for a permission re-check. Nothing outside this module reads these tables or
- * files: they are not in exports, emails or public pages. Audit entries carry ids and choices, never captions, request
+ * open takedown request and is not waiting for a permission re-check (visibility.ts). Outside this module only the
+ * community reads them, for posts that carry a photo and by those same rules. They are not in exports, emails or public
+ * pages. Audit entries carry ids and choices, never captions, request
  * details, file names, paths or image bytes.
  */
-
-/** What another registered attendee may see. */
-const visibleToAttendees = {
-  status: "APPROVED",
-  recheckRequiredAt: null,
-  removalRequiredAt: null,
-  storageKey: { not: null },
-  takedowns: { none: { status: "OPEN" } },
-} satisfies Prisma.EventPhotoWhereInput;
 
 async function deleteFilesQuietly(keys: Array<string | null | undefined>) {
   for (const key of keys) {
@@ -71,6 +66,8 @@ export async function uploadEventPhoto(account: PhotoAccount, eventId: string, f
   if ((await getPrisma().eventPhoto.count({ where: countedPhotos(event.id, account.id) })) >= MAX_EVENT_PHOTOS_PER_PERSON) {
     throw limitReached();
   }
+  // A photo shared from the community also becomes a post there, so the community's posting rules apply first.
+  const posting = fields.shareToCommunity ? await requirePhotoPosting(account, event.id) : null;
   // Reads the type from the bytes and refuses what is not a photo before anything else looks at it.
   const processed = await processEventPhoto(bytes);
   if ((await eventPhotoScanner.scan({ bytes, contentType: "image/webp" })) === "REJECTED") {
@@ -104,6 +101,9 @@ export async function uploadEventPhoto(account: PhotoAccount, eventId: string, f
         },
         select: { id: true },
       });
+      if (posting) {
+        await createPhotoPost(tx, account, event.id, { photoId: photo.id, body: fields.caption, conductVersion: posting.conductVersion });
+      }
       await writeAuditLog({
         eventId: event.id,
         action: "EVENT_PHOTO_UPLOADED",
@@ -129,7 +129,7 @@ export type AttendeeEventPhoto = {
 
 export type OwnEventPhoto = AttendeeEventPhoto & {
   childrenShown: EventPhotoChildrenChoice;
-  state: "WAITING" | "SHARED" | "HIDDEN" | "NOT_APPROVED";
+  state: EventPhotoState;
 };
 
 const attendeeSelect = {
@@ -176,11 +176,7 @@ export async function getAttendeePhotoPage(account: PhotoAccount, eventSlug: str
   const mine: OwnEventPhoto[] = own.map((photo) => ({
     ...attendeeRecord(photo),
     childrenShown: photo.childrenShown,
-    state: photo.status === "REJECTED"
-      ? "NOT_APPROVED"
-      : photo.status === "PENDING"
-        ? "WAITING"
-        : photo.recheckRequiredAt || photo.takedowns.length > 0 ? "HIDDEN" : "SHARED",
+    state: eventPhotoState(photo),
   }));
   return {
     event: { id: access.event.id, slug: access.event.slug, name: access.event.name },
@@ -225,6 +221,7 @@ export async function deleteOwnEventPhoto(account: PhotoAccount, eventId: string
       select: { id: true, storageKey: true, thumbStorageKey: true },
     });
     if (!photo) throw eventPhotoNotFound();
+    await retirePhotoPost(tx, photo.id, "AUTHOR");
     await tx.eventPhoto.delete({ where: { id: photo.id } });
     await writeAuditLog({
       eventId,
@@ -383,7 +380,7 @@ export async function approveEventPhoto(
         removalRequiredAt: null,
         OR: [{ status: "PENDING" }, { status: "APPROVED", recheckRequiredAt: { not: null } }],
       },
-      select: { id: true, childrenShown: true },
+      select: { id: true, childrenShown: true, status: true },
     });
     if (!photo) throw eventPhotoNotFound();
     const showsChildren = photo.childrenShown !== "NONE";
@@ -408,6 +405,8 @@ export async function approveEventPhoto(
         recheckRequiredAt: null,
       },
     });
+    // The community post, if the photo has one, appears from its first approval.
+    if (photo.status === "PENDING") await publishPhotoPost(tx, eventId, photo.id, now);
     await writeAuditLog({
       eventId,
       actorUserId,
@@ -432,6 +431,7 @@ export async function rejectEventPhoto(eventId: string, actorUserId: string, pho
       where: { id: photo.id },
       data: { status: "REJECTED", decidedByUserId: actorUserId, decidedAt: new Date(), storageKey: null, thumbStorageKey: null },
     });
+    await removePhotoPost(tx, photo.id);
     await writeAuditLog({
       eventId,
       actorUserId,
@@ -453,6 +453,7 @@ export async function removeEventPhoto(eventId: string, actorUserId: string, pho
       select: { id: true, storageKey: true, thumbStorageKey: true, takedowns: { where: { status: "OPEN" }, select: { id: true } } },
     });
     if (!photo) throw eventPhotoNotFound();
+    await retirePhotoPost(tx, photo.id, "REMOVAL", actorUserId);
     await tx.eventPhoto.delete({ where: { id: photo.id } });
     await writeAuditLog({
       eventId,
@@ -512,6 +513,7 @@ export async function deleteExpiredEventPhotos(now = new Date()) {
       if (photo.storageKey) await deleteAsset(photo.storageKey);
       if (photo.thumbStorageKey) await deleteAsset(photo.thumbStorageKey);
       await getPrisma().$transaction(async (tx) => {
+        await retirePhotoPost(tx, photo.id, "EXPIRY");
         const removed = await tx.eventPhoto.deleteMany({ where: { id: photo.id } });
         if (removed.count === 0) return;
         await writeAuditLog({

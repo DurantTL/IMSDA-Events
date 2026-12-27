@@ -159,7 +159,7 @@ describe("event photo site rules (#314)", () => {
   });
 
   it("shows other attendees only approved photos with nothing open against them (EP1)", () => {
-    const source = read("modules/event-photos/repository.ts");
+    const source = read("modules/event-photos/visibility.ts");
     const visible = source.slice(source.indexOf("const visibleToAttendees"), source.indexOf("satisfies Prisma.EventPhotoWhereInput"));
     for (const condition of ['status: "APPROVED"', "recheckRequiredAt: null", "removalRequiredAt: null", 'takedowns: { none: { status: "OPEN" } }']) {
       expect(visible).toContain(condition);

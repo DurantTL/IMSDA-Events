@@ -7,12 +7,14 @@ import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { EmptyState } from "@/components/empty-state";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { closeAfterRetentionMessage, communityTopicLabels, type CommunityTopic } from "@/modules/community/domain";
+import type { EventPhotoState } from "@/modules/event-photos/visibility";
 import styles from "./community-moderation-workspace.module.css";
 
 type StaffCommunity = {
   eventId: string;
   eventSlug: string;
   eventName: string;
+  eventEndsAt: string;
   settings: {
     isEnabled: boolean;
     allowNewPosts: boolean;
@@ -38,6 +40,7 @@ type StaffCommunity = {
     authorName: string;
     authorEmail: string;
     openReports: number;
+    photo: StaffPostPhoto;
     revisions: Array<{ body: string; createdAt: string }>;
     replies: Array<{
       id: string;
@@ -52,6 +55,7 @@ type StaffCommunity = {
       authorName: string;
       authorEmail: string;
       openReports: number;
+      photo: StaffPostPhoto;
       revisions: Array<{ body: string; createdAt: string }>;
     }>;
   }>;
@@ -68,8 +72,23 @@ type StaffCommunity = {
     authorEmail: string;
     postBody: string;
     postStatus: string;
+    postPhoto: StaffPostPhoto;
   }>;
 };
+
+type StaffPostPhoto = { state: EventPhotoState; photosOn: boolean } | null;
+
+const staffPhotoLabels: Record<EventPhotoState, string> = {
+  WAITING: "waiting for approval",
+  SHARED: "approved",
+  HIDDEN: "hidden while staff check it",
+  NOT_APPROVED: "not approved",
+};
+
+function PhotoNote({ photo }: { photo: StaffPostPhoto }) {
+  if (!photo) return null;
+  return <p><small>Has an event photo: {staffPhotoLabels[photo.state]}{photo.photosOn ? "" : " (event photos are off, so attendees do not see this post)"}. Hiding this post does not remove the photo. Remove it under Event photos.</small></p>;
+}
 
 function when(value: string) {
   return formatInConferenceTime(value, { dateStyle: "medium", timeStyle: "short" });
@@ -100,10 +119,18 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
     closeAfterDays: String(community.settings.closeAfterDays),
   });
   const [editedForms, setEditedForms] = useState<ReadonlySet<string>>(new Set());
+  const [now] = useState(() => Date.now());
+  const after = (days: number) => new Date(new Date(community.eventEndsAt).getTime() + days * 24 * 60 * 60 * 1_000);
+  const day = (date: Date) => formatInConferenceTime(date.toISOString(), { dateStyle: "long" });
+  const closes = after(Math.min(Number(settings.closeAfterDays), Number(settings.retentionDays)));
+  const deletes = after(Number(settings.retentionDays));
+  const closed = closes.getTime() <= now;
+  // Nobody can accept a new version once closed, so the saved text stays (the server refuses a change too).
+  const conductText = closed ? community.settings.conductText : settings.conductText;
   const settingsDirty = settings.isEnabled !== community.settings.isEnabled
     || settings.allowNewPosts !== community.settings.allowNewPosts
     || settings.allowReplies !== community.settings.allowReplies
-    || settings.conductText !== community.settings.conductText
+    || conductText !== community.settings.conductText
     || settings.retentionDays !== String(community.settings.retentionDays)
     || settings.closeAfterDays !== String(community.settings.closeAfterDays);
   // Dirty while the controls differ from what is saved, or a post or report form has an unsent change. Every
@@ -170,7 +197,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
       isEnabled: form.get("isEnabled") === "on",
       allowNewPosts: form.get("allowNewPosts") === "on",
       allowReplies: form.get("allowReplies") === "on",
-      conductText: String(form.get("conductText") ?? ""),
+      conductText,
       retentionDays: Number(form.get("retentionDays")),
       closeAfterDays: Number(form.get("closeAfterDays")),
     });
@@ -226,8 +253,10 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
           </div>
           <label>
             <span>Conduct agreement · version {community.settings.conductVersion}</span>
-            <textarea value={settings.conductText} onChange={(event) => setSettings((current) => ({ ...current, conductText: event.target.value }))} maxLength={4000} minLength={40} name="conductText" required rows={5} />
-            <small>Changing this text requires every participant to accept the new version before posting again.</small>
+            <textarea disabled={closed} value={conductText} onChange={(event) => setSettings((current) => ({ ...current, conductText: event.target.value }))} maxLength={4000} minLength={40} name="conductText" required rows={5} />
+            <small>{closed
+              ? "The community has closed, so this text cannot be changed: nobody could accept a new version."
+              : "Changing this text requires every participant to accept the new version before posting again."}</small>
           </label>
           <label>
             <span>Close the community after the event</span>
@@ -240,7 +269,7 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
               <option value="180">180 days after</option>
               <option value="365">1 year after</option>
             </select>
-            <small>After this, attendees can no longer read, post or react. Staff moderation here is unchanged.</small>
+            <small>{`${deletes.getTime() <= now ? `It closed ${day(closes)}, and posts were due for deletion ${day(deletes)}.` : closed ? `It closed ${day(closes)} and is read-only until ${day(deletes)}, when posts are deleted.` : `It closes ${day(closes)} and is then read-only until ${day(deletes)}, when posts are deleted.`}${deletes.getTime() <= now ? " Attendees can no longer see it." : " Attendees who joined can still read, report, ask for a photo to be removed and delete their own posts; nobody can post, reply or react. To hide it sooner, turn the community off."}`}</small>
             {closesAfterDeletion && <small className={styles.problem} role="alert">{closeAfterRetentionMessage(Number(settings.retentionDays))}</small>}
           </label>
           <label>
@@ -275,7 +304,8 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
         ) : community.reports.map((report) => (
           <article className="community-report-card" key={report.id}>
             <header><strong>{report.reason.toLowerCase()}</strong><time>{when(report.createdAt)}</time></header>
-            <p className={styles.wrap}>“{report.postBody}”</p>
+            <p className={styles.wrap}>“{report.postBody || "No text"}”</p>
+            <PhotoNote photo={report.postPhoto} />
             <dl>
               <div><dt>Post author</dt><dd className={styles.wrap}>{report.authorName} · {report.authorEmail}</dd></div>
               <div><dt>Reported by</dt><dd className={styles.wrap}>{report.reporterName} · {report.reporterEmail}</dd></div>
@@ -308,7 +338,8 @@ export function CommunityModerationWorkspace({ community }: { community: StaffCo
               <div className={styles.wrap}><strong>{post.authorName}</strong><small>{post.authorEmail}</small></div>
               <span className={`status-chip ${post.status === "PUBLISHED" ? "green" : "gold"}`}>{post.status.toLowerCase()}</span>
             </header>
-            <p className={styles.wrap}>{post.body}</p>
+            <p className={styles.wrap}>{post.body || (post.photo ? "" : "The photo and its text were deleted.")}</p>
+            <PhotoNote photo={post.photo} />
             <small>{when(post.createdAt)} · {communityTopicLabels[post.topic]}{post.pinnedAt ? " · pinned" : ""} · {post.amenCount} Amen · {post.openReports} open reports{post.authorDeletedAt ? ` · author deleted ${when(post.authorDeletedAt)}` : ""}{post.lastEditedAt ? ` · last edited ${when(post.lastEditedAt)}` : ""}</small>
             {post.revisions.length > 0 && (
               <details className="community-revision-history">

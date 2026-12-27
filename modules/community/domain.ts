@@ -18,18 +18,36 @@ export function parseCommunityTopic(value: string | null | undefined): Community
 }
 
 export const defaultCommunityCloseAfterDays = 30;
+/** How long after the event its community posts, replies, reports and notifications are kept. */
+export const defaultCommunityRetentionDays = 365;
+/** The default before one year; a copied event does not carry it over. */
+export const formerCommunityRetentionDays = 30;
 
-/** The community closes this many days after the event ends; from then on attendees read and change nothing. */
-export function communityClosesAt(eventEndsAt: Date, closeAfterDays: number) {
-  return new Date(eventEndsAt.getTime() + closeAfterDays * 24 * 60 * 60 * 1_000);
+/** When the event's posts are deleted, and attendees stop being able to read them. */
+export function communityDeletesAt(eventEndsAt: Date, retentionDays: number) {
+  return new Date(eventEndsAt.getTime() + retentionDays * 24 * 60 * 60 * 1_000);
+}
+
+export function isCommunityExpired(eventEndsAt: Date, retentionDays: number, now = new Date()) {
+  return communityDeletesAt(eventEndsAt, retentionDays) <= now;
 }
 
 export function closeAfterRetentionMessage(retentionDays: number) {
-  return `Posts are deleted ${retentionDays} days after the event, so the community cannot stay open longer than that. Choose an earlier closing time, or keep discussion longer.`;
+  return `Posts are kept ${retentionDays} days after the event, so the community cannot stay open longer than that. Choose an earlier closing time, or keep discussion longer.`;
 }
 
-export function isCommunityClosed(eventEndsAt: Date, closeAfterDays: number, now = new Date()) {
-  return communityClosesAt(eventEndsAt, closeAfterDays) <= now;
+type CommunityPeriod = { closeAfterDays: number; retentionDays: number };
+
+/**
+ * The community closes `closeAfterDays` after the event ends, and is then read-only until its posts are deleted. It is
+ * never open past that deletion date, whatever the two numbers say.
+ */
+export function communityClosesAt(eventEndsAt: Date, { closeAfterDays, retentionDays }: CommunityPeriod) {
+  return communityDeletesAt(eventEndsAt, Math.min(closeAfterDays, retentionDays));
+}
+
+export function isCommunityClosed(eventEndsAt: Date, period: CommunityPeriod, now = new Date()) {
+  return communityClosesAt(eventEndsAt, period) <= now;
 }
 
 export const communityReportReasons = ["CONDUCT", "HARASSMENT", "PRIVACY", "SPAM", "OTHER"] as const;
