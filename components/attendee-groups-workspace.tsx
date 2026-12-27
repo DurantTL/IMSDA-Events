@@ -260,7 +260,7 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
                         <tr key={attendee.id} role="row">
                           <th role="rowheader" scope="row" translate="no">{attendee.name}</th>
                           <td {...cardCell("Registration")} translate="no">{attendee.confirmationCode}</td>
-                          <td {...cardCell("Type")} translate="no">{attendee.attendeeType}</td>
+                          <td {...cardCell("Type")}>{attendee.attendeeType}</td>
                           <td {...cardCell(null)}>
                             <div className={styles.pick}>
                               {state.ineligible[type.id]?.[attendee.id] ? <span className={styles.muted}>Not eligible. {state.ineligible[type.id]![attendee.id]}</span> : (
