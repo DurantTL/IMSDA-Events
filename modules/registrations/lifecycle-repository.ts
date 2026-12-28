@@ -925,6 +925,11 @@ async function cancelRegistrationInner(
      * is unaffected.
      */
     cancellationNote?: string;
+    /**
+     * Staff typed `reason` for this cancellation, so the registrant's email carries it too. Off for reasons the app writes
+     * itself. A waitlist removal notice already shows the reason.
+     */
+    emailReason?: boolean;
   } = {},
 ): Promise<CancelRegistrationResult> {
   const result = await runSerializable(async (tx) => {
@@ -1021,6 +1026,7 @@ async function cancelRegistrationInner(
       ? enqueueWaitlistRemovedMessage
       : enqueueRegistrationCancelledMessage)(tx, {
       ...(options.cancellationNote && !wasWaitlisted ? { cancellationNote: options.cancellationNote } : {}),
+      ...(options.emailReason && reason && !wasWaitlisted ? { staffNote: reason } : {}),
       eventId,
       registrationId: registration.id,
       correlationId,

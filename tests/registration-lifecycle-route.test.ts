@@ -142,6 +142,8 @@ describe("registration lifecycle action route", () => {
       "Reviewed by event staff.",
       // Reactivation and promotion also say whether staff confirmed going over a limit.
       ...(action === "reactivate" || action === "promote" ? [undefined, { confirmOverLimits: undefined }] : []),
+      // A cancellation says to email what staff typed to the registrant.
+      ...(action === "cancel" ? [undefined, { emailReason: true }] : []),
     );
     if (action !== "reactivate") {
       expect(mocks.processQueuedMessageIdsAfterCommit).toHaveBeenCalledOnce();

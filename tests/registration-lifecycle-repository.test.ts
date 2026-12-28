@@ -226,6 +226,93 @@ describe("registration lifecycle repository", () => {
       .toHaveBeenCalledWith(tx, expect.objectContaining({
         registrationId: cancelled.id,
       }));
+    // A reason the app wrote itself (or one not asked to be emailed) stays out of the registrant's email.
+    expect(dependencies.enqueueRegistrationCancelledMessage.mock.calls[0]![1]).not.toHaveProperty("staffNote");
+    expect(dependencies.enqueueWaitlistPromotedMessage)
+      .toHaveBeenCalledWith(tx, expect.objectContaining({
+        registrationId: fitting.id,
+      }));
+    for (const call of tx.registration.update.mock.calls) {
+      expect(call[0].data).not.toHaveProperty("totalAmount");
+      expect(call[0].data).not.toHaveProperty("payments");
+    }
+  });
+
+  it("hands the note staff typed to the cancellation email when the route asks for it", async () => {
+    const { prisma, tx } = transactionFixture();
+    const cancelled = registration({
+      id: "cancelled-registration",
+      confirmationCode: "REG-CANCEL",
+      capacityReservations: [{ id: "reservation-live" }],
+    });
+    const tooLarge = registration({
+      id: "waitlist-large",
+      confirmationCode: "REG-LARGE",
+      status: "WAITLISTED",
+      attendees: [attendee("large-1"), attendee("large-2")],
+      waitlistEntry: { id: "entry-large", status: "WAITING", position: 1 },
+    });
+    const fitting = registration({
+      id: "waitlist-fit",
+      confirmationCode: "REG-FIT",
+      status: "WAITLISTED",
+      attendees: [attendee("fit-1")],
+      waitlistEntry: { id: "entry-fit", status: "WAITING", position: 2 },
+    });
+    tx.registration.findFirst.mockImplementation(async ({ where }: { where: { id: string } }) => (
+      where.id === cancelled.id ? cancelled : where.id === tooLarge.id ? tooLarge : fitting
+    ));
+    tx.registrationCapacityReservation.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValue({ count: 0 });
+    tx.registrationAttendee.count.mockResolvedValue(2);
+    tx.registrationWaitlistEntry.findMany.mockResolvedValue([
+      { id: "entry-large", registrationId: tooLarge.id, position: 1 },
+      { id: "entry-fit", registrationId: fitting.id, position: 2 },
+    ]);
+    dependencies.getPrisma.mockReturnValue(prisma);
+
+    const result = await cancelRegistration(
+      event.id,
+      cancelled.id,
+      "user-1",
+      "Registrant requested cancellation.",
+      new Date("2026-08-12T12:00:00.000Z"),
+      { emailReason: true },
+    );
+
+    expect(result).toMatchObject({
+      registration: { id: cancelled.id },
+      autoPromotedRegistration: { id: fitting.id },
+    });
+    expect(tx.registration.update).toHaveBeenCalledWith({
+      where: { id: cancelled.id },
+      data: expect.objectContaining({ status: "CANCELLED" }),
+    });
+    expect(tx.registration.update).toHaveBeenCalledWith({
+      where: { id: fitting.id },
+      data: { status: "SUBMITTED", cancelledAt: null },
+    });
+    expect(tx.registrationWaitlistEntry.update).toHaveBeenCalledWith({
+      where: { id: "entry-large" },
+      data: expect.objectContaining({
+        lastBlockedReason: expect.stringContaining("remaining spot"),
+      }),
+    });
+    expect(tx.registrationWaitlistEntry.update).toHaveBeenCalledWith({
+      where: { id: "entry-fit" },
+      data: expect.objectContaining({ status: "PROMOTED" }),
+    });
+    // Only the promoted registration's lodging request is touched (locks and capacity version), never the one that did not fit.
+    expect(lodgingMocks.noteLodgingOnAdmission).toHaveBeenCalledTimes(1);
+    expect(lodgingMocks.noteLodgingOnAdmission).toHaveBeenCalledWith(tx, expect.any(String), fitting.id);
+    expect(tx.auditLog.create).toHaveBeenCalledTimes(2);
+    expect(dependencies.enqueueRegistrationCancelledMessage)
+      .toHaveBeenCalledWith(tx, expect.objectContaining({
+        registrationId: cancelled.id,
+      }));
+    expect(dependencies.enqueueRegistrationCancelledMessage.mock.calls[0]![1])
+      .toHaveProperty("staffNote", "Registrant requested cancellation.");
     expect(dependencies.enqueueWaitlistPromotedMessage)
       .toHaveBeenCalledWith(tx, expect.objectContaining({
         registrationId: fitting.id,

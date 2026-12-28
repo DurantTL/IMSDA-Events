@@ -252,6 +252,27 @@ describe("transactional lifecycle messages", () => {
     expect(body).toContain("$25.00 in successful refunds");
     expect(body).toContain("did not automatically refund the remaining $75.00");
     expect(body).toContain(REGISTRATION_MANAGE_LINK_SENTINEL);
+    expect(body).not.toContain("Note from the event team");
+  });
+
+  it("puts the note staff typed into the cancellation email, under the heading, as plain text", async () => {
+    const { tx, upsert } = transactionFixture();
+
+    await enqueueRegistrationCancelledMessage(tx as never, {
+      eventId: "event-1",
+      registrationId: "registration-1",
+      correlationId: "correlation-cancelled-note",
+      transitionKey: "registration-cancelled:note",
+      staffNote: "The class is full.\n<b>Call us</b> [here](https://malicious.example)",
+    });
+
+    const { bodyTextSnapshot, bodyHtmlSnapshot } = queuedMessage(upsert).create;
+    expect(bodyTextSnapshot).toContain("Note from the event team:\nThe class is full.\n<b>Call us</b>");
+    expect(bodyTextSnapshot.indexOf("# Registration cancelled")).toBeLessThan(bodyTextSnapshot.indexOf("Note from the event team"));
+    expect(bodyTextSnapshot.indexOf("Note from the event team")).toBeLessThan(bodyTextSnapshot.indexOf("Hello "));
+    expect(bodyHtmlSnapshot).toContain("The class is full.<br />&lt;b&gt;Call us&lt;/b&gt;");
+    expect(bodyHtmlSnapshot).not.toContain('href="https://malicious.example"');
+    expect(bodyHtmlSnapshot!.indexOf("</h1>")).toBeLessThan(bodyHtmlSnapshot!.indexOf("Note from the event team"));
   });
 
   it("sends a contact-change confirmation only to the new destination without leaking the old address", async () => {

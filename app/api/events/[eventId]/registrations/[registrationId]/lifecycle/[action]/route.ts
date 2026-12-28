@@ -113,7 +113,9 @@ async function postHandler(
         eventId,
         registrationId,
         access.user.id,
-        reason
+        reason,
+        undefined,
+        { emailReason: true },
       );
       await processMessagesAfterCommit(result.pendingMessageIds);
       return Response.json({

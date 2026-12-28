@@ -1245,7 +1245,7 @@ export function PeopleWorkspace({
                           <ul>{overLimits.map((line) => <li key={line}>{line}</li>)}</ul>
                         </div>
                       )}
-                      <label>Reason or staff note <textarea name="reason" rows={3} maxLength={500} placeholder="Optional — saved in the event audit history" onChange={(event) => { lifecycleReasonRef.current = event.target.value; edits.mark("lifecycleNote", event.target.value.trim() !== ""); }} /></label>
+                      <label>{lifecycleAction === "cancel" ? "Note to the registrant" : "Reason or staff note"} <textarea name="reason" rows={3} maxLength={500} placeholder={lifecycleAction === "cancel" ? "Optional. Emailed to the registrant." : "Optional — saved in the event audit history"} onChange={(event) => { lifecycleReasonRef.current = event.target.value; edits.mark("lifecycleNote", event.target.value.trim() !== ""); }} /></label>
                     </div>
                   </ConfirmDialog>
                 )}

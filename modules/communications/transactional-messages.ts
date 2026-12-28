@@ -1,7 +1,7 @@
 import "server-only";
 
 import { loadEventEmailSettings } from "@/modules/communications/effective-delivery";
-import { withPlainLeadNote } from "@/modules/communications/email-html";
+import { withPlainLeadNote, withStaffNote } from "@/modules/communications/email-html";
 import { eventOfficeLabel, eventTeamName } from "@/modules/communications/branding-copy";
 import { loadBranding } from "@/modules/system-admin/branding";
 import type { Branding } from "@/modules/system-admin/branding-domain";
@@ -98,6 +98,8 @@ type TransactionalMessageInput = {
    * one message after the refunds settle and says only what was done, never that nothing was refunded.
    */
   cancellationNote?: string;
+  /** The note staff typed when they cancelled the registration, added to the cancellation message. */
+  staffNote?: string;
   priorPersonName?: string;
   newPersonName?: string;
   announcementTitle?: string;
@@ -681,11 +683,14 @@ async function enqueueTransactionalMessage(
   }
 
   const isInternalCopy = input.templateKey === "INTERNAL_NEW_REGISTRATION";
-  const shown = withPlainLeadNote(
-    input.updatedCopy
-      ? { ...rendered, body: rendered.body.replace(/^# New registration/m, "# Updated registration"), bodyHtml: rendered.bodyHtml.replace("New registration", "Updated registration") }
-      : rendered,
-    input.leadNote,
+  const shown = withStaffNote(
+    withPlainLeadNote(
+      input.updatedCopy
+        ? { ...rendered, body: rendered.body.replace(/^# New registration/m, "# Updated registration"), bodyHtml: rendered.bodyHtml.replace("New registration", "Updated registration") }
+        : rendered,
+      input.leadNote,
+    ),
+    input.templateKey === "REGISTRATION_CANCELLED" ? input.staffNote : null,
   );
   const subjectSnapshot = input.updatedCopy ? `Updated: ${rendered.subject}` : rendered.subject;
   const suppressed = settings.deliveryMode === "DISABLED"
