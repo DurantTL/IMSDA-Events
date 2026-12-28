@@ -2,7 +2,8 @@
 
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
-import { assignWithReason, rememberFocus } from "@/components/attendee-group-assign";
+import { assignWithReason, rememberFocus, sendWithReason } from "@/components/attendee-group-assign";
+import { AttendeeGroupFill } from "@/components/attendee-group-fill";
 import { AttendeeGroupProblems, AttendeeGroupRules } from "@/components/attendee-group-rules";
 import { EditorDialog } from "@/components/editor-dialog";
 import { EmptyState } from "@/components/empty-state";
@@ -132,6 +133,23 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
     const result = await assignWithReason(`${base}/groups/${encodeURIComponent(group.id)}/members`, attendee.id, attendee.name, ask);
     if (!result) { setBusy(""); restoreFocus(); return; }
     setMessage("error" in result ? { at: "people", tone: "error", text: result.error } : { at: "people", tone: "success", text: savedMessage(`${attendee.name} was added to ${group.name}.`) });
+    await reload("people");
+    setBusy("");
+    if ("error" in result) restoreFocus();
+  }
+
+  async function assignRegistration(attendee: AttendeeView) {
+    const group = groups.find((row) => row.id === choice[attendee.id]);
+    if (!group) { setMessage({ at: "people", tone: "error", text: notSavedMessage(`Choose a group for ${attendee.name} first.`) }); return; }
+    const household = state.attendees.filter((row) => row.registrationId === attendee.registrationId);
+    const moving = household.filter((row) => state.memberships.some((membership) => membership.groupTypeId === group.groupTypeId && membership.personId === row.personId && membership.groupId !== group.id));
+    const restoreFocus = rememberFocus();
+    if (moving.length > 0 && !(await confirm({ title: `Move the whole registration to ${group.name}?`, body: `${moving.map((row) => row.name).join(", ")} will leave another group.`, confirmLabel: "Move them" }))) return;
+    setBusy(attendee.id);
+    setMessage(null);
+    const result = await sendWithReason(`${base}/groups/${encodeURIComponent(group.id)}/registrations`, { registrationId: attendee.registrationId, expectedMoveIds: moving.map((row) => row.id) }, `Add registration ${attendee.confirmationCode} anyway?`, ask);
+    if (!result) { setBusy(""); restoreFocus(); return; }
+    setMessage("error" in result ? { at: "people", tone: "error", text: result.error } : { at: "people", tone: "success", text: savedMessage(`Registration ${attendee.confirmationCode} was added to ${group.name}.`) });
     await reload("people");
     setBusy("");
     if ("error" in result) restoreFocus();
@@ -270,6 +288,9 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
                                 {groups.map((group) => <option disabled={type.capacityHardLimit && group.memberCount >= group.capacity} key={group.id} value={group.id}>{group.name}: {spacesText(group)}</option>)}
                               </select>
                               <button aria-label={`Add ${attendee.name} to the chosen group`} className="secondary-button" disabled={busy === attendee.id || groups.length === 0} onClick={() => void assign(attendee)} type="button">{busy === attendee.id ? "Saving…" : "Add"}</button>
+                              {state.attendees.some((row) => row.id !== attendee.id && row.registrationId === attendee.registrationId) && (
+                                <button aria-label={`Add whole registration of ${attendee.name} to the chosen group`} className="secondary-button" disabled={busy === attendee.id || groups.length === 0} onClick={() => void assignRegistration(attendee)} type="button">Add whole registration</button>
+                              )}
                               </>
                               )}
                             </div>
@@ -285,6 +306,8 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
           )}
         </section>
       )}
+
+      {type && <AttendeeGroupFill base={base} hasGroups={groups.length > 0} key={`fill-${type.id}`} onApplied={() => reload("people")} type={type} />}
 
       {type && <AttendeeGroupRules attendees={state.attendees} base={base} canConfigure={canConfigure} key={`rules-${type.id}`} onChanged={() => reload("types")} rules={state.rules} type={type} types={state.types} />}
 

@@ -9,6 +9,8 @@
  * - another event's attendee and group are refused;
  * - attendee type and age eligibility, advisory and hard capacity, keep-together and keep-apart rules (also when two
  *   people who must be kept apart are added at once), and the override reason kept in history;
+ * - placing a whole registration (all or none), the fill and CSV import previews (which write nothing), applying them,
+ *   and a stale preview changing nothing;
  * - deleting the event removes every row.
  *
  * Uses fictitious rows it creates and removes itself.
@@ -36,6 +38,7 @@ import {
   updateGroup,
 } from "@/modules/attendee-groups/repository";
 import { groupTypeInputSchema, type GroupTypeInput } from "@/modules/attendee-groups/domain";
+import { applyMoves, placeRegistration, previewFill, previewImport } from "@/modules/attendee-groups/bulk";
 import { endMembershipsForRemovedAttendees } from "@/modules/attendee-groups/attendee-removal";
 import { carryRulesToReplacedPerson, clearOverrideReasonsForPerson } from "@/modules/attendee-groups/person-records";
 
@@ -256,6 +259,47 @@ async function constraints() {
   assert(!(await loadGroupsState(eventId)).violations.some((row) => row.key.includes(`unmatched:${rule.id}`)), "a copied rule's original is not reported");
 }
 
+/** Whole registrations, filling groups and CSV import: previews write nothing and apply is all or nothing. */
+async function bulk() {
+  const [first, second, loner] = [await makeAttendee(eventId, 80), await makeAttendee(eventId, 81), await makeAttendee(eventId, 82)];
+  await prisma.registrationAttendee.update({ where: { id: second.attendeeId }, data: { registrationId: first.registrationId, position: 1 } });
+  const crews = await createGroupType(eventId, typeInput("Bulk", { keepRegistrationsTogether: true }), actor);
+  const small = await createGroup(eventId, crews.id, input("Bulk small", 1), actor);
+  const big = await createGroup(eventId, crews.id, input("Bulk big", 60), actor);
+  const count = () => prisma.attendeeGroupMembership.count({ where: { groupTypeId: crews.id, endedAt: null } });
+
+  assert((await outcome(placeRegistration(eventId, small.id, first.registrationId, actor))) === "GROUP_FULL", "a registration is not half placed");
+  assert((await count()) === 0, "nobody was added");
+  assert((await outcome(placeRegistration(otherEventId, big.id, first.registrationId, actor))) === "NOT_FOUND", "another event's group is refused");
+  await placeRegistration(eventId, big.id, first.registrationId, actor);
+  assert((await count()) === 2, "both placed");
+
+  const proposal = await previewFill(eventId, crews.id);
+  assert((await count()) === 2, "a preview writes nothing");
+  assert(proposal.moves.some((move) => move.attendeeId === loner.attendeeId), "the unassigned person is proposed");
+  const moves = proposal.moves.map(({ attendeeId, groupId, fromGroupId }) => ({ attendeeId, groupId, fromGroupId }));
+  assert((await outcome(applyMoves(otherEventId, crews.id, moves, actor))) === "NOT_FOUND", "another event cannot apply it");
+  await assignAttendee(eventId, big.id, loner.attendeeId, actor);
+  assert((await outcome(applyMoves(eventId, crews.id, moves, actor))) === "CHANGED", "a stale preview is refused");
+  assert((await count()) === 3, "and changes nothing");
+  await removeMember(eventId, big.id, (await loadRoster(eventId, big.id)).members.find((member) => member.attendee.id === loner.attendeeId)!.membershipId, actor);
+  const fresh = (await previewFill(eventId, crews.id)).moves.map(({ attendeeId, groupId, fromGroupId }) => ({ attendeeId, groupId, fromGroupId }));
+  await updateGroup(eventId, small.id, input("Bulk small", 60), actor);
+  const applied = await applyMoves(eventId, crews.id, fresh, actor);
+  assert(applied.applied === fresh.length && (await count()) === 2 + fresh.length, "the preview was applied");
+
+  const header = "Registration code,First name,Last name,Group\n";
+  const code = (index: number) => `AG-${run}-${index}`;
+  const file = `${header}${code(82)},Synthetic,Member 82,Bulk small\n${code(80)},Synthetic,Member 80,Bulk small\n${code(80)},Synthetic,Nobody,Bulk big\nNOPE,Synthetic,Member 1,Bulk big\n`;
+  const before = await count();
+  const preview = await previewImport(eventId, crews.id, file);
+  assert((await count()) === before, "an import preview writes nothing");
+  assert(preview.problems.map((row) => row.row).join() === "3,4,5", `the split, the unknown name and code are reported: ${JSON.stringify(preview.problems)}`);
+  await applyMoves(eventId, crews.id, preview.moves.map(({ attendeeId, groupId, fromGroupId }) => ({ attendeeId, groupId, fromGroupId })), actor);
+  assert((await loadRoster(eventId, small.id)).members.some((member) => member.attendee.id === loner.attendeeId), "the import moved them");
+  assert((await outcome(previewImport(eventId, crews.id, "Name\nSynthetic\n"))) === "INVALID_FILE", "a file without the columns is refused");
+}
+
 const input = (name: string, capacity: number) => ({ name, capacity, locationText: "", leaderName: "" });
 const members = async (groupId: string) => (await loadGroupsState(eventId)).groups.find((group) => group.id === groupId)!.memberCount;
 const codes = (results: PromiseSettledResult<unknown>[]) => results.map((result) => (result.status === "rejected" ? (result.reason as { code?: string }).code ?? String(result.reason) : "OK"));
@@ -357,6 +401,7 @@ async function main() {
 
   await constraints();
   await lists();
+  await bulk();
 
   await prisma.event.delete({ where: { id: eventId } });
   for (const count of [
