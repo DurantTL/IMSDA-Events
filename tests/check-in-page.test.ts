@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const dependencies = vi.hoisted(() => ({
   getCurrentSession: vi.fn(),
+  loadCurrentGroups: vi.fn(async () => new Map()),
   listEventsForUser: vi.fn(),
   findActiveMembership: vi.fn(),
   listRegistrations: vi.fn(),
@@ -47,6 +48,7 @@ vi.mock("@/modules/event-locations/filter", () => ({
 vi.mock("@/modules/club-registrations/repository", () => ({
   listClubCheckInInfo: dependencies.listClubCheckInInfo,
 }));
+vi.mock("@/modules/attendee-groups/repository", () => ({ loadCurrentGroups: dependencies.loadCurrentGroups }));
 vi.mock("@/modules/checkin-stations/repository", () => ({
   listActiveStations: vi.fn(async () => []),
 }));
@@ -218,6 +220,13 @@ describe("check-in page payload (#757)", () => {
       { id: "att_1", firstName: "Casey", lastName: "Sample", attendeeType: "YOUTH", checkedIn: true, checkedInAt: "2026-07-01T10:00:00.000Z", confirmationCode: "SYN-0001", balanceCents: 2500, partySize: 2 },
       { id: "att_2", firstName: "Robin", lastName: "Sample", attendeeType: "ADULT", checkedIn: false, checkedInAt: null, confirmationCode: "SYN-0001", balanceCents: 2500, partySize: 2 },
     ]);
+  });
+
+  it("asks for private attendee group types only for someone who manages registrations (#89)", async () => {
+    await renderedProps(["MANAGE_CHECK_IN"]);
+    expect(dependencies.loadCurrentGroups).toHaveBeenLastCalledWith("event_a", { includePrivate: false });
+    await renderedProps(["MANAGE_CHECK_IN", "MANAGE_REGISTRATION"]);
+    expect(dependencies.loadCurrentGroups).toHaveBeenLastCalledWith("event_a", { includePrivate: true });
   });
 
   it("zeroes balances for church-billed events", async () => {

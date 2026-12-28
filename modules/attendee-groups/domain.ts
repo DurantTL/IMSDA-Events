@@ -40,6 +40,28 @@ export const assignInputSchema = z.object({
   /** The conflicts the person was shown when they gave the reason. A conflict not listed is asked about again. */
   overrideRuleKeys: z.array(z.string().min(1).max(100)).max(200).optional(),
 }).strict();
+const id = z.string().min(1).max(64);
+export const MAX_GROUP_MOVES = 1_000;
+/** A CSV of up to MAX_GROUP_MOVES short rows. */
+export const MAX_GROUP_CSV_CHARS = 300_000;
+export const registrationPlacementSchema = z.object({
+  registrationId: id,
+  /** The people the page said would be moved out of another group. */
+  expectedMoveIds: z.array(id).max(MAX_GROUP_MOVES).default([]),
+  overrideReason: assignInputSchema.shape.overrideReason,
+  overrideRuleKeys: assignInputSchema.shape.overrideRuleKeys,
+}).strict();
+export const importPreviewSchema = z.object({ csv: z.string().min(1, "Choose a CSV file.").max(MAX_GROUP_CSV_CHARS, "That file is too large. Split it into smaller files.") }).strict();
+export const applyMovesSchema = z.object({
+  moves: z.array(z.object({ attendeeId: id, groupId: id, fromGroupId: id.nullable() }).strict()).min(1, "There is nothing to apply.").max(MAX_GROUP_MOVES),
+}).strict();
+export type ApplyMove = z.infer<typeof applyMovesSchema>["moves"][number];
+
+/** One person a preview would place or move. */
+export type PlannedMove = ApplyMove & { name: string; confirmationCode: string; groupName: string; fromGroupName: string | null };
+export type FillPreview = { moves: PlannedMove[]; remaining: number; unplaced: Array<{ attendeeId: string; name: string; confirmationCode: string; reason: string }> };
+export type ImportPreview = { moves: PlannedMove[]; problems: Array<{ row: number; name: string; reason: string }>; unchanged: number };
+
 export const ruleInputSchema = z.object({
   attendeeId: z.string().min(1, "Choose a person.").max(64),
   otherAttendeeId: z.string().min(1, "Choose a second person.").max(64),
@@ -71,6 +93,9 @@ export type GroupsState = {
   /** By group type id, then attendee id: why that attendee may not be added. Only those who may not. */
   ineligible: Record<string, Record<string, string>>;
 };
+
+/** One person's current group, as shown outside the groups pages. No other members. */
+export type CurrentGroup = { groupId: string; typeName: string; groupName: string; locationText: string; leaderName: string };
 
 export type RosterMember = { membershipId: string; attendee: AttendeeView; since: string };
 export type HistoryEntry = { id: string; name: string; startedAt: string; startedBy: string; endedAt: string | null; endedBy: string | null; counted: boolean; overrode: RuleKind[]; overrideReason: string | null };

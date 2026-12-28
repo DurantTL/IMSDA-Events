@@ -10,17 +10,22 @@ import { MAX_OVERRIDE_REASON_LENGTH } from "@/modules/attendee-groups/domain";
  * is asked about too. Returns null when they choose not to.
  */
 export async function assignWithReason(url: string, attendeeId: string, name: string, ask: ReturnType<typeof useConfirm>["ask"]) {
-  let result = await sendJson(url, "POST", { attendeeId });
+  return sendWithReason(url, { attendeeId }, `Add ${name} anyway?`, ask);
+}
+
+/** The same question for any placement the server checks, such as a whole registration. */
+export async function sendWithReason(url: string, body: Record<string, unknown>, title: string, ask: ReturnType<typeof useConfirm>["ask"]) {
+  let result = await sendJson(url, "POST", body);
   while ("error" in result && result.code === "RULE_CONFLICT") {
     const overrideReason = await ask({
-      title: `Add ${name} anyway?`,
+      title,
       body: result.reason,
       confirmLabel: "Add anyway",
       input: { label: "Reason", required: true, multiline: true, maxLength: MAX_OVERRIDE_REASON_LENGTH, hint: "Kept with the group history. Only staff see it." },
     });
     if (overrideReason === null) return null;
     const overrideRuleKeys = (result.details as { ruleKeys: string[] }).ruleKeys;
-    result = await sendJson(url, "POST", { attendeeId, overrideReason, overrideRuleKeys });
+    result = await sendJson(url, "POST", { ...body, overrideReason, overrideRuleKeys });
   }
   return result;
 }

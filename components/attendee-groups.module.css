@@ -17,7 +17,13 @@
 .history { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .history li { display: grid; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--line); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
 .roster { margin: 0; padding-left: 24px; display: grid; gap: 4px; overflow-wrap: anywhere; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
+.planGroup { display: grid; gap: 4px; min-width: 0; }
+.planGroup h3 { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
+.previewHeading { margin: 0; font-weight: 700; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 .printOnly { display: none; }
+.sign { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 24px; min-height: 420px; text-align: center; overflow-wrap: anywhere; }
+.sign .signName { margin: 0; max-width: 100%; font-size: max(var(--type-staff-floor, 0px), clamp(2rem, 9vw, 6rem)); line-height: 1.1; }
+.sign .signLine { margin: 0; max-width: 100%; font-size: max(var(--type-staff-floor, 0px), clamp(1.25rem, 4vw, 2.5rem)); }
 .printOnly ol { margin: 8px 0 0; }
 @media (min-width: 1181px) {
   .rowActions { flex-wrap: nowrap; }
@@ -31,4 +37,8 @@
 @media print {
   .noPrint { display: none !important; }
   .printOnly { display: block; }
+  .sign { min-height: 90vh; border: 0; box-shadow: none; break-inside: avoid; break-after: page; }
+  .sign:last-of-type { break-after: auto; }
+  .sign .signName { font-size: max(var(--type-staff-floor, 0px), 64pt); }
+  .sign .signLine { font-size: max(var(--type-staff-floor, 0px), 32pt); }
 }

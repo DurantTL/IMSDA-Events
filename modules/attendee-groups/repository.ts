@@ -9,6 +9,7 @@ import {
   typeRoster,
   type TypeRoster,
   type AttendeeView,
+  type CurrentGroup,
   type GroupInput,
   type GroupTypeInput,
   type GroupsState,
@@ -44,7 +45,7 @@ import { formatPersonName } from "@/lib/person-name";
 
 export class AttendeeGroupError extends Error {
   constructor(public readonly code: "MODULE_OFF" | "NOT_FOUND" | "NAME_TAKEN" | "GROUP_FULL" | "CAPACITY_TOO_LOW" | "NOT_ELIGIBLE" | "CHANGED"
-    | "RULE_CONFLICT" | "KEEP_APART" | "RULE_EXISTS" | "SAME_PERSON" | "FORBIDDEN" | "INVALID_TYPES", message: string,
+    | "RULE_CONFLICT" | "KEEP_APART" | "RULE_EXISTS" | "SAME_PERSON" | "FORBIDDEN" | "INVALID_TYPES" | "INVALID_FILE", message: string,
     /** For RULE_CONFLICT: the keys of what would be overridden. */
     public readonly details?: { ruleKeys: string[] }) {
     super(message);
@@ -58,11 +59,11 @@ export async function requireAttendeeGroupsOn(eventId: string) {
   }
 }
 
-type Tx = Prisma.TransactionClient;
+export type Tx = Prisma.TransactionClient;
 
 /** Who counts: on a submitted or confirmed registration, and holding a seat of their own (#2080). */
-const liveAttendee = { countsForEvent: true, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } } satisfies Prisma.RegistrationAttendeeWhereInput;
-const attendeeSelect = {
+export const liveAttendee = { countsForEvent: true, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } } satisfies Prisma.RegistrationAttendeeWhereInput;
+export const attendeeSelect = {
   id: true, personId: true, registrationId: true, attendeeType: true, profileSnapshot: true,
   person: { select: { firstName: true, lastName: true, anonymizedAt: true } },
   attendeeTypeDefinition: { select: { label: true } },
@@ -80,7 +81,7 @@ function contactNameOf(registration: Prisma.RegistrationAttendeeGetPayload<{ sel
   return formatPersonName({ firstName: text(contact.firstName), lastName: text(contact.lastName) }) || formatPersonName(holder);
 }
 
-function attendeeView(row: Prisma.RegistrationAttendeeGetPayload<{ select: typeof attendeeSelect }>): AttendeeView {
+export function attendeeView(row: Prisma.RegistrationAttendeeGetPayload<{ select: typeof attendeeSelect }>): AttendeeView {
   // Once a person is anonymized the registration's own copy of their name is not shown.
   const profile = (!row.person.anonymizedAt && row.profileSnapshot && typeof row.profileSnapshot === "object" && !Array.isArray(row.profileSnapshot) ? row.profileSnapshot : {}) as Record<string, unknown>;
   const firstName = typeof profile.firstName === "string" ? profile.firstName : row.person.firstName;
@@ -101,10 +102,10 @@ const currentLive = (where: Prisma.AttendeeGroupMembershipWhereInput) => ({ ...w
  * Whether an open membership still belongs to the person on its attendee row. A substitution or a replaced person record
  * gives the row to someone else; the old membership then counts for nothing until staff assign again.
  */
-const samePerson = (row: { personId: string; attendee: { personId: string } | null }) => row.attendee?.personId === row.personId;
+export const samePerson = (row: { personId: string; attendee: { personId: string } | null }) => row.attendee?.personId === row.personId;
 
 /** The current memberships: open, on a live attendee row that still belongs to the same person. */
-async function currentMemberships(client: Tx, where: Prisma.AttendeeGroupMembershipWhereInput) {
+export async function currentMemberships(client: Tx, where: Prisma.AttendeeGroupMembershipWhereInput) {
   const rows = await client.attendeeGroupMembership.findMany({
     where: currentLive(where),
     orderBy: [{ startedAt: "asc" }, { id: "asc" }],
@@ -136,7 +137,7 @@ const typeView = (type: TypeRow) => ({
  * Each attendee's stable type id and age on the event's first day, for eligibility. The answers and snapshot are read
  * here and never leave the server.
  */
-async function attendeeFacts(client: Tx, eventId: string, where: Prisma.RegistrationAttendeeWhereInput = {}) {
+export async function attendeeFacts(client: Tx, eventId: string, where: Prisma.RegistrationAttendeeWhereInput = {}) {
   const event = await client.event.findUniqueOrThrow({ where: { id: eventId }, select: { startsAt: true, timezone: true } });
   const startDate = eventStartDate(event.startsAt, event.timezone);
   const rows = await client.registrationAttendee.findMany({
@@ -151,7 +152,7 @@ async function attendeeFacts(client: Tx, eventId: string, where: Prisma.Registra
 }
 
 /** The current rules, and the one id that stands for each person named by them or by `personIds` (merged records). */
-async function liveRules(client: Tx, eventId: string, personIds: readonly string[]) {
+export async function liveRules(client: Tx, eventId: string, personIds: readonly string[]) {
   const rows = await client.attendeeGroupRule.findMany({ where: { eventId, removedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
   const canonical = await resolveCanonicalPersonIds([...personIds, ...rows.flatMap((row) => [row.personAId, row.personBId])], client);
   const idOf = (personId: string) => canonical.get(personId) ?? personId;
@@ -161,7 +162,7 @@ async function liveRules(client: Tx, eventId: string, personIds: readonly string
   return { pairs, idOf, copied };
 }
 
-const rulesFor = <T extends PairRule & { groupTypeId: string | null }>(pairs: readonly T[], groupTypeId: string) =>
+export const rulesFor = <T extends PairRule & { groupTypeId: string | null }>(pairs: readonly T[], groupTypeId: string) =>
   pairs.filter((rule) => rule.groupTypeId === null || rule.groupTypeId === groupTypeId);
 
 type CurrentRow = Awaited<ReturnType<typeof currentMemberships>>[number];
@@ -360,14 +361,51 @@ export async function loadGroupRegistrationIds(eventId: string, groupId: string)
   return [...new Set(members.map((member) => member.registrationId))];
 }
 
-async function lockType(tx: Tx, eventId: string, groupTypeId: string) {
+/**
+ * The groups people are in now, by attendee id, for screens outside the groups pages: the check-in desk and the private
+ * registration page. Never anyone else's membership when a registration is named. Private group types are left out unless
+ * the caller says the viewer may already see them. Empty while the module is off.
+ */
+export async function loadCurrentGroups(eventId: string, options: { includePrivate?: boolean; registrationId?: string } = {}) {
+  const found = new Map<string, { attendeeName: string; groups: CurrentGroup[] }>();
+  if (!(await isModuleEnabled(eventId, ATTENDEE_GROUPS_MODULE_KEY))) return found;
+  const prisma = getPrisma();
+  const groups = await prisma.attendeeGroup.findMany({
+    where: { eventId, removedAt: null, groupType: { removedAt: null, ...(options.includePrivate ? {} : { isPrivate: false }) } },
+    orderBy: [{ groupType: { nameKey: "asc" } }, { nameKey: "asc" }, { id: "asc" }],
+    select: { id: true, name: true, locationText: true, leaderName: true, groupType: { select: { name: true } } },
+  });
+  if (groups.length === 0) return found;
+  const rows = await currentMemberships(prisma, {
+    eventId,
+    groupId: { in: groups.map((group) => group.id) },
+    ...(options.registrationId ? { AND: [{ attendee: { is: { registrationId: options.registrationId } } }] } : {}),
+  });
+  const byGroup = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const list = byGroup.get(row.groupId);
+    if (list) list.push(row);
+    else byGroup.set(row.groupId, [row]);
+  }
+  for (const group of groups) {
+    for (const row of byGroup.get(group.id) ?? []) {
+      const attendeeId = row.attendeeId as string;
+      const entry = found.get(attendeeId) ?? { attendeeName: attendeeView(row.attendee!).name, groups: [] };
+      entry.groups.push({ groupId: group.id, typeName: group.groupType.name, groupName: group.name, locationText: group.locationText, leaderName: group.leaderName });
+      found.set(attendeeId, entry);
+    }
+  }
+  return found;
+}
+
+export async function lockType(tx: Tx, eventId: string, groupTypeId: string) {
   const rows = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT "id" FROM "AttendeeGroupType" WHERE "id" = ${groupTypeId} AND "eventId" = ${eventId} AND "removedAt" IS NULL FOR UPDATE`;
   if (rows.length === 0) throw new AttendeeGroupError("NOT_FOUND", "That group type no longer exists.");
 }
 
 /** The live group, read again after its type is locked. */
-async function lockGroup(tx: Tx, eventId: string, groupId: string) {
+export async function lockGroup(tx: Tx, eventId: string, groupId: string) {
   const found = await tx.attendeeGroup.findFirst({ where: { id: groupId, eventId }, select: { groupTypeId: true } });
   if (!found) throw new AttendeeGroupError("NOT_FOUND", "That group no longer exists.");
   await lockType(tx, eventId, found.groupTypeId);
@@ -383,7 +421,7 @@ function nameTaken(error: unknown, what: string): never {
   throw error;
 }
 
-const audit = (tx: Tx, eventId: string, actorUserId: string, action: string, entityType: string, entityId: string, summary: string, metadata: Record<string, string | number> = {}) =>
+export const audit = (tx: Tx, eventId: string, actorUserId: string, action: string, entityType: string, entityId: string, summary: string, metadata: Record<string, string | number> = {}) =>
   writeAuditLog({ eventId, actorUserId, action, entityType, entityId, summary, metadata }, tx);
 
 const FORBIDDEN_PUBLISH = "Only an event administrator can mark a group type as not private.";
@@ -492,6 +530,27 @@ export type AssignOptions = {
   canOverrideKeepApart?: boolean;
 };
 
+/** Ends the open rows being replaced, adds the new membership and records it. The caller has checked everything. */
+export async function writeMembership(tx: Tx, input: {
+  eventId: string; groupTypeId: string; groupId: string; attendeeId: string; personId: string; actorUserId: string;
+  open: ReadonlyArray<{ id: string; groupId: string; personId: string }>;
+  override: { reason: string; kinds: RuleKind[]; ruleKeys: string[]; about: string[] } | null;
+}) {
+  const { eventId, groupTypeId, groupId, attendeeId, personId, actorUserId, open, override } = input;
+  const now = new Date();
+  if (open.length > 0) await tx.attendeeGroupMembership.updateMany({ where: { id: { in: open.map((row) => row.id) } }, data: { endedAt: now, endedByUserId: actorUserId } });
+  const row = await tx.attendeeGroupMembership.create({
+    data: {
+      eventId, groupTypeId, groupId, personId, attendeeId, startedAt: now, startedByUserId: actorUserId,
+      ...(override ? { overrideReason: override.reason, overriddenKinds: override.kinds, overriddenRuleKeys: override.ruleKeys, overrideAboutPersonIds: override.about } : {}),
+    },
+  });
+  const from = open.find((previous) => previous.personId === personId);
+  await audit(tx, eventId, actorUserId, from ? "ATTENDEE_GROUP_MEMBER_MOVED" : "ATTENDEE_GROUP_MEMBER_ADDED", "AttendeeGroupMembership", row.id,
+    from ? "Moved an attendee to another group." : "Added an attendee to a group.",
+    { groupId, attendeeId, ...(from ? { fromGroupId: from.groupId } : {}), ...(override ? { overrode: override.kinds.join(","), overriddenRules: override.ruleKeys.join(",") } : {}) });
+}
+
 /**
  * Puts an attendee in a group, moving them out of their current group of the same type. Refused when they are not
  * eligible or a hard capacity is reached. Splitting a keep-together pair (or registration) needs a reason; joining a
@@ -565,19 +624,11 @@ export async function assignAttendee(eventId: string, groupId: string, attendeeI
       ...onRegistration.map((row) => row.personId),
     ])];
 
-    const now = new Date();
-    if (open.length > 0) await tx.attendeeGroupMembership.updateMany({ where: { id: { in: [...closing] } }, data: { endedAt: now, endedByUserId: actorUserId } });
-    const row = await tx.attendeeGroupMembership.create({
-      data: {
-        eventId, groupTypeId: group.groupTypeId, groupId, personId: attendee.personId, attendeeId, startedAt: now, startedByUserId: actorUserId,
-        // A reason is kept only when it overrode something.
-        ...(kinds.length > 0 ? { overrideReason: options.overrideReason, overriddenKinds: kinds, overriddenRuleKeys: ruleKeys, overrideAboutPersonIds: about } : {}),
-      },
+    await writeMembership(tx, {
+      eventId, groupTypeId: group.groupTypeId, groupId, attendeeId, personId: attendee.personId, open, actorUserId,
+      // A reason is kept only when it overrode something.
+      override: kinds.length > 0 ? { reason: options.overrideReason!, kinds, ruleKeys, about } : null,
     });
-    const from = open.find((previous) => previous.personId === attendee.personId);
-    await audit(tx, eventId, actorUserId, from ? "ATTENDEE_GROUP_MEMBER_MOVED" : "ATTENDEE_GROUP_MEMBER_ADDED", "AttendeeGroupMembership", row.id,
-      from ? "Moved an attendee to another group." : "Added an attendee to a group.",
-      { groupId, attendeeId, ...(from ? { fromGroupId: from.groupId } : {}), ...(kinds.length > 0 ? { overrode: kinds.join(","), overriddenRules: ruleKeys.join(",") } : {}) });
     return { changed: true };
   });
 }

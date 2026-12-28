@@ -42,6 +42,7 @@ import {
   CheckInSelectedSheet,
   selectPersonButtonId,
 } from "@/components/check-in-selected-panel";
+import { CheckInGroups } from "@/components/check-in-groups";
 import { ListPager } from "@/components/list-pager";
 import { paginate } from "@/lib/pagination";
 import {
@@ -916,6 +917,7 @@ export function CheckInWorkspace({
                   <span translate="no">{arrival.confirmationCode}</span> ·{" "}
                   {arrival.attendeeType.toLowerCase()}
                 </small>
+                <CheckInGroups groups={arrival.groups} />
                 {sterlingHeldIds.includes(arrival.id) && <BackgroundCheckBadge />}
                 <CheckInPaymentDue
                   compact
