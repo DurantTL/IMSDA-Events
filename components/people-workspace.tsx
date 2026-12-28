@@ -322,6 +322,15 @@ export function PeopleWorkspace({
   useEffect(() => {
     if (limitWarning) limitWarningRef.current?.focus();
   }, [limitWarning]);
+  /** The registration just cancelled whose registrant got no email: the warning stays with it. */
+  const [notEmailedId, setNotEmailedId] = useState<string | null>(null);
+  const notEmailedRef = useRef<HTMLDivElement>(null);
+  // The cancel button is at the bottom of a long panel, so the warning is brought into view.
+  useEffect(() => {
+    if (!notEmailedId) return;
+    notEmailedRef.current?.scrollIntoView({ block: "center" });
+    notEmailedRef.current?.focus({ preventScroll: true });
+  }, [notEmailedId]);
   const edits = useEditedForms();
   const { mark } = edits;
   useEffect(() => { lifecycleReasonRef.current = ""; mark("lifecycleNote", false); }, [lifecycleAction, mark]);
@@ -476,6 +485,7 @@ export function PeopleWorkspace({
     setOperationDraft(null);
     setError("");
     setNotice("");
+    setNotEmailedId(null);
   }
   function closeModal() {
     if (saving) return;
@@ -553,6 +563,7 @@ export function PeopleWorkspace({
     setSaving(true);
     setError("");
     setNotice("");
+    setNotEmailedId(null);
     try {
       const response = await fetch(
         `/api/events/${eventId}/registrations/${selected.id}/lifecycle/${lifecycleAction}`,
@@ -596,9 +607,8 @@ export function PeopleWorkspace({
         : "";
       setNotice((promoted
         ? `${actionNotice} ${promoted.accountHolder.firstName} ${promoted.accountHolder.lastName} was automatically promoted from the waitlist.`
-        : actionNotice) + picksNotice + (lifecycleAction === "cancel" && result.emailQueued === false
-        ? " No cancellation email was sent, so the registrant has not been told. Check that this event's email is on and that the registration has an email address."
-        : ""));
+        : actionNotice) + picksNotice);
+      if (lifecycleAction === "cancel" && result.emailQueued === false) setNotEmailedId(updated.id);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to update this registration.");
     } finally {
@@ -981,6 +991,11 @@ export function PeopleWorkspace({
             {modal === "detail" && selected ? (
               <div className="detail-stack">
                 {notice && <div className="inline-notice success" role="status">{notice}</div>}
+                {notEmailedId === selected.id && (
+                  <div className="inline-notice error" ref={notEmailedRef} role="alert" tabIndex={-1}>
+                    No cancellation email was sent, so the registrant has not been told and did not get your note. Check in Communications that this event&apos;s email and its cancellation message are turned on, and that the registration has an email address.
+                  </div>
+                )}
                 {error && <p className="form-error" role="alert">{error}</p>}
                 {amending ? (
                   <RegistrationAmendmentEditor

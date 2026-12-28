@@ -910,7 +910,7 @@ export type CancelRegistrationResult = {
   autoPromotedRegistration: RegistrationRecord | null;
   autoPromotedClassPicksNotRestored: string[];
   pendingMessageIds: string[];
-  /** False when the cancelled registrant gets no email: delivery or the template is off, or there is no address. */
+  /** False when the cancelled registrant gets no real email: delivery is off or capture-only, the template is off, or there is no address. */
   emailQueued: boolean;
 };
 
@@ -1045,7 +1045,7 @@ async function cancelRegistrationInner(
       registrationId: registration.id,
       autoPromotedRegistrationId,
       autoPromotedClassPicksNotRestored: autoPromotion?.classPicksNotRestored ?? [],
-      emailQueued: cancellationMessage.pendingMessageIds.length > 0,
+      emailQueued: cancellationMessage.deliveryMode === "EXTERNAL_EMAIL" && cancellationMessage.pendingMessageIds.length > 0,
       pendingMessageIds: [
         ...cancellationMessage.pendingMessageIds,
         ...(autoPromotion?.pendingMessageIds ?? []),
