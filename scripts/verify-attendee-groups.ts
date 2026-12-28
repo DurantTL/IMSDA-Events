@@ -443,6 +443,19 @@ async function waitingLists() {
   assert(preview.reserved.join() === "1 place in Waiting small is kept for its waiting list.", `the preview says what is kept: ${preview.reserved.join()}`);
   assert(!preview.moves.some((move) => move.attendeeId === mate!.attendeeId), "whoever is waiting is left for staff");
 
+  // More waiting than free places: only the first in line are held back, the rest are filled like anyone.
+  const later = await makeAttendee(eventId, 143);
+  const count = (await loadRoster(eventId, small.id)).members.length;
+  await updateGroup(eventId, small.id, input("Waiting small", count), actor);
+  await addToWaitlist(eventId, small.id, later.attendeeId, actor);
+  await updateGroup(eventId, small.id, input("Waiting small", count + 1), actor);
+  assert((await line()).join() === [mate!.attendeeId, later.attendeeId].join(), "two wait for one place");
+  // Room for everyone elsewhere.
+  await updateGroup(eventId, other.id, input("Waiting other", 500), actor);
+  const crowded = await previewFill(eventId, type.id);
+  assert(!crowded.moves.some((move) => move.attendeeId === mate!.attendeeId), "the first in line is held back");
+  assert(crowded.moves.some((move) => move.attendeeId === later.attendeeId && move.groupId !== small.id), "the next one is filled elsewhere");
+
   await addToWaitlistAfterFilling(small.id, second!.attendeeId);
   await removeGroup(eventId, small.id, actor);
   assert((await prisma.attendeeGroupWaitlistEntry.count({ where: { groupId: small.id, endedAt: null } })) === 0, "deleting a group empties its line");

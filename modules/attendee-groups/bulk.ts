@@ -90,7 +90,7 @@ async function waitingLine(eventId: string, groupTypeId: string, loaded: Loaded)
     const free = group.capacity - loaded.context.members.filter((row) => row.groupId === group.id).length;
     if (free <= 0 || inLine.length === 0) continue;
     reserved.set(group.id, Math.min(free, inLine.length));
-    for (const view of inLine) waiting.set(loaded.seat(view).person, `A place in ${group.name} is kept for its waiting list. Move people in from that group's list.`);
+    for (const view of inLine.slice(0, free)) waiting.set(loaded.seat(view).person, `A place in ${group.name} is kept for its waiting list. Move people in from that group's list.`);
   }
   return { reserved, waiting };
 }
