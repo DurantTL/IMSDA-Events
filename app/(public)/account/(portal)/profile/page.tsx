@@ -10,6 +10,8 @@ import { requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-se
 import { PageLanguage } from "@/components/i18n/page-language";
 import { getPageLanguage } from "@/modules/i18n/server";
 import { translator } from "@/modules/i18n/translate";
+import { hasCommunityPoints } from "@/modules/community/points";
+import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
@@ -37,9 +39,13 @@ export default async function AttendeeProfilePage({
   const sessions = await resolveProfileSessions();
   if (!sessions.attendeeAccount) redirect(`/profile${twoStepQuery(twoStep)}`);
   const { language, offered } = await getPageLanguage();
+  // Adults only, like the community itself; a failed lookup leaves the link out.
+  const account = sessions.attendeeAccount;
+  const communityPoints = mayUseSocialFeatures(account)
+    && await hasCommunityPoints(account).catch(() => false);
   return (
     <PageLanguage language={language}>
-      <ProfileView data={await loadProfileData(sessions, twoStep)} language={language} languageOffered={offered} variant="portal" />
+      <ProfileView data={await loadProfileData(sessions, twoStep)} language={language} languageOffered={offered} variant="portal" communityPoints={communityPoints} />
     </PageLanguage>
   );
 }

@@ -1467,6 +1467,9 @@ model AttendeeAccount {
   communityReactions           CommunityReaction[]      @relation("CommunityReactionAccount")
   communityPollVotes           CommunityPollVote[]      @relation("CommunityPollVoteAccount")
   communityMentions            CommunityMention[]       @relation("CommunityMentionAccount")
+  /// Set when the person's data was removed: no community points are written for this account again.
+  communityPointsErasedAt DateTime?
+  communityPointAwards CommunityPointAward[]
   communityNotifications       CommunityNotification[]  @relation("CommunityNotificationRecipient")
   communityNotificationActions CommunityNotification[]  @relation("CommunityNotificationActor")
   /// The person this attendee account is explicitly linked to, if any.
@@ -2650,6 +2653,7 @@ model Event {
   communitySettings                   EventCommunitySettings?
   communityParticipations             CommunityParticipation[]
   communityPosts                      CommunityPost[]
+  communityPointAwards CommunityPointAward[]
   communityReports                    CommunityReport[]
   communityNotifications              CommunityNotification[]
   merchandiseProducts                 MerchandiseProduct[]
@@ -6344,6 +6348,34 @@ model CommunityPollVote {
   @@unique([postId, accountId])
   @@index([optionId])
   @@index([accountId])
+}
+
+enum CommunityPointKind {
+  ATTENDED
+  FIRST_POST
+  FIRST_REPLY
+  FIRST_POLL_VOTE
+  PHOTO_SHARED
+}
+
+/// Community points: one row per account, event and kind, kept after the posts behind it are deleted. Shown only to
+/// its owner.
+model CommunityPointAward {
+  id        String             @id @default(cuid())
+  accountId String
+  eventId   String
+  kind      CommunityPointKind
+  earnedAt  DateTime
+  /// The post, photo or check-in the row rests on, kept after that is deleted; a check-in found through a person link
+  /// is marked so. Not used for poll votes.
+  sourceId  String?
+  createdAt DateTime           @default(now())
+
+  account AttendeeAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  event   Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, eventId, kind])
+  @@index([eventId])
 }
 
 /// A person named with "@" in a post or reply.

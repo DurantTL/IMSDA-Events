@@ -161,6 +161,7 @@ export default async function AttendeeCommunityPage({
         <p className={styles.eyebrow}>Event community</p>
         <h1>{hub.event.name}</h1>
         <p className={styles.intro}>Private to people registered for this event.</p>
+        {!staffPreview && <p className={styles.points}><Link className="secondary-button" href="/account/community-points">My community points</Link></p>}
       </section>
 
       <AttendeeCommunityBoard

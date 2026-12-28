@@ -98,6 +98,20 @@ Votes and mention rows are deleted with their post, at retention, and for the
 accounts of an anonymized person (`modules/community/erasure.ts`). "@Name" typed
 in other people's posts stays as plain text until those posts reach retention.
 
+## Points and badges
+
+An adult account sees its own points, badges and history per event at `/account/community-points`; nobody else does and
+there is no ranking. `CommunityPointAward` holds one row per account, event and kind (`points-domain.ts`), so nothing
+counts twice and the history outlives the posts. Rows are written after the action has been saved, so a points failure
+never fails it; posts, replies, votes, photos and check-ins still held are also filled in when the owner opens the page,
+and posts and votes before an event's posts are pruned (pruning goes ahead if that fails). Only events whose community
+is on gain check-in and photos-page points. A check-in counts only for the account's own person (linked, or the same
+email and name), and is taken back if it is undone or the person link it was found through is corrected, but not when
+a name is edited or records are merely deleted. Each post, photo and check-in row remembers what it rests on: staff hiding or removing that one moves it to
+another that counts or drops it (a sync repeats this while the source is held); the author's own deletion does not. Anonymizing a person deletes their rows and marks
+their accounts so none are written again, and deleting an event or account cascades. Separate from club points and
+honors.
+
 ## Author photos
 
 An account may choose, on its profile page, "Show my photo to others in event communities and club groups" (off by

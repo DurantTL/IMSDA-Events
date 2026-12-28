@@ -307,6 +307,7 @@ export const es: Record<MessageKey, string> = {
   "profile.intro": "Sus datos, la seguridad del inicio de sesión y los dispositivos conectados.",
   "profile.linksLabel": "Enlaces de la cuenta de inscripciones",
   "profile.myRegistrations": "Mis inscripciones",
+  "profile.communityPoints": "Mis puntos de la comunidad",
   "profile.myClubs": "Mis clubes",
   "profile.confirmStep": "Confirme su segundo paso para ver su cuenta de inscripciones.",
   "profile.continue": "Continuar",

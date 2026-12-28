@@ -86,6 +86,7 @@
     "test:announcement-email": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-announcement-email.ts",
     "test:announcement-attachments": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-announcement-attachments.ts",
     "test:event-photos": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-event-photos.ts",
+    "test:community-points": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-community-points.ts",
     "test:member-photo-sharing": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-member-photo-sharing.ts",
     "test:message-file-sweep": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-message-file-sweep.ts",
     "test:event-audience-builder": "tsx --require ./scripts/support/allow-server-only.cjs scripts/verify-event-audience-builder.ts",

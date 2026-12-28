@@ -33,6 +33,7 @@ import {
   isCommunityExpired,
   type CommunityTopic,
 } from "@/modules/community/domain";
+import { awardCommunityPoints, quietly, recheckPostAward, syncCommunityActivity } from "@/modules/community/points";
 
 const activeRegistrationStatuses = ["SUBMITTED", "CONFIRMED"] as const;
 
@@ -962,7 +963,7 @@ export async function createCommunityPost(
 
   const mentionRefs = input.mentionRefs ?? [];
   const photosOn = input.parentId || mentionRefs.length > 0 ? await readyEventPhotoVisibility(event.id) : false;
-  return getPrisma().$transaction(async (tx) => {
+  const created = await getPrisma().$transaction(async (tx) => {
     await requirePostingParticipation(tx, event.id, account.id, settings.conductVersion);
     const parent = input.parentId
       ? await tx.communityPost.findFirst({
@@ -1038,6 +1039,10 @@ export async function createCommunityPost(
     });
     return post;
   });
+  await quietly(() => awardCommunityPoints([
+    { accountId: account.id, eventId: event.id, kind: input.parentId ? "FIRST_REPLY" : "FIRST_POST", earnedAt: created.createdAt, sourceId: created.id },
+  ]));
+  return created;
 }
 
 /** The checks a photo shared from the community must pass before anything is stored: the same as for a new post. */
@@ -1340,7 +1345,7 @@ export async function setCommunityPollVote(
   const { event, settings } = await openCommunityAccess(account, eventId);
   if (!settings.isEnabled) throw new CommunityError("COMMUNITY_DISABLED", "The attendee community is not enabled.", 409);
   const photosOn = await readyEventPhotoVisibility(event.id);
-  return getPrisma().$transaction(async (tx) => {
+  const poll = await getPrisma().$transaction(async (tx) => {
     await requirePostingParticipation(tx, event.id, account.id, settings.conductVersion);
     // Held against the author deleting the post, so no vote lands after its votes were removed.
     await tx.$queryRaw`SELECT "id" FROM "CommunityPost" WHERE "id" = ${input.postId} FOR SHARE`;
@@ -1373,6 +1378,10 @@ export async function setCommunityPollVote(
     });
     return pollRecord(options, post.authorAccountId === account.id, false);
   });
+  if (input.optionId) {
+    await quietly(() => awardCommunityPoints([{ accountId: account.id, eventId: event.id, kind: "FIRST_POLL_VOTE", earnedAt: new Date() }]));
+  }
+  return poll;
 }
 
 /**
@@ -1499,14 +1508,14 @@ export async function moderateCommunityPost(
 ) {
   const post = await getPrisma().communityPost.findFirst({
     where: { id: input.postId, eventId },
-    select: { id: true, parentId: true, body: true, photoId: true },
+    select: { id: true, parentId: true, body: true, photoId: true, authorAccountId: true },
   });
   if (!post) throw new CommunityError("COMMUNITY_POST_NOT_FOUND", "That post does not exist.", 404);
   // A top-level post with neither text nor photo is what a deleted photo leaves; there is nothing to show again.
   if (input.status === "PUBLISHED" && post.parentId === null && post.body === "" && post.photoId === null) {
     throw new CommunityError("COMMUNITY_POST_NOT_EDITABLE", "The photo for this post was deleted, so it cannot be shown again.", 409);
   }
-  return getPrisma().$transaction(async (tx) => {
+  await getPrisma().$transaction(async (tx) => {
     // The same condition is part of the write, so a photo deleted a moment ago does not leave an empty post shown.
     const written = await tx.communityPost.updateMany({
       where: {
@@ -1537,6 +1546,7 @@ export async function moderateCommunityPost(
       },
     });
   });
+  await quietly(() => recheckPostAward({ eventId, accountId: post.authorAccountId, reply: post.parentId !== null, postId: post.id }));
 }
 
 /** Pinning is for a visible top-level post; unpinning is always allowed. */
@@ -1625,6 +1635,10 @@ export async function pruneExpiredCommunityContent(now = new Date()) {
   let removedPosts = 0;
   for (const setting of settings) {
     if (!isCommunityExpired(setting.event.endsAt, setting.retentionDays, now)) continue;
+    if ((await getPrisma().communityPost.count({ where: { eventId: setting.eventId } })) === 0) continue;
+    // Points outlive the posts, so record what is missing first. If that fails the posts are still deleted: keeping
+    // them past their retention period would be worse than a missing point.
+    await quietly(() => syncCommunityActivity({ eventId: setting.eventId }), `Could not record community points before pruning event ${setting.eventId}`);
     const result = await getPrisma().communityPost.deleteMany({ where: { eventId: setting.eventId } });
     removedPosts += result.count;
   }

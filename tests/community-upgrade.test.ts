@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// The points ledger has its own tests (community-points.test.ts).
+vi.mock("@/modules/community/points", () => ({ awardCommunityPoints: vi.fn(), recheckPostAward: vi.fn(), syncCommunityActivity: vi.fn(), quietly: vi.fn() }));
 vi.mock("@/modules/profile-photos/shared-photos", () => ({ sharedPhotoVersions: async () => new Map() }));
 vi.mock("server-only", () => ({}));
 
