@@ -12,6 +12,7 @@ import { dropSessionSignups, keepSessionSignups } from "@/modules/event-sessions
 import {
   getRegistrantSessionView, loadRoster, registrantRemoveSignup, registrantSignUp, setSignupOpen, staffRemoveSignup, staffSignUp,
 } from "@/modules/event-sessions/signups";
+import { recordRefund } from "@/modules/payments/repository";
 import { createRegistrationAdjustment, reverseRegistrationAdjustment } from "@/modules/registrations/adjustments";
 import { cancelRegistration, reactivateRegistration } from "@/modules/registrations/lifecycle-repository";
 import { substituteRegistrationAttendee } from "@/modules/registrations/operations-repository";
@@ -392,6 +393,47 @@ async function verifyFees(actorId: string) {
     await setOccurrenceCancelled(eventId, sessionId, eleven, false, actorId);
     await reactivateRegistration(eventId, two.id, actorId, "Synthetic");
     await owes(two.id, 0, "reinstating credits sign-ups that no longer exist");
+
+    // On a cancelled registration, refunded money comes off the session fees first; with no refund the fee stays.
+    const pay = async (id: string, dollars: number) => (await prisma.payment.create({ data: { eventId, registrationId: id, amount: dollars, status: "SUCCEEDED", method: "CASH", receivedAt: new Date() } })).id;
+    const refund = (paymentId: string, amountCents: number, idempotencyKey: string = randomUUID()) => recordRefund(eventId, paymentId, actorId, { amountCents, reason: "Synthetic", idempotencyKey });
+    const reconcile = (registrationId: string) => prisma.$transaction((tx) => reconcileSessionFees(tx, { eventId, registrationId, actorUserId: actorId }));
+    const paid = await registration("refund", 1);
+    await staffSignUp(eventId, eleven, paid.ids[0]!, actorId);
+    const [p1, p2] = [await pay(paid.id, 60), await pay(paid.id, 55)];
+    await cancelRegistration(eventId, paid.id, actorId, "Synthetic");
+    await owes(paid.id, 1500, "no refund keeps the fee");
+    const key = randomUUID();
+    await refund(p1, 300, key);
+    await owes(paid.id, 1200, "a partial refund takes that much off");
+    await refund(p1, 300, key);
+    await reconcile(paid.id);
+    await owes(paid.id, 1200, "a retry posts nothing");
+    await Promise.all([refund(p1, 400), refund(p2, 200)]);
+    await owes(paid.id, 600, "refunds of two payments at once are both counted once");
+    await refund(p2, 5000);
+    await owes(paid.id, 0, "no more than the fee comes off");
+    await prisma.refund.create({ data: { eventId, paymentId: p2, amount: 1, status: "PENDING" } });
+    await prisma.refund.updateMany({ where: { paymentId: p2, status: "SUCCEEDED" }, data: { status: "FAILED" } });
+    await reconcile(paid.id);
+    await owes(paid.id, 800, "a refund that fails puts its part of the fee back, and a pending one does not count");
+    await reconcile(paid.id);
+    await owes(paid.id, 800, "putting it back happens once");
+    await reactivateRegistration(eventId, paid.id, actorId, "Synthetic");
+    await owes(paid.id, 0, "reinstating matches the sign-ups again");
+    await staffSignUp(eventId, eleven, paid.ids[0]!, actorId);
+    await cancelRegistration(eventId, paid.id, actorId, "Synthetic");
+    await owes(paid.id, 1500, "a refund from before the reinstatement is not counted again");
+    await refund(p1, 200);
+    await owes(paid.id, 1300, "a new refund is");
+
+    // Refunded first and cancelled afterwards: the fee comes off at cancellation, not before.
+    const early = await registration("early", 1);
+    await staffSignUp(eventId, eleven, early.ids[0]!, actorId);
+    await refund(await pay(early.id, 115), 700);
+    await owes(early.id, 1500, "a refund leaves an active registration alone");
+    await cancelRegistration(eventId, early.id, actorId, "Synthetic");
+    await owes(early.id, 800, "cancelling takes off what was already refunded");
 
     // A credit that can't go below $0 waits, and is posted as soon as the total allows it.
     const four = await registration("four", 1);

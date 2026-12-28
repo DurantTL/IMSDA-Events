@@ -10,6 +10,7 @@ const dependencies = vi.hoisted(() => ({
   processQueuedMessageIdsAfterCommit: vi.fn(),
 }));
 
+vi.mock("@/modules/event-sessions/fees", () => ({ applyRefundToSessionFees: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/modules/operations/alerting", () => ({ dispatchAlerts: dependencies.dispatchAlerts }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: dependencies.getPrisma }));

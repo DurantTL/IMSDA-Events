@@ -10,6 +10,7 @@ import { processQueuedMessageIdsAfterCommit } from "@/modules/communications/mes
 import { findPaymentReplay } from "@/modules/payments/payment-replay";
 import { stationSummarySuffix } from "@/modules/checkin-stations/domain";
 import { logError } from "@/lib/logger";
+import { applyRefundToSessionFees } from "@/modules/event-sessions/fees";
 import { assertEventOpenForMoney } from "@/modules/events/money-lock";
 import {
   flushHostedDeletionsAfterResponse,
@@ -263,6 +264,7 @@ export async function recordRefund(
         metadata: { amountCents: input.amountCents, paymentId },
       },
     });
+    await applyRefundToSessionFees(tx, { eventId, registrationId: payment.registrationId, actorUserId });
     const notice = await enqueueRefundNoticeMessage(tx, {
       eventId,
       registrationId: payment.registrationId,

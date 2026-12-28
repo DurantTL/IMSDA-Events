@@ -535,12 +535,13 @@ export async function postMealAdjustment(
  * caller's transaction; the two callers are in `modules/event-sessions/fees.ts`. Submitted or confirmed registrations only and never
  * below $0 (a credit stops there). Unlike a meal, it may take the total below what was paid: leaving a session is never
  * refused, nothing is refunded by itself, and the difference stays as credit. Returns the cents posted.
+ * A cancelled registration takes a line only for a refund (`fees.ts`).
  */
 export async function postSessionFeeAdjustment(
   tx: Client,
   input: { eventId: string; registrationId: string; actorUserId: string | null; amountCents: number; attendeeId: string | null; reason?: string },
 ) {
-  const registration = await loadRegistration(tx, input.eventId, input.registrationId);
+  const registration = await loadRegistration(tx, input.eventId, input.registrationId, { allowCancelled: true });
   const amountCents = Math.max(input.amountCents, -registration.totalCents);
   if (amountCents === 0) return 0;
   const nextTotal = registration.totalCents + amountCents;
