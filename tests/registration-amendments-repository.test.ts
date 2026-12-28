@@ -6,6 +6,12 @@ const dependencies = vi.hoisted(() => ({
   enqueueRegistrationUpdatedMessage: vi.fn(),
 }));
 
+vi.mock("@/modules/event-sessions/fees", () => ({
+  reconcileSessionFees: vi.fn(async () => 0),
+  holdBackSessionCredit: vi.fn(async () => 0),
+  plannedSessionFeeCredit: vi.fn(async () => 0),
+  dropSessionSignupsForAttendees: vi.fn(async () => {}),
+}));
 vi.mock("server-only", () => ({}));
 // The registration PDF (#1082) is made after the commit and has its own tests. This fake database has no PDF tables.
 vi.mock("@/modules/registration-pdf/after-commit", () => ({ attachRegistrationPdfAfterCommit: vi.fn(), finishRegistrationChange: vi.fn() }));
@@ -986,12 +992,20 @@ describe("registration amendments repository", () => {
       expect(eventMealTicket.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["ticket-1"] } }, data: { cancelledAt: expect.any(Date) } });
     });
 
+    it("allows a change that does not lower the total, though more than the new total was already paid", async () => {
+      const { registration } = repositoryFixture();
+      registration.status = "CONFIRMED";
+      (registration.payments as unknown[]).push({ amount: 1000, refunds: [] });
+      await expect(previewRegistrationAmendment("event-1", "registration-1", removalInput(registration))).resolves.toBeDefined();
+    });
+
     it("refuses with PAYMENT_ADJUSTMENT_REQUIRED when the meal credit would take the total below what was paid", async () => {
       const { registration, tx } = repositoryFixture();
       registration.status = "CONFIRMED";
       tx.registrationAdjustment.aggregate.mockResolvedValue({ _sum: { amountCents: 13000 } });
       const baseline = await previewRegistrationAmendment("event-1", "registration-1", removalInput(registration));
-      // Paid exactly what the amendment would otherwise leave: the $8 meal credit tips it below.
+      // Paid exactly what the amendment would otherwise leave, and that is what is owed now: the $8 meal credit tips it below.
+      registration.totalAmount = baseline.totalCents / 100;
       (registration.payments as unknown[]).push({ amount: baseline.totalCents / 100, refunds: [] });
       tx.eventMealSelection.findMany.mockResolvedValue(staffMeal);
       await expect(previewRegistrationAmendment("event-1", "registration-1", removalInput(registration))).rejects.toMatchObject({ code: "PAYMENT_ADJUSTMENT_REQUIRED" });

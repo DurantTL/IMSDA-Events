@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { formatSessionWhen, instantToLocal, localToInstant } from "@/modules/online-sessions/domain";
+import { formatCents } from "@/modules/payments/format-cents";
 import { toCsv } from "@/modules/reporting/csv";
 
 /**
@@ -12,6 +13,7 @@ export const MAX_SESSION_TITLE_LENGTH = 120;
 export const MAX_SESSION_TEXT_LENGTH = 120;
 export const MAX_INSTRUCTIONS_LENGTH = 2000;
 export const MAX_SESSION_CAPACITY = 10_000;
+export const MAX_SESSION_FEE_CENTS = 1_000_000;
 
 const text = z.string().trim().max(MAX_SESSION_TEXT_LENGTH, `Use ${MAX_SESSION_TEXT_LENGTH} characters or fewer.`).default("");
 const localTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Enter a date and a time.");
@@ -21,6 +23,8 @@ export const sessionInputSchema = z.object({
   instructions: z.string().trim().max(MAX_INSTRUCTIONS_LENGTH, `Use ${MAX_INSTRUCTIONS_LENGTH} characters or fewer.`).default(""),
   isVisible: z.boolean().default(false),
   attendeeTypeIds: z.array(z.string().min(1).max(64)).max(100).default([]),
+  /** Left out, a new session is free and an edit keeps the fee it has. */
+  feeCents: z.number({ message: "Enter an amount like 5 or 7.50." }).int("Enter an amount like 5 or 7.50.").min(0, "The fee can't be less than $0.").max(MAX_SESSION_FEE_CENTS, "Enter $10,000 or less.").optional(),
 }).strict();
 
 export const occurrenceInputSchema = z.object({
@@ -44,7 +48,7 @@ export type SessionUpdate = z.infer<typeof sessionUpdateSchema>;
 export type OccurrenceUpdate = z.infer<typeof occurrenceUpdateSchema>;
 
 export type AttendeeTypeOption = { id: string; label: string; isActive: boolean };
-export type SessionView = { id: string; title: string; instructions: string; isVisible: boolean; cancelled: boolean; attendeeTypeIds: string[]; updatedAt: string };
+export type SessionView = { id: string; title: string; instructions: string; isVisible: boolean; cancelled: boolean; feeCents: number; attendeeTypeIds: string[]; updatedAt: string };
 export type OccurrenceView = { id: string; sessionId: string; startsAt: string; endsAt: string; locationText: string; leaderName: string; capacity: number | null; cancelled: boolean; updatedAt: string };
 export type ScheduleState = { timeZone: string; signupOpen: boolean; signupCounts: Record<string, number>; attendeeTypes: AttendeeTypeOption[]; sessions: SessionView[]; occurrences: OccurrenceView[] };
 
@@ -75,6 +79,15 @@ export function audienceText(session: Pick<SessionView, "attendeeTypeIds">, type
   return types.filter((type) => session.attendeeTypeIds.includes(type.id)).map((type) => type.label).join(", ");
 }
 
+export const feeText = (feeCents: number) => (feeCents === 0 ? "Free" : formatCents(feeCents));
+
+/** What was typed in the fee box, in cents: empty is free, anything that isn't money is NaN. */
+export function feeCentsFromText(typed: string) {
+  const value = typed.trim().replace(/^\$/, "");
+  if (value === "") return 0;
+  return /^\d+(\.\d{1,2})?$/.test(value) ? Math.round(Number(value) * 100) : Number.NaN;
+}
+
 export const capacityText = (capacity: number | null) => (capacity === null ? "No limit" : String(capacity));
 export const visibilityText = (isVisible: boolean) => (isVisible ? "Marked visible" : "Hidden");
 
@@ -93,10 +106,10 @@ export const signedUpText = (count: number, capacity: number | null) => (capacit
 
 export function scheduleCsv(state: ScheduleState) {
   return toCsv([
-    ["Session", "Starts", "Ends", "Time zone", "Location", "Leader", "Capacity", "Open to", "Status", "Visibility", "Instructions"],
+    ["Session", "Starts", "Ends", "Time zone", "Location", "Leader", "Capacity", "Fee", "Open to", "Status", "Visibility", "Instructions"],
     ...scheduleRows(state).map((row) => [
       row.session.title, row.startsAt.replace("T", " "), row.endsAt.replace("T", " "), state.timeZone, row.locationText, row.leaderName,
-      capacityText(row.capacity), audienceText(row.session, state.attendeeTypes), row.off ? "Cancelled" : "Active",
+      capacityText(row.capacity), feeText(row.session.feeCents), audienceText(row.session, state.attendeeTypes), row.off ? "Cancelled" : "Active",
       visibilityText(row.session.isVisible), row.session.instructions,
     ]),
   ]);

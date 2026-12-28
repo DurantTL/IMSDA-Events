@@ -120,6 +120,9 @@ describe("club member transfer rules (#489)", () => {
     expect(moveMoneyBlocker({ ...base, fromTotalCents: 0, shiftCents: 500 })).toBe("TOTAL_CLAMPED");
     expect(moveMoneyBlocker({ ...base, shiftCents: 20000 })).toBe("TOTAL_BELOW_ZERO");
     expect(moveMoneyBlocker({ ...base, shiftCents: -20000 })).toBe("TOTAL_BELOW_ZERO");
+    // An overpayment already there on the side that goes up doesn't block the move (#2428).
+    expect(moveMoneyBlocker({ ...base, toPaidCents: 100_000, shiftCents: 500 })).toBeNull();
+    expect(moveMoneyBlocker({ ...base, fromPaidCents: 100_000, shiftCents: -500 })).toBeNull();
     expect(moveMoneyBlocker({ ...base, shiftCents: 6000 })).toBe("TOTAL_BELOW_PAID");
     expect(moveMoneyBlocker({ ...base, toPaidCents: 14000, shiftCents: -2500 })).toBe("TOTAL_BELOW_PAID");
   });

@@ -22,7 +22,7 @@ export default async function SessionSchedulePage({ searchParams }: { searchPara
   return (
     <>
       <PageHeader description="Seminars, workshops and activities with their times and who is signed up." title={staffPageTitles.sessionSchedule} />
-      <EventSessionsWorkspace canConfigure={permissions.includes("CONFIGURE_EVENT")} eventId={event.id} eventName={event.name} initial={state} key={event.id} />
+      <EventSessionsWorkspace canConfigure={permissions.includes("CONFIGURE_EVENT")} canSetFees={permissions.includes("MANAGE_FORMS")} eventId={event.id} eventName={event.name} initial={state} key={event.id} />
     </>
   );
 }

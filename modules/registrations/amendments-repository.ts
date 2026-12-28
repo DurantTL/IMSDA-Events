@@ -76,6 +76,7 @@ import type { RegistrationAmendmentInput } from "@/modules/registrations/schemas
 import { formatPersonName } from "@/lib/person-name";
 import { attendeesUnderRetentionHold, lockRetentionHoldsForRemoval, RETENTION_HOLD_REMOVAL_MESSAGE } from "@/modules/legal-holds/removal-guard";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { dropSessionSignupsForAttendees, plannedSessionFeeCredit, reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { keepSessionSignups } from "@/modules/event-sessions/same-person";
 
 /** The role answer that maps to a team member (#1050). */
@@ -1512,6 +1513,13 @@ async function prepareAmendment(
     attendeeIds: removedAttendees.map((attendee) => attendee.id),
     registrationStatus: registration.status,
   });
+  // Session fees (#2428) of the people being removed come off too, once the total below is written.
+  const sessionCreditCents = await plannedSessionFeeCredit(tx, {
+    eventId,
+    registrationId: registration.id,
+    removedAttendeeIds: removedAttendees.map((attendee) => attendee.id),
+    registrationStatus: registration.status,
+  });
   // A promoted registration's chosen card fee stays in the total once a payment has been taken on it. Until a card
   // payment has been taken, it is the chosen fee, limited to the fee quoted on the new subtotal.
   const latestChoice = registration.paymentChoiceOperations?.[0];
@@ -1530,8 +1538,10 @@ async function prepareAmendment(
       latestChoice?.choice === "CARD" ? latestChoice.processingFeeCents : keptCardFeeCents,
       processingFeeForSubtotal(definition.payment, pricedCalculation.totalCents, true),
     );
-  const newTotalCents = Math.max(pricedCalculation.totalCents + choiceCardFeeCents + adjustmentsCents + appliedFeesCents + mealCreditCents, 0);
-  if (newTotalCents < netPaidCents) {
+  const totalBeforeSessionCreditCents = pricedCalculation.totalCents + choiceCardFeeCents + adjustmentsCents + appliedFeesCents + mealCreditCents;
+  const newTotalCents = Math.max(totalBeforeSessionCreditCents + sessionCreditCents, 0);
+  // Only a change that lowers the total can create or add to an overpayment; one already there blocks nothing else.
+  if (newTotalCents < netPaidCents && newTotalCents < cents(registration.totalAmount)) {
     throw new RegistrationAmendmentError(
       "PAYMENT_ADJUSTMENT_REQUIRED",
       "This change would lower the registration total below the amount already paid. Record the required refund or adjustment in Payments before completing this amendment.",
@@ -1599,6 +1609,9 @@ async function prepareAmendment(
     paidCents: netPaidCents,
     adjustmentsCents,
     mealCreditCents,
+    sessionCreditCents,
+    // Not clamped at $0: a fee credit put back while saving is added to this before the clamp (#2428).
+    totalBeforeSessionCreditCents,
     finalTotalCents: newTotalCents,
     addedAttendeeCount: input.attendees.filter((attendee) => !attendee.attendeeId).length,
     seminarPreferencesChanged,
@@ -1627,9 +1640,11 @@ function amendmentPreview(prepared: PreparedAmendment) {
     addedAttendeeCount: prepared.addedAttendeeCount,
     removedAttendeeCount: prepared.removedAttendees.length,
     // The meal credit for removed people is its own line, so the itemised quote adds up to the total (#210).
-    lineItems: prepared.mealCreditCents < 0
-      ? [...prepared.pricedCalculation.lineItems, { key: "meal_credit_removed", label: "Meals cancelled for removed people", amountCents: prepared.mealCreditCents }]
-      : prepared.pricedCalculation.lineItems,
+    lineItems: [
+      ...prepared.pricedCalculation.lineItems,
+      ...(prepared.mealCreditCents < 0 ? [{ key: "meal_credit_removed", label: "Meals cancelled for removed people", amountCents: prepared.mealCreditCents }] : []),
+      ...(prepared.sessionCreditCents < 0 ? [{ key: "session_fee_credit_removed", label: "Session fees taken off for removed people", amountCents: prepared.sessionCreditCents }] : []),
+    ],
     pricingDate: prepared.prepared.pricingDate,
   };
 }
@@ -1825,6 +1840,8 @@ async function amendRegistrationInner(
         });
         // Meals (#210): a removed attendee's active meal selections are cancelled and credited at the price charged, before the
         // attendee row goes. The credit posts to the registration as MEAL lines, so the final total below carries it.
+        // Session fee credit put back so a meal credit fit (#2428); it is on top of the priced total.
+        let heldBackCents = 0;
         if (prepared.removedAttendees.length > 0) {
           try {
             await cancelMealSelectionsForAttendees(tx, {
@@ -1833,10 +1850,13 @@ async function amendRegistrationInner(
               attendeeIds: prepared.removedAttendees.map((attendee) => attendee.id),
               actorUserId: actor.kind === "STAFF" || actor.kind === "STAFF_ACTING_DIRECTOR" ? actor.id : null,
               expectedCreditCents: prepared.mealCreditCents,
+              onHeldBack: (cents) => { heldBackCents += cents; },
             });
           } catch (error) {
             throw mealErrorToAmendment(error);
           }
+          // Their session sign-ups go; the reconcile after the final total credits the fees (#2428).
+          await dropSessionSignupsForAttendees(tx, { eventId, attendeeIds: prepared.removedAttendees.map((attendee) => attendee.id) });
           // Removing an attendee deletes their class picks with them (the key cascades): the instructor's change log
           // records each leave first, in this transaction (#1098). Only rows are written.
           await recordAttendeeClassChanges(tx, prepared.removedAttendees.map((attendee) => attendee.id), "LEFT", now);
@@ -2021,10 +2041,12 @@ async function amendRegistrationInner(
         // entries, so the amendment's entry below starts from the total as it is now.
         const storedBefore = await tx.registration.findUnique({ where: { id: registrationId }, select: { totalAmount: true } });
         const ledgerPreviousCents = storedBefore?.totalAmount === undefined ? cents(prepared.registration.totalAmount) : cents(storedBefore.totalAmount);
+        const writtenTotalCents = Math.max(prepared.totalBeforeSessionCreditCents + heldBackCents, 0);
         await tx.registration.update({
           where: { id: registrationId },
           data: {
-            totalAmount: prepared.finalTotalCents / 100,
+            // Session fee credits are posted below as their own lines, which bring this to the quoted total (#2428).
+            totalAmount: writtenTotalCents / 100,
             ...(prepared.locationChange ? { locationId: prepared.locationChange.to } : {}),
           },
         });
@@ -2043,6 +2065,11 @@ async function amendRegistrationInner(
             ...(actor.kind === "CLUB_DIRECTOR" ? { actorAccountId: actor.attendeeAccountId } : {}),
           });
         }
+        await reconcileSessionFees(tx, {
+          eventId,
+          registrationId,
+          actorUserId: actor.kind === "STAFF" || actor.kind === "STAFF_ACTING_DIRECTOR" ? actor.id : null,
+        });
         // Seats this change opened at the registration's old location go to
         // that location's waitlist (#599): people removed, or a club moved to
         // another location. Inside this transaction, under the location locks,
@@ -2216,9 +2243,10 @@ async function amendRegistrationInner(
           registrationId,
           operationId: amendmentId,
           previousTotalCents: ledgerPreviousCents,
-          finalTotalCents: prepared.finalTotalCents,
+          // The session fee credit wrote its own entries.
+          finalTotalCents: writtenTotalCents,
           // A change already carried by meal lines still gets a zero entry, so the backfill never adds it again.
-          recordZero: ledgerPreviousCents !== cents(prepared.registration.totalAmount),
+          recordZero: ledgerPreviousCents !== cents(prepared.registration.totalAmount) || prepared.finalTotalCents !== writtenTotalCents,
           actor: amendmentLedgerActor(actor),
           // The free-text reason stays on the operation: a ledger row can never be erased, so it keeps no free text.
           reason: null,
@@ -2229,6 +2257,7 @@ async function amendRegistrationInner(
             pricing: moneyOnlyPricingSnapshot(prepared.nextPricingSnapshot),
             adjustmentsCents: prepared.adjustmentsCents,
             mealCreditCents: prepared.mealCreditCents,
+            sessionCreditCents: prepared.sessionCreditCents,
           },
         });
         await tx.auditLog.create({

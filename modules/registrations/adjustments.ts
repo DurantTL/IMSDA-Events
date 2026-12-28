@@ -7,6 +7,7 @@ import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { promoCodeConflictMessage } from "@/modules/promo-codes/domain";
 import { claimPromoCode, PromoCodeOperationError, PublicPromoCodeError } from "@/modules/promo-codes/repository";
+import { reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { getRegistrationById } from "@/modules/registrations/repository";
 import { fundAwardSchema } from "@/modules/scholarship-funds/domain";
 import { recordFundAward } from "@/modules/scholarship-funds/repository";
@@ -79,6 +80,7 @@ export type AdjustmentErrorCode =
   | "ADJUSTMENT_ALREADY_REVERSED"
   | "MEAL_ADJUSTMENT_NOT_REVERSIBLE"
   | "ASSET_ADJUSTMENT_NOT_REVERSIBLE"
+  | "SESSION_FEE_ADJUSTMENT_NOT_REVERSIBLE"
   | "TOTAL_BELOW_ZERO"
   | "TOTAL_BELOW_PAID"
   | "PROMO_ALREADY_APPLIED"
@@ -116,8 +118,8 @@ async function attendeeShareCents(
   attendeeIndex: number,
 ) {
   const adjusted = await tx.registrationAdjustment.aggregate({
-    // Meal and item charges are not part of the person's price, so an override never cancels them.
-    where: { registrationId: registration.id, registrationAttendeeId: attendee.id, kind: { notIn: ["MEAL", "ASSET"] } },
+    // Meal, item and session charges are not part of the person's price, so an override never cancels them.
+    where: { registrationId: registration.id, registrationAttendeeId: attendee.id, kind: { notIn: ["MEAL", "ASSET", "SESSION_FEE"] } },
     _sum: { amountCents: true },
   });
   return attendeeShareCentsFrom(registration, attendeeIndex, adjusted._sum.amountCents ?? 0);
@@ -165,6 +167,8 @@ async function appendAdjustmentLedgerEntry(
   input: {
     eventId: string; registrationId: string; actorUserId: string | null; adjustmentId: string;
     adjustmentKind: string; previousTotalCents: number; finalTotalCents: number;
+    /** Who the ledger names when no staff member did it. */
+    systemActorName?: string;
   },
 ) {
   await appendTotalChange(tx, {
@@ -174,7 +178,7 @@ async function appendAdjustmentLedgerEntry(
     finalTotalCents: input.finalTotalCents,
     sourceType: "STAFF_ADJUSTMENT",
     sourceId: input.adjustmentId,
-    actor: input.actorUserId ? await staffLedgerActor(tx, input.actorUserId) : systemActor("Meal ledger"),
+    actor: input.actorUserId ? await staffLedgerActor(tx, input.actorUserId) : systemActor(input.systemActorName ?? "Meal ledger"),
     discount: discountAdjustmentKinds.has(input.adjustmentKind),
     pricingSnapshot: { adjustmentKind: input.adjustmentKind },
   });
@@ -256,7 +260,8 @@ function checkNewTotal(currentTotalCents: number, changeCents: number, paidCents
       `That would make the total less than $0. The most it can come down is ${formatCents(currentTotalCents)}.`,
     );
   }
-  if (next < paidCents) {
+  // Only a change that lowers the total can create or add to an overpayment; one already there blocks no charge.
+  if (changeCents < 0 && next < paidCents) {
     throw new AdjustmentError(
       "TOTAL_BELOW_PAID",
       `That would bring the total (${formatCents(next)}) below what has already been paid (${formatCents(paidCents)}). Record a refund first, then adjust.`,
@@ -472,6 +477,8 @@ export async function createRegistrationAdjustment(
         },
       }, tx);
     }
+    // A session fee credit that stopped at $0 is posted once the total allows it (#2428).
+    await reconcileSessionFees(tx, { eventId, registrationId, actorUserId });
   });
   return getRegistrationById(eventId, registrationId);
 }
@@ -486,8 +493,8 @@ export async function postMealAdjustment(
   input: {
     eventId: string; registrationId: string; actorUserId: string | null; amountCents: number; reason: string; attendeeId: string | null;
     /**
-     * Skips only the "not below what was paid" comparison. For the amendment that removes an attendee, whose combined new
-     * total `prepareAmendment` already checked against what was paid; every other check still applies.
+     * Skips only the "not below what was paid" comparison, for a caller that checked the combined change itself: the
+     * amendment that removes an attendee, and a meal swap that does not lower the total. Every other check still applies.
      */
     skipBelowPaidCheck?: boolean;
   },
@@ -521,6 +528,49 @@ export async function postMealAdjustment(
     metadata: { registrationId: input.registrationId, amountCents: input.amountCents, totalBeforeCents: registration.totalCents, totalAfterCents: nextTotal },
   }, tx);
   return adjustment.id;
+}
+
+/**
+ * Posts one session fee charge or credit (#2428) to a registration as a SESSION_FEE adjustment line, inside the
+ * caller's transaction; the two callers are in `modules/event-sessions/fees.ts`. Submitted or confirmed registrations only and never
+ * below $0 (a credit stops there). Unlike a meal, it may take the total below what was paid: leaving a session is never
+ * refused, nothing is refunded by itself, and the difference stays as credit. Returns the cents posted.
+ */
+export async function postSessionFeeAdjustment(
+  tx: Client,
+  input: { eventId: string; registrationId: string; actorUserId: string | null; amountCents: number; attendeeId: string | null; reason?: string },
+) {
+  const registration = await loadRegistration(tx, input.eventId, input.registrationId);
+  const amountCents = Math.max(input.amountCents, -registration.totalCents);
+  if (amountCents === 0) return 0;
+  const nextTotal = registration.totalCents + amountCents;
+  const adjustment = await tx.registrationAdjustment.create({
+    data: {
+      eventId: input.eventId,
+      registrationId: input.registrationId,
+      kind: "SESSION_FEE",
+      amountCents,
+      reason: input.reason ?? (amountCents < 0 ? "Session fee taken off" : "Session fee"),
+      registrationAttendeeId: input.attendeeId,
+      createdByUserId: input.actorUserId,
+      createdByNameSnapshot: input.actorUserId ? await actorName(tx, input.actorUserId) : "Session sign-up",
+    },
+  });
+  await tx.registration.update({ where: { id: input.registrationId }, data: { totalAmount: nextTotal / 100 } });
+  await appendAdjustmentLedgerEntry(tx, {
+    eventId: input.eventId, registrationId: input.registrationId, actorUserId: input.actorUserId, adjustmentId: adjustment.id,
+    adjustmentKind: "SESSION_FEE", previousTotalCents: registration.totalCents, finalTotalCents: nextTotal, systemActorName: "Session sign-up",
+  });
+  await writeAuditLog({
+    eventId: input.eventId,
+    actorUserId: input.actorUserId ?? undefined,
+    action: "REGISTRATION_SESSION_FEE_POSTED",
+    entityType: "RegistrationAdjustment",
+    entityId: adjustment.id,
+    summary: `Posted a session fee ${amountCents < 0 ? "credit" : "charge"} to registration ${registration.confirmationCode}.`,
+    metadata: { registrationId: input.registrationId, amountCents, totalBeforeCents: registration.totalCents, totalAfterCents: nextTotal },
+  }, tx);
+  return amountCents;
 }
 
 /**
@@ -592,6 +642,9 @@ export async function reverseRegistrationAdjustment(
     if (original.kind === "ASSET") {
       throw new AdjustmentError("ASSET_ADJUSTMENT_NOT_REVERSIBLE", "A key or item charge is waived from the issued-asset closeout, which records who approved it and why.");
     }
+    if (original.kind === "SESSION_FEE") {
+      throw new AdjustmentError("SESSION_FEE_ADJUSTMENT_NOT_REVERSIBLE", "A session fee is changed by changing the session sign-up, not by reversing the line.");
+    }
     if (original.reversedBy) {
       throw new AdjustmentError("ADJUSTMENT_ALREADY_REVERSED", "That adjustment was already reversed.");
     }
@@ -659,6 +712,7 @@ export async function reverseRegistrationAdjustment(
         totalAfterCents: nextTotal,
       },
     }, tx);
+    await reconcileSessionFees(tx, { eventId, registrationId, actorUserId });
   });
   return getRegistrationById(eventId, registrationId);
 }

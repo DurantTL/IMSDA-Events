@@ -438,6 +438,28 @@ async function main() {
   assert(ticketRows.some((row) => row.confirmationCode === formRegistration.confirmationCode && row.serviceDate === "" && row.attendeeName.length > 0), "a form ticket good for any service has no service date");
   assert(csv.startsWith("ticket_id,reg_id,guest_name,") && !ticketRows.some((row) => row.source === "WALK_UP"), "the CSV has the café scanner's columns and no walk-up orders");
 
+  // ---- Session fees (#2428) beside meal money -------------------------------------------------------------------------------
+  // A session fee credit that stopped at $0 (a fee line with no sign-up behind it) is posted when a meal raises the total.
+  const stuck = await makeRegistration("stuck", { total: 0 });
+  await prisma.registrationAdjustment.create({ data: { eventId, registrationId: stuck.id, kind: "SESSION_FEE", amountCents: 500, reason: "Session fee", createdByNameSnapshot: "Synthetic" } });
+  const feesOf = async (id: string) => (await prisma.registrationAdjustment.aggregate({ where: { registrationId: id, kind: "SESSION_FEE" }, _sum: { amountCents: true } }))._sum.amountCents;
+  const stuckOrder = await createMealOrder(eventId, userId, { registrationId: stuck.id, registrationAttendeeId: stuck.attendeeId, mealType: "LUNCH", serviceId: service("Wednesday lunch").id, ageGroup: "ADULT", quantity: 1, clientRequestId: randomUUID() });
+  assert(await totalOf(stuck.id) === 300 && await feesOf(stuck.id) === 0, "the waiting session fee credit is posted with the meal charge");
+  // Undoing that charge would go below $0, so the absorbed credit waits again.
+  await changeMealQuantity(eventId, stuckOrder, userId, { quantity: 2, reason: "One more" });
+  await changeMealQuantity(eventId, stuckOrder, userId, { quantity: 1, reason: "One fewer" });
+  assert(await totalOf(stuck.id) === 300 && await feesOf(stuck.id) === 0, "a lower quantity that still fits puts nothing back");
+  await cancelMealSelection(eventId, stuckOrder, userId, { reason: "Cancelled again" });
+  assert(await totalOf(stuck.id) === 0 && await feesOf(stuck.id) === 500, "the meal can be cancelled and the credit waits again");
+  // Already paid above the total: a swap to a dearer meal is allowed, one to a cheaper meal is refused.
+  const overpaid = await makeRegistration("swapover", { total: 0 });
+  const swapOrder = await createMealOrder(eventId, userId, { registrationId: overpaid.id, registrationAttendeeId: overpaid.attendeeId, mealType: "BREAKFAST", serviceId: service("Wednesday breakfast").id, ageGroup: "ADULT", quantity: 1, clientRequestId: randomUUID() });
+  await prisma.payment.create({ data: { eventId, registrationId: overpaid.id, amount: 20, status: "SUCCEEDED", method: "CASH", receivedAt: before } });
+  await substituteMealSelection(eventId, swapOrder, userId, { mealType: "LUNCH", serviceId: service("Wednesday lunch").id, reason: "Dearer meal" });
+  assert(await totalOf(overpaid.id) === 800, "a swap that raises the total is not refused for an earlier overpayment");
+  const swapped = await prisma.eventMealSelection.findFirstOrThrow({ where: { registrationId: overpaid.id, status: "ACTIVE" } });
+  await expectMealError(substituteMealSelection(eventId, swapped.id, userId, { mealType: "BREAKFAST", serviceId: service("Wednesday breakfast").id, reason: "Cheaper meal" }), "TOTAL_BELOW_PAID", "a swap that lowers an overpaid total");
+
   // ---- Walk-up orders -----------------------------------------------------------------------------------------------------
   const thursdayLunch = service("Thursday lunch");
   await updateMealService(eventId, thursdayLunch.id, userId, { name: "Thursday lunch", mealType: "LUNCH", serviceDate: thursdayLunch.serviceDate, startTime: thursdayLunch.startTime, endTime: thursdayLunch.endTime, location: "Cafeteria", ticketing: "TICKETED", capacity: 6 });
@@ -476,6 +498,17 @@ async function main() {
 
   // The registration's meal ledger and its MEAL adjustments agree.
   assert(await ledgerSum(paying.id) === await adjustmentSum(paying.id), "a registration's meal ledger equals its MEAL adjustments");
+
+  // Cancelling a whole service credits a meal whose charge had absorbed a waiting session fee credit (#2428).
+  const heldService = await makeRegistration("heldsvc", { total: 0 });
+  await prisma.registrationAdjustment.create({ data: { eventId, registrationId: heldService.id, kind: "SESSION_FEE", amountCents: 500, reason: "Session fee", createdByNameSnapshot: "Synthetic" } });
+  // A new service, so the ones the clone check counts are untouched: a cancelled service is not copied.
+  await createMealService(eventId, userId, { name: "Sunday supper", mealType: "SUPPER", serviceDate: "2027-06-20", startTime: "17:30", endTime: "18:30", location: null, ticketing: "TICKETED", capacity: null });
+  const extraSupper = await prisma.eventMealService.findFirstOrThrow({ where: { eventId, name: "Sunday supper" } });
+  await createMealOrder(eventId, userId, { registrationId: heldService.id, registrationAttendeeId: heldService.attendeeId, mealType: "SUPPER", serviceId: extraSupper.id, ageGroup: "ADULT", quantity: 1, clientRequestId: randomUUID() });
+  await cancelMealService(eventId, extraSupper.id, userId, { reason: "Kitchen closed" });
+  const heldFees = await prisma.registrationAdjustment.aggregate({ where: { registrationId: heldService.id, kind: "SESSION_FEE" }, _sum: { amountCents: true } });
+  assert(await totalOf(heldService.id) === 0 && heldFees._sum.amountCents === 500, "the service is cancelled and the credit waits again");
 
   // ---- Append-only guards ----------------------------------------------------------------------------------------------
   const entry = await prisma.eventMealLedgerEntry.findFirstOrThrow({ where: { registrationId: paying.id } });

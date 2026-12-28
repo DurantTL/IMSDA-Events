@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma, type MealChangeType, type MealSettlement } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { holdBackSessionCredit, reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { AdjustmentError, postMealAdjustment } from "@/modules/registrations/adjustments";
 import {
   cancellationEntries,
@@ -146,11 +147,21 @@ type EntryInput = {
 };
 
 /** Writes ledger entries for a change, charges first so a substitution never dips the registration below what it paid. */
-async function postEntries(tx: Tx, eventId: string, changeId: string, actor: Actor, entries: EntryInput[], options: { skipBelowPaidCheck?: boolean } = {}) {
+type PostOptions = {
+  skipBelowPaidCheck?: boolean;
+  /** Told the cents of an absorbed session fee credit that were put back so a meal credit fits (#2428). */
+  onHeldBack?: (cents: number) => void;
+};
+
+async function postEntries(tx: Tx, eventId: string, changeId: string, actor: Actor, entries: EntryInput[], options: PostOptions = {}) {
   const ordered = [...entries].sort((a, b) => b.draft.amountCents - a.draft.amountCents);
   for (const entry of ordered) {
     let adjustmentId: string | null = null;
     if (entry.settlement === "REGISTRATION_ADJUSTMENT" && entry.selection.registrationId) {
+      if (entry.draft.amountCents < 0) {
+        const heldBack = await holdBackSessionCredit(tx, { eventId, registrationId: entry.selection.registrationId, actorUserId: actor.userId, reductionCents: -entry.draft.amountCents });
+        if (heldBack) options.onHeldBack?.(heldBack);
+      }
       try {
         adjustmentId = await postMealAdjustment(tx, {
           eventId, registrationId: entry.selection.registrationId, actorUserId: actor.userId, amountCents: entry.draft.amountCents,
@@ -170,6 +181,11 @@ async function postEntries(tx: Tx, eventId: string, changeId: string, actor: Act
       },
     });
   }
+}
+
+/** A raised total can have room for a session fee credit that stopped at $0 (#2428). */
+async function settleSessionFees(tx: Tx, eventId: string, registrationId: string | null, actorUserId: string) {
+  if (registrationId) await reconcileSessionFees(tx, { eventId, registrationId, actorUserId });
 }
 
 async function recordChange(tx: Tx, eventId: string, actor: Actor, input: {
@@ -337,6 +353,7 @@ export async function createMealOrder(eventId: string, actorUserId: string, rawI
       settlement: input.registrationId ? "REGISTRATION_ADJUSTMENT" : "AT_COUNTER", reason, dietaryCategories: input.dietaryCategories,
       orderLabel: input.orderLabel, clientRequestId: input.clientRequestId,
     });
+    await settleSessionFees(tx, eventId, input.registrationId, actorUserId);
     await writeAuditLog({
       eventId, actorUserId, action: input.registrationId ? "MEAL_ORDER_ADDED" : "MEAL_WALK_UP_ORDER_ADDED", entityType: "EventMealSelection", entityId: selection.id,
       summary: `Added ${input.quantity} ${input.mealType.toLowerCase()} meal${input.quantity === 1 ? "" : "s"}${input.registrationId ? " to a registration" : " (walk-up)"}.`,
@@ -366,6 +383,7 @@ export async function changeMealQuantity(eventId: string, selectionId: string, a
     const change = await recordChange(tx, eventId, actor, { selectionId, type: "QUANTITY_CHANGED", reason: input.reason, before: view(selection), after: view(updated) });
     // A credit on a cancelled or waitlisted registration is ledgered only; a charge there is refused by the adjustment check.
     await postEntries(tx, eventId, change.id, actor, entries.map((draft) => ({ draft, selection, settlement: draft.kind === "CREDIT" ? settlementForStatus(selection, registrationStatus) : settlementOf(selection), reason: input.reason })));
+    await settleSessionFees(tx, eventId, selection.registrationId, actorUserId);
     await writeAuditLog({
       eventId, actorUserId, action: "MEAL_QUANTITY_CHANGED", entityType: "EventMealSelection", entityId: selectionId,
       summary: `Changed a meal selection from ${selection.quantity} to ${input.quantity}.`, metadata: { beforeQuantity: selection.quantity, afterQuantity: input.quantity },
@@ -379,7 +397,7 @@ function settlementForStatus(selection: { registrationId: string | null; source:
   return base === "REGISTRATION_ADJUSTMENT" && registrationStatus !== null && !isLiveRegistrationStatus(registrationStatus) ? "REGISTRATION_NOT_LIVE" : base;
 }
 
-async function cancelCore(tx: Tx, eventId: string, actor: Actor, selection: SelectionRow, type: MealChangeType, reason: string, settlement: MealSettlement = settlementOf(selection), options: { skipBelowPaidCheck?: boolean } = {}) {
+async function cancelCore(tx: Tx, eventId: string, actor: Actor, selection: SelectionRow, type: MealChangeType, reason: string, settlement: MealSettlement = settlementOf(selection), options: PostOptions = {}) {
   const updated = await tx.eventMealSelection.update({ where: { id: selection.id }, data: { status: "CANCELLED", cancelledAt: new Date() } });
   await syncSelectionTickets(tx, updated);
   const change = await recordChange(tx, eventId, actor, { selectionId: selection.id, type, reason, before: view(selection), after: view(updated) });
@@ -445,7 +463,9 @@ export async function changeMealPlan(eventId: string, selectionId: string, actor
     }
     const charge = plan.payer === "CONFERENCE" ? null : chargeEntry(selection.quantity, price.unitPriceCents);
     if (charge) entries.push({ draft: charge, selection: { ...selection, payer: plan.payer }, settlement, reason: input.reason });
-    await postEntries(tx, eventId, change.id, actor, entries);
+    // A swap that does not lower the total is not refused for an overpayment already there (the charge posts first).
+    await postEntries(tx, eventId, change.id, actor, entries, { skipBelowPaidCheck: entries.reduce((total, entry) => total + entry.draft.amountCents, 0) >= 0 });
+    await settleSessionFees(tx, eventId, selection.registrationId, actorUserId);
     await writeAuditLog({
       eventId, actorUserId, action: "MEAL_PLAN_CHANGED", entityType: "EventMealSelection", entityId: selectionId,
       summary: "Moved a meal selection to another plan.", metadata: { fromPlanId: selection.planId, toPlanId: plan.id, fromUnitCents: selection.unitPriceCents, toUnitCents: price.unitPriceCents },
@@ -475,7 +495,9 @@ export async function substituteMealSelection(eventId: string, selectionId: stri
       settlement: settlementOf(selection), reason: input.reason, dietaryCategories: selection.dietaryCategories, orderLabel: selection.orderLabel,
       replacesSelectionId: selection.id,
     });
-    await cancelCore(tx, eventId, actor, selection, "SUBSTITUTED", input.reason);
+    // Same plan and quantity: a price that is not lower leaves the total no lower, whatever was already paid.
+    await cancelCore(tx, eventId, actor, selection, "SUBSTITUTED", input.reason, settlementOf(selection), { skipBelowPaidCheck: price.unitPriceCents >= selection.unitPriceCents });
+    await settleSessionFees(tx, eventId, selection.registrationId, actorUserId);
     await writeAuditLog({
       eventId, actorUserId, action: "MEAL_SELECTION_SUBSTITUTED", entityType: "EventMealSelection", entityId: selectionId,
       summary: "Substituted a meal selection.", metadata: { toMealType: input.mealType, toServiceId: input.serviceId },
@@ -605,6 +627,7 @@ export async function plannedAttendeeMealCredit(tx: Tx, input: {
  */
 export async function cancelMealSelectionsForAttendees(tx: Tx, input: {
   eventId: string; registrationId: string; attendeeIds: readonly string[]; actorUserId: string | null; expectedCreditCents: number;
+  onHeldBack?: (cents: number) => void;
 }) {
   if (input.attendeeIds.length === 0) return 0;
   const rows = await tx.eventMealSelection.findMany({
@@ -621,7 +644,7 @@ export async function cancelMealSelectionsForAttendees(tx: Tx, input: {
   for (const selection of rows) {
     const settlement = settlementForStatus(selection, registrationStatus);
     // The amendment priced the combined new total against what was paid (`prepareAmendment`), so only that comparison is skipped here.
-    await cancelCore(tx, input.eventId, actor, selection, "CANCELLED", "The attendee was removed from the registration.", settlement, { skipBelowPaidCheck: true });
+    await cancelCore(tx, input.eventId, actor, selection, "CANCELLED", "The attendee was removed from the registration.", settlement, { skipBelowPaidCheck: true, onHeldBack: input.onHeldBack });
     if (settlement === "REGISTRATION_ADJUSTMENT") {
       postedCents += cancellationEntries({ quantity: selection.quantity, unitPriceCents: selection.unitPriceCents, payer: selection.payer }).reduce((total, entry) => total + entry.amountCents, 0);
     }

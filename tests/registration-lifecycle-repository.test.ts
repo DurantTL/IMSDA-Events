@@ -14,6 +14,12 @@ const dependencies = vi.hoisted(() => ({
 
 // Re-taking Honors Weekend class seats is proved against a real database (scripts/verify-honor-reinstate-seats.ts);
 // here only that the lifecycle calls it before the status flips, and passes its report and messages on (#880).
+vi.mock("@/modules/event-sessions/fees", () => ({
+  reconcileSessionFees: vi.fn(async () => 0),
+  holdBackSessionCredit: vi.fn(async () => 0),
+  plannedSessionFeeCredit: vi.fn(async () => 0),
+  dropSessionSignupsForAttendees: vi.fn(async () => {}),
+}));
 vi.mock("@/modules/honors/restore-seats", () => ({ restoreClassSeatsInTransaction: dependencies.restoreClassSeats }));
 
 vi.mock("@/lib/logger", async () => {

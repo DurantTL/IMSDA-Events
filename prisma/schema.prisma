@@ -5143,6 +5143,8 @@ enum RegistrationAdjustmentKind {
   ASSET
   /// Staff set one person's price on a registration (#1509): the line is the change (new price minus that person's current share), with the reason. Reversed like any adjustment.
   PRICE_OVERRIDE
+  /// A session fee charged or taken off as sign-ups change (#2428). Never reversed by hand: change the sign-up instead.
+  SESSION_FEE
 }
 
 model Payment {
@@ -16403,6 +16405,8 @@ model EventSession {
   instructions String    @default("")
   /// Whether registrants see it on the sign-up list.
   isVisible    Boolean   @default(false)
+  /// Charged to the registration for each sign-up (#2428). Zero means free.
+  feeCents     Int       @default(0)
   cancelledAt  DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
@@ -16473,6 +16477,8 @@ model EventSessionSignup {
   attendeeId     String
   /// Null when the registrant signed up from their private link.
   createdByUserId String?
+  /// The session's fee when they signed up; a later fee change leaves it alone (#2428).
+  feeCents       Int      @default(0)
   createdAt      DateTime @default(now())
 
   occurrence   EventSessionOccurrence @relation(fields: [occurrenceId, eventId], references: [id, eventId], onDelete: Cascade)

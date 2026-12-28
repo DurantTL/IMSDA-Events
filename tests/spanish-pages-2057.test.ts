@@ -54,6 +54,7 @@ const allowed: Record<string, string[]> = {
     "No payment is due online. The total is an estimate from the price of each person", "( each)",
     "Successful payments, net of refunds", "Refunds recorded",
     "Keep this link private", "Anyone with this link can view this registration", "and update its contact details", ", people, locations, and classes", ". It expires",
+    "You have paid", "more than the total. Contact the event team.",
   ],
   // The metadata of an event that isn't published (never a page in another language).
   "app/(public)/events/[eventSlug]/page.tsx": ["Event registration unavailable", "This event registration page is not available."],

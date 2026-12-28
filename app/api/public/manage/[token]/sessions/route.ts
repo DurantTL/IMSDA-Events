@@ -16,7 +16,10 @@ const privateHeaders = {
   "X-Robots-Tag": "noindex, nofollow, noarchive",
 };
 
-const inputSchema = z.object({ attendeeId: z.string().min(1).max(64), occurrenceId: z.string().min(1).max(64) }).strict();
+const inputSchema = z.object({ attendeeId: z.string().min(1).max(64), occurrenceId: z.string().min(1).max(64),
+  /** The fee the page showed for the choice (#2428). */
+  expectedFeeCents: z.number().int().min(0).optional(),
+}).strict();
 
 type Context = { params: Promise<{ token: string }> };
 type Change = (access: RegistrantSessionAccess, input: z.infer<typeof inputSchema>) => Promise<void>;

@@ -12,6 +12,7 @@ import { getPrisma } from "@/lib/prisma";
 import { assertEventOpenForMoney, EventClosedError } from "@/modules/events/money-lock";
 import { logError } from "@/lib/logger";
 import { refreshBackgroundCheckMatchesForRegistrations } from "@/modules/background-checks/refresh-after-write";
+import { holdRegistration, reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { dropSessionSignups, keepSessionSignups } from "@/modules/event-sessions/same-person";
 import { createImportSnapshotIdentity, CsvImportError, parseImportCsv, type NormalizedImportData, type ParsedImportRow } from "@/modules/imports/csv-parser";
 import { parseWr26Bundle, type Wr26BundleFile } from "@/modules/imports/wr26-bundle";
@@ -216,6 +217,8 @@ function differencesFor(
     contactSnapshot?: unknown;
     accountHolderPerson: { id: string; firstName: string; lastName: string; normalizedEmail: string | null; phone: string | null };
     attendees: Array<{ attendeeType: string }>;
+    /** Its session fee lines (#2428). */
+    adjustments?: Array<{ amountCents: number }>;
   },
 ) {
   // What this registration shows for its contact: its own saved details, else the Person's.
@@ -227,7 +230,8 @@ function differencesFor(
     ["email", data.email || contact.email, contact.email],
     ["phone", data.phone || contact.phone, contact.phone],
     ["status", data.status, existing.status],
-    ["totalAmountCents", data.totalAmountCents, Math.round(Number(existing.totalAmount) * 100)],
+    // The source system knows nothing of session fees, so its total is compared without them.
+    ["totalAmountCents", data.totalAmountCents, Math.round(Number(existing.totalAmount) * 100) - (existing.adjustments ?? []).reduce((total, line) => total + line.amountCents, 0)],
     ["submittedAt", data.submittedAt, existing.submittedAt?.toISOString() ?? null],
     ["attendeeType", data.attendeeType, existing.attendees[0]?.attendeeType ?? null],
   ];
@@ -255,7 +259,7 @@ async function previewImportRows(input: {
   const [existingRegistrations, existingPeople, targetBefore] = await Promise.all([
     getPrisma().registration.findMany({
       where: { eventId, confirmationCode: { in: confirmationCodes } },
-      include: { accountHolderPerson: true, attendees: { orderBy: { position: "asc" } }, staffInvitation: { select: { id: true } } },
+      include: { accountHolderPerson: true, attendees: { orderBy: { position: "asc" } }, staffInvitation: { select: { id: true } }, adjustments: { where: { kind: "SESSION_FEE" }, select: { amountCents: true } } },
     }),
     getPrisma().person.findMany({ where: { normalizedEmail: { in: emails } } }),
     getEventTotals(getPrisma(), eventId),
@@ -872,6 +876,8 @@ async function commitImportRunInner(eventId: string, importRunId: string, actorU
         finalStatus = ImportRecordStatus.CREATED;
         created += 1;
       } else if (record.proposedAction === "UPDATE" && record.matchedRegistrationId) {
+        // Held before anything is read, so a sign-up running now is in the total and the fee sum below (#2428).
+        await holdRegistration(tx, eventId, record.matchedRegistrationId);
         const registration = await tx.registration.findFirst({ where: { id: record.matchedRegistrationId, eventId }, include: { accountHolderPerson: true, attendees: { orderBy: { createdAt: "asc" }, take: 1 }, staffInvitation: { select: { id: true } } } });
         if (!registration) throw new ImportOperationError("IMPORT_CONFLICT", `Registration ${data.confirmationCode} changed after preview.`);
         if (registration.staffInvitation) throw new ImportOperationError("IMPORT_CONFLICT", `Registration ${data.confirmationCode} is a staff invitation registration, which an import does not change.`);
@@ -897,12 +903,15 @@ async function commitImportRunInner(eventId: string, importRunId: string, actorU
         if (data.status === "CANCELLED" || data.status === "WAITLISTED") {
           await tx.registrationCapacityReservation.updateMany({ where: { registrationId: registration.id, releasedAt: null }, data: { releasedAt: new Date() } });
         }
-        await tx.registration.update({ where: { id: registration.id }, data: { status: data.status, totalAmount: data.totalAmountCents / 100, submittedAt: data.submittedAt ? new Date(data.submittedAt) : null } });
+        // Session fees (#2428) sit on top of the sheet's total, which knows nothing of them.
+        const sessionFees = await tx.registrationAdjustment.aggregate({ where: { registrationId: registration.id, kind: "SESSION_FEE" }, _sum: { amountCents: true } });
+        const totalCents = Math.max(data.totalAmountCents + (sessionFees._sum.amountCents ?? 0), 0);
+        await tx.registration.update({ where: { id: registration.id }, data: { status: data.status, totalAmount: totalCents / 100, submittedAt: data.submittedAt ? new Date(data.submittedAt) : null } });
         await appendTotalChange(tx, {
           eventId,
           registrationId: registration.id,
           previousTotalCents: moneyToCents(registration.totalAmount),
-          finalTotalCents: data.totalAmountCents,
+          finalTotalCents: totalCents,
           sourceType: "IMPORT_UPDATE",
           sourceId: record.id,
           actor: ledgerActor,
@@ -922,6 +931,8 @@ async function commitImportRunInner(eventId: string, importRunId: string, actorU
         && (record.proposedAction === "CREATE" || record.proposedAction === "UPDATE")
       ) {
         await syncImportedDetails(tx, eventId, registrationId, data, people, contactForRegistration);
+        // A changed status or person can have dropped session sign-ups, or brought the registration back (#2428).
+        await reconcileSessionFees(tx, { eventId, registrationId, actorUserId });
         touchedRegistrationIds.add(registrationId);
       }
       await tx.importRecord.update({ where: { id: record.id }, data: {

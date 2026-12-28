@@ -12,6 +12,12 @@ const registrationMocks = vi.hoisted(() => ({
   getRegistrationByIdWithClient: vi.fn(),
 }));
 
+vi.mock("@/modules/event-sessions/fees", () => ({
+  reconcileSessionFees: vi.fn(async () => 0),
+  holdBackSessionCredit: vi.fn(async () => 0),
+  plannedSessionFeeCredit: vi.fn(async () => 0),
+  dropSessionSignupsForAttendees: vi.fn(async () => {}),
+}));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: prismaMocks.getPrisma }));
 vi.mock("@/modules/communications/transactional-messages", () => ({

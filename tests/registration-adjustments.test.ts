@@ -24,6 +24,7 @@ const tx = {
 };
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/event-sessions/fees", () => ({ reconcileSessionFees: vi.fn(async () => 0) }));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => ({ $transaction: async (work: (client: typeof tx) => unknown) => work(tx) }) }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
 vi.mock("@/modules/registrations/repository", () => ({ getRegistrationById: mocks.getRegistrationById }));
@@ -118,6 +119,12 @@ describe("registration adjustments (#396)", () => {
       action: "REGISTRATION_ADJUSTMENT_ADDED",
       metadata: expect.objectContaining({ totalBeforeCents: 14500, totalAfterCents: 9500 }),
     });
+  });
+
+  it("a charge is not refused because more than the new total was already paid (#2428)", async () => {
+    mocks.registrationFindFirst.mockResolvedValue(registration({ payments: [{ amount: 300, refunds: [] }] }));
+    await createRegistrationAdjustment("event-1", "reg-1", "user-1", createAdjustmentSchema.parse({ kind: "CORRECTION", amountCents: 1000, reason: "Late charge" }));
+    expect(mocks.registrationUpdate).toHaveBeenCalledWith({ where: { id: "reg-1" }, data: { totalAmount: 155 } });
   });
 
   it("a correction can raise the amount owed", async () => {

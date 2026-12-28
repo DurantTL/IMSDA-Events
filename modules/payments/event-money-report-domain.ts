@@ -13,13 +13,13 @@ import { activeFinancialStatuses, attendeeBalanceCents, summarizeFinanceTotals }
  * - Active registration: status SUBMITTED or CONFIRMED (`activeFinancialStatuses`). Draft, waitlisted and cancelled
  *   registrations are never counted as owing.
  * - Net due: the sum of `Registration.totalAmount` over active registrations. That total is already the priced total
- *   plus every adjustment line (scholarship, discount, promo code, correction, meal, asset; signed, reversals pointing
+ *   plus every adjustment line (scholarship, discount, promo code, correction, meal, session fee, asset; signed, reversals pointing
  *   at originals) and minus the registration-level promo code discount.
  * - Reductions: promo codes (the registration-level redemption plus per-person PROMO_CODE adjustments), discounts
  *   (DISCOUNT adjustments) and scholarships (SCHOLARSHIP adjustments), each net of reversals, over active
  *   registrations. Positive lowers what is owed.
  * - Gross charges: net due plus those reductions, rebuilt from the recorded discounts. It is an estimate and takes no
- *   part in the reconciliation. Corrections, meal and asset lines stay inside it, and so do staff price overrides.
+ *   part in the reconciliation. Corrections, meal, session fee and asset lines stay inside it, and so do staff price overrides.
  * - Staff price overrides (#1509): the PRICE_OVERRIDE adjustment lines (one person's price set by staff), net of
  *   reversals, over active registrations. Signed: positive raised what is owed, negative lowered it. Already inside
  *   net due; shown on its own line so finance can see how much was changed by override. No part of any other figure.
@@ -213,7 +213,7 @@ export function moneyReportCsvRows(eventName: string, report: MoneyReport, range
     ["Note", rangeNote],
     [],
     ["Figure", "Amount", "What it includes"],
-    ["Gross charges", dollars(charges.grossCents), "An estimate, not part of the reconciliation: net due plus the promo code discounts, discounts and scholarships recorded on active (submitted or confirmed) registrations. Corrections, meal and asset lines and staff price overrides stay inside."],
+    ["Gross charges", dollars(charges.grossCents), "An estimate, not part of the reconciliation: net due plus the promo code discounts, discounts and scholarships recorded on active (submitted or confirmed) registrations. Corrections, meal, session fee and asset lines and staff price overrides stay inside."],
     ["Promo code discounts", dollars(charges.promoCents), "Registration-level promo code discount plus per-person promo code adjustments, net of reversals."],
     ["Discounts", dollars(charges.discountCents), "Discount adjustments, net of reversals."],
     ["Scholarships", dollars(charges.scholarshipCents), "Scholarship adjustments, net of reversals (pledged and funded)."],

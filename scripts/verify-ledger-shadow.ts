@@ -279,6 +279,44 @@ async function main() {
   assert((await ledgerOf(fixed.id)).length === beforeCancel, "cancelling keeps every entry and adds none");
   await assertSum(fixed.id, 7_500, "a cancelled registration");
 
+  // Session fees (#2428): an amendment that replaces a signed-up person leaves the priced total alone; the fee credit is its
+  // own entry, and the amendment still writes a zero entry, so the backfill never counts its change again.
+  const { createOccurrence, createSession } = await import("../modules/event-sessions/repository");
+  const { staffSignUp } = await import("../modules/event-sessions/signups");
+  await prisma.eventModule.create({ data: { eventId, moduleKey: "event-sessions" } });
+  const { id: sessionId } = await createSession(eventId, { title: "Synthetic paid", instructions: "", isVisible: true, attendeeTypeIds: [], feeCents: 500 }, userId, true);
+  const { id: timeId } = await createOccurrence(eventId, sessionId, { startsAt: "2027-06-16T09:00", endsAt: "2027-06-16T10:00", locationText: "", leaderName: "", capacity: null }, userId);
+  const signedUp = await prisma.registration.findUniqueOrThrow({ where: { id: plain.id }, include: { attendees: { include: { person: true }, orderBy: { position: "asc" } } } });
+  await staffSignUp(eventId, timeId, signedUp.attendees[1]!.id, userId, now);
+  await assertSum(plain.id, 20_500, "a session fee");
+  const feeAnswers = await prisma.registration.findUniqueOrThrow({ where: { id: plain.id }, include: { attendees: { include: { person: true }, orderBy: { position: "asc" } } } });
+  const swappedPerson = await amend(feeAnswers, 1, 1, "Someone else comes instead");
+  const feeEntries = await assertSum(plain.id, 20_000, "an amendment that removes a signed-up person");
+  assert(feeEntries.some((entry) => entry.sourceType === "AMENDMENT" && entry.sourceId === swappedPerson.amendment.id && entry.amountCents === 0), "the amendment writes a zero entry beside the fee credit");
+
+  // Removing a person whose meal had absorbed a waiting fee credit, on a registration discounted to $0: the total stays $0
+  // and the credit waits again, so the next meal is charged less the fee ($8 less $5).
+  const { createMealOrder } = await import("../modules/meals/selection-repository");
+  const { createRegistrationAdjustment: adjust } = await import("../modules/registrations/adjustments");
+  const { staffRemoveSignup } = await import("../modules/event-sessions/signups");
+  await prisma.event.update({ where: { id: eventId }, data: { capacity: 20 } });
+  const plan = await prisma.eventMealPlan.create({ data: { eventId, code: "tickets", name: "Tickets", isDefaultTicketPlan: true, includesAllServices: true } });
+  const lunch = await prisma.eventMealService.create({ data: { eventId, name: "Synthetic lunch", mealType: "LUNCH", serviceDate: "2027-06-16", startTime: "12:00", endTime: "13:00", ticketing: "TICKETED" } });
+  await prisma.eventMealPrice.create({ data: { eventId, planId: plan.id, mealType: "LUNCH", ageGroup: "ADULT", amountCents: 800 } });
+  const pair = await submit(2, null);
+  const [stays, goes] = pair.attendees as [(typeof pair.attendees)[number], (typeof pair.attendees)[number]];
+  const orderLunch = (attendeeId: string) => createMealOrder(eventId, userId, { registrationId: pair.id, registrationAttendeeId: attendeeId, mealType: "LUNCH", serviceId: lunch.id, ageGroup: "ADULT", quantity: 1, clientRequestId: randomUUID() });
+  await staffSignUp(eventId, timeId, stays.id, userId, now);
+  await adjust(eventId, pair.id, userId, { kind: "CORRECTION", amountCents: -20_500, reason: "Synthetic waiver" });
+  const waived = await prisma.eventSessionSignup.findFirstOrThrow({ where: { eventId, attendeeId: stays.id } });
+  await staffRemoveSignup(eventId, timeId, waived.id, userId);
+  await orderLunch(goes.id);
+  await assertSum(pair.id, 300, "a meal absorbs the waiting fee credit");
+  await amend(await prisma.registration.findUniqueOrThrow({ where: { id: pair.id }, include: { attendees: { include: { person: true }, orderBy: { position: "asc" } } } }), 1, 0, "Cannot come");
+  await assertSum(pair.id, 0, "removing the person with the meal");
+  await orderLunch(stays.id);
+  await assertSum(pair.id, 300, "the next meal is still charged less the waiting fee credit");
+
   // Zero total, staff-created: a 0-cent charge so every registration has an entry. Stored through the real function.
   const { createRegistration } = await import("../modules/registrations/repository");
   const zero = await createRegistration(eventId, {

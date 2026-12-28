@@ -200,8 +200,8 @@ export type MoveMoney = { fromTotalCents: number; fromPaidCents: number; toTotal
  * The money rules a move must keep (#489), the same ones a staff adjustment
  * keeps (`checkNewTotal`): the person's adjustment lines leave the old
  * registration and join the new one, so the old total moves by minus the
- * lines and the new total by plus the lines. Neither may go below $0 or
- * below what was already paid on it, and a stored $0 total may already be
+ * lines and the new total by plus the lines. Neither may go below $0, the one
+ * that goes down may not go below what was already paid on it, and a stored $0 total may already be
  * clamped, which would make the shift wrong.
  */
 export function moveMoneyBlocker(money: MoveMoney): RegistrationMoveBlocker | null {
@@ -210,7 +210,8 @@ export function moveMoneyBlocker(money: MoveMoney): RegistrationMoveBlocker | nu
   const fromAfter = money.fromTotalCents - money.shiftCents;
   const toAfter = money.toTotalCents + money.shiftCents;
   if (fromAfter < 0 || toAfter < 0) return "TOTAL_BELOW_ZERO";
-  if (fromAfter < money.fromPaidCents || toAfter < money.toPaidCents) return "TOTAL_BELOW_PAID";
+  // Only the registration whose total the move lowers can be left (further) overpaid by it.
+  if ((money.shiftCents > 0 && fromAfter < money.fromPaidCents) || (money.shiftCents < 0 && toAfter < money.toPaidCents)) return "TOTAL_BELOW_PAID";
   return null;
 }
 
