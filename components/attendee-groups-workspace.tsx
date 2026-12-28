@@ -178,6 +178,7 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
           <h2 id="attendee-groups-heading">Groups: <span translate="no">{type.name}</span></h2>
           <div className={styles.toolbar}>
             <button className="primary-button" onClick={() => open({ kind: "group", group: null, type })} type="button">Add group</button>
+            <Link className="secondary-button" href={`/more/attendee-groups/types/${encodeURIComponent(type.id)}?event=${encodeURIComponent(eventId)}`}>Lists for all groups</Link>
           </div>
           {messageFor("groups")}
           {groups.length === 0 ? (
@@ -259,7 +260,7 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
                         <tr key={attendee.id} role="row">
                           <th role="rowheader" scope="row" translate="no">{attendee.name}</th>
                           <td {...cardCell("Registration")} translate="no">{attendee.confirmationCode}</td>
-                          <td {...cardCell("Type")} translate="no">{attendee.attendeeType}</td>
+                          <td {...cardCell("Type")}>{attendee.attendeeType}</td>
                           <td {...cardCell(null)}>
                             <div className={styles.pick}>
                               {state.ineligible[type.id]?.[attendee.id] ? <span className={styles.muted}>Not eligible. {state.ineligible[type.id]![attendee.id]}</span> : (

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { RuleKind } from "@/modules/attendee-groups/constraints";
+import { compareByName } from "@/lib/list-sort";
 import { toCsv } from "@/modules/reporting/csv";
 
 /**
@@ -57,7 +58,7 @@ export type RuleView = { id: string; kind: RuleKind; groupTypeId: string | null;
 export type ViolationView = { key: string; groupTypeId: string; groupIds: string[]; text: string; overrideReason: string | null };
 export const ruleKindText = (kind: RuleKind) => (kind === "KEEP_APART" ? "Keep apart" : "Keep together");
 export type GroupView = { id: string; groupTypeId: string; name: string; capacity: number; locationText: string; leaderName: string; memberCount: number };
-export type AttendeeView = { id: string; personId: string; firstName: string; lastName: string; name: string; confirmationCode: string; attendeeType: string };
+export type AttendeeView = { id: string; personId: string; firstName: string; lastName: string; name: string; confirmationCode: string; attendeeType: string; registrationId: string; contactName: string };
 export type MembershipView = { id: string; groupTypeId: string; groupId: string; attendeeId: string; personId: string };
 export type GroupsState = {
   types: GroupTypeView[];
@@ -104,12 +105,57 @@ export function spacesText(group: Pick<GroupView, "memberCount" | "capacity">) {
   return group.memberCount === group.capacity ? `${base} (full)` : base;
 }
 
+const CSV_HEADER = ["Group type", "Group", "Location", "Leader", "Last name", "First name", "Attendee type", "Registration code", "Registration contact"];
+export const NOT_IN_A_GROUP = "Not in a group";
+
+const csvRow = (typeName: string, group: Pick<GroupView, "name" | "locationText" | "leaderName">, attendee: AttendeeView) => [
+  typeName, group.name, group.locationText, group.leaderName,
+  attendee.lastName, attendee.firstName, attendee.attendeeType, attendee.confirmationCode, attendee.contactName,
+];
+
 export function rosterCsv(view: RosterView) {
+  return toCsv([CSV_HEADER, ...view.members.map((member) => csvRow(view.type.name, view.group, member.attendee))]);
+}
+
+export type TypeRoster = {
+  type: GroupTypeView;
+  groups: Array<{ group: GroupView; members: AttendeeView[] }>;
+  unassigned: AttendeeView[];
+};
+
+/** Every group of one type with its members by last name, then who is in none. Null when the type is gone. */
+export function typeRoster(state: Pick<GroupsState, "types" | "groups" | "attendees" | "memberships">, groupTypeId: string): TypeRoster | null {
+  const type = state.types.find((row) => row.id === groupTypeId);
+  if (!type) return null;
+  const attendee = new Map(state.attendees.map((row) => [row.id, row]));
+  return {
+    type,
+    groups: state.groups.filter((group) => group.groupTypeId === groupTypeId).map((group) => ({
+      group,
+      members: state.memberships.flatMap((row) => (row.groupId === group.id && attendee.has(row.attendeeId) ? [attendee.get(row.attendeeId)!] : [])).sort(compareByName),
+    })),
+    unassigned: unassignedAttendees(state, groupTypeId).sort(compareByName),
+  };
+}
+
+export function typeRosterCsv(roster: TypeRoster) {
+  const none = { name: NOT_IN_A_GROUP, locationText: "", leaderName: "" };
   return toCsv([
-    ["Group type", "Group", "Location", "Leader", "Last name", "First name", "Attendee type", "Registration code"],
-    ...view.members.map((member) => [
-      view.type.name, view.group.name, view.group.locationText, view.group.leaderName,
-      member.attendee.lastName, member.attendee.firstName, member.attendee.attendeeType, member.attendee.confirmationCode,
-    ]),
+    CSV_HEADER,
+    ...roster.groups.flatMap(({ group, members }) => members.map((attendee) => csvRow(roster.type.name, group, attendee))),
+    ...roster.unassigned.map((attendee) => csvRow(roster.type.name, none, attendee)),
   ]);
+}
+
+/**
+ * Name labels for a group or a group type: only its members, sorted by group name and otherwise in the order given
+ * (the badge order, by last name). `groupByAttendee` holds the members and each one's group name.
+ */
+export function labelsForGroups<Label extends { attendeeId: string }>(labels: readonly Label[], groupByAttendee: ReadonlyMap<string, string>) {
+  return labels
+    .flatMap((label) => {
+      const attendeeGroupName = groupByAttendee.get(label.attendeeId);
+      return attendeeGroupName === undefined ? [] : [{ ...label, attendeeGroupName }];
+    })
+    .sort((left, right) => left.attendeeGroupName.localeCompare(right.attendeeGroupName, "en-US"));
 }

@@ -548,6 +548,8 @@ const pages: PageSpec[] = [
   // The optional Attendee groups (#89): the types, groups and unassigned list, and one group's list (switched on in seedAttendeeGroups).
   { ...staff("attendee-groups", `/more/attendee-groups?event=${clubEventId}`, "system-admin"), expectText: /Not in a group/ },
   { ...staff("attendee-group-list", `/more/attendee-groups/mobile_attendee_group?event=${clubEventId}`, "system-admin"), expectText: /History/ },
+  { ...staff("attendee-group-type-lists", `/more/attendee-groups/types/mobile_attendee_group_type?event=${clubEventId}`, "system-admin"), expectText: /Not in a group/ },
+  { ...staff("attendee-group-labels", `/check-in/badges?event=${clubEventId}&groupType=mobile_attendee_group_type`, "system-admin"), expectText: /Show group name/ },
   // The optional Session schedule (#207), switched on in seedEventSessions.
   { ...staff("session-schedule", `/more/sessions?event=${clubEventId}`, "system-admin"), expectText: /Print schedule/ },
   { ...staff("session-sign-up-list", `/more/sessions/mobile_event_session_time?event=${clubEventId}`, "system-admin"), expectText: /Signed up:/ },

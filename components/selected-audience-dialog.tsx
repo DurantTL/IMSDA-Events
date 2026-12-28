@@ -44,6 +44,9 @@ function previewDeliveryNote(preview: SelectedAudiencePreview) {
   return "External email is active. Confirming this review queues one registration-specific email for every included row.";
 }
 
+/** One stable array, so the preview is not fetched again on every render. */
+const NO_IDS: string[] = [];
+
 /**
  * Sends one template to the registrations staff picked in the list.
  *
@@ -55,13 +58,16 @@ function previewDeliveryNote(preview: SelectedAudiencePreview) {
  */
 export function SelectedAudienceDialog({
   eventId,
-  registrationIds,
+  registrationIds: listIds = NO_IDS,
   matchedCount,
+  attendeeGroupId,
   onClose,
   initialDraft,
 }: {
   eventId: string;
-  registrationIds: string[];
+  registrationIds?: string[];
+  /** An attendee group instead of a list (#89): the server reads who is in it at preview and at send. */
+  attendeeGroupId?: string;
   /** Distinct registrations the report matched before the batch limit (#1103). Defaults to the selection. */
   matchedCount?: number;
   onClose: () => void;
@@ -77,7 +83,10 @@ export function SelectedAudienceDialog({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [limitAcknowledged, setLimitAcknowledged] = useState(false);
-  const omittedCount = Math.max(0, (matchedCount ?? registrationIds.length) - registrationIds.length);
+  const [groupSelection, setGroupSelection] = useState<{ matchedCount: number; registrationIds: string[] } | null>(null);
+  // For a group, what the server last found in it; for a list, the list.
+  const registrationIds = attendeeGroupId ? groupSelection?.registrationIds ?? NO_IDS : listIds;
+  const omittedCount = Math.max(0, ((attendeeGroupId ? groupSelection?.matchedCount : matchedCount) ?? registrationIds.length) - registrationIds.length);
   const limitSummary = selectionLimitSummary({
     matchedCount: registrationIds.length + omittedCount,
     selectedCount: registrationIds.length,
@@ -98,12 +107,13 @@ export function SelectedAudienceDialog({
         const response = await fetch(`/api/events/${eventId}/selected-audience-messages`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "preview", templateKey, registrationIds }),
+          body: JSON.stringify({ mode: "preview", templateKey, ...(attendeeGroupId ? { attendeeGroupId } : { registrationIds: listIds }) }),
         });
         const result = await response.json();
         if (!current) return;
         if (!response.ok) throw new Error(result.message ?? "Unable to review these registrations.");
         setPreview(result.selectedAudiencePreview);
+        setGroupSelection(result.groupSelection ?? null);
         setError("");
       } catch (caught) {
         if (!current) return;
@@ -114,7 +124,7 @@ export function SelectedAudienceDialog({
     }
     void loadPreview();
     return () => { current = false; };
-  }, [eventId, registrationIds, templateKey]);
+  }, [eventId, listIds, attendeeGroupId, templateKey]);
 
   async function send() {
     if (!preview) return;
@@ -127,7 +137,7 @@ export function SelectedAudienceDialog({
         body: JSON.stringify({
           batchId: batchIdRef.current,
           templateKey,
-          registrationIds,
+          ...(attendeeGroupId ? { attendeeGroupId, groupMatchedCount: groupSelection?.matchedCount } : { registrationIds: listIds }),
           announcementTitle,
           announcementBody,
           previewFingerprint: preview.fingerprint,
@@ -136,6 +146,10 @@ export function SelectedAudienceDialog({
       const result = await response.json();
       if (!response.ok) {
         if (result.selectedAudiencePreview) setPreview(result.selectedAudiencePreview);
+        if (result.groupSelection) {
+          setGroupSelection(result.groupSelection);
+          setLimitAcknowledged(false);
+        }
         throw new Error(result.message ?? "Unable to send to these registrations.");
       }
       setOperation(result.operation);
@@ -165,9 +179,11 @@ export function SelectedAudienceDialog({
         <div className="modal-head">
           <div>
             <p className="eyebrow">
-              {omittedCount > 0
-                ? `${registrationIds.length} of ${registrationIds.length + omittedCount} registrations selected`
-                : `${registrationIds.length} selected registration${registrationIds.length === 1 ? "" : "s"}`}
+              {attendeeGroupId && !groupSelection
+                ? "This group\u2019s registrations"
+                : omittedCount > 0
+                  ? `${registrationIds.length} of ${registrationIds.length + omittedCount} registrations selected`
+                  : `${registrationIds.length} selected registration${registrationIds.length === 1 ? "" : "s"}`}
             </p>
             <h2 id="selected-audience-title">
               {operation ? "Message batch created" : "Email the selected registrations"}
@@ -263,7 +279,7 @@ export function SelectedAudienceDialog({
                 <div className="inline-notice">
                   <MailCheck aria-hidden="true" size={16} /> {previewDeliveryNote(preview)}
                 </div>
-                <p className="quiet-copy">You selected registrations, so delivery goes to each registration contact shown below—not automatically to every attendee. Registrations that share an address still receive separate registration-specific messages.</p>
+                <p className="quiet-copy">{attendeeGroupId ? "This goes to the registrations of the people in the group now" : "You selected registrations"}, so delivery goes to each registration contact shown below—not automatically to every attendee. Registrations that share an address still receive separate registration-specific messages.</p>
                 {templateKey === "CUSTOM_MESSAGE" && !preview.templatePublished && (
                   <div className="inline-notice" role="alert">
                     <TriangleAlert aria-hidden="true" size={16} /> The Custom message template has not been published for this event, so there is nothing to send yet.{" "}

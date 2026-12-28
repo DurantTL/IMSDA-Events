@@ -5,6 +5,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ContactRound, Shirt, Tags } from "lucide-react";
 import { AccessRestricted } from "@/components/access-restricted";
+import { ATTENDEE_GROUPS_MODULE_KEY, labelsForGroups } from "@/modules/attendee-groups/domain";
+import { AttendeeGroupError, loadLabelScope } from "@/modules/attendee-groups/repository";
+import { isModuleEnabled } from "@/modules/event-modules/service";
 import { BadgeBackgroundPicker } from "@/components/badge-background-picker";
 import { PrintReportButton } from "@/components/print-report-button";
 import {
@@ -75,10 +78,14 @@ export default async function PrintableNameBadgesPage({
     type?: string | string[];
     positionField?: string;
     size?: string;
+    /** Labels for one attendee group, or for every group of a type (#89). */
+    group?: string | string[];
+    groupType?: string | string[];
+    showGroup?: string;
   }>;
 }) {
   const query = await searchParams;
-  const { event, permissions } = await resolveEventContext(query.event);
+  const { event, permissions, user } = await resolveEventContext(query.event);
   if (!permissions.includes("MANAGE_CHECK_IN")) {
     return (
       <AccessRestricted
@@ -89,7 +96,47 @@ export default async function PrintableNameBadgesPage({
     );
   }
 
-  const templateId = normalizeBadgeTemplate(query.template);
+  // Asking for a group at all narrows the page. Anything but one non-empty id is no group, never the whole event.
+  const scoped = query.group !== undefined || query.groupType !== undefined;
+  const scope = typeof query.group === "string" && query.group && query.groupType === undefined ? { groupId: query.group }
+    : typeof query.groupType === "string" && query.groupType && query.group === undefined ? { groupTypeId: query.groupType }
+    : null;
+  let groupScope: Awaited<ReturnType<typeof loadLabelScope>> | null = null;
+  if (scoped) {
+    // Group labels also need what viewing attendee groups needs, and the module on. No AttendeeGroupsGate here: it
+    // draws a page header, and this page has the shell's.
+    if (!permissions.includes("MANAGE_REGISTRATION")) {
+      return <AccessRestricted title="Attendee groups are restricted" detail="Printing name labels for a group also needs registration-management access." whoToAsk="your event administrator" />;
+    }
+    if (!(await isModuleEnabled(event.id, ATTENDEE_GROUPS_MODULE_KEY))) {
+      return (
+        <section className="page-stack">
+          <div className="panel page-stack">
+            <p role="status">Attendee groups are off for this event. Anything already recorded is kept.</p>
+            {user.globalRole === "SYSTEM_ADMIN"
+              ? <Link className="secondary-button" href={`/more?event=${encodeURIComponent(event.id)}`}>Set up: turn on Attendee groups</Link>
+              : <p>Ask a system administrator to turn it on.</p>}
+          </div>
+        </section>
+      );
+    }
+    groupScope = scope && await loadLabelScope(event.id, scope).catch((error: unknown) => {
+      if (error instanceof AttendeeGroupError && error.code === "NOT_FOUND") return null;
+      throw error;
+    });
+    if (!groupScope) {
+      return (
+        <section className="page-stack">
+          <EmptyState action={{ label: "Back to Attendee groups", href: `/more/attendee-groups?event=${encodeURIComponent(event.id)}` }} actionClass="secondary-button" canCreate title="That group no longer exists">It may have been deleted, or belong to another event.</EmptyState>
+        </section>
+      );
+    }
+  }
+  const showGroup = Boolean(groupScope) && query.showGroup === "1";
+
+  // Wristbands are for children's meals, not group labels.
+  const requestedTemplate = normalizeBadgeTemplate(query.template);
+  const templateId = groupScope && requestedTemplate === wristbandTemplateId ? "avery-5395" : requestedTemplate;
   const template = badgeTemplates[templateId];
   const startingPosition = normalizeBadgeStartingPosition(
     query.start,
@@ -103,7 +150,10 @@ export default async function PrintableNameBadgesPage({
   const registrations = attendeesWhoCheckIn(await listRegistrations(event.id, {
     statuses: activeRegistrationStatuses,
   }));
-  const labels = buildBadgeLabels(registrations);
+  const allLabels = buildBadgeLabels(registrations);
+  const labels = groupScope
+    ? labelsForGroups(allLabels, groupScope.groupByAttendee)
+    : allLabels.map((label) => ({ ...label, attendeeGroupName: "" }));
   const positionOptions = badgePositionOptions(registrations);
   const positionField = eligiblePositionField(registrations, query.positionField);
   const canConfigure = permissions.includes("CONFIGURE_EVENT");
@@ -157,6 +207,11 @@ export default async function PrintableNameBadgesPage({
               form do not import into it yet. Use “start at label” when part of the first sheet was
               already used.
             </p>
+          ) : groupScope ? (
+            <p>
+              Print name badges for {scope && "groupId" in scope ? "one attendee group" : "every group of one type"} at {event.name} on
+              the matching Avery product. Use “start at label” when part of the first sheet was already used.
+            </p>
           ) : (
             <p>
               Print the active roster for {event.name} on the matching Avery
@@ -172,7 +227,12 @@ export default async function PrintableNameBadgesPage({
           >
             Back to check-in
           </Link>
-          {!isWristband && labels.length > 0 && (
+          {groupScope && (
+            <Link className="secondary-button" href={`/more/attendee-groups?event=${encodeURIComponent(event.id)}`}>
+              Back to attendee groups
+            </Link>
+          )}
+          {!groupScope && !isWristband && labels.length > 0 && (
             <ExportLink
               className="secondary-button"
               href={csvHref}
@@ -191,6 +251,12 @@ export default async function PrintableNameBadgesPage({
         </p>
       </div>
 
+      {groupScope && (
+        <div className="inline-notice badge-print-intro">
+          Only the people in <strong translate="no">{groupScope.name}</strong> are printed, sorted by group and then by last name.
+        </div>
+      )}
+
       {wristbands && wristbands.unknownAgeCount > 0 && (
         <div className="inline-notice" role="status">
           {wristbands.unknownAgeCount} {wristbands.unknownAgeCount === 1 ? "attendee has" : "attendees have"} no
@@ -203,10 +269,12 @@ export default async function PrintableNameBadgesPage({
 
       <form className="panel badge-print-controls" method="get">
         <input name="event" type="hidden" value={event.id} />
+        {scope && "groupId" in scope && <input name="group" type="hidden" value={scope.groupId} />}
+        {scope && "groupTypeId" in scope && <input name="groupType" type="hidden" value={scope.groupTypeId} />}
         <label>
           <span>Avery product</span>
           <select defaultValue={templateId} name="template">
-            {Object.values(badgeTemplates).map((option) => (
+            {Object.values(badgeTemplates).filter((option) => !groupScope || option.id !== wristbandTemplateId).map((option) => (
               <option key={option.id} value={option.id}>
                 {option.product} — {option.label}, {option.perSheet}/sheet
               </option>
@@ -243,18 +311,20 @@ export default async function PrintableNameBadgesPage({
             ))}
           </select>
         </label>
-        <label>
-          <span>Position column (CSV)</span>
-          <select defaultValue={positionField ?? ""} name="positionField">
-            <option value="">None (leave blank)</option>
-            {positionOptions.map((option) => (
-              <option key={option.key} value={option.key}>{option.label}</option>
-            ))}
-          </select>
-          <small className="quiet-copy">
-            Questions asked once per registration apply to everyone on it.
-          </small>
-        </label>
+        {!groupScope && (
+          <label>
+            <span>Position column (CSV)</span>
+            <select defaultValue={positionField ?? ""} name="positionField">
+              <option value="">None (leave blank)</option>
+              {positionOptions.map((option) => (
+                <option key={option.key} value={option.key}>{option.label}</option>
+              ))}
+            </select>
+            <small className="quiet-copy">
+              Questions asked once per registration apply to everyone on it.
+            </small>
+          </label>
+        )}
         <label className="badge-print-checkbox">
           <input name="title" type="hidden" value="0" />
           <input defaultChecked={showTitle} name="title" type="checkbox" value="1" />
@@ -265,6 +335,12 @@ export default async function PrintableNameBadgesPage({
           <input defaultChecked={showAttendeeType} name="type" type="checkbox" value="1" />
           <span>Show attendee type</span>
         </label>
+        {groupScope && (
+          <label className="badge-print-checkbox">
+            <input defaultChecked={showGroup} name="showGroup" type="checkbox" value="1" />
+            <span>Show group name (others can read it; it replaces the registration&rsquo;s group line)</span>
+          </label>
+        )}
           </>
         )}
         <button className="primary-button" type="submit">
@@ -298,7 +374,11 @@ export default async function PrintableNameBadgesPage({
 
       {printableCount === 0 ? (
         <>
+          {groupScope ? (
+            <EmptyState action={{ label: "Back to Attendee groups", href: `/more/attendee-groups?event=${encodeURIComponent(event.id)}` }} actionClass="secondary-button" canCreate className="empty-state panel" headingLevel={3} title="No labels to print yet">{scope && "groupId" in scope ? "Nobody is in this group yet." : "Nobody is in these groups yet."} Add people on Attendee groups.</EmptyState>
+          ) : (
           <EmptyState className="empty-state panel" headingLevel={3} hint={isWristband ? "Wristbands appear here for registered attendees under 12 on the event's first day." : "Badges appear here automatically once someone registers."} icon={<ContactRound aria-hidden="true" size={26} />} title={isWristband ? "No wristbands to print yet" : "No badges to print yet"}>{isWristband ? "No registered attendee is under 12 on the event's first day." : "Each registered attendee gets a badge. None have registered for this event yet."}</EmptyState>
+          )}
           <EventSetupHelp eventId={event.id} context="badges" id="badges-none" />
         </>
       ) : isWristband ? (
@@ -343,7 +423,7 @@ export default async function PrintableNameBadgesPage({
                         <strong style={{ "--name-chars": Math.max(1, Array.from(label.firstName).length) } as CSSProperties}>{label.firstName}</strong>
                         <strong style={{ "--name-chars": Math.max(1, Array.from(label.lastName).length) } as CSSProperties}>{label.lastName}</strong>
                       </div>
-                      <p>{label.groupLabel}</p>
+                      <p>{showGroup ? label.attendeeGroupName : label.groupLabel}</p>
                       {(showAttendeeType || collectsShirtSizes) && (
                         <footer>
                           {showAttendeeType && <span>{label.attendeeTypeLabel}</span>}

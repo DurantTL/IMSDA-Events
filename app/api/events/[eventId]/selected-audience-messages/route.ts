@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { requirePermission } from "@/modules/access/authorization";
+import { attendeeGroupsApiError, requireAttendeeGroupsAccess } from "@/modules/attendee-groups/api";
+import { AttendeeGroupError, loadGroupRegistrationIds } from "@/modules/attendee-groups/repository";
 import { getCurrentSession } from "@/modules/access/current-session";
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { messagingApiError } from "@/modules/communications/api-errors";
@@ -11,7 +13,7 @@ import {
   selectedAudienceBatchInputSchema,
   selectedAudienceTemplateKeys,
 } from "@/modules/communications/selected-audience";
-import { SELECTED_AUDIENCE_MAX_REGISTRATIONS } from "@/modules/communications/selected-audience-limit";
+import { boundRegistrationSelection, SELECTED_AUDIENCE_MAX_REGISTRATIONS } from "@/modules/communications/selected-audience-limit";
 import { isReservedBatchId } from "@/modules/bulk-actions/message-approvals";
 import { findActiveMembership } from "@/modules/events/repository";
 import { withRequestContext } from "@/lib/request-context";
@@ -44,7 +46,30 @@ async function postHandler(
   try {
     const { eventId } = await context.params;
     const access = await authorize(eventId);
-    const body = await request.json();
+    let body = await request.json();
+    // "Email this group" (#89) names a group, not registrations: who is in it is read here, at preview and again at
+    // send, so the reviewed fingerprint catches anyone moved in or out in between.
+    let groupSelection: { matchedCount: number; registrationIds: string[] } | undefined;
+    if (body?.attendeeGroupId !== undefined) {
+      await requireAttendeeGroupsAccess(eventId);
+      const { attendeeGroupId, groupMatchedCount, ...rest } = body;
+      const selection = boundRegistrationSelection(await loadGroupRegistrationIds(eventId, z.string().min(1).max(64).parse(attendeeGroupId)));
+      if (selection.matchedCount === 0) {
+        return Response.json({ error: "EMPTY_AUDIENCE", message: "Nobody is in this group now." }, { status: 409 });
+      }
+      groupSelection = { matchedCount: selection.matchedCount, registrationIds: selection.registrationIds };
+      body = { ...rest, registrationIds: selection.registrationIds };
+      // Over the batch limit, people added past it would not change who is reviewed, so the count is compared too.
+      if (rest.mode !== "preview" && groupMatchedCount !== selection.matchedCount) {
+        const templateKey = z.enum(selectedAudienceTemplateKeys).parse(rest.templateKey);
+        return Response.json({
+          error: "PREVIEW_CHANGED",
+          message: "This group changed since you reviewed it. Check the updated list before sending.",
+          selectedAudiencePreview: await getSelectedAudiencePreview(eventId, templateKey, selection.registrationIds),
+          groupSelection,
+        }, { status: 409 });
+      }
+    }
     if (body?.mode === "preview") {
       const input = previewRequestSchema.parse({
         templateKey: body.templateKey,
@@ -56,6 +81,7 @@ async function postHandler(
           input.templateKey,
           input.registrationIds,
         ),
+        ...(groupSelection ? { groupSelection } : {}),
       });
     }
     const input = selectedAudienceBatchInputSchema.parse(body);
@@ -70,6 +96,7 @@ async function postHandler(
     );
     return Response.json({ operation }, { status: 201 });
   } catch (error) {
+    if (error instanceof AttendeeGroupError) return attendeeGroupsApiError(error);
     return messagingApiError(error, "Sending the message to the selected registrations");
   }
 }
