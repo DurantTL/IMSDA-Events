@@ -171,7 +171,7 @@ export function AttendeeGroupRules({ base, type, types, rules, attendees, canCon
                   <td {...cardCell(null)}>
                     {(rule.kind !== "KEEP_APART" || canConfigure) && (
                       <div className={styles.actions}>
-                        <button aria-label={`Remove the rule for ${rule.firstName} and ${rule.secondName}`} className="secondary-button" disabled={busy === rule.id} onClick={() => void remove(rule)} type="button">Remove</button>
+                        <button aria-label={`Remove ${ruleKindText(rule.kind).toLowerCase()} for ${rule.firstName} and ${rule.secondName}, ${where(rule)}`} className="secondary-button" disabled={busy === rule.id} onClick={() => void remove(rule)} type="button">Remove</button>
                       </div>
                     )}
                   </td>

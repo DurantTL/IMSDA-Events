@@ -390,7 +390,7 @@ export async function loadRoster(eventId: string, groupId: string, extras?: (att
       joined: row.joined,
     })),
     waitCandidates: candidates,
-    extras: extras ? await extras(current.map((row) => row.attendeeId as string)) : NO_EXTRAS,
+    extras: extras ? await extras([...current, ...inLine].map((row) => row.attendeeId as string)) : NO_EXTRAS,
     otherGroups: siblings.map((row) => groupView(row, countOf.get(row.id) ?? 0)),
     members: current
       .map((row) => ({ membershipId: row.id, attendee: attendeeView(row.attendee!), since: row.startedAt.toISOString() })),
@@ -626,7 +626,9 @@ export async function writeMembership(tx: Tx, input: {
     },
   });
   // Being put in the group takes them off its waiting list.
-  const waited = await tx.attendeeGroupWaitlistEntry.updateMany({ where: { groupId, endedAt: null, OR: [{ personId }, { attendeeId }] }, data: { endedAt: now, endedByUserId: actorUserId, joined: true } });
+  const waited = await tx.attendeeGroupWaitlistEntry.updateMany({ where: { groupId, endedAt: null, personId }, data: { endedAt: now, endedByUserId: actorUserId, joined: true } });
+  // Someone this attendee row belonged to before (a substitution) gives up the place without having joined.
+  await tx.attendeeGroupWaitlistEntry.updateMany({ where: { groupId, endedAt: null, attendeeId, personId: { not: personId } }, data: { endedAt: now, endedByUserId: actorUserId } });
   if (waited.count > 0) await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_WAITLIST_JOINED", "AttendeeGroup", groupId, "An attendee left the waiting list by joining the group.", { attendeeId });
   const from = open.find((previous) => previous.personId === personId);
   await audit(tx, eventId, actorUserId, from ? "ATTENDEE_GROUP_MEMBER_MOVED" : "ATTENDEE_GROUP_MEMBER_ADDED", "AttendeeGroupMembership", row.id,
@@ -789,7 +791,13 @@ export async function createRule(eventId: string, input: RuleInput, actorUserId:
       const rules = await liveRules(tx, eventId, [first.personId, second.personId]);
       const pair = [rules.idOf(first.personId), rules.idOf(second.personId)].sort();
       if (pair[0] === pair[1]) throw new AttendeeGroupError("SAME_PERSON", "Choose two different people.");
-      if (rules.pairs.some((rule) => rule.groupTypeId === input.groupTypeId && [rule.a, rule.b].sort().join() === pair.join())) throw exists();
+      const there = rules.pairs.filter((rule) => rule.groupTypeId === input.groupTypeId && [rule.a, rule.b].sort().join() === pair.join());
+      // A hard rule replaces a preference on the same pair; anything else has to be removed first.
+      if (there.some((rule) => rule.kind !== "WOULD_LIKE") || (there.length > 0 && input.kind === "WOULD_LIKE")) throw exists();
+      if (there.length > 0) {
+        await tx.attendeeGroupRule.updateMany({ where: { id: { in: there.map((rule) => rule.id) } }, data: { removedAt: new Date(), removedByUserId: actorUserId } });
+        for (const rule of there) await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_RULE_REMOVED", "AttendeeGroupRule", rule.id, "A hard rule replaced a would-like-to-be-with preference.", { kind: rule.kind });
+      }
       const [personAId, personBId] = [first.personId, second.personId].sort() as [string, string];
       const row = await tx.attendeeGroupRule.create({ data: { eventId, groupTypeId: input.groupTypeId, kind: input.kind, personAId, personBId, createdByUserId: actorUserId } });
       await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_RULE_CREATED", "AttendeeGroupRule", row.id, input.kind === "WOULD_LIKE" ? "Added a would-like-to-be-with preference." : "Added a keep-together or keep-apart rule.", { kind: input.kind });

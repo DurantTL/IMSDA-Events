@@ -68,6 +68,20 @@ describe("filling with preferences", () => {
     expect(together.a).toBe(together.d);
   });
 
+  it("keeps free places for a group's waiting list, and leaves those waiting to staff", () => {
+    const reserved = new Map([["two", 2]]);
+    const waiting = new Map([["w", "Kept."]]);
+    const result = proposeFill(context({ groups, reserved, waiting }), ["a", "b", "c", "d", "w"].map((id) => seat(id)));
+    expect(result.moves.filter((move) => move.groupId === "two")).toHaveLength(1);
+    expect(result.moves).toHaveLength(3);
+    expect(result.unplaced.find((row) => row.seat.attendeeId === "w")!.reason).toBe("Kept.");
+  });
+
+  it("does not follow a wish to a place held on a cancelled registration", () => {
+    const held = [{ ...seat("z"), groupId: "one" }];
+    expect(placed(proposeFill(context({ groups, held, rules: [like("a", "z")] }), [seat("a")]).moves)).toEqual({ a: "two" });
+  });
+
   it("never outranks a hard rule or costs anyone a place", () => {
     const members = [{ ...seat("z"), groupId: "one" }];
     const rules = [like("a", "z"), { id: "p", kind: "KEEP_APART" as const, a: "a", b: "z" }];

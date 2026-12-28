@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { assignWithReason, rememberFocus } from "@/components/attendee-group-assign";
 import { AttendeeExtraLines } from "@/components/attendee-group-type-roster";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
@@ -24,23 +24,30 @@ export function AttendeeGroupWaitlist({ eventId, base, view, onChanged }: { even
   // Which of a row's two buttons is working, so only that one says "Saving…".
   const [action, setAction] = useState<"move" | "remove">("move");
   const [message, setMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const { confirm, ask, confirmDialog } = useConfirm();
   const { group, type, waitlist, waitCandidates } = view;
   const full = group.memberCount >= group.capacity;
   const blocked = type.capacityHardLimit && full;
 
-  async function finish(result: { data: unknown } | { error: string }, done: string) {
+  /** A button that was disabled or removed drops focus, so it goes back to it on failure, else to the heading. */
+  async function finish(result: { data: unknown } | { error: string }, done: string, restoreFocus: () => void) {
     setMessage("error" in result ? { tone: "error", text: result.error } : { tone: "success", text: savedMessage(done) });
     await onChanged();
     setBusy("");
+    if ("error" in result) restoreFocus();
+    else requestAnimationFrame(() => heading.current?.focus());
   }
 
   async function add() {
     const person = waitCandidates.find((row) => row.id === chosen);
     if (!person) { setMessage({ tone: "error", text: notSavedMessage("Choose who should wait first.") }); return; }
+    const restoreFocus = rememberFocus();
     setBusy("add");
-    setChosen("");
-    await finish(await sendJson(`${base}/waitlist`, "POST", { attendeeId: person.id }), `${person.name} was added to the waiting list.`);
+    const result = await sendJson(`${base}/waitlist`, "POST", { attendeeId: person.id });
+    // A failed add keeps who was chosen, to try again.
+    if (!("error" in result)) setChosen("");
+    await finish(result, `${person.name} was added to the waiting list.`, restoreFocus);
   }
 
   async function moveIn(entry: WaitlistView) {
@@ -52,22 +59,22 @@ export function AttendeeGroupWaitlist({ eventId, base, view, onChanged }: { even
     const url = `/api/events/${encodeURIComponent(eventId)}/attendee-groups/groups/${encodeURIComponent(group.id)}/members`;
     const result = await assignWithReason(url, id, name, ask);
     if (!result) { setBusy(""); restoreFocus(); return; }
-    await finish(result, `${name} was moved into ${group.name}.`);
-    if ("error" in result) restoreFocus();
+    await finish(result, `${name} was moved into ${group.name}.`, restoreFocus);
   }
 
   async function remove(entry: WaitlistView) {
+    const restoreFocus = rememberFocus();
     if (!(await confirm({ title: `Take ${entry.attendee.name} off the waiting list?`, body: "Their place in line is lost. The history is kept.", confirmLabel: "Take off the list", destructive: true }))) return;
     setBusy(entry.id);
     setAction("remove");
-    await finish(await sendJson(`${base}/waitlist/${encodeURIComponent(entry.id)}`, "DELETE", {}), `${entry.attendee.name} was taken off the waiting list.`);
+    await finish(await sendJson(`${base}/waitlist/${encodeURIComponent(entry.id)}`, "DELETE", {}), `${entry.attendee.name} was taken off the waiting list.`, restoreFocus);
   }
 
   if (!full && waitlist.length === 0 && !message) return null;
   return (
     <section aria-labelledby="attendee-group-waitlist-heading" className={`panel page-stack ${styles.noPrint}`}>
       {confirmDialog}
-      <h2 id="attendee-group-waitlist-heading">Waiting list</h2>
+      <h2 id="attendee-group-waitlist-heading" ref={heading} tabIndex={-1}>Waiting list</h2>
       <p className={styles.muted}>
         {waitlist.length === 0 ? "Nobody is waiting." : "First in line is first."}
         {blocked && waitlist.length > 0 && " The group is full: move someone out before moving anyone in."}
@@ -88,7 +95,7 @@ export function AttendeeGroupWaitlist({ eventId, base, view, onChanged }: { even
         <ol className={`${styles.roster} ${styles.line}`}>
           {waitlist.map((entry) => (
             <li key={entry.id}>
-              <strong translate="no">{entry.attendee.name}</strong>, <span translate="no">{entry.attendee.confirmationCode}</span>
+              <span><strong translate="no">{entry.attendee.name}</strong>, <span translate="no">{entry.attendee.confirmationCode}</span></span>
               <span className={styles.extra}>Waiting since {dateTimeInZone(entry.addedAt, CONFERENCE_TIME_ZONE)}{entry.currentGroupName && <>, now in <span translate="no">{entry.currentGroupName}</span></>}.</span>
               <AttendeeExtraLines extra={view.extras.byAttendee[entry.attendee.id]} />
               <div className={styles.actions}>

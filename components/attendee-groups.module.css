@@ -18,7 +18,10 @@
 .history li { display: grid; gap: 2px; padding-bottom: 8px; border-bottom: 1px solid var(--line); font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
 .roster { margin: 0; padding-left: 24px; display: grid; gap: 4px; overflow-wrap: anywhere; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
 .extra { display: block; color: var(--muted); font-weight: 400; overflow-wrap: anywhere; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }
-.line > li { display: grid; gap: 4px; margin-bottom: 8px; }
+.line { list-style: decimal; }
+.line > li { display: list-item; margin-bottom: 8px; }
+.line > li > span { display: block; }
+.line > li > div { margin-top: 4px; }
 .planGroup { display: grid; gap: 4px; min-width: 0; }
 .planGroup h3 { margin: 0; font-size: max(var(--type-staff-floor, 0px), 0.875rem); overflow-wrap: anywhere; }
 .previewHeading { margin: 0; font-weight: 700; font-size: max(var(--type-staff-floor, 0px), 0.875rem); }

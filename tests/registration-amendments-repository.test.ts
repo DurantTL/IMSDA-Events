@@ -266,6 +266,7 @@ function repositoryFixture() {
     honorEnrollment: { findMany: vi.fn().mockResolvedValue([]) },
     // A removed attendee's group memberships (#89) end with them.
     attendeeGroupMembership: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    attendeeGroupWaitlistEntry: { updateMany: vi.fn().mockResolvedValue({ count: 0 }), findMany: vi.fn().mockResolvedValue([]) },
     eventAttendeeType: {
       findMany: vi.fn(async () => []),
     },

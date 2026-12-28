@@ -33,6 +33,7 @@ function summary(preview: Preview) {
     preview.moves.length === 0 ? "Nothing to apply." : `${people(preview.moves.length)} would be placed.`,
     preview.source === "fill" && preview.unplaced.length > 0 ? `${people(preview.unplaced.length)} would stay without a group.` : "",
     preview.source === "fill" && preview.remaining > 0 ? `${people(preview.remaining)} more ${preview.remaining === 1 ? "is" : "are"} left for another run: apply this preview, then preview again.` : "",
+    preview.source === "fill" ? preview.reserved.join(" ") : "",
     preview.source === "import" && preview.problems.length > 0 ? `${rows(preview.problems.length)} will not be imported.` : "",
     preview.source === "import" && preview.unchanged > 0 ? `${rows(preview.unchanged)} ${preview.unchanged === 1 ? "changes" : "change"} nothing.` : "",
   ].filter(Boolean).join(" ");
