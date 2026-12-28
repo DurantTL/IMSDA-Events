@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/modules/profile-photos/shared-photos", () => ({ sharedPhotoVersions: async () => new Map() }));
 vi.mock("server-only", () => ({}));
 
 const db = vi.hoisted(() => ({

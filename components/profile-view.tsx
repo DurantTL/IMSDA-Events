@@ -43,6 +43,7 @@ export function ProfileView({ data, variant, language = "en", languageOffered = 
         mode="own"
         name={data.attendeePhoto.name}
         removedByStaffAt={data.attendeePhoto.removedByStaffAt}
+        sharing={data.attendeePhoto.sharing}
         subject={{ kind: "account", id: data.attendeePhoto.accountId }}
         version={data.attendeePhoto.version}
       />

@@ -9,7 +9,7 @@ export type WhoIsComing = {
   joined: boolean;
   /** How many people that page lists for this viewer. Never a count of registrations. */
   total: number;
-  people: Array<{ id: string; displayName: string; headline: string; church: string }>;
+  people: Array<{ id: string; displayName: string; headline: string; church: string; photo?: string }>;
 };
 
 /** "Who is coming" on the community (#87): a side card, or a closed block above the feed on narrow screens. */
@@ -27,7 +27,7 @@ export function CommunityWhoIsComing({ who, compact = false }: { who: WhoIsComin
               <ul className={styles.list}>
                 {who.people.map((person) => (
                   <li key={person.id}>
-                    <InitialsAvatar initials={initialsFor(person.displayName)} name={person.displayName} small />
+                    <InitialsAvatar initials={initialsFor(person.displayName)} name={person.displayName} photo={person.photo} small />
                     <div>
                       <strong translate="no">{person.displayName}</strong>
                       {person.headline && <span>{person.headline}</span>}

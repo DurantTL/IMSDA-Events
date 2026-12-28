@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { InitialsAvatar } from "@/components/initials-avatar";
+import { useDebouncedCallback, useSearchTicket } from "@/components/search-as-you-type";
 import { useConfirm } from "@/components/use-confirm";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { submitJson } from "@/lib/submit-json";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import {
+  CHAT_SEARCH_MAX,
   MESSAGE_MAX,
   chatReactionKeys,
   chatReactionLabels,
@@ -16,9 +18,10 @@ import {
   chatReportReasons,
   initials,
   mergeMessages,
+  searchCheckChunks,
   type MemberChatAction,
 } from "@/modules/club-chat/domain";
-import type { ChatConversation, ChatMessageView } from "@/modules/club-chat/repository";
+import type { ChatConversation, ChatMessageView, ChatSearchResult } from "@/modules/club-chat/repository";
 import styles from "./club-chat.module.css";
 
 const POLL_MS = 8_000;
@@ -43,21 +46,88 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
   const readUpTo = useRef<string | null>(null);
   const url = `/api/attendee/club-chat/${encodeURIComponent(groupId)}`;
 
+  // Search: the results stand in for the message list until the box is cleared.
+  const [search, setSearch] = useState("");
+  const [found, setFound] = useState<{ results: ChatSearchResult[]; olderThan: string | null; words: string } | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const searchTicket = useSearchTicket();
+  const searchSoon = useDebouncedCallback(() => void runSearch(search));
+  const searchInput = useRef<HTMLInputElement>(null);
+  // The ids of the open results, for the refresh to ask about.
+  const foundIds = useRef<string[]>([]);
+  useEffect(() => { foundIds.current = found?.results.map((result) => result.id) ?? []; }, [found]);
+
+  async function runSearch(text: string, before?: string) {
+    const words = text.trim();
+    const ticket = searchTicket.next();
+    setSearchError("");
+    if (!words) {
+      setFound(null);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    try {
+      const params = new URLSearchParams({ q: words, ...(before ? { before } : {}) });
+      const response = await fetch(`${url}/search?${params}`, { cache: "no-store" });
+      if (!searchTicket.isCurrent(ticket)) return;
+      if (response.status === 401 || response.status === 403 || response.status === 404) {
+        setFound(null);
+        await refresh();
+        return;
+      }
+      const page = await response.json() as { results: ChatSearchResult[]; olderThan: string | null; message?: string };
+      if (!searchTicket.isCurrent(ticket)) return;
+      if (!response.ok) throw new Error(page.message);
+      setFound((current) => ({ words, olderThan: page.olderThan, results: before && current ? [...current.results, ...page.results] : page.results }));
+    } catch (caught) {
+      if (searchTicket.isCurrent(ticket)) setSearchError((caught instanceof Error && caught.message) || "The search did not work. Try again.");
+    } finally {
+      if (searchTicket.isCurrent(ticket)) setSearching(false);
+    }
+  }
+
+  function clearSearch() {
+    searchSoon.cancel();
+    searchTicket.invalidate();
+    setSearch("");
+    setFound(null);
+    setSearching(false);
+    setSearchError("");
+    searchInput.current?.focus();
+  }
+
   const post = useCallback((action: MemberChatAction) => submitJson(url, action), [url]);
 
   const refresh = useCallback(async () => {
     try {
       const from = oldestLoaded.current;
-      const response = await fetch(from ? `${url}?from=${encodeURIComponent(from)}` : url, { cache: "no-store" });
+      const [asked = [], ...others] = searchCheckChunks(foundIds.current);
+      const params = new URLSearchParams({ ...(from ? { from } : {}), ...(asked.length > 0 ? { check: asked.join(",") } : {}) }).toString();
+      const response = await fetch(params ? `${url}?${params}` : url, { cache: "no-store" });
       // Access can end at any time: leave the conversation as soon as the server says so.
       if (response.status === 401 || response.status === 403 || response.status === 404) {
         setData((current) => ({ ...current, messages: [], pinned: [] }));
+        setFound(null);
         oldestLoaded.current = null;
         router.refresh();
         return;
       }
       if (!response.ok) return;
       const next = await response.json() as ChatConversation;
+      // A result deleted, removed or no longer readable since the search leaves the list. Only ids a request answered
+      // for can count as gone.
+      const drop = (ids: string[], shown: string[]) => {
+        const lost = new Set(ids.filter((id) => !shown.includes(id)));
+        if (lost.size > 0) setFound((current) => current && { ...current, results: current.results.filter((result) => !lost.has(result.id)) });
+      };
+      drop(asked, next.stillShown);
+      for (const chunk of others) {
+        const more = await fetch(`${url}?${new URLSearchParams({ check: chunk.join(",") })}`, { cache: "no-store" });
+        if (!more.ok) break;
+        drop(chunk, (await more.json() as ChatConversation).stillShown);
+      }
       // An answer asked for before older messages were loaded would drop them again.
       if (oldestLoaded.current !== from) return;
       oldestLoaded.current = next.messages[0]?.id ?? null;
@@ -73,13 +143,16 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
   }, [refresh]);
 
   const newest = data.messages.at(-1)?.id ?? null;
+  const searchShown = found !== null;
   useEffect(() => {
+    // Behind the search results nothing is scrolled or marked read.
+    if (searchShown) return;
     if (atBottom.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight;
     if (newest && readUpTo.current !== newest && !document.hidden) {
       readUpTo.current = newest;
       void post({ action: "READ" });
     }
-  }, [newest, post]);
+  }, [newest, post, searchShown]);
 
   async function run(action: MemberChatAction, done?: string) {
     setBusy(true);
@@ -144,6 +217,7 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
 
   const { messages, olderThan } = data;
   const { group, me } = data;
+  const results = found?.results ?? [];
 
   return (
     <section className={`${styles.card} ${styles.chat}`} aria-labelledby="club-chat-title">
@@ -171,7 +245,56 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
         </div>
       </div>
 
-      {data.pinned.length > 0 && (
+      <form
+        className={styles.search}
+        role="search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          searchSoon.cancel();
+          void runSearch(search);
+        }}
+      >
+        <label htmlFor="club-chat-search">Search messages</label>
+        <div>
+          <input
+            ref={searchInput}
+            id="club-chat-search"
+            type="search"
+            autoComplete="off"
+            maxLength={CHAT_SEARCH_MAX}
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              if (!event.target.value.trim()) {
+                searchSoon.cancel();
+                void runSearch(event.target.value);
+              } else searchSoon.schedule();
+            }}
+          />
+          <button className={`secondary-button ${styles.pill}`} type="submit">{searching ? "Searching…" : "Search"}</button>
+          {search && <button className={`secondary-button ${styles.pill}`} type="button" onClick={clearSearch}>Clear filters</button>}
+        </div>
+        {searchError && <p className="form-error" role="alert">{searchError}</p>}
+        <p className="sr-only" role="status">{found ? `${results.length} ${results.length === 1 ? "message" : "messages"} shown for ${found.words}.` : ""}</p>
+      </form>
+
+      {found && (
+        <section className={styles.results} aria-label="Search results" tabIndex={0}>
+          {results.length === 0 && <p className={styles.fine}>No messages match. Try fewer or different words, or choose Clear filters.</p>}
+          {results.map((result) => (
+            <article key={result.id} className={styles.message}>
+              <InitialsAvatar initials={initials(result.authorName)} name={result.authorName} photo={result.authorPhoto} />
+              <div className={styles.bubble}>
+                <p className={styles.who}><strong>{result.isOwn ? "You" : result.authorName}</strong><time dateTime={result.createdAt}>{when(result.createdAt)}</time></p>
+                <p className={styles.body}>{result.body}</p>
+              </div>
+            </article>
+          ))}
+          {found.olderThan && <button className={`secondary-button ${styles.pill}`} type="button" disabled={searching} onClick={() => void runSearch(found.words, found.olderThan!)}>Show older matches</button>}
+        </section>
+      )}
+
+      {!found && data.pinned.length > 0 && (
         <section className={styles.pinned} aria-label="Pinned messages">
           {data.pinned.map((message) => (
             <div key={message.id}>
@@ -185,6 +308,7 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
       {/* Focusable so the keyboard can scroll it. */}
       <div
         className={styles.scroll}
+        hidden={searchShown}
         ref={scroller}
         role="log"
         aria-label="Messages"
@@ -198,7 +322,7 @@ export function ClubChatConversation({ groupId, initial }: { groupId: string; in
         {messages.length === 0 && <p className={styles.fine}>No messages yet.</p>}
         {messages.map((message) => (
           <article key={message.id} className={`${styles.message} ${message.isOwn ? styles.own : ""}`}>
-            <InitialsAvatar initials={initials(message.authorName)} name={message.authorName} />
+            <InitialsAvatar initials={initials(message.authorName)} name={message.authorName} photo={message.authorPhoto} />
             <div className={styles.bubble}>
               <p className={styles.who}><strong>{message.isOwn ? "You" : message.authorName}</strong><time dateTime={message.createdAt}>{when(message.createdAt)}</time></p>
               {message.replyTo && <p className={styles.quote}><strong>{message.replyTo.authorName}</strong>{message.replyTo.snippet}</p>}

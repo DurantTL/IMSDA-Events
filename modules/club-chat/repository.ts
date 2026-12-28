@@ -4,6 +4,9 @@ import type { ClubKind, Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import {
+  CHAT_SEARCH_CHECK_MAX,
+  CHAT_SEARCH_MAX,
+  CHAT_SEARCH_PAGE,
   MESSAGE_PAGE,
   MESSAGE_WINDOW_MAX,
   PINNED_MAX,
@@ -19,6 +22,7 @@ import { queueClubChatAlerts, removeUnusedPushSubscriptions } from "@/modules/cl
 import { isClubChatPushEnabled } from "@/modules/club-chat/push-settings";
 import { isClubChatEnabled } from "@/modules/club-chat/switch";
 import { isClubChatTeensOn, isTeenAccountId } from "@/modules/club-chat/teens";
+import { sharedPhotoVersions } from "@/modules/profile-photos/shared-photos";
 
 /**
  * The member side of club groups. Every read and write here starts from the signed-in account id and checks the switch,
@@ -171,6 +175,8 @@ type MessageRow = {
 export type ChatMessageView = {
   id: string;
   authorName: string;
+  /** The author's photo, only when they chose to show it. Keyed by one of their messages, never an account. */
+  authorPhoto: string | null;
   isOwn: boolean;
   createdAt: string;
   state: "shown" | "deleted" | "hidden";
@@ -182,12 +188,13 @@ export type ChatMessageView = {
 };
 
 /** Deleted and hidden messages leave the server as a placeholder, never with their words. */
-function messageView(row: MessageRow, accountId: string, since: Date | null = null): ChatMessageView {
+function messageView(row: MessageRow, accountId: string, since: Date | null = null, photos: ReadonlyMap<string, string> = new Map()): ChatMessageView {
   const state = row.deletedAt ? "deleted" : row.hiddenAt ? "hidden" : "shown";
   const quoted = since && row.replyTo && (row.replyTo.createdAt < since || !row.replyTo.minorsNoticed) ? null : row.replyTo;
   return {
     id: row.id,
     authorName: row.author.displayName,
+    authorPhoto: state === "shown" ? photos.get(row.authorAccountId) ?? null : null,
     isOwn: row.authorAccountId === accountId,
     createdAt: row.createdAt.toISOString(),
     state,
@@ -210,7 +217,86 @@ function messageView(row: MessageRow, accountId: string, since: Date | null = nu
   };
 }
 
+/**
+ * One photo address for each author who shows their photo, built on the first of their shown messages given, so the
+ * browser fetches it once and it stays the same from one refresh to the next.
+ */
+async function authorPhotos(groupId: string, rows: { id: string; authorAccountId: string; deletedAt: Date | null; hiddenAt: Date | null }[]) {
+  const shown = rows.filter((row) => !row.deletedAt && !row.hiddenAt);
+  const versions = await sharedPhotoVersions(shown.map((row) => row.authorAccountId));
+  const urls = new Map<string, string>();
+  for (const row of shown) {
+    const version = versions.get(row.authorAccountId);
+    if (version === undefined || urls.has(row.authorAccountId)) continue;
+    urls.set(row.authorAccountId, `/api/attendee/club-chat/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(row.id)}/photo?v=${version}`);
+  }
+  return urls;
+}
+
+/** What this member may read of one group, for the routes that start from a message rather than the list. */
+async function readingAccess(accountId: string, groupId: string, now: Date) {
+  const membership = await requireMembership(accountId, groupId, now);
+  await requireAgreement(accountId);
+  const since = await isTeenAccountId(accountId, now) ? teenSince(membership) : null;
+  return { visible: since ? teenVisible(since) : {} };
+}
+
+/** Whose message this is, for its author's photo: only a message this member sees with its words now. */
+export async function getChatPhotoAuthor(accountId: string, groupId: string, messageId: string, now = new Date()) {
+  const { visible } = await readingAccess(accountId, groupId, now);
+  const message = await getPrisma().clubChatMessage.findFirst({
+    where: { id: messageId, groupId, deletedAt: null, hiddenAt: null, ...visible },
+    select: { authorAccountId: true },
+  });
+  return message?.authorAccountId ?? null;
+}
+
+export type ChatSearchResult = { id: string; authorName: string; authorPhoto: string | null; isOwn: boolean; createdAt: string; body: string };
+
+/**
+ * Messages of one group holding these words, newest first, a page at a time. Only what the message list would show this
+ * member with its words: never a deleted or removed message, and for a teen only what they may read.
+ */
+export async function searchChatMessages(accountId: string, groupId: string, query: string, before: string | null = null, now = new Date()) {
+  const { visible } = await readingAccess(accountId, groupId, now);
+  const words = query.trim().slice(0, CHAT_SEARCH_MAX);
+  const empty = { results: [] as ChatSearchResult[], olderThan: null as string | null };
+  if (!words) return empty;
+  const prisma = getPrisma();
+  const anchor = before ? await prisma.clubChatMessage.findFirst({ where: { id: before, groupId, ...visible }, select: { id: true, createdAt: true } }) : null;
+  if (before && !anchor) return empty;
+  const rows = await prisma.clubChatMessage.findMany({
+    where: {
+      groupId,
+      ...visible,
+      deletedAt: null,
+      hiddenAt: null,
+      // Typed % and _ are letters here, not patterns.
+      body: { contains: words.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" },
+      ...(anchor ? { OR: [{ createdAt: { lt: anchor.createdAt } }, { createdAt: anchor.createdAt, id: { lt: anchor.id } }] } : {}),
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: CHAT_SEARCH_PAGE + 1,
+    select: { id: true, body: true, createdAt: true, authorAccountId: true, deletedAt: true, hiddenAt: true, author: { select: { displayName: true } } },
+  });
+  const page = rows.slice(0, CHAT_SEARCH_PAGE);
+  const photos = await authorPhotos(groupId, page);
+  return {
+    results: page.map((row) => ({
+      id: row.id,
+      authorName: row.author.displayName,
+      authorPhoto: photos.get(row.authorAccountId) ?? null,
+      isOwn: row.authorAccountId === accountId,
+      createdAt: row.createdAt.toISOString(),
+      body: row.body,
+    })),
+    olderThan: rows.length > CHAT_SEARCH_PAGE ? page[page.length - 1]!.id : null,
+  };
+}
+
 export type ChatConversation = {
+  /** Of the message ids asked about, those this member may still see with their words. */
+  stillShown: string[];
   group: { id: string; name: string; description: string; announcementsOnly: boolean; closed: boolean; hasMinors: boolean };
   /** `waiting`: a group with members under 18 that does not yet have enough members to post in. */
   me: { admin: boolean; muted: boolean; canSend: boolean; waiting: boolean };
@@ -220,7 +306,7 @@ export type ChatConversation = {
   olderThan: string | null;
 };
 
-export async function getChatConversation(accountId: string, groupId: string, options: { before?: string | null; from?: string | null } = {}, now = new Date()): Promise<ChatConversation> {
+export async function getChatConversation(accountId: string, groupId: string, options: { before?: string | null; from?: string | null; check?: string[] } = {}, now = new Date()): Promise<ChatConversation> {
   const membership = await requireMembership(accountId, groupId, now);
   await requireAgreement(accountId);
   const prisma = getPrisma();
@@ -264,12 +350,20 @@ export async function getChatConversation(accountId: string, groupId: string, op
   // Someone under 18 never holds the group admin role.
   const admin = membership.role === "ADMIN" && !teens.ids.has(accountId);
   const waiting = !teens.enough;
+  const photos = await authorPhotos(groupId, page);
+  // Open search results ask whether their messages may still be shown, by the same rules as the search itself.
+  const check = options.check?.slice(0, CHAT_SEARCH_CHECK_MAX) ?? [];
+  const stillShown = check.length === 0 ? [] : await prisma.clubChatMessage.findMany({
+    where: { id: { in: check }, groupId, ...visible, deletedAt: null, hiddenAt: null },
+    select: { id: true },
+  });
   return {
+    stillShown: stillShown.map((row) => row.id),
     group: { id: membership.group.id, name: membership.group.name, description: membership.group.description, announcementsOnly: membership.group.announcementsOnly, closed, hasMinors: teens.ids.size > 0 },
     me: { admin, muted: Boolean(membership.mutedAt), canSend: !closed && !waiting && (admin || !membership.group.announcementsOnly), waiting },
     memberCount,
     pinned: pinned.map((row) => messageView(row, accountId, since)),
-    messages: page.map((row) => messageView(row, accountId, since)),
+    messages: page.map((row) => messageView(row, accountId, since, photos)),
     olderThan: more ? page[0]!.id : null,
   };
 }

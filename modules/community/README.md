@@ -98,6 +98,22 @@ Votes and mention rows are deleted with their post, at retention, and for the
 accounts of an anonymized person (`modules/community/erasure.ts`). "@Name" typed
 in other people's posts stays as plain text until those posts reach retention.
 
+## Author photos
+
+An account may choose, on its profile page, "Show my photo to others in event communities and club groups" (off by
+default, adults only; `modules/profile-photos/shared-photos.ts`). "Adults only" refuses a youth account, an under-18
+roster row or registration for the linked person (with no link, a record with the same email and name), and a roster
+match as a minor. Then its own profile photo shows over its initials on
+its visible posts and replies, in search results, in "@" suggestions and beside its name in "Who is coming". Hidden,
+removed and deleted posts and the staff screens keep initials. The pictures load from routes keyed by a post or a
+networking profile, never an account, which check again that this viewer can read that item and that the owner still
+opts in and has a photo. Every refusal is the same "no photo". Responses are private and not cached.
+
+There is no separate photo report: report the post. A system administrator removes the photo under Staff and access:
+open the person and choose **Remove photo** under "Registration account photo" (find them by name or email; the
+staff community screen shows a post author's email). Removing it deletes the files, turns the choice off and tells the
+person on their profile.
+
 Retention is measured from the event end, and each event's community is its own.
 The authenticated outbox sweep also deletes community posts after the configured
 number of days (one year unless event staff chose another); database cascades

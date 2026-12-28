@@ -7,10 +7,14 @@ import { useConfirm } from "@/components/use-confirm";
 import styles from "./profile-photo-card.module.css";
 
 /**
- * A system administrator's view of a staff member's profile photo, with the one action allowed on it: removing an
+ * A system administrator's view of a staff member's or registration account's profile photo, with the one action allowed on it: removing an
  * inappropriate photo (#1640). The removal is logged and the person is told on their own profile page.
  */
-export function AdminProfilePhoto({ userId, version, displayName }: { userId: string; version: number; displayName: string }) {
+export function AdminProfilePhoto({ userId, version, displayName, account = false }: { userId: string; version: number; displayName: string; account?: boolean }) {
+  // An account's own photo, the one it may show to other members, has its own route and its own heading.
+  const address = account ? `/api/member-photos/account/${encodeURIComponent(userId)}` : `/api/profile-photos/${encodeURIComponent(userId)}`;
+  const heading = account ? "Registration account photo" : "Profile photo";
+  const headingId = account ? "admin-account-photo-heading" : "admin-profile-photo-heading";
   const router = useRouter();
   const { confirm, confirmDialog } = useConfirm();
   const [busy, setBusy] = useState(false);
@@ -18,7 +22,7 @@ export function AdminProfilePhoto({ userId, version, displayName }: { userId: st
 
   async function remove() {
     const confirmed = await confirm({
-      title: `Remove ${displayName}'s profile photo`,
+      title: `Remove ${displayName}'s ${heading.toLowerCase()}`,
       body: "The stored photo is deleted and the person is told on their profile page that a staff member removed it. The removal is recorded.",
       confirmLabel: "Remove photo",
       destructive: true,
@@ -27,7 +31,7 @@ export function AdminProfilePhoto({ userId, version, displayName }: { userId: st
     setBusy(true);
     setError("");
     try {
-      const response = await fetch(`/api/profile-photos/${encodeURIComponent(userId)}`, { method: "DELETE" });
+      const response = await fetch(address, { method: "DELETE" });
       if (!response.ok) throw new Error("The photo could not be removed. Please try again.");
       router.refresh();
     } catch (caught) {
@@ -38,11 +42,11 @@ export function AdminProfilePhoto({ userId, version, displayName }: { userId: st
   }
 
   return (
-    <section aria-labelledby="admin-profile-photo-heading" className={`panel ${styles.card}`}>
-      <h2 id="admin-profile-photo-heading">Profile photo</h2>
+    <section aria-labelledby={headingId} className={`panel ${styles.card}`}>
+      <h2 id={headingId}>{heading}</h2>
       <div className={styles.row}>
         {/* eslint-disable-next-line @next/next/no-img-element -- a signed-in route, not a static asset */}
-        <img alt="" className={styles.photo} height={96} src={`/api/profile-photos/${encodeURIComponent(userId)}?size=full&v=${version}`} width={96} />
+        <img alt="" className={styles.photo} height={96} src={`${address}?size=full&v=${version}`} width={96} />
         <div className={styles.actions}>
           <button aria-busy={busy} className="secondary-button" disabled={busy} onClick={() => { void remove(); }} type="button">
             <Trash2 aria-hidden="true" size={16} />

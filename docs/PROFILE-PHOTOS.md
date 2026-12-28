@@ -86,6 +86,18 @@ them on the Staff page). Anyone else gets "not found", the same as a person with
     off hides director-added photos from every view and from the check-in desk; the photos are kept, not deleted, and show
     again if the switch is turned back on. Nobody can add one while it is off.
 
+## Third slice: showing an account's photo to other members
+
+- `AttendeeAccount.showPhotoToMembers`, off by default, set on `/account/profile` (`PATCH /api/attendee/profile/photo`,
+  audited as `MEMBER_PHOTO_SHARING_CHANGED`). Turning it on needs an adult account with its own photo (no youth account, no
+  under-18 roster row, registration or roster match; `npm run test:member-photo-sharing`); turning it off
+  always works. Removing the photo (by anyone, or anonymization) turns it off.
+- Shows only where the viewer already sees the name: event community posts, replies, search results, "@" suggestions and
+  "Who is coming", and club group messages and search results. See `modules/community/README.md` and
+  `docs/CLUB-GROUP-CHAT.md`.
+- Director-added photos and staff photos are never shared this way.
+- A system administrator removes an account's photo under Staff and access, on the person's page.
+
 ## Still left
 
 - A sweep for stored files with no row; deleting the photo files when an attendee account is deleted (#1519 has no flow yet:

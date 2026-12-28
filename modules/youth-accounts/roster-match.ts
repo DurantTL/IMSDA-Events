@@ -117,6 +117,13 @@ async function nameHistory(client: Client, accountIds: string[]) {
   });
 }
 
+/** Every name each account has gone by, in one query. */
+export async function allAccountNames(client: Client, accounts: MatchAccount[]) {
+  if (accounts.length === 0) return new Map<string, string[]>();
+  const history = await nameHistory(client, accounts.map((account) => account.id));
+  return new Map(accounts.map((account) => [account.id, accountNames(account, history.filter((change) => change.accountId === account.id))]));
+}
+
 /** The last one, two or three words of each name: what a roster last name could be. */
 function lastNameGuesses(names: string[]) {
   return [...new Set(names.flatMap((name) => {
@@ -141,6 +148,48 @@ export async function matchedMinorRows(client: Client, account: MatchAccount, no
     select: memberSelect,
   });
   return latestRows(members, now).filter((member) => rosterMemberMatches(member, account, now, history));
+}
+
+/**
+ * Of these accounts, those that match an under-18 roster place, whether or not youth accounts are switched on. The same
+ * rule as `matchedMinorRows`, for many accounts in a fixed number of queries; a current role, youth record or staff
+ * decision keeps an account out.
+ */
+export async function rosterMatchedMinorAccountIds(client: Client, accounts: MatchAccount[], now: Date) {
+  const result = new Set<string>();
+  if (accounts.length === 0) return result;
+  const matchable = new Set((await client.attendeeAccount.findMany({
+    where: { ...matchableWhere(now), id: { in: accounts.map((account) => account.id) } },
+    select: { id: true },
+  })).map((row) => row.id));
+  const candidates = accounts.filter((account) => matchable.has(account.id));
+  if (candidates.length === 0) return result;
+  const history = await nameHistory(client, candidates.map((account) => account.id));
+  const wanted = candidates.map((account) => {
+    const own = history.filter((change) => change.accountId === account.id);
+    return { account, own, lastNames: lastNameGuesses(accountNames(account, own)) };
+  });
+  const members = await client.clubRosterMember.findMany({
+    where: {
+      ...rosterWhere(now),
+      OR: [
+        { contact: { is: { email: { in: wanted.map((item) => item.account.email), mode: "insensitive" } } } },
+        { person: { is: { attendeeAccountLinks: { some: { accountId: { in: wanted.map((item) => item.account.id) } } } } } },
+        { person: { is: { lastName: { in: [...new Set(wanted.flatMap((item) => item.lastNames))], mode: "insensitive" } } } },
+      ],
+    },
+    select: memberSelect,
+  });
+  for (const { account, own, lastNames } of wanted) {
+    const address = account.email.toLowerCase();
+    const names = new Set(lastNames.map((name) => name.toLowerCase()));
+    // The rows this account's own query would find, so this year's row wins over last year's in the same way.
+    const found = members.filter((member) => member.contact?.email.toLowerCase() === address
+      || member.person?.attendeeAccountLinks.some((link) => link.accountId === account.id)
+      || (member.person && names.has(member.person.lastName.toLowerCase())));
+    if (latestRows(found, now).some((member) => rosterMemberMatches(member, account, now, own))) result.add(account.id);
+  }
+  return result;
 }
 
 async function matches(client: Client, account: MatchAccount, now: Date) {

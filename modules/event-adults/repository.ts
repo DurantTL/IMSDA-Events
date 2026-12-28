@@ -50,6 +50,34 @@ function ageSignalsFor(event: { startsAt: Date; timezone: string; ageOfMajority:
 }
 
 /**
+ * For accounts with no person link: the records that are both at the account's email and under its first and last name
+ * (or display name), or a name given in `pastNames`. A shared email alone never matches, so a relative's record stays
+ * theirs.
+ */
+export async function matchPeopleByEmailAndName(
+  client: Prisma.TransactionClient,
+  accounts: ReadonlyArray<{ id: string; email: string; firstName: string | null; lastName: string | null; displayName: string; pastNames?: string[] }>,
+) {
+  const result = new Map<string, string[]>();
+  if (accounts.length === 0) return result;
+  const emailOf = (account: { email: string }) => account.email.trim().toLowerCase();
+  const people = await client.person.findMany({
+    where: { normalizedEmail: { in: accounts.map(emailOf) }, anonymizedAt: null },
+    select: { id: true, firstName: true, lastName: true, normalizedEmail: true },
+  });
+  for (const account of accounts) {
+    const names = new Set([
+      nameKey(account.firstName, account.lastName) || nameKey(account.displayName),
+      ...(account.pastNames ?? []).map((name) => nameKey(name)),
+    ].filter(Boolean));
+    if (names.size === 0) continue;
+    const email = emailOf(account);
+    result.set(account.id, people.filter((person) => person.normalizedEmail === email && names.has(nameKey(person.firstName, person.lastName))).map((person) => person.id));
+  }
+  return result;
+}
+
+/**
  * "Is this signed-in person an adult at this event?" (#87). Shared by exhibitor lead capture and attendee networking,
  * so the two can never disagree.
  *
@@ -95,18 +123,11 @@ export async function findAdultSelvesAtEvent(
       where: { id: { in: unlinked.map((account) => account.id) } },
       select: { id: true, firstName: true, lastName: true, displayName: true },
     });
-    const people = await client.person.findMany({
-      where: { normalizedEmail: { in: unlinked.map((account) => account.verifiedEmail.trim().toLowerCase()) }, anonymizedAt: null },
-      select: { id: true, firstName: true, lastName: true, normalizedEmail: true },
-    });
-    for (const account of unlinked) {
+    const matched = await matchPeopleByEmailAndName(client, unlinked.flatMap((account) => {
       const own = names.find((item) => item.id === account.id);
-      if (!own) continue;
-      const name = nameKey(own.firstName, own.lastName) || nameKey(own.displayName);
-      const email = account.verifiedEmail.trim().toLowerCase();
-      if (!name) continue;
-      seeds.set(account.id, people.filter((person) => person.normalizedEmail === email && nameKey(person.firstName, person.lastName) === name).map((person) => person.id));
-    }
+      return own ? [{ ...own, email: account.verifiedEmail }] : [];
+    }));
+    for (const [accountId, personIds] of matched) seeds.set(accountId, personIds);
   }
 
   const trees = await loadPersonTrees(client, [...new Set([...seeds.values()].flat())]);

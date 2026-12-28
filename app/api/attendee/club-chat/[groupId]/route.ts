@@ -13,7 +13,8 @@ async function getHandler(request: Request, context: Context) {
     if ("refusal" in session) return session.refusal;
     const { groupId } = await context.params;
     const query = new URL(request.url).searchParams;
-    return chatJson(await getChatConversation(session.accountId, groupId, { before: query.get("before"), from: query.get("from") }));
+    const check = query.get("check")?.split(",").filter(Boolean);
+    return chatJson(await getChatConversation(session.accountId, groupId, { before: query.get("before"), from: query.get("from"), check }));
   } catch (error) {
     return chatApiError(error);
   }

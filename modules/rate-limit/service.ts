@@ -848,13 +848,13 @@ export async function checkAttendeeCommunityPostRateLimit(
   }], configuration);
 }
 
-/** Club group chat, per account: separate budgets for messages, reactions, reports and other changes. */
-export async function checkClubChatRateLimit(request: Request, accountId: string, kind: "message" | "reaction" | "report" | "change") {
+/** Club group chat, per account: separate budgets for messages, reactions, reports, searches and other changes. */
+export async function checkClubChatRateLimit(request: Request, accountId: string, kind: "message" | "reaction" | "report" | "change" | "search") {
   const configuration = getRateLimitConfiguration();
   const account = hashRateLimitIdentifier("club-chat-account", accountId, configuration);
   return evaluate([{
     policy: `attendee.club-chat.${kind}.account`,
-    limit: { message: 60, reaction: 120, report: 10, change: 300 }[kind],
+    limit: { message: 60, reaction: 120, report: 10, change: 300, search: 150 }[kind],
     windowSeconds: fifteenMinutes,
     identifierHashes: [account],
   }], configuration);
