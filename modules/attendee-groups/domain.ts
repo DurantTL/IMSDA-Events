@@ -72,6 +72,9 @@ export type GroupsState = {
   ineligible: Record<string, Record<string, string>>;
 };
 
+/** One person's current group, as shown outside the groups pages. No other members. */
+export type CurrentGroup = { groupId: string; typeName: string; groupName: string; locationText: string; leaderName: string };
+
 export type RosterMember = { membershipId: string; attendee: AttendeeView; since: string };
 export type HistoryEntry = { id: string; name: string; startedAt: string; startedBy: string; endedAt: string | null; endedBy: string | null; counted: boolean; overrode: RuleKind[]; overrideReason: string | null };
 export type RosterView = {

@@ -152,6 +152,7 @@ export const staffPageRoutes: readonly string[] = [
   "/more/attendee-groups",
   "/more/attendee-groups/[groupId]",
   "/more/attendee-groups/types/[typeId]",
+  "/more/attendee-groups/types/[typeId]/signs",
   "/more/baptism-follow-up",
   "/more/budget",
   "/more/camp-store",

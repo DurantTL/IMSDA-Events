@@ -23,6 +23,8 @@ export type CheckInArrival = {
   partySize: number;
   /** The person's profile photo thumbnail (#1640), only for an adult with a photo; a signed-in route, never a public URL. */
   photoUrl?: string | null;
+  /** The person's attendee groups (#89), only the ones this viewer may see. */
+  groups?: ReadonlyArray<{ groupId: string; typeName: string; groupName: string; locationText: string }>;
 };
 
 type ArrivalSource = {
@@ -43,7 +45,11 @@ type ArrivalSource = {
 
 export function projectCheckInArrivals(
   registrations: readonly ArrivalSource[],
-  options: { showBalances: boolean; photoUrls?: ReadonlyMap<string, string> },
+  options: {
+    showBalances: boolean;
+    photoUrls?: ReadonlyMap<string, string>;
+    groups?: ReadonlyMap<string, { groups: ReadonlyArray<{ groupId: string; typeName: string; groupName: string; locationText: string }> }>;
+  },
 ): CheckInArrival[] {
   return registrations.flatMap((registration) => {
     const balanceCents = options.showBalances ? attendeeBalanceCents(registration) : 0;
@@ -59,6 +65,8 @@ export function projectCheckInArrivals(
       balanceCents,
       partySize: attendees.length,
       ...(options.photoUrls?.has(attendee.id) ? { photoUrl: options.photoUrls.get(attendee.id) } : {}),
+      // Copied field by field: the leader's name is not part of the desk's view.
+      ...(options.groups?.has(attendee.id) ? { groups: options.groups.get(attendee.id)!.groups.map(({ groupId, typeName, groupName, locationText }) => ({ groupId, typeName, groupName, locationText })) } : {}),
     }));
   });
 }

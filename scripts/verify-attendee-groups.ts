@@ -27,6 +27,7 @@ import {
   removeGroupType,
   removeRule,
   updateGroupType,
+  loadCurrentGroups,
   loadGroupRegistrationIds,
   loadGroupsState,
   loadLabelScope,
@@ -260,6 +261,31 @@ const input = (name: string, capacity: number) => ({ name, capacity, locationTex
 const members = async (groupId: string) => (await loadGroupsState(eventId)).groups.find((group) => group.id === groupId)!.memberCount;
 const codes = (results: PromiseSettledResult<unknown>[]) => results.map((result) => (result.status === "rejected" ? (result.reason as { code?: string }).code ?? String(result.reason) : "OK"));
 
+/** What the check-in desk and a private registration page are given: private types only when asked, one registration at a time. */
+async function shownElsewhere() {
+  const [one, two] = [await makeAttendee(eventId, 90), await makeAttendee(eventId, 91)];
+  const hidden = await createGroupType(eventId, typeInput("Shown hidden"), actor);
+  const open = await createGroupType(eventId, typeInput("Shown open", { isPrivate: false }), actor, true);
+  const quiet = await createGroup(eventId, hidden.id, input("Quiet room", 8), actor);
+  const table = await createGroup(eventId, open.id, { ...input("Table one", 8), locationText: "Hall", leaderName: "Sample Leader" }, actor);
+  for (const person of [one, two]) for (const group of [quiet, table]) await assignAttendee(eventId, group.id, person.attendeeId, actor);
+
+  assert((await loadCurrentGroups(eventId)).size === 0, "nothing shows while the module is off");
+  await prisma.eventModule.create({ data: { eventId, moduleKey: "attendee-groups" } });
+  const names = async (options: Parameters<typeof loadCurrentGroups>[1]) =>
+    [...await loadCurrentGroups(eventId, options)].filter(([id]) => id === one.attendeeId || id === two.attendeeId)
+      .map(([id, person]) => [id, person.groups.map((group) => group.groupName).join(",")]);
+  const registrant = await loadCurrentGroups(eventId, { registrationId: one.registrationId });
+  assert([...registrant.keys()].join() === one.attendeeId, "a registration sees only its own people");
+  assert(registrant.get(one.attendeeId)!.groups.map((group) => `${group.groupName}|${group.locationText}|${group.leaderName}`).join() === "Table one|Hall|Sample Leader", "private types are left out");
+  assert((await names({})).every(([, shown]) => shown === "Table one"), "without permission only open types show");
+  assert((await names({ includePrivate: true })).every(([, shown]) => shown === "Quiet room,Table one"), "staff who manage registrations see private types");
+  await updateGroupType(eventId, open.id, typeInput("Shown open"), actor, true);
+  assert((await loadCurrentGroups(eventId, { registrationId: one.registrationId })).size === 0, "turning Private back on hides the group");
+  await prisma.registration.update({ where: { id: one.registrationId }, data: { status: "CANCELLED" } });
+  assert(!(await loadCurrentGroups(eventId, { includePrivate: true })).has(one.attendeeId), "a cancelled registration shows nothing");
+}
+
 async function main() {
   await prisma.user.create({ data: { id: actor, email: `${actor}@example.invalid`, displayName: "Synthetic Staff" } });
   for (const id of [eventId, otherEventId]) {
@@ -357,6 +383,7 @@ async function main() {
 
   await constraints();
   await lists();
+  await shownElsewhere();
 
   await prisma.event.delete({ where: { id: eventId } });
   for (const count of [

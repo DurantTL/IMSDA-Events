@@ -24,6 +24,8 @@ import { accountPromptVisible } from "@/modules/forms/account-prompt";
 import { RegistrationAccountPrompt } from "@/components/registration-account-prompt";
 import { EventRefundPolicy } from "@/components/event-refund-policy";
 import { PublicAttendeePasses } from "@/components/public-attendee-passes";
+import { PublicAttendeeGroups } from "@/components/public-attendee-groups";
+import { loadCurrentGroups } from "@/modules/attendee-groups/repository";
 import { OnlineSessionsCard } from "@/components/online-sessions-card";
 import { loadAttendeeOnlineViewSafely } from "@/modules/online-sessions/attendee-view";
 import { PublicRegistrationContactForm } from "@/components/public-registration-contact-form";
@@ -161,6 +163,14 @@ export default async function PublicManagePage({
   const sessionView = sessionAccess
     ? await getRegistrantSessionView({ registrationId: sessionAccess.registrationId, eventId: sessionAccess.eventId }).catch(() => null)
     : null;
+  // Attendee groups (#89): this registration's people only, and only group types staff marked not private. A failure must
+  // not take the page down.
+  const groupAccess = view.registration.status === "SUBMITTED" || view.registration.status === "CONFIRMED"
+    ? await authorizeRegistrationAccessToken(token)
+    : null;
+  const attendeeGroups = groupAccess
+    ? [...await loadCurrentGroups(groupAccess.eventId, { registrationId: groupAccess.registrationId }).catch(() => new Map())]
+    : [];
   const attendeePassesAvailable = (
     view.registration.status === "SUBMITTED"
     || view.registration.status === "CONFIRMED"
@@ -299,6 +309,8 @@ export default async function PublicManagePage({
               {t("manage.staffManaged")}
             </div>
           </section>
+
+          {attendeeGroups.length > 0 && <PublicAttendeeGroups language={language} people={attendeeGroups} />}
 
           {group && (
             <section className="public-manage-card" aria-labelledby="group-registration-title">

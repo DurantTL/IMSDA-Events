@@ -10,6 +10,7 @@ import { getCurrentSession } from "@/modules/access/current-session";
 import { GateArrivalsList } from "@/components/gate-arrivals-list";
 import { isGateModeEnabled, listGateArrivals } from "@/modules/checkin-stations/gate-service";
 import { listActiveStations } from "@/modules/checkin-stations/repository";
+import { loadCurrentGroups } from "@/modules/attendee-groups/repository";
 import { findDefaultCheckInEventId } from "@/modules/checkin/default-event";
 import { activeRegistrationStatuses } from "@/modules/events/lifecycle";
 import { resolveEventContext } from "@/modules/events/selection";
@@ -76,7 +77,10 @@ export default async function CheckInPage({ searchParams }: { searchParams: Prom
   const adultPeople = attendeePeople.filter((row) => row.attendeeTypeDefinition && classifyAttendeeType(row.attendeeTypeDefinition) === "ADULT");
   const photoByPerson = await memberPhotoThumbUrlsByPerson(adultPeople.map((row) => row.personId));
   const photoUrls = new Map(adultPeople.flatMap((row) => (photoByPerson.has(row.personId) ? [[row.id, photoByPerson.get(row.personId)!] as const] : [])));
-  const arrivals = projectCheckInArrivals(registrations, { showBalances: event.billingMode !== "DEFERRED_ORGANIZATION_INVOICE", photoUrls });
+  // Attendee groups (#89). Private types (the default; a type may group people for medical or safeguarding reasons) show
+  // only to staff who can already open the Attendee groups pages; check-in alone sees only types marked not private.
+  const groups = await loadCurrentGroups(event.id, { includePrivate: permissions.includes("MANAGE_REGISTRATION") });
+  const arrivals = projectCheckInArrivals(registrations, { showBalances: event.billingMode !== "DEFERRED_ORGANIZATION_INVOICE", photoUrls, groups });
   return <>
     <CheckInWorkspace locationSlot={<DeskLocationSelect basePath="/check-in" locations={locations} params={{ event: event.id }} selectedId={locationId} />} key={`${event.id}:${locationId ?? "all"}`} locationName={selected ? deskLocationLabel(selected) : undefined} eventName={event.name} eventId={event.id} loadedAt={loadedAt} initialArrivals={arrivals} canCheckIn={permissions.includes("MANAGE_CHECK_IN")} backgroundFlaggedAttendeeIds={[...flagged]} clubs={clubs} />
     <CheckInStationsPanel eventId={event.id} stations={stations} gateModeEnabled={gateModeEnabled} timeZone={event.timezone || "America/Chicago"} />
