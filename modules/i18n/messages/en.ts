@@ -305,6 +305,7 @@ export const en = {
   "profile.intro": "Your details, sign-in security and signed-in devices.",
   "profile.linksLabel": "Registration account links",
   "profile.myRegistrations": "My registrations",
+  "profile.communityPoints": "My community points",
   "profile.myClubs": "My clubs",
   "profile.confirmStep": "Confirm your second step to see your registration account.",
   "profile.continue": "Continue",

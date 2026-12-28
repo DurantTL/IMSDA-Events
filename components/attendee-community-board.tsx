@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BarChart3, Bell, CheckCircle2, Flag, Heart, Lock, MessageCircle, Pencil, Pin, Send, ShieldCheck, Trash2 } from "lucide-react";
 import { EVENT_PHOTO_RETENTION_DAYS } from "@/modules/event-photos/domain";
+import { CommunityBadges } from "@/components/community-badges";
 import { MentionText, MentionTextarea, writtenPicks, type MentionPick } from "@/components/community-mention-field";
 import { CommunityPoll, CommunityPollFields, type CommunityPollData } from "@/components/community-poll";
 import { CommunityRecentPhotos, CommunitySharePhoto, type CommunityPhotos } from "@/components/community-event-photos";
@@ -16,6 +17,7 @@ import { EventPhotoTakedownRequest, eventPhotoTakedownSentText, type EventPhotoT
 import { useDebouncedCallback, useSearchTicket } from "@/components/search-as-you-type";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { communityTopicLabels, communityTopics, parseCommunityTopic, type CommunityTopic } from "@/modules/community/domain";
+import type { CommunityBadgeKey } from "@/modules/community/points-domain";
 import type { EventPhotoState } from "@/modules/event-photos/visibility";
 import styles from "./attendee-community-board.module.css";
 
@@ -31,6 +33,7 @@ export type AttendeeCommunityPost = {
   createdAt: string;
   authorName: string;
   authorPhoto?: string | null;
+  authorBadges?: CommunityBadgeKey[];
   isOwn: boolean;
   isReported: boolean;
   authorDeleted: boolean;
@@ -84,6 +87,7 @@ type CommunitySearchResult = {
   createdAt: string;
   authorName: string;
   authorPhoto?: string | null;
+  authorBadges?: CommunityBadgeKey[];
   isOwn: boolean;
   mentions: string[];
 };
@@ -612,6 +616,7 @@ export function AttendeeCommunityBoard({
           <div className={styles.postWho}>
             <strong translate="no">{post.authorName}</strong>
             <time dateTime={post.createdAt}>{dateTime(post.createdAt)}</time>
+            <CommunityBadges badges={post.authorBadges} />
           </div>
           <div className={styles.tags}>
             {post.pinned && <span className={`${styles.tag} ${styles.tagPinned}`}><Pin size={14} aria-hidden="true" /> Pinned</span>}
@@ -845,7 +850,7 @@ export function AttendeeCommunityBoard({
                   <article className={`${styles.card} ${styles.post}`} key={result.id}>
                     <header className={styles.postHeader}>
                       <Avatar name={result.authorName} photo={result.authorPhoto} small />
-                      <div className={styles.postWho}><strong translate="no">{result.authorName}</strong><time dateTime={result.createdAt}>{dateTime(result.createdAt)}</time></div>
+                      <div className={styles.postWho}><strong translate="no">{result.authorName}</strong><time dateTime={result.createdAt}>{dateTime(result.createdAt)}</time><CommunityBadges badges={result.authorBadges} /></div>
                       <div className={styles.tags}>
                         {result.isOwn && <span className={styles.tag}>You</span>}
                         {result.parentId && <span className={styles.tag}>Reply</span>}

@@ -114,6 +114,7 @@ Every page below needs a signed-in account; each page checks again for its own a
 | `/account/booth-leads` | Exhibitor contacts (account email listed on an exhibitor) | Account tabs: Booth leads | The contact's own exhibitor's shared cards, follow-up and CSV |
 | `/account/networking` | Attendee with a networking profile, or an adult registered for an event that offers it | Account tabs: Networking | The events they can use networking at; leave it, even after it is off (`docs/NETWORKING.md`) |
 | `/account/networking/[eventId]` | Adult registered for the event (leaving: anyone with a profile) | Networking; the event page | Opt-in profile, meetings, search for people, block and report |
+| `/account/community-points` | Signed-in adult attendee (not youth accounts), their own only | Profile: My community points; an event community: My community points | Their own community points, badges and history by event, and the choice to show badges to others; points and history are private and there is no ranking |
 | `/account/shared-contacts` | Signed-in attendee who has shared a card | Account tabs: Shared contacts | What they shared with exhibitors, and stop sharing |
 | `/account/security` | Signed-in attendee | Old address; goes to Profile | - |
 | `/account/events/[eventSlug]` | Signed-in attendee registered for the event; staff can preview | An upcoming event on Overview, account banners; staff preview links | The attendee's event page |

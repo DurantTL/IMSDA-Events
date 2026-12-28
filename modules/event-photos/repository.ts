@@ -24,6 +24,7 @@ import {
   type eventPhotoTakedownReasons,
 } from "@/modules/event-photos/domain";
 import { createPhotoPost, publishPhotoPost, removePhotoPost, requirePhotoPosting } from "@/modules/community/repository";
+import { quietly, recheckPhotoAward, recheckPostAward, syncCommunityActivity } from "@/modules/community/points";
 import { retirePhotoPost } from "@/modules/community/photo-posts";
 import { eventPhotoState, visibleToAttendees, type EventPhotoState } from "@/modules/event-photos/visibility";
 import { eventPhotoNotFound, EventPhotoRequestError } from "@/modules/event-photos/errors";
@@ -371,7 +372,7 @@ export async function approveEventPhoto(
 ) {
   if (!(await eventPhotosEnabled(eventId))) throw eventPhotoNotFound();
   await withdrawEndedPhotoPermissions(eventId);
-  await staffTransaction(eventId, async (tx) => {
+  const uploaderId = await staffTransaction(eventId, async (tx) => {
     const photo = await tx.eventPhoto.findFirst({
       where: {
         id: input.photoId,
@@ -380,7 +381,7 @@ export async function approveEventPhoto(
         removalRequiredAt: null,
         OR: [{ status: "PENDING" }, { status: "APPROVED", recheckRequiredAt: { not: null } }],
       },
-      select: { id: true, childrenShown: true, status: true },
+      select: { id: true, childrenShown: true, status: true, uploaderAccountId: true },
     });
     if (!photo) throw eventPhotoNotFound();
     const showsChildren = photo.childrenShown !== "NONE";
@@ -416,7 +417,9 @@ export async function approveEventPhoto(
       summary: "Approved an event photo.",
       metadata: { childrenShown: photo.childrenShown, childrenConfirmed: showsChildren },
     }, tx);
+    return photo.uploaderAccountId;
   });
+  if (uploaderId) await quietly(() => syncCommunityActivity({ accountId: uploaderId }));
 }
 
 /** A photo that is not approved loses its files at once; the uploader sees that it was not approved. */
@@ -447,10 +450,10 @@ export async function rejectEventPhoto(eventId: string, actorUserId: string, pho
 
 /** Staff take a photo down for good: the way to uphold a takedown request. */
 export async function removeEventPhoto(eventId: string, actorUserId: string, photoId: string) {
-  const keys = await staffTransaction(eventId, async (tx) => {
+  const { keys, uploaderId, postId } = await staffTransaction(eventId, async (tx) => {
     const photo = await tx.eventPhoto.findFirst({
       where: { id: photoId, eventId },
-      select: { id: true, storageKey: true, thumbStorageKey: true, takedowns: { where: { status: "OPEN" }, select: { id: true } } },
+      select: { id: true, communityPost: { select: { id: true } }, uploaderAccountId: true, storageKey: true, thumbStorageKey: true, takedowns: { where: { status: "OPEN" }, select: { id: true } } },
     });
     if (!photo) throw eventPhotoNotFound();
     await retirePhotoPost(tx, photo.id, "REMOVAL", actorUserId);
@@ -464,8 +467,12 @@ export async function removeEventPhoto(eventId: string, actorUserId: string, pho
       summary: "Removed an event photo and deleted its files.",
       metadata: { takedownIds: photo.takedowns.map((takedown) => takedown.id) },
     }, tx);
-    return [photo.storageKey, photo.thumbStorageKey];
+    return { keys: [photo.storageKey, photo.thumbStorageKey], uploaderId: photo.uploaderAccountId, postId: photo.communityPost?.id ?? null };
   });
+  if (uploaderId) {
+    await quietly(() => recheckPhotoAward({ eventId, accountId: uploaderId, photoId }));
+    if (postId) await quietly(() => recheckPostAward({ eventId, accountId: uploaderId, reply: false, postId }));
+  }
   await deleteFilesQuietly(keys);
 }
 

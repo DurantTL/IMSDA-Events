@@ -1,0 +1,12 @@
+.badges { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.badges li { display: flex; gap: 10px; align-items: flex-start; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-overlay); padding: 14px; }
+.badges li > svg { flex: none; }
+.badges li > span, .badges li > span > span, .badges strong { display: block; min-width: 0; overflow-wrap: anywhere; }
+.earned { color: var(--imsda-navy); background: var(--card); }
+.waiting { color: var(--muted); }
+
+.events { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.events h3 { margin: 0; overflow-wrap: anywhere; font-size: var(--heading-group); color: var(--imsda-navy); }
+.meta { margin: 2px 0 0; color: var(--muted); font-size: var(--type-public-label); }
+.entries { display: grid; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.entries li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; border-top: 1px solid var(--line); padding-top: 6px; }

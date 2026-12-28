@@ -18,16 +18,17 @@ import { allAccountNames, rosterMatchedMinorAccountIds } from "@/modules/youth-a
  * once. Photos a club director added and staff photos are never shared this way.
  */
 
-type Owner = { id: string; email: string; displayName: string; firstName: string | null; lastName: string | null };
+export type Owner = { id: string; email: string; displayName: string; firstName: string | null; lastName: string | null };
 
-const ownerSelect = { id: true, email: true, displayName: true, firstName: true, lastName: true } as const;
+export const ownerSelect = { id: true, email: true, displayName: true, firstName: true, lastName: true } as const;
 
 /**
- * Of these accounts, the ones that are adults by everything held: no youth account, no under-18 roster row or
+ * The adult rule for anything an account may show about itself to other members (its photo here, community badges in
+ * modules/community/points.ts). Of these accounts, the ones that are adults by everything held: no youth account, no under-18 roster row or
  * registration for the person, and no roster match as a minor. The number of
  * queries does not grow with the number of accounts, because this runs on every chat refresh.
  */
-async function adultSharers(owners: Owner[], now: Date): Promise<Set<string>> {
+export async function adultSharers(owners: Owner[], now: Date): Promise<Set<string>> {
   if (owners.length === 0) return new Set();
   const prisma = getPrisma();
   const ids = owners.map((owner) => owner.id);

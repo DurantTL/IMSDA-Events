@@ -274,6 +274,7 @@ const pages: PageSpec[] = [
   { name: "account-leader-directory", path: "/account/leader-directory", role: "director", expectText: /Leader directory/ },
   { name: "account-registrations-attendee", path: "/account/registrations", role: "attendee" },
   { name: "account-profile-attendee", path: "/account/profile", role: "attendee" },
+  { name: "account-community-points", path: "/account/community-points", role: "attendee" },
   // The plain attendee with registrations in every lifecycle state (#1111): see seedHistoryAccount.
   { name: "account-overview-history", path: "/account", role: "attendee-history", expectText: /(?=[\s\S]*Pending payment)(?=[\s\S]*\$40\.00 remaining)/ },
   { name: "account-registrations-history", path: "/account/registrations", role: "attendee-history", expectText: /(?=[\s\S]*No payment due while waitlisted)(?=[\s\S]*\$40\.00 remaining)(?=[\s\S]*places requested)/ },

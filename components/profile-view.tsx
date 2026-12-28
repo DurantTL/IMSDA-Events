@@ -24,12 +24,14 @@ import { messageTemplate, translator, type Language } from "@/modules/i18n/trans
  * Sections follow the sessions that exist (staff, registration account, or
  * both); the two sessions stay separate (ADR 0003) and nothing here joins them.
  */
-export function ProfileView({ data, variant, language = "en", languageOffered = false }: {
+export function ProfileView({ data, variant, language = "en", languageOffered = false, communityPoints = false }: {
   data: ProfileData;
   variant: "shell" | "portal";
   /** The portal page's language (#2057). The staff workspace view and the security panels stay English. */
   language?: Language;
   languageOffered?: boolean;
+  /** Link to the account's own community points page. */
+  communityPoints?: boolean;
 }) {
   const t = translator(language);
   const english = language === "es" ? "en" : undefined;
@@ -108,6 +110,7 @@ export function ProfileView({ data, variant, language = "en", languageOffered = 
     ? (
       <nav aria-label={t("profile.linksLabel")} className="profile-back-links">
         <Link className="secondary-button" href="/account/registrations">{t("profile.myRegistrations")}</Link>
+        {communityPoints && <Link className="secondary-button" href="/account/community-points">{t("profile.communityPoints")}</Link>}
         {clubs.length === 1 && (
           <Link className="secondary-button" href={`/account/clubs/${encodeURIComponent(clubs[0].organizationId)}`}>
             {clubs[0].name}

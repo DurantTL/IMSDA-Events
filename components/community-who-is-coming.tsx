@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
+import { CommunityBadges } from "@/components/community-badges";
 import { InitialsAvatar, initialsFor } from "@/components/initials-avatar";
+import type { CommunityBadgeKey } from "@/modules/community/points-domain";
 import styles from "@/components/community-who-is-coming.module.css";
 
 export type WhoIsComing = {
@@ -9,7 +11,7 @@ export type WhoIsComing = {
   joined: boolean;
   /** How many people that page lists for this viewer. Never a count of registrations. */
   total: number;
-  people: Array<{ id: string; displayName: string; headline: string; church: string; photo?: string }>;
+  people: Array<{ id: string; displayName: string; headline: string; church: string; photo?: string; badges?: CommunityBadgeKey[] }>;
 };
 
 /** "Who is coming" on the community (#87): a side card, or a closed block above the feed on narrow screens. */
@@ -30,6 +32,7 @@ export function CommunityWhoIsComing({ who, compact = false }: { who: WhoIsComin
                     <InitialsAvatar initials={initialsFor(person.displayName)} name={person.displayName} photo={person.photo} small />
                     <div>
                       <strong translate="no">{person.displayName}</strong>
+                      <CommunityBadges badges={person.badges} />
                       {person.headline && <span>{person.headline}</span>}
                       {person.church && <span>Church: {person.church}</span>}
                     </div>
