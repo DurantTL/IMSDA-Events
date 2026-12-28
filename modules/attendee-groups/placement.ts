@@ -28,6 +28,10 @@ export type PlanContext = {
   /** Rules that apply to this group type. */
   rules: readonly PairRule[];
   facts: ReadonlyMap<string, AttendeeFacts>;
+  /** Fill only: free places kept for a group's waiting list, by group id. */
+  reserved?: ReadonlyMap<string, number>;
+  /** Fill only: people a place is kept for, by person, with why fill leaves them for staff. */
+  waiting?: ReadonlyMap<string, string>;
 };
 
 export type MoveIssues = {
@@ -139,6 +143,14 @@ function anchors(context: PlanContext, cluster: readonly Seat[]) {
  * `remaining` counts those left for another run. The same input gives the same proposal.
  */
 export function proposeFill(context: PlanContext, unassigned: readonly Seat[], limit = Number.POSITIVE_INFINITY) {
+  const plain = fill(context, unassigned, limit, false);
+  if (!context.rules.some((rule) => rule.kind === "WOULD_LIKE")) return plain;
+  // Preferences come after every hard rule: the plan that follows them is used only when it places no fewer people.
+  const preferred = fill(context, unassigned, limit, true);
+  return preferred.moves.length >= plain.moves.length ? preferred : plain;
+}
+
+function fill(context: PlanContext, unassigned: readonly Seat[], limit: number, honorPreferences: boolean) {
   const unplaced: Array<{ seat: Seat; reason: string }> = [];
   const pool = unassigned.filter((seat) => {
     const facts = context.facts.get(seat.attendeeId) ?? { attendeeTypeDefinitionId: null, age: null };
@@ -152,6 +164,11 @@ export function proposeFill(context: PlanContext, unassigned: readonly Seat[], l
   const note = (person: string, groupId: string) => groupsOf.set(person, (groupsOf.get(person) ?? new Set()).add(groupId));
   for (const row of context.members) { size.set(row.groupId, (size.get(row.groupId) ?? 0) + 1); note(row.person, row.groupId); }
   for (const row of context.held) note(row.person, row.groupId);
+  // Preferences look only at who is counted now, not at places held on cancelled registrations.
+  const liveGroupsOf = new Map<string, Set<string>>();
+  const noteLive = (person: string, groupId: string) => liveGroupsOf.set(person, (liveGroupsOf.get(person) ?? new Set()).add(groupId));
+  for (const row of context.members) noteLive(row.person, row.groupId);
+  const roomIn = (group: { id: string; capacity: number }) => group.capacity - (context.reserved?.get(group.id) ?? 0) - size.get(group.id)!;
   const apart = new Map<string, string[]>();
   for (const rule of context.rules.filter((row) => row.kind === "KEEP_APART" && row.a !== row.b)) {
     apart.set(rule.a, [...(apart.get(rule.a) ?? []), rule.b]);
@@ -161,10 +178,30 @@ export function proposeFill(context: PlanContext, unassigned: readonly Seat[], l
     .map((seats) => ({ seats, to: anchors(context, seats) }))
     // Those with only one place to go first, then the largest, while there is most room.
     .sort((left, right) => right.to.length - left.to.length || right.seats.length - left.seats.length || left.seats[0]!.name.localeCompare(right.seats[0]!.name, "en-US"));
+  const liked = new Map<string, string[]>();
+  for (const rule of honorPreferences ? context.rules.filter((row) => row.kind === "WOULD_LIKE" && row.a !== row.b) : []) {
+    liked.set(rule.a, [...(liked.get(rule.a) ?? []), rule.b]);
+    liked.set(rule.b, [...(liked.get(rule.b) ?? []), rule.a]);
+  }
+  const clusterOf = new Map(work.flatMap((cluster) => cluster.seats.map((seat) => [seat.person, cluster] as const)));
+  const queue = [...work];
+  const done = new Set<(typeof work)[number]>();
   const moves: Move[] = [];
   let remaining = 0;
-  for (const { seats, to } of work) {
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    if (done.has(current)) continue;
+    done.add(current);
+    const { seats, to } = current;
+    // Whoever they would like to be with is placed next, while their group still has room.
+    const wanted = seats.flatMap((seat) => liked.get(seat.person) ?? []);
+    const waiting = [...new Set(wanted.flatMap((person) => clusterOf.get(person) ?? []))].filter((cluster) => !done.has(cluster));
+    queue.unshift(...waiting);
+    const withLiked = (groupId: string) => wanted.filter((person) => liveGroupsOf.get(person)?.has(groupId)).length;
+    const roomForWaiting = seats.length + waiting.reduce((sum, cluster) => sum + cluster.seats.length, 0);
     const leave = (reason: string) => unplaced.push(...seats.map((seat) => ({ seat, reason })));
+    const kept = seats.flatMap((seat) => context.waiting?.get(seat.person) ?? [])[0];
+    if (kept) { leave(kept); continue; }
     if (to.length > 1) { leave("The people they have to be with are already in different groups."); continue; }
     if (moves.length + seats.length > limit) {
       if (seats.length > limit) leave(`${seats.length} people have to stay together, more than one run places. Add them by hand.`);
@@ -173,8 +210,11 @@ export function proposeFill(context: PlanContext, unassigned: readonly Seat[], l
     }
     const together = seats.length > 1 ? `the ${seats.length} people who have to stay together` : "them";
     const open = context.groups
-      .filter((group) => (to.length === 0 || group.id === to[0]) && size.get(group.id)! + seats.length <= group.capacity)
-      .sort((left, right) => (right.capacity - size.get(right.id)!) - (left.capacity - size.get(left.id)!) || left.name.localeCompare(right.name, "en-US"));
+      .filter((group) => (to.length === 0 || group.id === to[0]) && seats.length <= roomIn(group))
+      .sort((left, right) => withLiked(right.id) - withLiked(left.id)
+        || (waiting.length > 0 ? Number(roomIn(right) >= roomForWaiting) - Number(roomIn(left) >= roomForWaiting) : 0)
+        || roomIn(right) - roomIn(left)
+        || left.name.localeCompare(right.name, "en-US"));
     const people = new Set(seats.map((seat) => seat.person));
     const fit = open.find((group) => seats.every((seat) => (apart.get(seat.person) ?? []).every((partner) => !people.has(partner) && !groupsOf.get(partner)?.has(group.id))));
     if (!fit) {
@@ -182,7 +222,7 @@ export function proposeFill(context: PlanContext, unassigned: readonly Seat[], l
       continue;
     }
     size.set(fit.id, size.get(fit.id)! + seats.length);
-    for (const seat of seats) { note(seat.person, fit.id); moves.push({ ...seat, groupId: fit.id }); }
+    for (const seat of seats) { note(seat.person, fit.id); noteLive(seat.person, fit.id); moves.push({ ...seat, groupId: fit.id }); }
   }
   const { accepted, refused } = settleMoves(context, moves);
   return { moves: accepted, unplaced: [...unplaced, ...refused.map(({ move, reason }) => ({ seat: move as Seat, reason }))], remaining };

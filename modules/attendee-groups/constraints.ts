@@ -3,7 +3,8 @@
  * both when someone is added and when it lists what is currently broken.
  */
 
-export type RuleKind = "KEEP_TOGETHER" | "KEEP_APART";
+/** `WOULD_LIKE` is a soft preference: it never blocks and is never a broken rule. */
+export type RuleKind = "KEEP_TOGETHER" | "KEEP_APART" | "WOULD_LIKE";
 
 export type Eligibility = { eligibleAttendeeTypeIds: readonly string[]; minimumAge: number | null; maximumAge: number | null };
 /** `age` is the age on the event's first day, or null when the registration says nothing about it. */
@@ -46,6 +47,7 @@ const partnerOf = (rule: PairRule, person: string) => (rule.a === person ? rule.
 export function conflictsFor(rules: readonly PairRule[], others: readonly PlacedMember[], person: string, groupId: string) {
   const found: Array<{ ruleId: string; kind: RuleKind; partner: string; partnerGroupId: string }> = [];
   for (const rule of rules) {
+    if (rule.kind === "WOULD_LIKE") continue;
     const partner = partnerOf(rule, person);
     if (partner === null || partner === person) continue;
     for (const member of others) {
@@ -65,7 +67,7 @@ export function brokenRules(rules: readonly PairRule[], members: readonly Placed
   return rules.flatMap((rule) => {
     const first = [...(groupsOf.get(rule.a) ?? [])];
     const second = [...(groupsOf.get(rule.b) ?? [])];
-    if (first.length === 0 || second.length === 0 || rule.a === rule.b) return [];
+    if (rule.kind === "WOULD_LIKE" || first.length === 0 || second.length === 0 || rule.a === rule.b) return [];
     if (rule.kind === "KEEP_APART") {
       const shared = first.filter((groupId) => second.includes(groupId));
       return shared.length > 0 ? [{ rule, groupIds: shared }] : [];
@@ -73,4 +75,25 @@ export function brokenRules(rules: readonly PairRule[], members: readonly Placed
     const all = [...new Set([...first, ...second])];
     return all.length > 1 ? [{ rule, groupIds: all }] : [];
   });
+}
+
+/**
+ * Preferences not met among one group type's members: both are registered (`registered`), at least one has a group of
+ * the type, and no group holds both.
+ */
+export function unmetPreferences(rules: readonly PairRule[], members: readonly PlacedMember[], registered: ReadonlySet<string>) {
+  const groupsOf = new Map<string, Set<string>>();
+  for (const member of members) groupsOf.set(member.person, (groupsOf.get(member.person) ?? new Set()).add(member.groupId));
+  return rules.flatMap((rule) => {
+    if (rule.kind !== "WOULD_LIKE" || rule.a === rule.b || !registered.has(rule.a) || !registered.has(rule.b)) return [];
+    const first = [...(groupsOf.get(rule.a) ?? [])];
+    const second = [...(groupsOf.get(rule.b) ?? [])];
+    if ((first.length === 0 && second.length === 0) || first.some((groupId) => second.includes(groupId))) return [];
+    return [{ rule, first, second }];
+  });
+}
+
+export function unmetPreferenceText(firstName: string, secondName: string, firstGroups: readonly string[], secondGroups: readonly string[]) {
+  const where = (name: string, groups: readonly string[]) => (groups.length === 0 ? `${name} has no group of this type` : `${name} is in ${[...groups].sort().join(" and ")}`);
+  return `${firstName} would like to be with ${secondName}. ${where(firstName, firstGroups)}; ${where(secondName, secondGroups)}.`;
 }

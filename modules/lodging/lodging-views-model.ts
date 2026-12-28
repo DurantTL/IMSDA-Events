@@ -32,7 +32,7 @@ export function lodgingViewAccess(permissions: readonly string[]): LodgingViewAc
   return { inventory: permissions.includes("CONFIGURE_EVENT"), registrations: permissions.includes("MANAGE_REGISTRATION") };
 }
 
-const shortNight = (night: string) => new Date(`${night}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+export const shortNight = (night: string) => new Date(`${night}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 /**
  * The night window every Lodging view names beside its description, so the context never disappears between views:

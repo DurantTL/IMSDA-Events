@@ -230,6 +230,7 @@ function fixture({
     honorEnrollment: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     // A removed attendee's group memberships (#89) end with them; there are none.
     attendeeGroupMembership: { updateMany: vi.fn(async () => ({ count: 0 })) },
+    attendeeGroupWaitlistEntry: { updateMany: vi.fn(async () => ({ count: 0 })), findMany: vi.fn(async () => []) },
     registrationAttendee: {
       findMany: vi.fn(async () => registration.attendees.map((a) => ({ id: a.id, personId: a.personId, profileSnapshot: a.profileSnapshot, formResponses: a.formResponses }))),
       count: vi.fn(async () => 0),

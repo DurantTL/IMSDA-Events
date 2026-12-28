@@ -4,7 +4,7 @@ import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { assignWithReason, rememberFocus, sendWithReason } from "@/components/attendee-group-assign";
 import { AttendeeGroupFill } from "@/components/attendee-group-fill";
-import { AttendeeGroupProblems, AttendeeGroupRules } from "@/components/attendee-group-rules";
+import { AttendeeGroupPreferences, AttendeeGroupProblems, AttendeeGroupRules } from "@/components/attendee-group-rules";
 import { EditorDialog } from "@/components/editor-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { FormErrorSummary } from "@/components/form-error-summary";
@@ -312,6 +312,7 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
       {type && <AttendeeGroupRules attendees={state.attendees} base={base} canConfigure={canConfigure} key={`rules-${type.id}`} onChanged={() => reload("types")} rules={state.rules} type={type} types={state.types} />}
 
       {/* Last, so a problem appearing after a change never moves the button that caused it (rule B17). */}
+      {type && <AttendeeGroupPreferences key={`preferences-${type.id}`} preferences={state.preferences.filter((row) => row.groupTypeId === type.id)} />}
       {type && <AttendeeGroupProblems key={`problems-${type.id}`} violations={state.violations.filter((row) => row.groupTypeId === type.id)} />}
 
       {dialog?.kind === "type" && (

@@ -33,6 +33,7 @@ function summary(preview: Preview) {
     preview.moves.length === 0 ? "Nothing to apply." : `${people(preview.moves.length)} would be placed.`,
     preview.source === "fill" && preview.unplaced.length > 0 ? `${people(preview.unplaced.length)} would stay without a group.` : "",
     preview.source === "fill" && preview.remaining > 0 ? `${people(preview.remaining)} more ${preview.remaining === 1 ? "is" : "are"} left for another run: apply this preview, then preview again.` : "",
+    preview.source === "fill" ? preview.reserved.join(" ") : "",
     preview.source === "import" && preview.problems.length > 0 ? `${rows(preview.problems.length)} will not be imported.` : "",
     preview.source === "import" && preview.unchanged > 0 ? `${rows(preview.unchanged)} ${preview.unchanged === 1 ? "changes" : "change"} nothing.` : "",
   ].filter(Boolean).join(" ");
@@ -130,6 +131,14 @@ export function AttendeeGroupFill({ base, type, hasGroups, onApplied }: { base: 
                   <h3>Not placed</h3>
                   <ul className={styles.roster}>
                     {preview.unplaced.map((row) => <li key={row.attendeeId}><strong translate="no">{row.name}</strong>, <span translate="no">{row.confirmationCode}</span>. {row.reason}</li>)}
+                  </ul>
+                </div>
+              )}
+              {preview.source === "fill" && preview.unmet.length > 0 && (
+                <div className={styles.planGroup}>
+                  <h3>Preferences not met</h3>
+                  <ul className={styles.roster}>
+                    {preview.unmet.map((text) => <li key={text} translate="no">{text}</li>)}
                   </ul>
                 </div>
               )}

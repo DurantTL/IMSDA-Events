@@ -37,9 +37,13 @@ import {
   loadTypeRoster,
   removeMember,
   updateGroup,
+  addToWaitlist,
+  removeFromWaitlist,
+  removeGroup,
 } from "@/modules/attendee-groups/repository";
 import { groupTypeInputSchema, type GroupTypeInput } from "@/modules/attendee-groups/domain";
 import { applyMoves, placeRegistration, previewFill, previewImport } from "@/modules/attendee-groups/bulk";
+import { loadRosterExtras } from "@/modules/attendee-groups/roster-extras";
 import { endMembershipsForRemovedAttendees } from "@/modules/attendee-groups/attendee-removal";
 import { carryRulesToReplacedPerson, clearOverrideReasonsForPerson } from "@/modules/attendee-groups/person-records";
 
@@ -331,6 +335,132 @@ async function bulk() {
   assert((await outcome(previewImport(eventId, crews.id, "Name\nSynthetic\n"))) === "INVALID_FILE", "a file without the columns is refused");
 }
 
+/** A full group's line keeps its order and empties on assignment or removal; preferences never block. */
+async function waitingLists() {
+  const people = [];
+  for (let index = 130; index < 135; index += 1) people.push(await makeAttendee(eventId, index));
+  const [inside, first, second, third, friend] = people;
+  const type = await createGroupType(eventId, typeInput("Waiting"), actor);
+  const small = await createGroup(eventId, type.id, input("Waiting small", 1), actor);
+  const other = await createGroup(eventId, type.id, input("Waiting other", 9), actor);
+  assert((await outcome(addToWaitlist(eventId, small.id, first!.attendeeId, actor))) === "HAS_ROOM", "no line for a group with room");
+  await assignAttendee(eventId, small.id, inside!.attendeeId, actor);
+  assert((await outcome(addToWaitlist(eventId, small.id, inside!.attendeeId, actor))) === "ALREADY_THERE", "a member does not wait");
+  assert((await outcome(addToWaitlist(otherEventId, small.id, first!.attendeeId, actor))) === "NOT_FOUND", "another event's group is refused");
+  for (const person of [first!, second!, third!]) await addToWaitlist(eventId, small.id, person.attendeeId, actor);
+  const rush = await Promise.all([1, 2].map(() => outcome(addToWaitlist(eventId, small.id, friend!.attendeeId, actor))));
+  assert(rush.sort().join() === "ALREADY_THERE,OK", `one place in line each: ${rush.join()}`);
+  const line = async () => (await loadRoster(eventId, small.id)).waitlist.map((entry) => entry.attendee.id);
+  assert((await line()).join() === [first, second, third, friend].map((row) => row!.attendeeId).join(), "the order added is kept");
+  assert((await outcome(assignAttendee(eventId, small.id, first!.attendeeId, actor))) === "GROUP_FULL", "moving in follows the capacity rule");
+
+  const member = (await loadRoster(eventId, small.id)).members[0]!;
+  await removeMember(eventId, small.id, member.membershipId, actor);
+  await assignAttendee(eventId, small.id, first!.attendeeId, actor);
+  const after = await loadRoster(eventId, small.id);
+  assert(after.waitlist.map((entry) => entry.attendee.id).join() === [second, third, friend].map((row) => row!.attendeeId).join(), "assignment leaves the line");
+  assert(after.waitlistHistory.some((entry) => entry.joined && entry.endedBy === "Synthetic Staff"), "history says they joined");
+
+  await removeFromWaitlist(eventId, small.id, after.waitlist[0]!.id, actor);
+  assert((await outcome(removeFromWaitlist(eventId, small.id, after.waitlist[0]!.id, actor))) === "CHANGED", "removing twice is refused");
+  await prisma.registration.update({ where: { id: third!.registrationId }, data: { status: "CANCELLED" } });
+  assert((await line()).join() === friend!.attendeeId, "a cancelled registration is not in line");
+  await prisma.$transaction(async (tx) => {
+    await endMembershipsForRemovedAttendees(tx, [friend!.attendeeId], null, new Date());
+    await tx.registrationAttendee.delete({ where: { id: friend!.attendeeId } });
+  });
+  assert((await prisma.attendeeGroupWaitlistEntry.count({ where: { attendeeId: null, endedAt: null, groupId: small.id } })) === 0, "removal ends the place in line");
+
+  /** Makes the group exactly full, joins the line, then leaves it one place bigger than its members. */
+  async function addToWaitlistAfterFilling(groupId: string, attendeeId: string) {
+    const count = (await loadRoster(eventId, groupId)).members.length;
+    await updateGroup(eventId, groupId, input("Waiting small", Math.max(count, 1)), actor);
+    await addToWaitlist(eventId, groupId, attendeeId, actor);
+    await updateGroup(eventId, groupId, input("Waiting small", count + 1), actor);
+  }
+
+  // A preference never blocks, and is listed while unmet.
+  await createRule(eventId, { attendeeId: first!.attendeeId, otherAttendeeId: second!.attendeeId, kind: "WOULD_LIKE", groupTypeId: type.id }, actor);
+  await assignAttendee(eventId, other.id, second!.attendeeId, actor);
+  const state = await loadGroupsState(eventId);
+  assert(state.preferences.some((row) => row.groupTypeId === type.id) && !state.violations.some((row) => row.groupTypeId === type.id), "unmet, not broken");
+  assert((await loadRoster(eventId, other.id)).preferences.length === 1, "shown on the group's list");
+
+  // What another module holds is read, never written.
+  await prisma.eventModule.create({ data: { eventId, moduleKey: "event-sessions" } });
+  const session = await prisma.eventSession.create({ data: { eventId, title: "Synthetic class" } });
+  const time = await prisma.eventSessionOccurrence.create({ data: { eventId, sessionId: session.id, startsAtLocal: "2027-06-01T10:00", endsAtLocal: "2027-06-01T11:00" } });
+  await prisma.eventSessionSignup.create({ data: { eventId, occurrenceId: time.id, registrationId: second!.registrationId, attendeeId: second!.attendeeId } });
+  const extras = await loadRosterExtras(eventId, [second!.attendeeId], { room: true });
+  assert(extras.shows.sessions && !extras.shows.room && extras.byAttendee[second!.attendeeId]!.sessions!.startsWith("Synthetic class"), "session sign-ups show");
+
+  const property = await prisma.lodgingProperty.create({ data: { id: `ag_property_${run}`, key: `ag-${run}`, name: "Synthetic property", templateVersion: 1 } });
+  const lodging = await prisma.eventLodging.create({ data: { eventId, propertyId: property.id, templateVersion: 1 } });
+  const bucket = await prisma.eventLodgingBucket.create({ data: { eventId, eventLodgingId: lodging.id, kind: "HOTEL", label: "Synthetic hotel" } });
+  const night = new Date("2027-06-01T00:00:00Z");
+  await prisma.eventLodgingAssignment.create({ data: { eventId, bucketId: bucket.id, attendeeId: second!.attendeeId, firstNight: night, lastNight: night, source: "STAFF", history: { create: { type: "ASSIGNED", revision: 1 } } } });
+  const rooms = await loadRosterExtras(eventId, [second!.attendeeId], { room: true });
+  assert(rooms.byAttendee[second!.attendeeId]!.room === "Synthetic hotel (Jun 1)", `the room shows: ${rooms.byAttendee[second!.attendeeId]!.room}`);
+  assert(!(await loadRosterExtras(eventId, [second!.attendeeId], { room: false })).byAttendee[second!.attendeeId]!.room, "and not to someone who may not see it");
+
+  // A hard rule replaces a wish, when added and when a corrected name brings both to one pair.
+  const [old, renamed, mate] = [await makeAttendee(eventId, 140), await makeAttendee(eventId, 141), await makeAttendee(eventId, 142)];
+  const pairRules = (personId: string) => prisma.attendeeGroupRule.findMany({ where: { eventId, removedAt: null, OR: [{ personAId: personId }, { personBId: personId }] } });
+  await createRule(eventId, { attendeeId: old!.attendeeId, otherAttendeeId: mate!.attendeeId, kind: "WOULD_LIKE", groupTypeId: type.id }, actor);
+  await createRule(eventId, { attendeeId: old!.attendeeId, otherAttendeeId: mate!.attendeeId, kind: "KEEP_APART", groupTypeId: type.id }, actor);
+  assert((await pairRules(mate!.personId)).map((rule) => rule.kind).join() === "KEEP_APART", "a hard rule replaces a wish");
+  assert((await outcome(createRule(eventId, { attendeeId: old!.attendeeId, otherAttendeeId: mate!.attendeeId, kind: "WOULD_LIKE", groupTypeId: type.id }, actor))) === "RULE_EXISTS", "a wish does not replace a hard rule");
+
+  // The corrected record already has a wish: the hard rule wins, and the place in line moves with its date.
+  await createRule(eventId, { attendeeId: renamed!.attendeeId, otherAttendeeId: mate!.attendeeId, kind: "WOULD_LIKE", groupTypeId: type.id }, actor);
+  await addToWaitlist(eventId, small.id, old!.attendeeId, actor);
+  const before = await prisma.attendeeGroupWaitlistEntry.findFirstOrThrow({ where: { groupId: small.id, attendeeId: old!.attendeeId, endedAt: null } });
+  await prisma.registrationAttendee.delete({ where: { id: renamed!.attendeeId } });
+  await prisma.$transaction(async (tx) => {
+    await carryRulesToReplacedPerson(tx, { eventId, attendeeId: old!.attendeeId, fromPersonId: old!.personId, toPersonId: renamed!.personId });
+    await tx.registrationAttendee.update({ where: { id: old!.attendeeId }, data: { personId: renamed!.personId, profileSnapshot: {} } });
+  });
+  assert((await pairRules(renamed!.personId)).map((rule) => rule.kind).join() === "KEEP_APART", "the hard rule wins the pair");
+  const moved = await prisma.attendeeGroupWaitlistEntry.findUniqueOrThrow({ where: { id: before.id } });
+  assert(moved.personId === renamed!.personId && moved.addedAt.getTime() === before.addedAt.getTime() && !moved.endedAt, "the place in line follows");
+  assert((await line()).includes(old!.attendeeId), "and still shows");
+
+  // A substitute does not inherit the place, and joining does not say the person before them joined.
+  const substitute = await prisma.person.create({ data: { id: `ag_person_${eventId}_substitute`, firstName: "Synthetic", lastName: "Substitute" } });
+  personIds.push(substitute.id);
+  await prisma.registrationAttendee.update({ where: { id: old!.attendeeId }, data: { personId: substitute.id } });
+  assert(!(await line()).includes(old!.attendeeId), "a substitute is not in line");
+  await updateGroup(eventId, small.id, input("Waiting small", 5), actor);
+
+  // Fill keeps a free place for whoever is waiting, and says so.
+  await addToWaitlistAfterFilling(small.id, mate!.attendeeId);
+  await assignAttendee(eventId, small.id, old!.attendeeId, actor);
+  const outgoing = await prisma.attendeeGroupWaitlistEntry.findUniqueOrThrow({ where: { id: before.id } });
+  assert(outgoing.endedAt && !outgoing.joined, "the substituted person did not join");
+
+  await updateGroup(eventId, small.id, input("Waiting small", 5), actor);
+  const preview = await previewFill(eventId, type.id);
+  assert(preview.reserved.join() === "1 place in Waiting small is kept for its waiting list.", `the preview says what is kept: ${preview.reserved.join()}`);
+  assert(!preview.moves.some((move) => move.attendeeId === mate!.attendeeId), "whoever is waiting is left for staff");
+
+  // More waiting than free places: only the first in line are held back, the rest are filled like anyone.
+  const later = await makeAttendee(eventId, 143);
+  const count = (await loadRoster(eventId, small.id)).members.length;
+  await updateGroup(eventId, small.id, input("Waiting small", count), actor);
+  await addToWaitlist(eventId, small.id, later.attendeeId, actor);
+  await updateGroup(eventId, small.id, input("Waiting small", count + 1), actor);
+  assert((await line()).join() === [mate!.attendeeId, later.attendeeId].join(), "two wait for one place");
+  // Room for everyone elsewhere.
+  await updateGroup(eventId, other.id, input("Waiting other", 500), actor);
+  const crowded = await previewFill(eventId, type.id);
+  assert(!crowded.moves.some((move) => move.attendeeId === mate!.attendeeId), "the first in line is held back");
+  assert(crowded.moves.some((move) => move.attendeeId === later.attendeeId && move.groupId !== small.id), "the next one is filled elsewhere");
+
+  await addToWaitlistAfterFilling(small.id, second!.attendeeId);
+  await removeGroup(eventId, small.id, actor);
+  assert((await prisma.attendeeGroupWaitlistEntry.count({ where: { groupId: small.id, endedAt: null } })) === 0, "deleting a group empties its line");
+}
+
 const input = (name: string, capacity: number) => ({ name, capacity, locationText: "", leaderName: "" });
 const members = async (groupId: string) => (await loadGroupsState(eventId)).groups.find((group) => group.id === groupId)!.memberCount;
 const codes = (results: PromiseSettledResult<unknown>[]) => results.map((result) => (result.status === "rejected" ? (result.reason as { code?: string }).code ?? String(result.reason) : "OK"));
@@ -460,6 +590,7 @@ async function main() {
   await lists();
   await bulk();
   await shownElsewhere();
+  await waitingLists();
 
   await prisma.event.delete({ where: { id: eventId } });
   for (const count of [
@@ -467,6 +598,7 @@ async function main() {
     await prisma.attendeeGroup.count({ where: { eventId } }),
     await prisma.attendeeGroupMembership.count({ where: { eventId } }),
     await prisma.attendeeGroupRule.count({ where: { eventId } }),
+    await prisma.attendeeGroupWaitlistEntry.count({ where: { eventId } }),
   ]) assert(count === 0, "deleting the event removes every row");
 
   console.log("Attendee groups checks passed.");
@@ -474,6 +606,7 @@ async function main() {
 
 async function cleanup() {
   await prisma.event.deleteMany({ where: { id: { in: [eventId, otherEventId] } } });
+  await prisma.lodgingProperty.deleteMany({ where: { id: `ag_property_${run}` } });
   await prisma.personMerge.deleteMany({ where: { primaryPersonId: { in: personIds } } });
   await prisma.person.deleteMany({ where: { id: { in: personIds } } });
   await prisma.user.deleteMany({ where: { id: actor } }).catch(() => undefined);

@@ -15,6 +15,8 @@ import {
   type GroupsState,
   type GroupView,
   type RosterView,
+  type RosterExtras,
+  NO_EXTRAS,
   type RuleInput,
   type RuleView,
   type ViolationView,
@@ -23,6 +25,8 @@ import {
   brokenRules,
   conflictsFor,
   eligibilityProblem,
+  unmetPreferences,
+  unmetPreferenceText,
   hasAgeLimit,
   hasEligibility,
   type AttendeeFacts,
@@ -45,7 +49,7 @@ import { formatPersonName } from "@/lib/person-name";
 
 export class AttendeeGroupError extends Error {
   constructor(public readonly code: "MODULE_OFF" | "NOT_FOUND" | "NAME_TAKEN" | "GROUP_FULL" | "CAPACITY_TOO_LOW" | "NOT_ELIGIBLE" | "CHANGED"
-    | "RULE_CONFLICT" | "KEEP_APART" | "RULE_EXISTS" | "SAME_PERSON" | "FORBIDDEN" | "INVALID_TYPES" | "INVALID_FILE", message: string,
+    | "RULE_CONFLICT" | "KEEP_APART" | "RULE_EXISTS" | "SAME_PERSON" | "FORBIDDEN" | "INVALID_TYPES" | "INVALID_FILE" | "HAS_ROOM" | "ALREADY_THERE", message: string,
     /** For RULE_CONFLICT: the keys of what would be overridden. */
     public readonly details?: { ruleKeys: string[] }) {
     super(message);
@@ -219,6 +223,27 @@ function findViolations(input: {
   return found;
 }
 
+/** "Would like to be with" preferences not met in these types. Soft: shown apart from what is broken. */
+function findUnmetPreferences(input: {
+  types: TypeRow[];
+  groups: Array<{ id: string; name: string }>;
+  memberships: CurrentRow[];
+  attendees: Array<{ personId: string; name: string }>;
+  rules: Awaited<ReturnType<typeof liveRules>>;
+}): ViolationView[] {
+  const groupName = new Map(input.groups.map((group) => [group.id, group.name]));
+  const nameOf = new Map(input.attendees.map((attendee) => [input.rules.idOf(attendee.personId), attendee.name]));
+  const registered = new Set(nameOf.keys());
+  return input.types.flatMap((type) => {
+    const members = input.memberships.filter((row) => row.groupTypeId === type.id).map((row) => ({ person: input.rules.idOf(row.personId), groupId: row.groupId }));
+    const named = (ids: string[]) => ids.map((id) => groupName.get(id) ?? "a group");
+    return unmetPreferences(rulesFor(input.rules.pairs, type.id), members, registered).map(({ rule, first, second }) => ({
+      key: `${type.id}:preference:${rule.id}`, groupTypeId: type.id, groupIds: [...first, ...second], overrideReason: null,
+      text: unmetPreferenceText(nameOf.get(rule.a)!, nameOf.get(rule.b)!, named(first), named(second)),
+    }));
+  });
+}
+
 /** A keep-apart rule whose person isn't registered now protects nobody: they may be registered again under another record. */
 function unmatchedKeepApart(types: TypeRow[], rules: Awaited<ReturnType<typeof liveRules>>, attendees: Array<{ personId: string }>, nameOf: Map<string, string>): ViolationView[] {
   const registered = new Set(attendees.map((attendee) => rules.idOf(attendee.personId)));
@@ -276,11 +301,13 @@ export async function loadGroupsState(eventId: string): Promise<GroupsState> {
     attendeeTypes,
     rules: ruleViews,
     violations: [...findViolations({ types, groups, memberships, facts, rules }), ...unmatchedKeepApart(types, rules, views, nameOf)],
+    preferences: findUnmetPreferences({ types, groups, memberships, attendees: views, rules }),
     ineligible,
   };
 }
 
-export async function loadRoster(eventId: string, groupId: string): Promise<RosterView> {
+/** `extras` reads what other modules hold about these attendees; the caller decides what the viewer may see. */
+export async function loadRoster(eventId: string, groupId: string, extras?: (attendeeIds: string[]) => Promise<RosterExtras>): Promise<RosterView> {
   const prisma = getPrisma();
   const group = await prisma.attendeeGroup.findFirst({ where: { id: groupId, eventId, removedAt: null }, include: { groupType: true } });
   if (!group) throw new AttendeeGroupError("NOT_FOUND", "That group no longer exists.");
@@ -294,25 +321,76 @@ export async function loadRoster(eventId: string, groupId: string): Promise<Rost
     prisma.attendeeGroup.findMany({ where: { eventId, groupTypeId: group.groupTypeId, removedAt: null, id: { not: groupId } }, orderBy: [{ nameKey: "asc" }, { id: "asc" }] }),
   ]);
   const facts = hasEligibility(group.groupType) ? await attendeeFacts(prisma, eventId) : new Map<string, AttendeeFacts>();
-  const rules = await liveRules(prisma, eventId, inType.map((row) => row.personId));
+  const [waits, attendees] = await Promise.all([
+    prisma.attendeeGroupWaitlistEntry.findMany({
+      where: { eventId, groupId },
+      orderBy: [{ addedAt: "asc" }, { id: "asc" }],
+      include: { attendee: { select: attendeeSelect } },
+    }),
+    prisma.registrationAttendee.findMany({
+      where: { eventId, ...liveAttendee },
+      orderBy: [{ registration: { confirmationCode: "asc" } }, { position: "asc" }, { id: "asc" }],
+      select: attendeeSelect,
+    }),
+  ]);
+  const rules = await liveRules(prisma, eventId, [...inType.map((row) => row.personId), ...attendees.map((row) => row.personId)]);
+  const views = attendees.map(attendeeView);
+  const preferences = findUnmetPreferences({ types: [group.groupType], groups: [group, ...siblings], memberships: inType, attendees: views, rules })
+    .filter((preference) => preference.groupIds.includes(groupId));
+  // Only people who still count and are still the person the entry was made for are in line.
+  const liveIds = new Set(views.map((view) => view.id));
+  const openWaits = waits.filter((row) => !row.endedAt);
+  const inLine = openWaits.filter((row) => row.attendee && liveIds.has(row.attendee.id) && samePerson(row));
   const violations = findViolations({ types: [group.groupType], groups: [group, ...siblings], memberships: inType, facts, rules })
     .filter((violation) => violation.groupIds.includes(groupId));
   const current = inType.filter((row) => row.groupId === groupId);
   const currentIds = new Set(current.map((row) => row.id));
   const countOf = countByGroup(inType);
-  const userIds = [...new Set(history.flatMap((row) => [row.startedByUserId, row.endedByUserId]).filter((id): id is string => Boolean(id)))];
+  const userIds = [...new Set([
+    ...history.flatMap((row) => [row.startedByUserId, row.endedByUserId]),
+    ...waits.flatMap((row) => [row.addedByUserId, row.endedByUserId]),
+  ].filter((id): id is string => Boolean(id)))];
   // History names the person the row was made for, not whoever holds that attendee row now.
-  const otherPersonIds = history.filter((row) => !samePerson(row)).map((row) => row.personId);
+  const otherPersonIds = [...history, ...waits].filter((row) => !samePerson(row)).map((row) => row.personId);
   const [users, people] = await Promise.all([
     prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, displayName: true } }),
     prisma.person.findMany({ where: { id: { in: otherPersonIds } }, select: { id: true, firstName: true, lastName: true } }),
   ]);
   const userName = new Map(users.map((user) => [user.id, user.displayName]));
   const personName = new Map(people.map((person) => [person.id, formatPersonName(person) || "Attendee"]));
+  const nameFor = (row: { personId: string; attendee: (typeof waits)[number]["attendee"] }) => (
+    row.attendee && samePerson(row) ? attendeeView(row.attendee).name : personName.get(row.personId) ?? "Attendee");
+  const groupNames = new Map([group, ...siblings].map((row) => [row.id, row.name]));
+  const waitingIds = new Set(openWaits.map((row) => row.personId));
+  const memberIds = new Set(current.map((row) => row.personId));
+  const eligible = (attendeeId: string) => {
+    const known = facts.get(attendeeId);
+    return !known || !eligibilityProblem(group.groupType, known);
+  };
+  const candidates = current.length < group.capacity ? [] : views.filter((view) => !waitingIds.has(view.personId) && !memberIds.has(view.personId) && eligible(view.id));
   return {
     group: groupView(group, countOf.get(group.id) ?? 0),
     type: typeView(group.groupType),
     violations,
+    preferences,
+    waitlist: inLine.map((row) => ({
+      id: row.id,
+      attendee: attendeeView(row.attendee!),
+      addedAt: row.addedAt.toISOString(),
+      addedBy: userName.get(row.addedByUserId) ?? "Staff",
+      currentGroupName: groupNames.get(inType.find((member) => member.personId === row.personId)?.groupId ?? "") ?? null,
+    })),
+    waitlistHistory: [...waits].reverse().map((row) => ({
+      id: row.id,
+      name: nameFor(row),
+      addedAt: row.addedAt.toISOString(),
+      addedBy: userName.get(row.addedByUserId) ?? "Staff",
+      endedAt: row.endedAt?.toISOString() ?? null,
+      endedBy: row.endedByUserId ? userName.get(row.endedByUserId) ?? "Staff" : null,
+      joined: row.joined,
+    })),
+    waitCandidates: candidates,
+    extras: extras ? await extras([...current, ...inLine].map((row) => row.attendeeId as string)) : NO_EXTRAS,
     otherGroups: siblings.map((row) => groupView(row, countOf.get(row.id) ?? 0)),
     members: current
       .map((row) => ({ membershipId: row.id, attendee: attendeeView(row.attendee!), since: row.startedAt.toISOString() })),
@@ -475,6 +553,7 @@ export async function removeGroupType(eventId: string, groupTypeId: string, acto
     const now = new Date();
     await tx.attendeeGroupRule.updateMany({ where: { eventId, groupTypeId, removedAt: null }, data: { removedAt: now, removedByUserId: actorUserId } });
     const ended = await tx.attendeeGroupMembership.updateMany({ where: { eventId, groupTypeId, endedAt: null }, data: { endedAt: now, endedByUserId: actorUserId } });
+    await tx.attendeeGroupWaitlistEntry.updateMany({ where: { eventId, groupTypeId, endedAt: null }, data: { endedAt: now, endedByUserId: actorUserId } });
     await tx.attendeeGroup.updateMany({ where: { eventId, groupTypeId, removedAt: null }, data: { removedAt: now } });
     await tx.attendeeGroupType.update({ where: { id: groupTypeId }, data: { removedAt: now } });
     await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_TYPE_REMOVED", "AttendeeGroupType", groupTypeId, "Deleted an attendee group type.", { membershipsEnded: ended.count });
@@ -516,6 +595,7 @@ export async function removeGroup(eventId: string, groupId: string, actorUserId:
     await lockGroup(tx, eventId, groupId);
     const now = new Date();
     const ended = await tx.attendeeGroupMembership.updateMany({ where: { eventId, groupId, endedAt: null }, data: { endedAt: now, endedByUserId: actorUserId } });
+    await tx.attendeeGroupWaitlistEntry.updateMany({ where: { eventId, groupId, endedAt: null }, data: { endedAt: now, endedByUserId: actorUserId } });
     await tx.attendeeGroup.update({ where: { id: groupId }, data: { removedAt: now } });
     await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_REMOVED", "AttendeeGroup", groupId, "Deleted an attendee group.", { membershipsEnded: ended.count });
   });
@@ -545,6 +625,11 @@ export async function writeMembership(tx: Tx, input: {
       ...(override ? { overrideReason: override.reason, overriddenKinds: override.kinds, overriddenRuleKeys: override.ruleKeys, overrideAboutPersonIds: override.about } : {}),
     },
   });
+  // Being put in the group takes them off its waiting list.
+  const waited = await tx.attendeeGroupWaitlistEntry.updateMany({ where: { groupId, endedAt: null, personId }, data: { endedAt: now, endedByUserId: actorUserId, joined: true } });
+  // Someone this attendee row belonged to before (a substitution) gives up the place without having joined.
+  await tx.attendeeGroupWaitlistEntry.updateMany({ where: { groupId, endedAt: null, attendeeId, personId: { not: personId } }, data: { endedAt: now, endedByUserId: actorUserId } });
+  if (waited.count > 0) await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_WAITLIST_JOINED", "AttendeeGroup", groupId, "An attendee left the waiting list by joining the group.", { attendeeId });
   const from = open.find((previous) => previous.personId === personId);
   await audit(tx, eventId, actorUserId, from ? "ATTENDEE_GROUP_MEMBER_MOVED" : "ATTENDEE_GROUP_MEMBER_ADDED", "AttendeeGroupMembership", row.id,
     from ? "Moved an attendee to another group." : "Added an attendee to a group.",
@@ -633,6 +718,45 @@ export async function assignAttendee(eventId: string, groupId: string, attendeeI
   });
 }
 
+/**
+ * Puts someone at the end of a full group's waiting list. Eligibility is checked now and every assignment rule again
+ * when staff move them in; keep-apart and keep-together are not judged here, since nothing changes yet.
+ */
+export async function addToWaitlist(eventId: string, groupId: string, attendeeId: string, actorUserId: string) {
+  await getPrisma().$transaction(async (tx) => {
+    const group = await lockGroup(tx, eventId, groupId);
+    const attendee = await tx.registrationAttendee.findFirst({ where: { id: attendeeId, eventId, ...liveAttendee }, select: { personId: true } });
+    if (!attendee) throw new AttendeeGroupError("NOT_ELIGIBLE", "Only attendees on a submitted or confirmed registration for this event can wait for a group.");
+    const members = await currentMemberships(tx, { eventId, groupId });
+    if (members.some((row) => row.personId === attendee.personId)) throw new AttendeeGroupError("ALREADY_THERE", "They are already in this group.");
+    if (members.length < group.capacity) throw new AttendeeGroupError("HAS_ROOM", "This group has room. Add them to the group instead.");
+    const type = await tx.attendeeGroupType.findUniqueOrThrow({ where: { id: group.groupTypeId } });
+    if (hasEligibility(type)) {
+      const facts = (await attendeeFacts(tx, eventId, { id: attendeeId })).get(attendeeId)!;
+      const problem = eligibilityProblem(type, hasAgeLimit(type) ? facts : { ...facts, age: null });
+      if (problem) throw new AttendeeGroupError("NOT_ELIGIBLE", problem);
+    }
+    const open = await tx.attendeeGroupWaitlistEntry.findMany({
+      where: { groupId, endedAt: null, OR: [{ personId: attendee.personId }, { attendeeId }] },
+      select: { id: true, personId: true, attendeeId: true, attendee: { select: { personId: true } } },
+    });
+    if (open.some((row) => row.attendeeId === attendeeId && samePerson(row))) throw new AttendeeGroupError("ALREADY_THERE", "They are already on this waiting list.");
+    // An older entry that counts for nothing now (the row changed hands) gives way.
+    if (open.length > 0) await tx.attendeeGroupWaitlistEntry.updateMany({ where: { id: { in: open.map((row) => row.id) } }, data: { endedAt: new Date(), endedByUserId: actorUserId } });
+    const row = await tx.attendeeGroupWaitlistEntry.create({ data: { eventId, groupTypeId: group.groupTypeId, groupId, personId: attendee.personId, attendeeId, addedByUserId: actorUserId } });
+    await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_WAITLIST_ADDED", "AttendeeGroupWaitlistEntry", row.id, "Added an attendee to a group waiting list.", { groupId, attendeeId });
+  });
+}
+
+export async function removeFromWaitlist(eventId: string, groupId: string, entryId: string, actorUserId: string) {
+  await getPrisma().$transaction(async (tx) => {
+    await lockGroup(tx, eventId, groupId);
+    const ended = await tx.attendeeGroupWaitlistEntry.updateMany({ where: { id: entryId, eventId, groupId, endedAt: null }, data: { endedAt: new Date(), endedByUserId: actorUserId } });
+    if (ended.count === 0) throw new AttendeeGroupError("CHANGED", "That person is no longer on this waiting list. Reload the page.");
+    await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_WAITLIST_REMOVED", "AttendeeGroupWaitlistEntry", entryId, "Removed an attendee from a group waiting list.", { groupId });
+  });
+}
+
 /** Locks every group type a rule applies to, in one order, so it can't be added or removed during an assignment. */
 async function lockRuleScope(tx: Tx, eventId: string, groupTypeId: string | null) {
   if (groupTypeId) return lockType(tx, eventId, groupTypeId);
@@ -667,10 +791,16 @@ export async function createRule(eventId: string, input: RuleInput, actorUserId:
       const rules = await liveRules(tx, eventId, [first.personId, second.personId]);
       const pair = [rules.idOf(first.personId), rules.idOf(second.personId)].sort();
       if (pair[0] === pair[1]) throw new AttendeeGroupError("SAME_PERSON", "Choose two different people.");
-      if (rules.pairs.some((rule) => rule.groupTypeId === input.groupTypeId && [rule.a, rule.b].sort().join() === pair.join())) throw exists();
+      const there = rules.pairs.filter((rule) => rule.groupTypeId === input.groupTypeId && [rule.a, rule.b].sort().join() === pair.join());
+      // A hard rule replaces a preference on the same pair; anything else has to be removed first.
+      if (there.some((rule) => rule.kind !== "WOULD_LIKE") || (there.length > 0 && input.kind === "WOULD_LIKE")) throw exists();
+      if (there.length > 0) {
+        await tx.attendeeGroupRule.updateMany({ where: { id: { in: there.map((rule) => rule.id) } }, data: { removedAt: new Date(), removedByUserId: actorUserId } });
+        for (const rule of there) await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_RULE_REMOVED", "AttendeeGroupRule", rule.id, "A hard rule replaced a would-like-to-be-with preference.", { kind: rule.kind });
+      }
       const [personAId, personBId] = [first.personId, second.personId].sort() as [string, string];
       const row = await tx.attendeeGroupRule.create({ data: { eventId, groupTypeId: input.groupTypeId, kind: input.kind, personAId, personBId, createdByUserId: actorUserId } });
-      await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_RULE_CREATED", "AttendeeGroupRule", row.id, "Added a keep-together or keep-apart rule.", { kind: input.kind });
+      await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_RULE_CREATED", "AttendeeGroupRule", row.id, input.kind === "WOULD_LIKE" ? "Added a would-like-to-be-with preference." : "Added a keep-together or keep-apart rule.", { kind: input.kind });
       return { id: row.id, brokenIn: await typesBreaking(tx, eventId, { id: row.id, kind: input.kind, groupTypeId: input.groupTypeId, personAId, personBId }) };
     });
   } catch (error) {
@@ -687,7 +817,7 @@ export async function removeRule(eventId: string, ruleId: string, actorUserId: s
     await lockRuleScope(tx, eventId, found.groupTypeId);
     const removed = await tx.attendeeGroupRule.updateMany({ where: { id: ruleId, removedAt: null }, data: { removedAt: new Date(), removedByUserId: actorUserId } });
     if (removed.count === 0) throw new AttendeeGroupError("NOT_FOUND", "That rule no longer exists.");
-    await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_RULE_REMOVED", "AttendeeGroupRule", ruleId, "Removed a keep-together or keep-apart rule.", { kind: found.kind });
+    await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_RULE_REMOVED", "AttendeeGroupRule", ruleId, found.kind === "WOULD_LIKE" ? "Removed a would-like-to-be-with preference." : "Removed a keep-together or keep-apart rule.", { kind: found.kind });
   });
 }
 

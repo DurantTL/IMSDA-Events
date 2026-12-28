@@ -1,7 +1,7 @@
 import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
-import { hasAgeLimit, type RuleKind } from "@/modules/attendee-groups/constraints";
+import { hasAgeLimit, unmetPreferences, unmetPreferenceText, type RuleKind } from "@/modules/attendee-groups/constraints";
 import { nameKey, MAX_GROUP_MOVES, NOT_IN_A_GROUP, unassignedAttendees, type ApplyMove, type AttendeeView, type FillPreview, type ImportPreview, type PlannedMove } from "@/modules/attendee-groups/domain";
 import { checkMoves, issueSentences, proposeFill, settleMoves, type Move, type PlacedSeat, type PlanContext, type Seat } from "@/modules/attendee-groups/placement";
 import {
@@ -76,12 +76,45 @@ const openRows = (tx: Tx, eventId: string, groupTypeId: string, move: Seat) => t
   select: { id: true, groupId: true, personId: true },
 });
 
+/** Free places kept for each group's line, and the people they are kept for. Only those who count now are in line. */
+async function waitingLine(eventId: string, groupTypeId: string, loaded: Loaded) {
+  const entries = await getPrisma().attendeeGroupWaitlistEntry.findMany({
+    where: { eventId, groupTypeId, endedAt: null },
+    orderBy: [{ addedAt: "asc" }, { id: "asc" }],
+    select: { groupId: true, personId: true, attendeeId: true },
+  });
+  const reserved = new Map<string, number>();
+  const waiting = new Map<string, string>();
+  for (const group of loaded.context.groups) {
+    const inLine = entries.flatMap((entry) => (entry.groupId === group.id ? loaded.views.filter((view) => view.id === entry.attendeeId && view.personId === entry.personId) : []));
+    const free = group.capacity - loaded.context.members.filter((row) => row.groupId === group.id).length;
+    if (free <= 0 || inLine.length === 0) continue;
+    reserved.set(group.id, Math.min(free, inLine.length));
+    for (const view of inLine.slice(0, free)) waiting.set(loaded.seat(view).person, `A place in ${group.name} is kept for its waiting list. Move people in from that group's list.`);
+  }
+  return { reserved, waiting };
+}
+
 export async function previewFill(eventId: string, groupTypeId: string): Promise<FillPreview> {
   const loaded = await loadContext(getPrisma(), eventId, groupTypeId);
   const unassigned = unassignedAttendees({ attendees: loaded.views, memberships: loaded.current.map((row) => ({ ...row, attendeeId: row.attendeeId as string })) }, groupTypeId);
-  const { moves, unplaced, remaining } = proposeFill(loaded.context, unassigned.map(loaded.seat), MAX_GROUP_MOVES);
+  const line = await waitingLine(eventId, groupTypeId, loaded);
+  const { moves, unplaced, remaining } = proposeFill({ ...loaded.context, ...line }, unassigned.map(loaded.seat), MAX_GROUP_MOVES);
+  const reserved = loaded.context.groups.flatMap((group) => {
+    const places = line.reserved.get(group.id);
+    return places ? [`${places} ${places === 1 ? "place" : "places"} in ${group.name} ${places === 1 ? "is" : "are"} kept for its waiting list.`] : [];
+  });
   const codeOf = new Map(loaded.views.map((view) => [view.id, view.confirmationCode]));
+  // What the proposal would leave unmet, among everyone.
+  const after = [...loaded.context.members, ...moves];
+  const nameOf = new Map([...loaded.views.map((view) => loaded.seat(view)).map((seat) => [seat.person, seat.name] as const)]);
+  const groupName = new Map(loaded.context.groups.map((group) => [group.id, group.name]));
+  const named = (ids: string[]) => ids.map((id) => groupName.get(id)!);
+  const unmet = unmetPreferences(loaded.context.rules, after, new Set(nameOf.keys()))
+    .map(({ rule, first, second }) => unmetPreferenceText(nameOf.get(rule.a)!, nameOf.get(rule.b)!, named(first), named(second)));
   return {
+    reserved,
+    unmet,
     moves: moves.map((move) => plannedMove(loaded, move)),
     remaining,
     unplaced: unplaced.map(({ seat, reason }) => ({ attendeeId: seat.attendeeId, name: seat.name, confirmationCode: codeOf.get(seat.attendeeId)!, reason })),
