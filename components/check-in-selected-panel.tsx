@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, RefreshCw, RotateCcw, X } from "lucide-rea
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { BackgroundCheckBadge } from "@/components/background-check-flags";
+import { CheckInGroups } from "@/components/check-in-groups";
 import { CheckInPaymentDue } from "@/components/check-in-payment-due";
 import { NameLabelLink } from "@/components/name-label-link";
 import { SterlingCheckInOverride } from "@/components/sterling-check-in-override";
@@ -148,6 +149,7 @@ export function CheckInSelectedPanel({
           <dt>Same registration</dt>
           <dd>{sameRegistrationCount} {sameRegistrationCount === 1 ? "person" : "people"}</dd>
         </div>
+        {arrival.groups && <div><dt>Groups</dt><dd><CheckInGroups groups={arrival.groups} /></dd></div>}
       </dl>
       <section aria-label="Ready to check in?" className={styles.panelReady}>
         <h3>Ready to check in?</h3>

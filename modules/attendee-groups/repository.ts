@@ -9,6 +9,7 @@ import {
   typeRoster,
   type TypeRoster,
   type AttendeeView,
+  type CurrentGroup,
   type GroupInput,
   type GroupTypeInput,
   type GroupsState,
@@ -358,6 +359,37 @@ export async function loadGroupRegistrationIds(eventId: string, groupId: string)
   if (!group) throw new AttendeeGroupError("NOT_FOUND", "That group no longer exists.");
   const members = (await currentMemberships(prisma, { eventId, groupId })).map((row) => attendeeView(row.attendee!)).sort(compareByName);
   return [...new Set(members.map((member) => member.registrationId))];
+}
+
+/**
+ * The groups people are in now, by attendee id, for screens outside the groups pages: the check-in desk and the private
+ * registration page. Never anyone else's membership when a registration is named. Private group types are left out unless
+ * the caller says the viewer may already see them. Empty while the module is off.
+ */
+export async function loadCurrentGroups(eventId: string, options: { includePrivate?: boolean; registrationId?: string } = {}) {
+  const found = new Map<string, { attendeeName: string; groups: CurrentGroup[] }>();
+  if (!(await isModuleEnabled(eventId, ATTENDEE_GROUPS_MODULE_KEY))) return found;
+  const prisma = getPrisma();
+  const groups = await prisma.attendeeGroup.findMany({
+    where: { eventId, removedAt: null, groupType: { removedAt: null, ...(options.includePrivate ? {} : { isPrivate: false }) } },
+    orderBy: [{ groupType: { nameKey: "asc" } }, { nameKey: "asc" }, { id: "asc" }],
+    select: { id: true, name: true, locationText: true, leaderName: true, groupType: { select: { name: true } } },
+  });
+  if (groups.length === 0) return found;
+  const rows = await currentMemberships(prisma, {
+    eventId,
+    groupId: { in: groups.map((group) => group.id) },
+    ...(options.registrationId ? { AND: [{ attendee: { is: { registrationId: options.registrationId } } }] } : {}),
+  });
+  for (const group of groups) {
+    for (const row of rows.filter((candidate) => candidate.groupId === group.id)) {
+      const attendeeId = row.attendeeId as string;
+      const entry = found.get(attendeeId) ?? { attendeeName: attendeeView(row.attendee!).name, groups: [] };
+      entry.groups.push({ groupId: group.id, typeName: group.groupType.name, groupName: group.name, locationText: group.locationText, leaderName: group.leaderName });
+      found.set(attendeeId, entry);
+    }
+  }
+  return found;
 }
 
 export async function lockType(tx: Tx, eventId: string, groupTypeId: string) {

@@ -105,3 +105,4 @@
 .paymentHelp { max-width: 720px; margin-top: 4px; }
 .paymentHelp summary { display: flex; align-items: center; min-height: var(--touch-target, 44px); cursor: pointer; font-size: max(var(--type-staff-floor, 0px), 0.875rem); font-weight: 700; }
 .paymentHelp p { margin: 0 0 8px; color: var(--muted); font-size: max(var(--type-staff-floor, 0px), 0.875rem); line-height: 1.5; }
+.groupLine { display: block; overflow-wrap: anywhere; }

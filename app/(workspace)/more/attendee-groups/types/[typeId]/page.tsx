@@ -1,4 +1,4 @@
-import { Download, Tags } from "lucide-react";
+import { Download, Signpost, Tags } from "lucide-react";
 import type { Metadata } from "next";
 import { AttendeeGroupsGate } from "@/components/attendee-groups-gate";
 import { AttendeeGroupTypeRoster } from "@/components/attendee-group-type-roster";
@@ -45,6 +45,9 @@ export default async function AttendeeGroupTypePage({ params, searchParams }: { 
         <div className={`${styles.toolbar} ${styles.noPrint}`}>
           <PrintReportButton label="Print lists" />
           <ExportLink className="secondary-button" href={`/api/events/${encodeURIComponent(event.id)}/attendee-groups/types/${encodeURIComponent(typeId)}/export`}><Download aria-hidden="true" size={15} /> Download CSV</ExportLink>
+          {roster.groups.length > 0 && (
+            <Link className="secondary-button" href={`/more/attendee-groups/types/${encodeURIComponent(typeId)}/signs?${eventQuery}`}><Signpost aria-hidden="true" size={15} /> Group signs</Link>
+          )}
           {permissions.includes("MANAGE_CHECK_IN") && (
             <Link className="secondary-button" href={`/check-in/badges?${eventQuery}&groupType=${encodeURIComponent(typeId)}`}><Tags aria-hidden="true" size={15} /> Name labels</Link>
           )}

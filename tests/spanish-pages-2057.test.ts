@@ -30,6 +30,7 @@ const translatedFiles = [
   "app/(public)/manage/[token]/page.tsx",
   "app/(public)/manage/[token]/not-found.tsx",
   "components/account-registration-card.tsx",
+  "components/public-attendee-groups.tsx",
   "components/registration-action-disclosure.tsx",
   "components/attendee-registration-contact-form.tsx",
   "components/public-registration-contact-form.tsx",

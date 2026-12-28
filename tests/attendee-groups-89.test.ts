@@ -35,7 +35,13 @@ import { GET as exportTypeCsv } from "@/app/api/events/[eventId]/attendee-groups
 import BadgesPage from "@/app/(workspace)/check-in/badges/page";
 import { AccessRestricted } from "@/components/access-restricted";
 import { brokenRules, conflictsFor, eligibilityProblem, type PairRule } from "@/modules/attendee-groups/constraints";
-import { assignInputSchema, groupInputSchema, groupTypeInputSchema, rosterCsv, labelsForGroups, spacesText, typeRoster, typeRosterCsv, unassignedAttendees, type AttendeeView, type RosterView } from "@/modules/attendee-groups/domain";
+import { assignInputSchema, groupInputSchema, groupTypeInputSchema, rosterCsv, labelsForGroups, spacesText, typeRoster, typeRosterCsv, unassignedAttendees, type AttendeeView, type CurrentGroup, type RosterView } from "@/modules/attendee-groups/domain";
+import { PublicAttendeeGroups } from "@/components/public-attendee-groups";
+import { CheckInGroups } from "@/components/check-in-groups";
+import { AttendeeGroupSigns } from "@/components/attendee-group-signs";
+import { projectCheckInArrivals } from "@/modules/checkin/arrival-view";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { eventModuleDefinition, defaultModuleKeys } from "@/modules/event-modules/catalog";
 import { archivedWriteTarget } from "@/modules/events/archived-read-only";
 
@@ -234,5 +240,32 @@ describe("attendee group badge scope (#89)", () => {
       expect(JSON.stringify(shown), JSON.stringify(query)).toContain("That group no longer exists");
     }
     expect(mocks.repository.loadLabelScope).not.toHaveBeenCalled();
+  });
+});
+
+describe("showing groups outside the groups pages (#89)", () => {
+  const current: CurrentGroup = { groupId: "g1", typeName: "Cabin", groupName: "Oak", locationText: "North field", leaderName: "Sample Leader" };
+
+  it("gives the check-in desk the type, group and location, never the leader, and only for people in a group", () => {
+    const person = (id: string) => ({ id, firstName: "Sam", lastName: "Sample", attendeeType: "ADULT", checkedIn: false, checkedInAt: null });
+    const [first, second] = projectCheckInArrivals([{ confirmationCode: "TEST-1", balanceCents: 0, attendees: [person("a1"), person("a2")] }], {
+      showBalances: false, groups: new Map([["a1", { groups: [current] }]]),
+    });
+    expect(first!.groups).toEqual([{ groupId: "g1", typeName: "Cabin", groupName: "Oak", locationText: "North field" }]);
+    expect(second).not.toHaveProperty("groups");
+    expect(renderToStaticMarkup(createElement(CheckInGroups, { groups: first!.groups }))).toContain("Cabin: Oak (North field)");
+    expect(renderToStaticMarkup(createElement(CheckInGroups, { groups: undefined }))).toBe("");
+  });
+
+  it("shows a registrant each person's group, location and leader, in either language", () => {
+    const people: Array<[string, { attendeeName: string; groups: CurrentGroup[] }]> = [["a1", { attendeeName: "Sam Sample", groups: [current] }]];
+    const english = renderToStaticMarkup(createElement(PublicAttendeeGroups, { language: "en", people }));
+    for (const text of ["Assigned groups", "Sam Sample", "Cabin: Oak", "North field", "Sample Leader"]) expect(english).toContain(text);
+    expect(renderToStaticMarkup(createElement(PublicAttendeeGroups, { language: "es", people }))).toContain("Grupos asignados");
+  });
+
+  it("prints one sign per group with its name, location and leader and no members", () => {
+    const signs = renderToStaticMarkup(createElement(AttendeeGroupSigns, { eventName: "Sample Retreat", groups: [{ id: "g1", groupTypeId: "t1", memberCount: 3, capacity: 8, name: "Oak", locationText: "North field", leaderName: "Sample Leader" }] }));
+    for (const text of ["Sample Retreat", "Oak", "North field", "Sample Leader"]) expect(signs).toContain(text);
   });
 });

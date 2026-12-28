@@ -393,8 +393,10 @@ function TypeForm({ base, type, attendeeTypes, canConfigure, onCancel, onDirty, 
       <label className={styles.field}>Oldest age (optional)<input {...fields.props("maximumAge")} autoComplete="off" inputMode="numeric" onChange={(event) => { fields.changed("maximumAge"); setOldest(event.target.value); onDirty(); }} value={oldest} />{fields.message("maximumAge")}</label>
       <p className={styles.muted}>Ages are on the first day of the event. Someone with no age recorded cannot be added when an age is set.</p>
       <label className={styles.check}><input checked={together} onChange={(event) => { setTogether(event.target.checked); onDirty(); }} type="checkbox" />Keep people on the same registration together</label>
-      <label className={styles.check}><input checked={isPrivate} disabled={isPrivate && !canConfigure} onChange={(event) => { setPrivate(event.target.checked); onDirty(); }} type="checkbox" />Private: only staff may see these groups</label>
-      {!canConfigure && <p className={styles.muted}>Only an event administrator can turn Private off. Ask one if this group type may be shared later.</p>}
+      <label className={styles.check}><input checked={isPrivate} disabled={isPrivate && !canConfigure} onChange={(event) => { setPrivate(event.target.checked); onDirty(); }} type="checkbox" />Private</label>
+      <p className={styles.muted}>While Private is on, these groups show only to staff who manage registrations, on staff pages and at check-in.</p>
+      <p className={styles.muted}>Turning Private off shows each person&rsquo;s group name, location and leader name on their private registration page, to anyone who has that registration&rsquo;s link. Check-in staff also see the group type, group name and location. Other members are never shown. Keep Private on for medical, room or safeguarding groups.</p>
+      {!canConfigure && <p className={styles.muted}>Only an event administrator can turn Private off.</p>}
       <div className={styles.actions}>
         <button className="primary-button" disabled={busy} type="submit">{busy ? "Saving…" : "Save group type"}</button>
         <button className="secondary-button" disabled={busy} onClick={onCancel} type="button">Cancel</button>
