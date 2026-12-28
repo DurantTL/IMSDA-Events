@@ -5,13 +5,14 @@ const db = vi.hoisted(() => ({
   communityPost: { findMany: vi.fn(), findFirst: vi.fn(), count: vi.fn(), deleteMany: vi.fn() },
   communityPollVote: { findMany: vi.fn() },
   eventPhoto: { findMany: vi.fn(), findFirst: vi.fn() },
-  attendeeAccount: { findUnique: vi.fn() },
+  attendeeAccount: { findUnique: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
   attendeeAccountPersonLink: { findMany: vi.fn() },
   checkIn: { findMany: vi.fn(), findUnique: vi.fn() },
   eventCommunitySettings: { findMany: vi.fn() },
 }));
 const tx = vi.hoisted(() => ({ erased: new Set<string>() }));
 const logged = vi.hoisted(() => vi.fn());
+const adults = vi.hoisted(() => ({ refused: new Set<string>() }));
 const current = vi.hoisted(() => ({ account: null as null | Record<string, unknown> }));
 const people = vi.hoisted(() => ({ matched: vi.fn(), trees: vi.fn() }));
 
@@ -25,6 +26,11 @@ vi.mock("@/lib/prisma", () => ({
     }),
   }),
 }));
+vi.mock("@/modules/profile-photos/shared-photos", () => ({
+  ownerSelect: { id: true },
+  adultSharers: vi.fn(async (owners: Array<{ id: string }>) => new Set(owners.map((owner) => owner.id).filter((id) => !adults.refused.has(id)))),
+}));
+vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: vi.fn() }));
 vi.mock("@/lib/logger", async (importOriginal) => ({ ...await importOriginal<object>(), logError: logged }));
 vi.mock("@/modules/youth-accounts/roster-match", () => ({ allAccountNames: vi.fn(async () => new Map([["a", ["Sample Person"]]])) }));
 vi.mock("@/modules/attendee-accounts/registrations-repository", () => ({ matchingRegistrationIdsForVerifiedEmail: vi.fn(async () => []) }));
@@ -39,7 +45,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import CommunityPointsPage from "@/app/(public)/account/(portal)/community-points/page";
-import { awardCommunityPoints, getCommunityPoints, recheckPhotoAward, recheckPostAward } from "@/modules/community/points";
+import { awardCommunityPoints, getCommunityPoints, setBadgeSharing, sharedBadges, recheckPhotoAward, recheckPostAward } from "@/modules/community/points";
 import { pruneExpiredCommunityContent } from "@/modules/community/repository";
 import { communityPointValues, summarizeCommunityPoints } from "@/modules/community/points-domain";
 
@@ -53,6 +59,7 @@ beforeEach(() => {
   people.matched.mockResolvedValue(new Map());
   current.account = null;
   tx.erased.clear();
+  adults.refused.clear();
 });
 
 describe("community points", () => {
@@ -191,5 +198,31 @@ describe("community points", () => {
     current.account = { id: "a" };
     await CommunityPointsPage();
     expect(db.communityPointAward.findMany.mock.calls.at(-1)![0].where).toEqual({ accountId: "a" });
+  });
+
+  it("tells others badge names only, for adults who chose to show them", async () => {
+    db.attendeeAccount.findMany.mockResolvedValue([{ id: "a" }, { id: "teen" }]);
+    adults.refused.add("teen");
+    db.communityPointAward.findMany.mockResolvedValue([{ accountId: "a", kind: "ATTENDED" }, { accountId: "a", kind: "FIRST_POST" }]);
+    expect(await sharedBadges(["a", "a", "teen", "off"])).toEqual(new Map([["a", ["first-event", "first-post"]]]));
+    expect(db.attendeeAccount.findMany).toHaveBeenCalledTimes(1);
+    expect(db.attendeeAccount.findMany.mock.calls[0]![0].where).toEqual({ id: { in: ["a", "teen", "off"] }, showBadgesToMembers: true, communityPointsErasedAt: null, status: "ACTIVE", disabledAt: null });
+    expect(db.communityPointAward.findMany.mock.calls[0]![0].where).toEqual({ accountId: { in: ["a"] }, kind: { in: ["ATTENDED", "FIRST_POST", "PHOTO_SHARED"] } });
+  });
+
+  it("shows no badges when nobody chose to, or when the lookup fails", async () => {
+    expect((await sharedBadges(["a"])).size).toBe(0);
+    expect(db.communityPointAward.findMany).not.toHaveBeenCalled();
+    db.attendeeAccount.findMany.mockRejectedValue(new Error("synthetic"));
+    expect((await sharedBadges(["a"])).size).toBe(0);
+    expect(logged).toHaveBeenCalled();
+  });
+
+  it("turns badges on only for an adult, and off for anyone", async () => {
+    adults.refused.add("a");
+    expect(await setBadgeSharing("a", true)).toBe(false);
+    expect(db.attendeeAccount.updateMany).not.toHaveBeenCalled();
+    expect(await setBadgeSharing("a", false)).toBe(true);
+    expect(db.attendeeAccount.updateMany).toHaveBeenCalledWith({ where: { id: "a" }, data: { showBadgesToMembers: false } });
   });
 });

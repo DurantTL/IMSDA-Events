@@ -7,12 +7,21 @@ import { matchingRegistrationIdsForVerifiedEmail } from "@/modules/attendee-acco
 import { matchPeopleByEmailAndName } from "@/modules/event-adults/repository";
 import { loadPersonTrees } from "@/modules/people/person-tree";
 import { allAccountNames } from "@/modules/youth-accounts/roster-match";
-import { summarizeCommunityPoints, type CommunityPointKind } from "@/modules/community/points-domain";
+import { writeAuditLog } from "@/modules/audit/audit-service";
+import {
+  communityBadgeKinds,
+  earnedCommunityBadges,
+  summarizeCommunityPoints,
+  type CommunityBadgeKey,
+  type CommunityPointKind,
+} from "@/modules/community/points-domain";
+import { adultSharers, ownerSelect } from "@/modules/profile-photos/shared-photos";
 
 /**
  * The community points ledger: one row per account, event and kind, kept after the posts, votes and photos behind it
  * are deleted. Rows are written when the thing is done, and filled in from what is still held when the owner opens their
- * page and before an event's posts are pruned. Only the owner is ever shown them.
+ * page and before an event's posts are pruned. Points and history are only ever shown to the owner; others see badges,
+ * and only when the account turned that on.
  */
 
 type Db = Prisma.TransactionClient;
@@ -250,4 +259,59 @@ export async function hasCommunityPoints(account: { id: string; verifiedEmail: s
     select: { id: true },
   });
   return Boolean(registration);
+}
+
+/**
+ * Of these accounts, the badges of those that chose to show them, are adults and may still use the account. Callers
+ * decide, under their own rules, that the viewer already sees each name. A failure shows no badges.
+ */
+export async function sharedBadges(accountIds: readonly string[], now = new Date()): Promise<Map<string, CommunityBadgeKey[]>> {
+  const result = new Map<string, CommunityBadgeKey[]>();
+  const ids = [...new Set(accountIds)];
+  if (ids.length === 0) return result;
+  await quietly(async () => {
+    const db = getPrisma();
+    const owners = await db.attendeeAccount.findMany({
+      where: { id: { in: ids }, showBadgesToMembers: true, communityPointsErasedAt: null, status: "ACTIVE", disabledAt: null },
+      select: ownerSelect,
+    });
+    const adults = await adultSharers(owners, now);
+    if (adults.size === 0) return;
+    const rows = await db.communityPointAward.findMany({
+      where: { accountId: { in: [...adults] }, kind: { in: communityBadgeKinds } },
+      select: { accountId: true, kind: true },
+    });
+    for (const accountId of adults) {
+      const badges = earnedCommunityBadges(rows.filter((row) => row.accountId === accountId).map((row) => row.kind));
+      if (badges.length > 0) result.set(accountId, badges);
+    }
+  }, "Could not load community badges");
+  return result;
+}
+
+/** The choice on the points page: null when this account is not offered it. */
+export async function getBadgeSharing(accountId: string): Promise<boolean | null> {
+  const account = await getPrisma().attendeeAccount.findUnique({ where: { id: accountId }, select: { ...ownerSelect, showBadgesToMembers: true } });
+  if (!account || !(await adultSharers([account], new Date())).has(account.id)) return null;
+  return account.showBadgesToMembers;
+}
+
+/** Turns the choice on or off. Turning off always works; false means turning on was refused. */
+export async function setBadgeSharing(accountId: string, on: boolean) {
+  const prisma = getPrisma();
+  if (on) {
+    const account = await prisma.attendeeAccount.findUnique({ where: { id: accountId }, select: ownerSelect });
+    if (!account || !(await adultSharers([account], new Date())).has(account.id)) return false;
+  }
+  await prisma.$transaction(async (tx) => {
+    await tx.attendeeAccount.updateMany({ where: { id: accountId }, data: { showBadgesToMembers: on } });
+    await writeAuditLog({
+      action: "COMMUNITY_BADGE_SHARING_CHANGED",
+      entityType: "AttendeeAccount",
+      entityId: accountId,
+      summary: on ? "An account chose to show its community badges to other members." : "An account stopped showing its community badges to other members.",
+      metadata: { on, actorAttendeeAccountId: accountId },
+    }, tx);
+  });
+  return true;
 }

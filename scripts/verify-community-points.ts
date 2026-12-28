@@ -5,7 +5,7 @@
 import "dotenv/config";
 import { getPrisma } from "@/lib/prisma";
 import { removeCommunityVotesAndMentionsForPerson } from "@/modules/community/erasure";
-import { getCommunityPoints } from "@/modules/community/points";
+import { getCommunityPoints, setBadgeSharing, sharedBadges } from "@/modules/community/points";
 import {
   acceptCommunityConduct,
   createCommunityPost,
@@ -83,6 +83,14 @@ async function main() {
     await prisma.communityPost.updateMany({ where: { eventId: event.id, parentId: { not: null } }, data: { status: "REMOVED", moderatedAt: new Date() } });
     assert((await total()) === 16, "a missed removal is repaired");
 
+    const badges = async () => (await sharedBadges([account.id])).get(account.id);
+    assert((await badges()) === undefined, "badges are private until turned on");
+    assert(await setBadgeSharing(account.id, true), "an adult may show badges");
+    assert(((await badges()) ?? []).includes("first-post"), "badges show once turned on");
+    await setBadgeSharing(account.id, false);
+    assert((await badges()) === undefined, "turning it off takes effect at once");
+    await setBadgeSharing(account.id, true);
+
     // Erase while the posts are still held: nothing may come back, from the page or from pruning.
     const other = await prisma.attendeeAccount.create({
       data: { email: `other-${email}`, displayName: "Sample Other", status: "ACTIVE", emailVerifiedAt: new Date() },
@@ -97,6 +105,8 @@ async function main() {
     await prisma.$transaction((tx) => removeCommunityVotesAndMentionsForPerson(tx, person.id));
     const mine = () => prisma.communityPointAward.count({ where: { accountId: account.id } });
     assert((await mine()) === 0, "removing personal data removes the points");
+    const erased = await prisma.attendeeAccount.findUniqueOrThrow({ where: { id: account.id }, select: { showBadgesToMembers: true } });
+    assert(!erased.showBadgesToMembers && (await badges()) === undefined, "removing personal data turns badges off");
     assert((await total()) === 0 && (await mine()) === 0, "the page does not fill them in again from held posts");
     await createCommunityPost(identity, event.id, { body: "A synthetic post after removal" });
     assert((await mine()) === 0, "a later action writes nothing");

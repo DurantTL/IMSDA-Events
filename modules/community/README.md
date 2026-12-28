@@ -100,8 +100,11 @@ in other people's posts stays as plain text until those posts reach retention.
 
 ## Points and badges
 
-An adult account sees its own points, badges and history per event at `/account/community-points`; nobody else does and
-there is no ranking. `CommunityPointAward` holds one row per account, event and kind (`points-domain.ts`), so nothing
+An adult account sees its own points, badges and history per event at `/account/community-points`; there is no ranking.
+Points and history are private. Badges are too, unless the account turns on "Show my badges to others in event
+communities" there (off by default, adults by the same rule as author photos): then the badge names alone show beside
+its name on shown posts, replies, search results and "Who is coming", never on staff screens or in club groups. Turning it
+off counts at once, and anonymization turns it off. `CommunityPointAward` holds one row per account, event and kind (`points-domain.ts`), so nothing
 counts twice and the history outlives the posts. Rows are written after the action has been saved, so a points failure
 never fails it; posts, replies, votes, photos and check-ins still held are also filled in when the owner opens the page,
 and posts and votes before an event's posts are pruned (pruning goes ahead if that fails). Only events whose community

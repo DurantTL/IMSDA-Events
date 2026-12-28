@@ -2,7 +2,8 @@
 CREATE TYPE "CommunityPointKind" AS ENUM ('ATTENDED', 'FIRST_POST', 'FIRST_REPLY', 'FIRST_POLL_VOTE', 'PHOTO_SHARED');
 
 -- AlterTable
-ALTER TABLE "AttendeeAccount" ADD COLUMN     "communityPointsErasedAt" TIMESTAMP(3);
+ALTER TABLE "AttendeeAccount" ADD COLUMN     "communityPointsErasedAt" TIMESTAMP(3),
+ADD COLUMN     "showBadgesToMembers" BOOLEAN NOT NULL DEFAULT false;
 
 -- CreateTable
 CREATE TABLE "CommunityPointAward" (

@@ -29,6 +29,18 @@ const badges = [
   { key: "photo", name: "Shared a photo", how: "Have an event photo approved.", kind: "PHOTO_SHARED", needed: 1 },
 ] as const satisfies ReadonlyArray<{ key: string; name: string; how: string; kind: CommunityPointKind; needed: number }>;
 
+export type CommunityBadgeKey = (typeof badges)[number]["key"];
+export const communityBadgeNames = Object.fromEntries(badges.map((badge) => [badge.key, badge.name])) as Record<CommunityBadgeKey, string>;
+/** The only kinds a badge rests on. */
+export const communityBadgeKinds = [...new Set(badges.map((badge) => badge.kind))];
+
+const hasBadge = (badge: (typeof badges)[number], kinds: readonly CommunityPointKind[]) => kinds.filter((kind) => kind === badge.kind).length >= badge.needed;
+
+/** The badges these award kinds add up to: all that others are ever told. */
+export function earnedCommunityBadges(kinds: readonly CommunityPointKind[]): CommunityBadgeKey[] {
+  return badges.filter((badge) => hasBadge(badge, kinds)).map((badge) => badge.key);
+}
+
 export type CommunityPointEntry = {
   kind: CommunityPointKind;
   earnedAt: Date;
@@ -51,7 +63,7 @@ export function summarizeCommunityPoints(entries: readonly CommunityPointEntry[]
       key: badge.key,
       name: badge.name,
       how: badge.how,
-      earned: entries.filter((entry) => entry.kind === badge.kind).length >= badge.needed,
+      earned: hasBadge(badge, entries.map((entry) => entry.kind)),
     })),
     events: [...events.values()].sort((a, b) => b.startsAt.getTime() - a.startsAt.getTime()),
   };

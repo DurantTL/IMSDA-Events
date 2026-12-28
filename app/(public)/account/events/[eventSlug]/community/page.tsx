@@ -15,6 +15,7 @@ import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-r
 import { logError } from "@/lib/logger";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { parseCommunityTopic } from "@/modules/community/domain";
+import { sharedBadges } from "@/modules/community/points";
 import { getAttendeeCommunity, getStaffCommunityPreview, moderatedPhotoIds } from "@/modules/community/repository";
 import { EVENT_PHOTO_RETENTION_DAYS, recentEventPhotos } from "@/modules/event-photos/domain";
 import { getAttendeePhotoPage } from "@/modules/event-photos/repository";
@@ -52,15 +53,18 @@ async function loadPhotos(account: Parameters<typeof getAttendeePhotoPage>[0], e
   }
 }
 
-/** Adds the photo of each listed person who chose to show one; anyone else keeps their initials. */
-async function withPhotos(account: Parameters<typeof loadNetworking>[0], eventId: string, people: WhoIsComing["people"]) {
+/** Adds the photo and badges of each listed person who chose to show them; anyone else keeps initials and no badges. */
+async function withExtras(account: Parameters<typeof loadNetworking>[0], eventId: string, people: WhoIsComing["people"]) {
   const owners = await visibleProfileAccounts(account, eventId, people.map((person) => person.id));
-  const versions = await sharedPhotoVersions([...owners.values()]);
+  const [versions, badges] = await Promise.all([sharedPhotoVersions([...owners.values()]), sharedBadges([...owners.values()])]);
   return people.map((person) => {
-    const version = versions.get(owners.get(person.id) ?? "");
-    return version === undefined
-      ? person
-      : { ...person, photo: `/api/attendee/events/${encodeURIComponent(eventId)}/community/people/${encodeURIComponent(person.id)}/photo?v=${version}` };
+    const owner = owners.get(person.id) ?? "";
+    const version = versions.get(owner);
+    return {
+      ...person,
+      badges: badges.get(owner),
+      ...(version === undefined ? {} : { photo: `/api/attendee/events/${encodeURIComponent(eventId)}/community/people/${encodeURIComponent(person.id)}/photo?v=${version}` }),
+    };
   });
 }
 
@@ -73,7 +77,7 @@ async function loadWhoIsComing(account: Parameters<typeof loadNetworking>[0], ev
       href: `/account/networking/${encodeURIComponent(eventId)}`,
       joined: Boolean(view.profile),
       total: view.profile ? view.people.total : 0,
-      people: view.profile ? await withPhotos(account, eventId, view.people.items.slice(0, 8)) : [],
+      people: view.profile ? await withExtras(account, eventId, view.people.items.slice(0, 8)) : [],
     };
   } catch (error) {
     logError("Could not load networking people for the community", error);

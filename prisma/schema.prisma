@@ -1469,6 +1469,8 @@ model AttendeeAccount {
   communityMentions            CommunityMention[]       @relation("CommunityMentionAccount")
   /// Set when the person's data was removed: no community points are written for this account again.
   communityPointsErasedAt DateTime?
+  /// Show this account's community badges (never points or history) to people who already see its name there.
+  showBadgesToMembers Boolean @default(false)
   communityPointAwards CommunityPointAward[]
   communityNotifications       CommunityNotification[]  @relation("CommunityNotificationRecipient")
   communityNotificationActions CommunityNotification[]  @relation("CommunityNotificationActor")

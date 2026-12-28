@@ -1,0 +1,4 @@
+.sharing { display: grid; gap: 4px; margin: 14px 0 0; }
+.row { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+.row input { flex: none; width: 20px; height: 20px; }
+.help { margin: 0; color: var(--muted); font-size: var(--type-public-label); line-height: 1.5; }

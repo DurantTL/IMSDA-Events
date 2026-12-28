@@ -33,7 +33,8 @@ import {
   isCommunityExpired,
   type CommunityTopic,
 } from "@/modules/community/domain";
-import { awardCommunityPoints, quietly, recheckPostAward, syncCommunityActivity } from "@/modules/community/points";
+import type { CommunityBadgeKey } from "@/modules/community/points-domain";
+import { awardCommunityPoints, quietly, recheckPostAward, sharedBadges, syncCommunityActivity } from "@/modules/community/points";
 
 const activeRegistrationStatuses = ["SUBMITTED", "CONFIRMED"] as const;
 
@@ -180,6 +181,8 @@ export type CommunityPostRecord = {
   authorName: string;
   /** The author's photo, only when they chose to show it. Keyed by one of their posts on the page, never an account. */
   authorPhoto: string | null;
+  /** The author's badges, only when they chose to show them. */
+  authorBadges: CommunityBadgeKey[];
   isOwn: boolean;
   isReported: boolean;
   authorDeleted: boolean;
@@ -287,6 +290,7 @@ function postRecord(post: ViewerPost, accountId: string, closed: boolean): Commu
     createdAt: post.createdAt.toISOString(),
     authorName: post.author.displayName,
     authorPhoto: null,
+    authorBadges: [],
     isOwn: post.authorAccountId === accountId,
     isReported: post.reports.length > 0,
     authorDeleted: Boolean(post.authorDeletedAt),
@@ -306,13 +310,18 @@ const authorPhotoUrl = (eventId: string, postId: string, version: number) =>
 /** A post whose photo route would answer: shown to everyone, under a photo (if it has one) that is shared. */
 const openPost = (post: ViewerPost) => post.status === "PUBLISHED" && !post.authorDeletedAt && (!post.photo || eventPhotoState(post.photo) === "SHARED");
 
-/** Each author's photo address for a page of posts: one per author, so the browser fetches it once. */
-async function addAuthorPhotos(eventId: string, rows: ViewerPost[], records: CommunityPostRecord[]) {
+/**
+ * The photo and badges each author chose to show, for a page of posts. One photo address per author, so the browser
+ * fetches it once. Only shown posts carry either.
+ */
+async function addAuthorExtras(eventId: string, rows: ViewerPost[], records: CommunityPostRecord[]) {
   const flat = rows.flatMap((post) => openPost(post) ? [post, ...(post.replies ?? []).filter(openPost)] : (post.photo ? [] : (post.replies ?? []).filter(openPost)));
-  const versions = await sharedPhotoVersions(flat.map((post) => post.authorAccountId));
-  if (versions.size === 0) return records;
+  const authors = flat.map((post) => post.authorAccountId);
+  const [versions, badges] = await Promise.all([sharedPhotoVersions(authors), sharedBadges(authors)]);
+  if (versions.size === 0 && badges.size === 0) return records;
   const byAuthor = new Map<string, string>();
   const byPost = new Map<string, string>();
+  const badgesByPost = new Map(flat.map((post) => [post.id, badges.get(post.authorAccountId) ?? []]));
   for (const post of flat) {
     const version = versions.get(post.authorAccountId);
     if (version === undefined) continue;
@@ -320,7 +329,7 @@ async function addAuthorPhotos(eventId: string, rows: ViewerPost[], records: Com
     byPost.set(post.id, byAuthor.get(post.authorAccountId)!);
   }
   const withPhoto = (record: CommunityPostRecord): CommunityPostRecord =>
-    ({ ...record, authorPhoto: byPost.get(record.id) ?? null, replies: record.replies.map(withPhoto) });
+    ({ ...record, authorPhoto: byPost.get(record.id) ?? null, authorBadges: badgesByPost.get(record.id) ?? [], replies: record.replies.map(withPhoto) });
   return records.map(withPhoto);
 }
 
@@ -364,7 +373,7 @@ async function loadCommunityFeed(
   const records = rows.map((post) => postRecord(post, accountId, closed));
   return {
     // The staff preview ("") shows initials.
-    posts: accountId ? await addAuthorPhotos(eventId, rows, records) : records,
+    posts: accountId ? await addAuthorExtras(eventId, rows, records) : records,
     nextPostCursor: dated.length > feedPageSize ? dated[feedPageSize - 1]!.id : null,
   };
 }
@@ -572,7 +581,8 @@ export async function searchAttendeeCommunityPosts(
       mentions: { select: mentionSelect },
     },
   });
-  const versions = await sharedPhotoVersions(posts.map((post) => post.authorAccountId));
+  const authors = posts.map((post) => post.authorAccountId);
+  const [versions, badges] = await Promise.all([sharedPhotoVersions(authors), sharedBadges(authors)]);
   const byAuthor = new Map<string, string>();
   for (const post of posts) {
     const version = versions.get(post.authorAccountId);
@@ -580,6 +590,7 @@ export async function searchAttendeeCommunityPosts(
   }
   return posts.map((post) => ({
     authorPhoto: byAuthor.get(post.authorAccountId) ?? null,
+    authorBadges: badges.get(post.authorAccountId) ?? [],
     id: post.id,
     parentId: post.parentId,
     body: post.body,

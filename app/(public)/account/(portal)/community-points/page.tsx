@@ -2,12 +2,13 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Award, Lock } from "lucide-react";
 import { AccountPageBanner } from "@/components/account-page-banner";
+import { CommunityBadgeSharing } from "@/components/community-badge-sharing";
 import { EmptyState } from "@/components/empty-state";
 import { getCurrentAttendee } from "@/modules/attendee-accounts/current-attendee";
 import { requireAttendeeSignInStep } from "@/modules/attendee-accounts/portal-second-step";
 import { attendeeSignInRedirectPath } from "@/modules/attendee-accounts/return-redirect";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
-import { getCommunityPoints } from "@/modules/community/points";
+import { getBadgeSharing, getCommunityPoints } from "@/modules/community/points";
 import { mayUseSocialFeatures } from "@/modules/youth-accounts/social";
 import styles from "./community-points.module.css";
 
@@ -17,17 +18,19 @@ export const dynamic = "force-dynamic";
 const day = (value: Date) => formatInConferenceTime(value.toISOString(), { dateStyle: "long" });
 const points = (count: number) => `${count} ${count === 1 ? "point" : "points"}`;
 
-/** The signed-in adult's own community points and badges. Nobody else sees them and there is no ranking. */
+/** The signed-in adult's own community points and badges. Others see at most the badges, by choice; there is no ranking. */
 export default async function CommunityPointsPage() {
-  const { account } = await getCurrentAttendee();
+  const { account, via } = await getCurrentAttendee();
   if (!account) redirect(await attendeeSignInRedirectPath());
   if (!mayUseSocialFeatures(account)) notFound();
   await requireAttendeeSignInStep();
   const summary = await getCommunityPoints(account.id);
+  // Only the account's own session changes the choice; a failed lookup leaves it out.
+  const sharing = via === "attendee" ? await getBadgeSharing(account.id).catch(() => null) : null;
   return (
     <>
       <AccountPageBanner title="My community points">
-        <p>What you have done at events with a community. Only you can see this.</p>
+        <p>What you have done at events with a community. Your points and history are private.</p>
       </AccountPageBanner>
       <div className="account-page-body">
         <section className="public-manage-card" aria-labelledby="community-points-total">
@@ -48,6 +51,7 @@ export default async function CommunityPointsPage() {
               </li>
             ))}
           </ul>
+          {sharing !== null && <CommunityBadgeSharing showing={sharing} />}
         </section>
 
         <section className="public-manage-card" aria-labelledby="community-points-history">

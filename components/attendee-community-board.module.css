@@ -22,7 +22,7 @@
 .posts > .post:nth-of-type(3) { animation-delay: 120ms; }
 .posts > .post:nth-of-type(n + 4) { animation-delay: 180ms; }
 .postHeader { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.postWho { display: grid; min-width: 0; overflow-wrap: anywhere; font-size: var(--type-public-label); }
+.postWho { display: grid; flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; font-size: var(--type-public-label); }
 .postWho strong { font-size: var(--type-public-body); }
 .postWho time { color: var(--muted); }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }

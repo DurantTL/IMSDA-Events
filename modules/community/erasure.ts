@@ -28,6 +28,6 @@ export async function removeCommunityVotesAndMentionsForPerson(tx: Prisma.Transa
   await tx.communityPollVote.deleteMany({ where: { accountId: { in: accountIds } } });
   await tx.communityMention.deleteMany({ where: { accountId: { in: accountIds } } });
   // Marked first: the mark stays, so nothing fills the points in again from posts that are still held.
-  await tx.attendeeAccount.updateMany({ where: { id: { in: pointAccountIds } }, data: { communityPointsErasedAt: new Date() } });
+  await tx.attendeeAccount.updateMany({ where: { id: { in: pointAccountIds } }, data: { communityPointsErasedAt: new Date(), showBadgesToMembers: false } });
   await tx.communityPointAward.deleteMany({ where: { accountId: { in: pointAccountIds } } });
 }
