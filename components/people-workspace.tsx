@@ -993,7 +993,7 @@ export function PeopleWorkspace({
                 {notice && <div className="inline-notice success" role="status">{notice}</div>}
                 {notEmailedId === selected.id && (
                   <div className="inline-notice error" ref={notEmailedRef} role="alert" tabIndex={-1}>
-                    No cancellation email was sent, so the registrant has not been told and did not get your note. Check in Communications that this event&apos;s email and its cancellation message are turned on, and that the registration has an email address.
+                    No cancellation email was sent, so the registrant has not been told, and any note you typed has not reached them. Check in Communications that this event&apos;s email and its cancellation message are turned on, and that the registration has an email address.
                   </div>
                 )}
                 {error && <p className="form-error" role="alert">{error}</p>}
