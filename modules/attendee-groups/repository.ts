@@ -381,8 +381,14 @@ export async function loadCurrentGroups(eventId: string, options: { includePriva
     groupId: { in: groups.map((group) => group.id) },
     ...(options.registrationId ? { AND: [{ attendee: { is: { registrationId: options.registrationId } } }] } : {}),
   });
+  const byGroup = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const list = byGroup.get(row.groupId);
+    if (list) list.push(row);
+    else byGroup.set(row.groupId, [row]);
+  }
   for (const group of groups) {
-    for (const row of rows.filter((candidate) => candidate.groupId === group.id)) {
+    for (const row of byGroup.get(group.id) ?? []) {
       const attendeeId = row.attendeeId as string;
       const entry = found.get(attendeeId) ?? { attendeeName: attendeeView(row.attendee!).name, groups: [] };
       entry.groups.push({ groupId: group.id, typeName: group.groupType.name, groupName: group.name, locationText: group.locationText, leaderName: group.leaderName });

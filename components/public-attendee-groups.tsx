@@ -12,15 +12,16 @@ export function PublicAttendeeGroups({ language, people }: { language: Language;
         <h2 id="manage-groups-title">{t("manage.groupsTitle")}</h2>
       </div>
       <ul className="public-manage-attendees">
-        {people.map(([attendeeId, person]) => (
-          <li key={attendeeId}>
+        {people.map(([, person], index) => (
+          // Positions as keys: an internal id in a key would be sent to the browser.
+          <li key={index}>
             <span><UsersRound size={17} aria-hidden="true" /></span>
             <div>
               <strong translate="no">{person.attendeeName}</strong>
-              {person.groups.map((group) => (
-                <p key={group.groupId}>
-                  <span translate="no">{group.typeName}: {group.groupName}</span>
-                  {group.locationText && <><br />{t("manage.location")}: <span translate="no">{group.locationText}</span></>}
+              {person.groups.map((group, groupIndex) => (
+                <p key={groupIndex}>
+                  <span lang="en" translate="no">{group.typeName}: {group.groupName}</span>
+                  {group.locationText && <><br />{t("manage.location")}: <span lang="en" translate="no">{group.locationText}</span></>}
                   {group.leaderName && <><br />{t("manage.groupLeader")}: <span translate="no">{group.leaderName}</span></>}
                 </p>
               ))}

@@ -145,7 +145,7 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
     const moving = household.filter((row) => state.memberships.some((membership) => membership.groupTypeId === group.groupTypeId && membership.personId === row.personId && membership.groupId !== group.id));
     const restoreFocus = rememberFocus();
     if (moving.length > 0 && !(await confirm({ title: `Move the whole registration to ${group.name}?`, body: `${moving.map((row) => row.name).join(", ")} will leave another group.`, confirmLabel: "Move them" }))) return;
-    setBusy(attendee.id);
+    setBusy(`registration:${attendee.id}`);
     setMessage(null);
     const result = await sendWithReason(`${base}/groups/${encodeURIComponent(group.id)}/registrations`, { registrationId: attendee.registrationId, expectedMoveIds: moving.map((row) => row.id) }, `Add registration ${attendee.confirmationCode} anyway?`, ask);
     if (!result) { setBusy(""); restoreFocus(); return; }
@@ -287,9 +287,9 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
                                 <option value="">Choose a group</option>
                                 {groups.map((group) => <option disabled={type.capacityHardLimit && group.memberCount >= group.capacity} key={group.id} value={group.id}>{group.name}: {spacesText(group)}</option>)}
                               </select>
-                              <button aria-label={`Add ${attendee.name} to the chosen group`} className="secondary-button" disabled={busy === attendee.id || groups.length === 0} onClick={() => void assign(attendee)} type="button">{busy === attendee.id ? "Saving…" : "Add"}</button>
+                              <button aria-label={`Add ${attendee.name} to the chosen group`} className="secondary-button" disabled={busy === attendee.id || busy === `registration:${attendee.id}` || groups.length === 0} onClick={() => void assign(attendee)} type="button">{busy === attendee.id ? "Saving…" : "Add"}</button>
                               {state.attendees.some((row) => row.id !== attendee.id && row.registrationId === attendee.registrationId) && (
-                                <button aria-label={`Add whole registration of ${attendee.name} to the chosen group`} className="secondary-button" disabled={busy === attendee.id || groups.length === 0} onClick={() => void assignRegistration(attendee)} type="button">Add whole registration</button>
+                                <button aria-label={`Add whole registration of ${attendee.name} to the chosen group`} className="secondary-button" disabled={busy === attendee.id || busy === `registration:${attendee.id}` || groups.length === 0} onClick={() => void assignRegistration(attendee)} type="button">{busy === `registration:${attendee.id}` ? "Saving…" : "Add whole registration"}</button>
                               )}
                               </>
                               )}

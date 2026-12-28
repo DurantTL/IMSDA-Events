@@ -253,7 +253,7 @@ describe("showing groups outside the groups pages (#89)", () => {
     });
     expect(first!.groups).toEqual([{ groupId: "g1", typeName: "Cabin", groupName: "Oak", locationText: "North field" }]);
     expect(second).not.toHaveProperty("groups");
-    expect(renderToStaticMarkup(createElement(CheckInGroups, { groups: first!.groups }))).toContain("Cabin: Oak (North field)");
+    expect(renderToStaticMarkup(createElement(CheckInGroups, { groups: first!.groups }))).toContain('Cabin: <span translate="no">Oak</span> (North field)');
     expect(renderToStaticMarkup(createElement(CheckInGroups, { groups: undefined }))).toBe("");
   });
 

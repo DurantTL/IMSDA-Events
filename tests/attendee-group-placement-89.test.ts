@@ -57,6 +57,27 @@ describe("filling groups", () => {
   });
 });
 
+describe("large fills", () => {
+  it("cuts on whole clusters and says how many are left", () => {
+    const type = { ...context().type, keepRegistrationsTogether: true };
+    const result = proposeFill(context({ type, groups: [{ id: "one", name: "One", capacity: 100 }] }), [seat("a", "x"), seat("b", "x"), seat("c", "y"), seat("d", "y")], 3);
+    expect(result.moves).toHaveLength(2);
+    expect(result.remaining).toBe(2);
+    expect(result.unplaced).toEqual([]);
+  });
+
+  it("proposes for thousands of people without stalling", () => {
+    const groups = Array.from({ length: 200 }, (_, index) => ({ id: `g${index}`, name: `G${index}`, capacity: 15 }));
+    const pool = Array.from({ length: 2500 }, (_, index) => seat(`p${index}`, `r${Math.floor(index / 3)}`));
+    const rules = Array.from({ length: 100 }, (_, index) => ({ id: `k${index}`, kind: "KEEP_APART" as const, a: `p${index * 3}`, b: `p${index * 3 + 3}` }));
+    const started = performance.now();
+    const result = proposeFill(context({ type: { ...context().type, keepRegistrationsTogether: true }, groups, rules }), pool, 1000);
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(result.moves.length).toBeGreaterThan(900);
+    expect(result.moves.length + result.remaining + result.unplaced.length).toBe(2500);
+  });
+});
+
 describe("checking a set of moves", () => {
   it("lets two people swap full groups", () => {
     const groups = [{ id: "one", name: "One", capacity: 1 }, { id: "two", name: "Two", capacity: 1 }];

@@ -135,9 +135,10 @@ function anchors(context: PlanContext, cluster: readonly Seat[]) {
 
 /**
  * Where people with no group of this type could go. Nobody already in a group is moved, no group goes over its
- * capacity (advisory too), and everyone left out comes with why. The same input gives the same proposal.
+ * capacity (advisory too), and everyone left out comes with why. At most `limit` people are proposed, in whole clusters;
+ * `remaining` counts those left for another run. The same input gives the same proposal.
  */
-export function proposeFill(context: PlanContext, unassigned: readonly Seat[]) {
+export function proposeFill(context: PlanContext, unassigned: readonly Seat[], limit = Number.POSITIVE_INFINITY) {
   const unplaced: Array<{ seat: Seat; reason: string }> = [];
   const pool = unassigned.filter((seat) => {
     const facts = context.facts.get(seat.attendeeId) ?? { attendeeTypeDefinitionId: null, age: null };
@@ -145,30 +146,44 @@ export function proposeFill(context: PlanContext, unassigned: readonly Seat[]) {
     if (problem) unplaced.push({ seat, reason: problem });
     return !problem;
   });
-  const size = new Map<string, number>(context.groups.map((group) => [group.id, context.members.filter((row) => row.groupId === group.id).length]));
+  // Running state, so each cluster is checked against its own rules only. The whole proposal is checked again at the end.
+  const size = new Map<string, number>(context.groups.map((group) => [group.id, 0]));
+  const groupsOf = new Map<string, Set<string>>();
+  const note = (person: string, groupId: string) => groupsOf.set(person, (groupsOf.get(person) ?? new Set()).add(groupId));
+  for (const row of context.members) { size.set(row.groupId, (size.get(row.groupId) ?? 0) + 1); note(row.person, row.groupId); }
+  for (const row of context.held) note(row.person, row.groupId);
+  const apart = new Map<string, string[]>();
+  for (const rule of context.rules.filter((row) => row.kind === "KEEP_APART" && row.a !== row.b)) {
+    apart.set(rule.a, [...(apart.get(rule.a) ?? []), rule.b]);
+    apart.set(rule.b, [...(apart.get(rule.b) ?? []), rule.a]);
+  }
   const work = clusters(context, pool)
     .map((seats) => ({ seats, to: anchors(context, seats) }))
     // Those with only one place to go first, then the largest, while there is most room.
     .sort((left, right) => right.to.length - left.to.length || right.seats.length - left.seats.length || left.seats[0]!.name.localeCompare(right.seats[0]!.name, "en-US"));
   const moves: Move[] = [];
+  let remaining = 0;
   for (const { seats, to } of work) {
     const leave = (reason: string) => unplaced.push(...seats.map((seat) => ({ seat, reason })));
     if (to.length > 1) { leave("The people they have to be with are already in different groups."); continue; }
+    if (moves.length + seats.length > limit) {
+      if (seats.length > limit) leave(`${seats.length} people have to stay together, more than one run places. Add them by hand.`);
+      else remaining += seats.length;
+      continue;
+    }
     const together = seats.length > 1 ? `the ${seats.length} people who have to stay together` : "them";
     const open = context.groups
       .filter((group) => (to.length === 0 || group.id === to[0]) && size.get(group.id)! + seats.length <= group.capacity)
       .sort((left, right) => (right.capacity - size.get(right.id)!) - (left.capacity - size.get(left.id)!) || left.name.localeCompare(right.name, "en-US"));
-    const fit = open.find((group) => {
-      const next = [...moves, ...seats.map((seat) => ({ ...seat, groupId: group.id }))];
-      return checkMoves(context, next, { enforceCapacity: true, skipBlocked: false }).slice(moves.length).every((issues) => !blocks(issues));
-    });
+    const people = new Set(seats.map((seat) => seat.person));
+    const fit = open.find((group) => seats.every((seat) => (apart.get(seat.person) ?? []).every((partner) => !people.has(partner) && !groupsOf.get(partner)?.has(group.id))));
     if (!fit) {
       leave(open.length === 0 ? `No group they can go in has room for ${together}.` : `A keep-apart rule leaves no group with room for ${together}.`);
       continue;
     }
     size.set(fit.id, size.get(fit.id)! + seats.length);
-    moves.push(...seats.map((seat) => ({ ...seat, groupId: fit.id })));
+    for (const seat of seats) { note(seat.person, fit.id); moves.push({ ...seat, groupId: fit.id }); }
   }
   const { accepted, refused } = settleMoves(context, moves);
-  return { moves: accepted, unplaced: [...unplaced, ...refused.map(({ move, reason }) => ({ seat: move as Seat, reason }))] };
+  return { moves: accepted, unplaced: [...unplaced, ...refused.map(({ move, reason }) => ({ seat: move as Seat, reason }))], remaining };
 }

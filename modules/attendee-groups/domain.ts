@@ -59,7 +59,7 @@ export type ApplyMove = z.infer<typeof applyMovesSchema>["moves"][number];
 
 /** One person a preview would place or move. */
 export type PlannedMove = ApplyMove & { name: string; confirmationCode: string; groupName: string; fromGroupName: string | null };
-export type FillPreview = { moves: PlannedMove[]; unplaced: Array<{ attendeeId: string; name: string; confirmationCode: string; reason: string }> };
+export type FillPreview = { moves: PlannedMove[]; remaining: number; unplaced: Array<{ attendeeId: string; name: string; confirmationCode: string; reason: string }> };
 export type ImportPreview = { moves: PlannedMove[]; problems: Array<{ row: number; name: string; reason: string }>; unchanged: number };
 
 export const ruleInputSchema = z.object({

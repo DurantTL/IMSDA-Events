@@ -20,7 +20,7 @@ import {
   type Tx,
 } from "@/modules/attendee-groups/repository";
 import { writeAuditLog } from "@/modules/audit/audit-service";
-import { parseCsvMatrix, CsvImportError } from "@/modules/imports/csv-parser";
+import { parseCsvRecords, CsvImportError } from "@/modules/imports/csv-parser";
 
 /**
  * Placing several people at once (#89): a whole registration, filling groups and a CSV import. Previews only read.
@@ -79,10 +79,11 @@ const openRows = (tx: Tx, eventId: string, groupTypeId: string, move: Seat) => t
 export async function previewFill(eventId: string, groupTypeId: string): Promise<FillPreview> {
   const loaded = await loadContext(getPrisma(), eventId, groupTypeId);
   const unassigned = unassignedAttendees({ attendees: loaded.views, memberships: loaded.current.map((row) => ({ ...row, attendeeId: row.attendeeId as string })) }, groupTypeId);
-  const { moves, unplaced } = proposeFill(loaded.context, unassigned.map(loaded.seat));
+  const { moves, unplaced, remaining } = proposeFill(loaded.context, unassigned.map(loaded.seat), MAX_GROUP_MOVES);
   const codeOf = new Map(loaded.views.map((view) => [view.id, view.confirmationCode]));
   return {
-    moves: moves.slice(0, MAX_GROUP_MOVES).map((move) => plannedMove(loaded, move)),
+    moves: moves.map((move) => plannedMove(loaded, move)),
+    remaining,
     unplaced: unplaced.map(({ seat, reason }) => ({ attendeeId: seat.attendeeId, name: seat.name, confirmationCode: codeOf.get(seat.attendeeId)!, reason })),
   };
 }
@@ -97,24 +98,25 @@ const HEADERS = {
 const headerKey = (value: string) => value.replace(/^\uFEFF/, "").trim().toLowerCase().replace(/[\s-]+/g, "_");
 
 function readRows(csv: string) {
-  let matrix: string[][];
+  let records: ReturnType<typeof parseCsvRecords>;
   try {
-    matrix = parseCsvMatrix(csv);
+    records = parseCsvRecords(csv);
   } catch (error) {
     if (error instanceof CsvImportError) throw new AttendeeGroupError("INVALID_FILE", error.message);
     throw error;
   }
-  const headers = matrix[0]!.map(headerKey);
+  const headers = records[0]!.values.map(headerKey);
   const column = (names: readonly string[]) => headers.findIndex((header) => names.includes(header));
   const at = { code: column(HEADERS.code), first: column(HEADERS.first), last: column(HEADERS.last), group: column(HEADERS.group), type: column(HEADERS.type) };
   if (at.code < 0 || at.first < 0 || at.last < 0 || at.group < 0) {
     throw new AttendeeGroupError("INVALID_FILE", "The first row needs these column names: Registration code, First name, Last name, Group.");
   }
-  if (matrix.length === 1) throw new AttendeeGroupError("INVALID_FILE", "The file has column names and no rows.");
-  if (matrix.length - 1 > MAX_GROUP_MOVES) throw new AttendeeGroupError("INVALID_FILE", `Use ${MAX_GROUP_MOVES} rows or fewer in one file.`);
-  const cell = (row: string[], index: number) => (index < 0 ? "" : row[index]?.trim() ?? "");
-  return matrix.slice(1).map((row, index) => ({
-    row: index + 2, code: cell(row, at.code), first: cell(row, at.first), last: cell(row, at.last), group: cell(row, at.group), type: cell(row, at.type),
+  if (records.length === 1) throw new AttendeeGroupError("INVALID_FILE", "The file has column names and no rows.");
+  if (records.length - 1 > MAX_GROUP_MOVES) throw new AttendeeGroupError("INVALID_FILE", `Use ${MAX_GROUP_MOVES} rows or fewer in one file.`);
+  // Our own download puts an apostrophe before a value a spreadsheet could run as a formula.
+  const cell = (row: string[], index: number) => (index < 0 ? "" : (row[index] ?? "").replace(/^'(?=[=+\-@\t\r])/, "").trim());
+  return records.slice(1).map(({ values, record }) => ({
+    row: record, code: cell(values, at.code), first: cell(values, at.first), last: cell(values, at.last), group: cell(values, at.group), type: cell(values, at.type),
   }));
 }
 
@@ -134,8 +136,6 @@ export async function previewImport(eventId: string, groupTypeId: string, csv: s
   for (const line of rows) {
     const label = `${line.first} ${line.last}`.trim() || "No name";
     const refuse = (reason: string) => problems.push({ row: line.row, name: label, reason });
-    // The downloaded lists include people with no group; left as they are, those rows change nothing.
-    if (nameKey(line.group) === nameKey(NOT_IN_A_GROUP)) { unchanged += 1; continue; }
     if (line.type && nameKey(line.type) !== nameKey(loaded.type.name)) { refuse(`This row is for another group type (${line.type}).`); continue; }
     if (!line.code || !line.first || !line.last || !line.group) { refuse("Fill in the registration code, first name, last name and group."); continue; }
     const onRegistration = byCode.get(line.code.toUpperCase());
@@ -143,6 +143,14 @@ export async function previewImport(eventId: string, groupTypeId: string, csv: s
     const matches = onRegistration.filter((view) => nameKey(view.firstName) === nameKey(line.first) && nameKey(view.lastName) === nameKey(line.last));
     if (matches.length === 0) { refuse("Nobody on that registration has this name."); continue; }
     if (matches.length > 1) { refuse("Two people on that registration have this name. Add them by hand."); continue; }
+    // The downloaded lists include people with no group. Such a row changes nothing; it never removes anyone.
+    if (nameKey(line.group) === nameKey(NOT_IN_A_GROUP)) {
+      const there = loaded.current.find((row) => row.personId === matches[0]!.personId);
+      const name = there && loaded.context.groups.find((row) => row.id === there.groupId)?.name;
+      if (name) refuse(`The row says ${NOT_IN_A_GROUP}, but they are in ${name}. Importing does not remove anyone; use that group's list.`);
+      else unchanged += 1;
+      continue;
+    }
     const group = groupByName.get(nameKey(line.group));
     if (!group) { refuse(`There is no group named ${line.group} in ${loaded.type.name}.`); continue; }
     const seat = loaded.seat(matches[0]!);
@@ -233,16 +241,19 @@ export async function placeRegistration(eventId: string, groupId: string, regist
       }
       if (!options.overrideReason || ruleKeys.some((key) => !options.overrideRuleKeys?.includes(key))) throw new AttendeeGroupError("RULE_CONFLICT", sentences, { ruleKeys });
     }
+    // One reason covers the whole registration, so it is about one set of people: everyone on the registration (also
+    // those not counted now) and the other half of every broken rule. Removing any of them clears it from every row.
+    const onRegistration = ruleKeys.length > 0 ? await tx.registrationAttendee.findMany({ where: { eventId, registrationId }, select: { personId: true } }) : [];
+    const about = [...new Set([
+      ...onRegistration.map((row) => row.personId),
+      ...issues.flatMap((row) => row.conflicts.map((conflict) => conflict.partner.personId)),
+    ])];
     for (const [index, move] of moves.entries()) {
       const kinds = kindsOf(index);
       await writeMembership(tx, {
         eventId, groupTypeId: group.groupTypeId, groupId, attendeeId: move.attendeeId, personId: move.personId, actorUserId,
         open: await openRows(tx, eventId, group.groupTypeId, move),
-        // The reason may be about anyone on the registration or the other half of a broken rule.
-        override: kinds.length > 0 ? {
-          reason: options.overrideReason!, kinds, ruleKeys: keysOf(index),
-          about: [...new Set([...household.map((view) => view.personId), ...issues[index]!.conflicts.map((conflict) => conflict.partner.personId)])],
-        } : null,
+        override: kinds.length > 0 ? { reason: options.overrideReason!, kinds, ruleKeys: keysOf(index), about } : null,
       });
     }
     return { added: moves.length };

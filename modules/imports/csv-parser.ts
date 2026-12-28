@@ -107,8 +107,10 @@ function normalizeHeader(value: string) {
   return value.replace(/^\uFEFF/, "").trim().toLowerCase().replace(/[\s-]+/g, "_");
 }
 
-export function parseCsvMatrix(text: string) {
-  const rows: string[][] = [];
+/** Rows with anything in them, each with the number a spreadsheet would show for it (blank lines count). */
+export function parseCsvRecords(text: string) {
+  const rows: Array<{ values: string[]; record: number }> = [];
+  let record = 0;
   let row: string[] = [];
   let cell = "";
   let quoted = false;
@@ -131,7 +133,8 @@ export function parseCsvMatrix(text: string) {
       cell = "";
     } else if (character === "\n") {
       row.push(cell.replace(/\r$/, ""));
-      if (row.some((value) => value.trim() !== "")) rows.push(row);
+      record += 1;
+      if (row.some((value) => value.trim() !== "")) rows.push({ values: row, record });
       row = [];
       cell = "";
     } else {
@@ -141,9 +144,13 @@ export function parseCsvMatrix(text: string) {
 
   if (quoted) throw new CsvImportError("INVALID_CSV", "The CSV contains an unterminated quoted field.");
   row.push(cell.replace(/\r$/, ""));
-  if (row.some((value) => value.trim() !== "")) rows.push(row);
+  if (row.some((value) => value.trim() !== "")) rows.push({ values: row, record: record + 1 });
   if (rows.length === 0) throw new CsvImportError("INVALID_CSV", "The CSV is empty.");
   return rows;
+}
+
+export function parseCsvMatrix(text: string) {
+  return parseCsvRecords(text).map((row) => row.values);
 }
 
 function parseMoney(value: string) {
