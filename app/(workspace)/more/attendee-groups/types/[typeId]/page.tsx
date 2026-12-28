@@ -10,6 +10,7 @@ import { PrintReportButton } from "@/components/print-report-button";
 import { staffPageTitles } from "@/components/staff-navigation";
 import { ATTENDEE_GROUPS_MODULE_KEY } from "@/modules/attendee-groups/domain";
 import { AttendeeGroupError, loadTypeRoster } from "@/modules/attendee-groups/repository";
+import { loadRosterExtras } from "@/modules/attendee-groups/roster-extras";
 import { isModuleEnabled } from "@/modules/event-modules/service";
 import { resolveEventContext } from "@/modules/events/selection";
 import styles from "@/components/attendee-groups.module.css";
@@ -38,6 +39,7 @@ export default async function AttendeeGroupTypePage({ params, searchParams }: { 
       </>
     );
   }
+  const extras = await loadRosterExtras(event.id, [...roster.groups.flatMap((row) => row.members), ...roster.unassigned].map((attendee) => attendee.id), { room: true });
   return (
     <>
       <PageHeader back={back} exactName title={roster.type.name} />
@@ -52,7 +54,7 @@ export default async function AttendeeGroupTypePage({ params, searchParams }: { 
             <Link className="secondary-button" href={`/check-in/badges?${eventQuery}&groupType=${encodeURIComponent(typeId)}`}><Tags aria-hidden="true" size={15} /> Name labels</Link>
           )}
         </div>
-        <AttendeeGroupTypeRoster eventName={event.name} roster={roster} />
+        <AttendeeGroupTypeRoster eventName={event.name} extras={extras} roster={roster} />
       </div>
     </>
   );

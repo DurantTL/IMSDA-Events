@@ -57,6 +57,28 @@ describe("filling groups", () => {
   });
 });
 
+describe("filling with preferences", () => {
+  const like = (a: string, b: string) => ({ id: `${a}${b}`, kind: "WOULD_LIKE" as const, a, b });
+  const groups = [{ id: "one", name: "One", capacity: 2 }, { id: "two", name: "Two", capacity: 3 }];
+
+  it("joins someone already placed, and keeps a pair being placed together", () => {
+    const members = [{ ...seat("z"), groupId: "one" }];
+    expect(placed(proposeFill(context({ groups, members, rules: [like("a", "z")] }), [seat("a")]).moves)).toEqual({ a: "one" });
+    const together = placed(proposeFill(context({ groups, rules: [like("a", "d")] }), ["a", "b", "c", "d"].map((id) => seat(id))).moves);
+    expect(together.a).toBe(together.d);
+  });
+
+  it("never outranks a hard rule or costs anyone a place", () => {
+    const members = [{ ...seat("z"), groupId: "one" }];
+    const rules = [like("a", "z"), { id: "p", kind: "KEEP_APART" as const, a: "a", b: "z" }];
+    expect(placed(proposeFill(context({ groups, members, rules }), [seat("a")]).moves)).toEqual({ a: "two" });
+    const type = { ...context().type, keepRegistrationsTogether: true };
+    const pool = [seat("a", "x"), seat("b", "x"), seat("c", "y"), seat("d", "y"), seat("d2", "y")];
+    const result = proposeFill(context({ type, groups, rules: [like("a", "c")] }), pool);
+    expect(result.moves).toHaveLength(5);
+  });
+});
+
 describe("large fills", () => {
   it("cuts on whole clusters and says how many are left", () => {
     const type = { ...context().type, keepRegistrationsTogether: true };

@@ -133,6 +133,14 @@ export function AttendeeGroupFill({ base, type, hasGroups, onApplied }: { base: 
                   </ul>
                 </div>
               )}
+              {preview.source === "fill" && preview.unmet.length > 0 && (
+                <div className={styles.planGroup}>
+                  <h3>Preferences not met</h3>
+                  <ul className={styles.roster}>
+                    {preview.unmet.map((text) => <li key={text} translate="no">{text}</li>)}
+                  </ul>
+                </div>
+              )}
               {preview.source === "import" && preview.problems.length > 0 && (
                 <div className={styles.planGroup}>
                   <h3>Rows with problems</h3>

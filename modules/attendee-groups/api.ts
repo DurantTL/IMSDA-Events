@@ -19,7 +19,9 @@ export async function requireAttendeeGroupsAccess(eventId: string) {
   const access = await requirePermission(await getCurrentSession(), eventId, "MANAGE_REGISTRATION", findActiveMembership);
   await requireAttendeeGroupsOn(eventId);
   // CONFIGURE_EVENT (event administrators) is what overriding or removing keep-apart needs, above ordinary assignment.
-  return { ...access, canConfigure: effectivePermissions(access.user, access.membership).includes("CONFIGURE_EVENT") };
+  const held = effectivePermissions(access.user, access.membership);
+  // VIEW_REPORTS is what downloading lodging information needs on the lodging pages.
+  return { ...access, canConfigure: held.includes("CONFIGURE_EVENT"), canExportRooms: held.includes("VIEW_REPORTS") };
 }
 
 export function attendeeGroupsApiError(error: unknown) {

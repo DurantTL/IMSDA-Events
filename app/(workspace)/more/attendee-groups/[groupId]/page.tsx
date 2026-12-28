@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { staffPageTitles } from "@/components/staff-navigation";
 import { ATTENDEE_GROUPS_MODULE_KEY } from "@/modules/attendee-groups/domain";
 import { AttendeeGroupError, loadRoster } from "@/modules/attendee-groups/repository";
+import { loadRosterExtras } from "@/modules/attendee-groups/roster-extras";
 import { isModuleEnabled } from "@/modules/event-modules/service";
 import { resolveEventContext } from "@/modules/events/selection";
 
@@ -20,7 +21,7 @@ export default async function AttendeeGroupPage({ params, searchParams }: { para
   if (!permissions.includes("MANAGE_REGISTRATION")) return <AttendeeGroupsGate eventId={event.id} isSystemAdmin={isSystemAdmin} reason="permission" />;
   if (!(await isModuleEnabled(event.id, ATTENDEE_GROUPS_MODULE_KEY))) return <AttendeeGroupsGate eventId={event.id} isSystemAdmin={isSystemAdmin} reason="off" />;
   const back = { href: `/more/attendee-groups?event=${encodeURIComponent(event.id)}`, label: "Attendee groups" };
-  const roster = await loadRoster(event.id, groupId).catch((error: unknown) => {
+  const roster = await loadRoster(event.id, groupId, (ids) => loadRosterExtras(event.id, ids, { room: true })).catch((error: unknown) => {
     if (error instanceof AttendeeGroupError && error.code === "NOT_FOUND") return null;
     throw error;
   });

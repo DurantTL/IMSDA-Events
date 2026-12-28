@@ -1,7 +1,7 @@
 import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
-import { hasAgeLimit, type RuleKind } from "@/modules/attendee-groups/constraints";
+import { hasAgeLimit, unmetPreferences, unmetPreferenceText, type RuleKind } from "@/modules/attendee-groups/constraints";
 import { nameKey, MAX_GROUP_MOVES, NOT_IN_A_GROUP, unassignedAttendees, type ApplyMove, type AttendeeView, type FillPreview, type ImportPreview, type PlannedMove } from "@/modules/attendee-groups/domain";
 import { checkMoves, issueSentences, proposeFill, settleMoves, type Move, type PlacedSeat, type PlanContext, type Seat } from "@/modules/attendee-groups/placement";
 import {
@@ -81,7 +81,15 @@ export async function previewFill(eventId: string, groupTypeId: string): Promise
   const unassigned = unassignedAttendees({ attendees: loaded.views, memberships: loaded.current.map((row) => ({ ...row, attendeeId: row.attendeeId as string })) }, groupTypeId);
   const { moves, unplaced, remaining } = proposeFill(loaded.context, unassigned.map(loaded.seat), MAX_GROUP_MOVES);
   const codeOf = new Map(loaded.views.map((view) => [view.id, view.confirmationCode]));
+  // What the proposal would leave unmet, among everyone.
+  const after = [...loaded.context.members, ...moves];
+  const nameOf = new Map([...loaded.views.map((view) => loaded.seat(view)).map((seat) => [seat.person, seat.name] as const)]);
+  const groupName = new Map(loaded.context.groups.map((group) => [group.id, group.name]));
+  const named = (ids: string[]) => ids.map((id) => groupName.get(id)!);
+  const unmet = unmetPreferences(loaded.context.rules, after, new Set(nameOf.keys()))
+    .map(({ rule, first, second }) => unmetPreferenceText(nameOf.get(rule.a)!, nameOf.get(rule.b)!, named(first), named(second)));
   return {
+    unmet,
     moves: moves.map((move) => plannedMove(loaded, move)),
     remaining,
     unplaced: unplaced.map(({ seat, reason }) => ({ attendeeId: seat.attendeeId, name: seat.name, confirmationCode: codeOf.get(seat.attendeeId)!, reason })),

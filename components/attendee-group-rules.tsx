@@ -62,6 +62,23 @@ export function AttendeeGroupProblems({ violations }: { violations: ViolationVie
   );
 }
 
+/** "Would like to be with" preferences not met. They are wishes, not rules: nothing has to change. */
+export function AttendeeGroupPreferences({ preferences }: { preferences: ViolationView[] }) {
+  const [page, setPage] = useState(1);
+  const slice = paginate(sortRows(preferences, "problem", "asc", problemAccessors), page, PAGE_SIZE);
+  if (preferences.length === 0) return null;
+  return (
+    <section aria-labelledby="attendee-group-preferences-heading" className={`panel page-stack ${styles.noPrint}`}>
+      <h2 id="attendee-group-preferences-heading">Preferences not met</h2>
+      <p className={styles.muted}>These are wishes, not rules. Move people if you can.</p>
+      <ul className={styles.history}>
+        {slice.items.map((row) => <li key={row.key} translate="no">{row.text}</li>)}
+      </ul>
+      <ListPager label="Preference pages" noun="preferences" nounOne="preference" onPage={setPage} slice={slice} />
+    </section>
+  );
+}
+
 const RULE_COLUMNS = ["first", "second", "kind", "where"] as const;
 type RuleColumn = (typeof RULE_COLUMNS)[number];
 const RULE_SORT: SortState<RuleColumn> = { key: "first", dir: "asc" };
@@ -110,8 +127,8 @@ export function AttendeeGroupRules({ base, type, types, rules, attendees, canCon
   }
 
   async function remove(rule: RuleView) {
-    const title = `Remove the ${ruleKindText(rule.kind).toLowerCase()} rule?`;
-    if (!(await confirm({ title, body: `${rule.firstName} and ${rule.secondName}, ${where(rule)}. Nobody is moved.`, confirmLabel: "Remove rule", destructive: true }))) return;
+    const title = rule.kind === "WOULD_LIKE" ? "Remove this preference?" : `Remove the ${ruleKindText(rule.kind).toLowerCase()} rule?`;
+    if (!(await confirm({ title, body: `${rule.firstName} and ${rule.secondName}, ${where(rule)}. Nobody is moved.`, confirmLabel: rule.kind === "WOULD_LIKE" ? "Remove preference" : "Remove rule", destructive: true }))) return;
     setBusy(rule.id);
     const result = await sendJson(`${base}/rules/${encodeURIComponent(rule.id)}`, "DELETE", {});
     setMessage("error" in result ? { tone: "error", text: result.error } : { tone: "success", text: savedMessage("The rule was removed.") });
@@ -122,19 +139,19 @@ export function AttendeeGroupRules({ base, type, types, rules, attendees, canCon
   return (
     <section aria-labelledby="attendee-group-rules-heading" className="panel page-stack">
       {confirmDialog}
-      <h2 id="attendee-group-rules-heading">Keep together and keep apart: <span translate="no">{type.name}</span></h2>
+      <h2 id="attendee-group-rules-heading">Keep together, keep apart and preferences: <span translate="no">{type.name}</span></h2>
       <div className={styles.toolbar}>
         <button className="secondary-button" disabled={attendees.length < 2} onClick={() => { setMessage(null); setDirty(false); setOpen(true); }} type="button">Add rule</button>
       </div>
       <FormMessage alwaysMounted message={message?.text ?? ""} tone={message?.tone ?? "success"} />
       {!canConfigure && rows.some((rule) => rule.kind === "KEEP_APART") && <p className={styles.muted}>Only an event administrator can override or remove a keep-apart rule. Ask one if a rule needs to change.</p>}
       {rows.length === 0 ? (
-        <p className={styles.muted}>{attendees.length < 2 ? "No rules yet. You can add one once two or more people are registered." : "No rules yet. Choose Add rule to keep two people together or apart."}</p>
+        <p className={styles.muted}>{attendees.length < 2 ? "No rules yet. You can add one once two or more people are registered." : "No rules yet. Choose Add rule to keep two people together or apart, or to note that one would like to be with another."}</p>
       ) : (
         <div className="report-table-wrap">
           <SortOrderNote>{sortOrderText(ruleWords[sort.key ?? "first"], sort.dir)}</SortOrderNote>
           <table className="report-table table-cards" role="table">
-            <caption className="sr-only">Keep-together and keep-apart rules</caption>
+            <caption className="sr-only">Keep-together and keep-apart rules and preferences</caption>
             <thead role="rowgroup">
               <tr role="row">
                 <SortableHeader active={sort.key === "first"} direction={sort.dir} label="Person" onSort={() => sort.toggle("first")} />
@@ -180,7 +197,7 @@ function RuleForm({ base, type, attendees, onCancel, onDirty, onSaved }: {
   base: string; type: GroupTypeView; attendees: AttendeeView[]; onCancel: () => void; onDirty: () => void; onSaved: (brokenIn: string[]) => Promise<void>;
 }) {
   const [chosen, setChosen] = useState<Record<Field, string>>({ attendeeId: "", otherAttendeeId: "" });
-  const [kind, setKind] = useState<"KEEP_TOGETHER" | "KEEP_APART">("KEEP_TOGETHER");
+  const [kind, setKind] = useState<RuleView["kind"]>("KEEP_TOGETHER");
   const [scope, setScope] = useState(type.id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -221,6 +238,7 @@ function RuleForm({ base, type, attendees, onCancel, onDirty, onSaved }: {
         <select onChange={(event) => { setKind(event.target.value as typeof kind); onDirty(); }} value={kind}>
           <option value="KEEP_TOGETHER">{ruleKindText("KEEP_TOGETHER")}</option>
           <option value="KEEP_APART">{ruleKindText("KEEP_APART")}</option>
+          <option value="WOULD_LIKE">{ruleKindText("WOULD_LIKE")}</option>
         </select>
       </label>
       <label className={styles.field}>Applies to
@@ -229,7 +247,7 @@ function RuleForm({ base, type, attendees, onCancel, onDirty, onSaved }: {
           <option value="">Every group type</option>
         </select>
       </label>
-      <p className={styles.muted}>Only an event administrator can override or remove a keep-apart rule.</p>
+      <p className={styles.muted}>Would like to be with is a wish: it never stops anyone being added, and Fill groups tries to meet it. Only an event administrator can override or remove a keep-apart rule.</p>
       <div className={styles.actions}>
         <button className="primary-button" disabled={busy} type="submit">{busy ? "Saving…" : "Save rule"}</button>
         <button className="secondary-button" disabled={busy} onClick={onCancel} type="button">Cancel</button>

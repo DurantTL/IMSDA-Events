@@ -1717,6 +1717,21 @@ async function seedAttendeeGroups(prisma: PrismaClient): Promise<void> {
       data: [{ id: "mobile_attendee_group_rule", eventId: clubEventId, groupTypeId: "mobile_attendee_group_type", kind: "KEEP_TOGETHER", personAId: member.personId, personBId: "mobile_attendee_group_person", createdByUserId: "mobile_synthetic_staff" }],
       skipDuplicates: true,
     });
+    // The group is full with someone waiting, and a preference is unmet, so the waiting list and preferences show.
+    await prisma.attendeeGroup.updateMany({ where: { id: "mobile_attendee_group" }, data: { capacity: 1 } });
+    await prisma.attendeeGroupRule.createMany({
+      data: [{ id: "mobile_attendee_group_preference", eventId: clubEventId, groupTypeId: null, kind: "WOULD_LIKE", personAId: member.personId, personBId: "mobile_attendee_group_person", createdByUserId: "mobile_synthetic_staff" }],
+      skipDuplicates: true,
+    });
+    await prisma.attendeeGroupWaitlistEntry.createMany({
+      data: [{ id: "mobile_attendee_group_wait", eventId: clubEventId, groupTypeId: "mobile_attendee_group_type", groupId: "mobile_attendee_group", personId: "mobile_attendee_group_person", attendeeId: "mobile_attendee_group_attendee", addedByUserId: "mobile_synthetic_staff" }],
+      skipDuplicates: true,
+    });
+    await prisma.eventModule.createMany({ data: [{ eventId: clubEventId, moduleKey: "event-sessions" }], skipDuplicates: true });
+    await prisma.eventSession.createMany({ data: [{ id: "mobile_group_session", eventId: clubEventId, title: "Synthetic workshop with a longer title" }], skipDuplicates: true });
+    await prisma.eventSessionOccurrence.createMany({ data: [{ id: "mobile_group_session_time", eventId: clubEventId, sessionId: "mobile_group_session", startsAtLocal: "2027-06-05T13:00", endsAtLocal: "2027-06-05T14:00" }], skipDuplicates: true });
+    const own = await prisma.registrationAttendee.findUniqueOrThrow({ where: { id: member.id }, select: { registrationId: true } });
+    await prisma.eventSessionSignup.createMany({ data: [{ eventId: clubEventId, occurrenceId: "mobile_group_session_time", registrationId: own.registrationId, attendeeId: member.id }], skipDuplicates: true });
   }
 }
 

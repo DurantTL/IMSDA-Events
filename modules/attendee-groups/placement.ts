@@ -139,6 +139,14 @@ function anchors(context: PlanContext, cluster: readonly Seat[]) {
  * `remaining` counts those left for another run. The same input gives the same proposal.
  */
 export function proposeFill(context: PlanContext, unassigned: readonly Seat[], limit = Number.POSITIVE_INFINITY) {
+  const plain = fill(context, unassigned, limit, false);
+  if (!context.rules.some((rule) => rule.kind === "WOULD_LIKE")) return plain;
+  // Preferences come after every hard rule, so they never cost anyone a place.
+  const preferred = fill(context, unassigned, limit, true);
+  return preferred.moves.length >= plain.moves.length ? preferred : plain;
+}
+
+function fill(context: PlanContext, unassigned: readonly Seat[], limit: number, honorPreferences: boolean) {
   const unplaced: Array<{ seat: Seat; reason: string }> = [];
   const pool = unassigned.filter((seat) => {
     const facts = context.facts.get(seat.attendeeId) ?? { attendeeTypeDefinitionId: null, age: null };
@@ -161,9 +169,27 @@ export function proposeFill(context: PlanContext, unassigned: readonly Seat[], l
     .map((seats) => ({ seats, to: anchors(context, seats) }))
     // Those with only one place to go first, then the largest, while there is most room.
     .sort((left, right) => right.to.length - left.to.length || right.seats.length - left.seats.length || left.seats[0]!.name.localeCompare(right.seats[0]!.name, "en-US"));
+  const liked = new Map<string, string[]>();
+  for (const rule of honorPreferences ? context.rules.filter((row) => row.kind === "WOULD_LIKE" && row.a !== row.b) : []) {
+    liked.set(rule.a, [...(liked.get(rule.a) ?? []), rule.b]);
+    liked.set(rule.b, [...(liked.get(rule.b) ?? []), rule.a]);
+  }
+  const clusterOf = new Map(work.flatMap((cluster) => cluster.seats.map((seat) => [seat.person, cluster] as const)));
+  const queue = [...work];
+  const done = new Set<(typeof work)[number]>();
   const moves: Move[] = [];
   let remaining = 0;
-  for (const { seats, to } of work) {
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    if (done.has(current)) continue;
+    done.add(current);
+    const { seats, to } = current;
+    // Whoever they would like to be with is placed next, while their group still has room.
+    const wanted = seats.flatMap((seat) => liked.get(seat.person) ?? []);
+    const waiting = [...new Set(wanted.flatMap((person) => clusterOf.get(person) ?? []))].filter((cluster) => !done.has(cluster));
+    queue.unshift(...waiting);
+    const withLiked = (groupId: string) => wanted.filter((person) => groupsOf.get(person)?.has(groupId)).length;
+    const roomForWaiting = seats.length + waiting.reduce((sum, cluster) => sum + cluster.seats.length, 0);
     const leave = (reason: string) => unplaced.push(...seats.map((seat) => ({ seat, reason })));
     if (to.length > 1) { leave("The people they have to be with are already in different groups."); continue; }
     if (moves.length + seats.length > limit) {
@@ -174,7 +200,10 @@ export function proposeFill(context: PlanContext, unassigned: readonly Seat[], l
     const together = seats.length > 1 ? `the ${seats.length} people who have to stay together` : "them";
     const open = context.groups
       .filter((group) => (to.length === 0 || group.id === to[0]) && size.get(group.id)! + seats.length <= group.capacity)
-      .sort((left, right) => (right.capacity - size.get(right.id)!) - (left.capacity - size.get(left.id)!) || left.name.localeCompare(right.name, "en-US"));
+      .sort((left, right) => withLiked(right.id) - withLiked(left.id)
+        || (waiting.length > 0 ? Number(right.capacity - size.get(right.id)! >= roomForWaiting) - Number(left.capacity - size.get(left.id)! >= roomForWaiting) : 0)
+        || (right.capacity - size.get(right.id)!) - (left.capacity - size.get(left.id)!)
+        || left.name.localeCompare(right.name, "en-US"));
     const people = new Set(seats.map((seat) => seat.person));
     const fit = open.find((group) => seats.every((seat) => (apart.get(seat.person) ?? []).every((partner) => !people.has(partner) && !groupsOf.get(partner)?.has(group.id))));
     if (!fit) {

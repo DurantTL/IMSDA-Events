@@ -2730,6 +2730,7 @@ model Event {
   attendeeGroups                      AttendeeGroup[]
   attendeeGroupMemberships            AttendeeGroupMembership[]
   attendeeGroupRules                  AttendeeGroupRule[]
+  attendeeGroupWaitlistEntries        AttendeeGroupWaitlistEntry[]
   eventSessions            EventSession[]
   eventSessionOccurrences  EventSessionOccurrence[]
   eventSessionSignupSetting EventSessionSignupSetting?
@@ -5042,6 +5043,7 @@ model RegistrationAttendee {
   lodgingPlaceholderLinks EventLodgingPlaceholder[]
   mealSelections         EventMealSelection[]
   groupMemberships       AttendeeGroupMembership[]
+  groupWaitlistEntries   AttendeeGroupWaitlistEntry[]
   eventSessionSignups EventSessionSignup[]
 
   @@unique([registrationId, personId])
@@ -16367,6 +16369,7 @@ model AttendeeGroup {
   event       Event                     @relation(fields: [eventId], references: [id], onDelete: Cascade)
   groupType   AttendeeGroupType         @relation(fields: [groupTypeId, eventId], references: [id, eventId], onDelete: Cascade)
   memberships AttendeeGroupMembership[]
+  waitlist    AttendeeGroupWaitlistEntry[]
 
   @@unique([id, groupTypeId])
   @@index([eventId])
@@ -16404,9 +16407,35 @@ model AttendeeGroupMembership {
   @@index([attendeeId])
 }
 
+/// A person waiting for a full group (#89), in the order added. Ends when they are put in that group or taken off.
+model AttendeeGroupWaitlistEntry {
+  id            String    @id @default(cuid())
+  eventId       String
+  groupTypeId   String
+  groupId       String
+  personId      String
+  attendeeId    String?
+  addedAt       DateTime  @default(now())
+  addedByUserId String
+  endedAt       DateTime?
+  endedByUserId String?
+  /// True when the entry ended because the person was put in the group.
+  joined        Boolean   @default(false)
+
+  event    Event                 @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  group    AttendeeGroup         @relation(fields: [groupId, groupTypeId], references: [id, groupTypeId], onDelete: Cascade)
+  attendee RegistrationAttendee? @relation(fields: [attendeeId], references: [id], onDelete: SetNull)
+
+  @@index([eventId])
+  @@index([groupId])
+  @@index([attendeeId])
+}
+
 enum AttendeeGroupRuleKind {
   KEEP_TOGETHER
   KEEP_APART
+  /// A soft preference ("would like to be with"): never blocks or counts as a broken rule.
+  WOULD_LIKE
 }
 
 /// Two people to keep together or apart, in one group type or (no type) in every one. The migration adds a partial

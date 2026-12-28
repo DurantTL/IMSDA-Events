@@ -2,9 +2,10 @@
 
 import { Download, Printer, Tags } from "lucide-react";
 import { useState } from "react";
+import { AttendeeGroupWaitlist, AttendeeGroupWaitlistHistory } from "@/components/attendee-group-waitlist";
 import { assignWithReason, rememberFocus } from "@/components/attendee-group-assign";
-import { AttendeeGroupProblems } from "@/components/attendee-group-rules";
-import { AttendeeRosterLine } from "@/components/attendee-group-type-roster";
+import { AttendeeGroupPreferences, AttendeeGroupProblems } from "@/components/attendee-group-rules";
+import { AttendeeExtraLines, AttendeeRosterLine } from "@/components/attendee-group-type-roster";
 import { EmailGroupButton } from "@/components/email-group-button";
 import { ExportLink } from "@/components/export-link";
 import { FormMessage, notSavedMessage, savedMessage } from "@/components/form-message";
@@ -100,7 +101,7 @@ export function AttendeeGroupRoster({ eventId, eventName, initial, canEmail, can
         {details}
         <ol>
           {sortRows(members, "name", "asc", accessors).map((member) => (
-            <AttendeeRosterLine attendee={member.attendee} key={member.membershipId} />
+            <AttendeeRosterLine attendee={member.attendee} extra={view.extras.byAttendee[member.attendee.id]} key={member.membershipId} />
           ))}
         </ol>
       </div>
@@ -131,7 +132,7 @@ export function AttendeeGroupRoster({ eventId, eventName, initial, canEmail, can
               <tbody role="rowgroup">
                 {slice.items.map((member) => (
                   <tr key={member.membershipId} role="row">
-                    <th role="rowheader" scope="row" translate="no">{member.attendee.name}</th>
+                    <th role="rowheader" scope="row"><span translate="no">{member.attendee.name}</span><AttendeeExtraLines extra={view.extras.byAttendee[member.attendee.id]} /></th>
                     <td {...cardCell("Registration")} translate="no">{member.attendee.confirmationCode}</td>
                     <td {...cardCell(null)}>
                       <div className={styles.pick}>
@@ -155,10 +156,12 @@ export function AttendeeGroupRoster({ eventId, eventName, initial, canEmail, can
         )}
         <ListPager label="Member pages" noun="members" nounOne="member" onPage={setPage} slice={slice} />
       </section>
+      <AttendeeGroupWaitlist base={base} eventId={eventId} onChanged={reload} view={view} />
+      <AttendeeGroupPreferences preferences={view.preferences} />
       <AttendeeGroupProblems violations={view.violations} />
       <section aria-labelledby="attendee-group-history-heading" className={`panel page-stack ${styles.noPrint}`}>
         <h2 id="attendee-group-history-heading">History</h2>
-        {view.history.length === 0 ? (
+        {view.history.length === 0 && view.waitlistHistory.length === 0 ? (
           <p className={styles.muted}>Nothing yet. Each time someone is added, moved or removed it is listed here.</p>
         ) : (
           <ul className={styles.history}>
@@ -176,6 +179,7 @@ export function AttendeeGroupRoster({ eventId, eventName, initial, canEmail, can
           </ul>
         )}
         <ListPager label="History pages" noun="entries" nounOne="entry" onPage={setHistoryPage} slice={history} />
+        <AttendeeGroupWaitlistHistory entries={view.waitlistHistory} />
       </section>
     </div>
   );
