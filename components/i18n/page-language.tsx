@@ -8,6 +8,7 @@ import {
   type Language,
 } from "@/modules/i18n/translate";
 import { SharedWordsContext } from "@/components/i18n/shared-words";
+import { sharedWordsFor } from "@/modules/i18n/ui-words";
 import { setLeaveDialogWords } from "@/components/unsaved-changes-registry";
 
 const LanguageContext = createContext<Language>(DEFAULT_LANGUAGE);
@@ -29,11 +30,7 @@ export function PageLanguage({ language, children }: { language: Language; child
       setLeaveDialogWords(null);
     };
   }, [language]);
-  const words = useMemo(() => {
-    if (language === DEFAULT_LANGUAGE) return null;
-    const t = translator(language);
-    return { backToEvents: t("common.backToEvents"), comingSoon: t("common.comingSoon") };
-  }, [language]);
+  const words = useMemo(() => sharedWordsFor(language), [language]);
   return (
     <LanguageContext.Provider value={language}>
       <SharedWordsContext.Provider value={words}>{children}</SharedWordsContext.Provider>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { useUi } from "@/components/i18n/shared-words";
 import { AlertCircle, CheckCircle2, Shirt } from "lucide-react";
 import {
   shirtSizeOptions,
@@ -30,6 +31,7 @@ export function PublicShirtSizeConfirmation({
   token,
   attendees: initialAttendees,
 }: PublicShirtSizeConfirmationProps) {
+  const { w, lang, translated } = useUi();
   const [attendees, setAttendees] = useState(initialAttendees);
   const [selections, setSelections] = useState<Record<string, ShirtSize | "">>(
     Object.fromEntries(
@@ -46,6 +48,15 @@ export function PublicShirtSizeConfirmation({
   const missingCount = attendees.filter((attendee) => (
     !selections[attendee.id]
   )).length;
+
+  /** The status chip. Its confirmed form carries the date, written again for a translated page. */
+  const statusText = (attendee: ShirtSizeAttendee) => {
+    if (translated && attendee.shirtSizeConfirmedAt) {
+      return w("Confirmed {date}", { date: new Intl.DateTimeFormat("es-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(attendee.shirtSizeConfirmedAt)) });
+    }
+    const { label } = shirtSizeStatus(attendee);
+    return translated ? <span lang={lang(label)}>{w(label)}</span> : label;
+  };
 
   function updateSelection(attendeeId: string, shirtSize: ShirtSize | "") {
     setSelections((current) => ({ ...current, [attendeeId]: shirtSize }));
@@ -116,12 +127,9 @@ export function PublicShirtSizeConfirmation({
       onSubmit={confirmShirtSizes}
     >
       <div className="public-manage-card-heading">
-        <p className="public-registration-eyebrow">Shirt sizes</p>
-        <h2>Confirm shirt sizes</h2>
-        <p>
-          Choose the final shirt size for every attendee. You can return to this
-          private page and reconfirm sizes if a correction is needed.
-        </p>
+        <p className="public-registration-eyebrow">{w("Shirt sizes")}</p>
+        <h2>{w("Confirm shirt sizes")}</h2>
+        <p>{w("Choose the final shirt size for every attendee. You can return to this private page and reconfirm sizes if a correction is needed.")}</p>
       </div>
 
       <div className="public-shirt-size-list">
@@ -133,15 +141,15 @@ export function PublicShirtSizeConfirmation({
             <span className="public-shirt-size-person">
               <span><Shirt aria-hidden="true" size={17} /></span>
               <span>
-                <small>{`Attendee ${index + 1}`}</small>
-                <strong>{attendee.name}</strong>
+                <small>{w("Attendee {number}", { number: index + 1 })}</small>
+                <strong translate="no">{attendee.name}</strong>
               </span>
               <em className={shirtSizeStatus(attendee).isConfirmed ? "is-confirmed" : ""}>
-                {shirtSizeStatus(attendee).label}
+                {statusText(attendee)}
               </em>
             </span>
             <select
-              aria-label={`Shirt size for ${attendee.name}`}
+              aria-label={w("Shirt size for {name}", { name: attendee.name })}
               onChange={(event) => updateSelection(
                 attendee.id,
                 event.target.value as ShirtSize | "",
@@ -149,7 +157,7 @@ export function PublicShirtSizeConfirmation({
               required
               value={selections[attendee.id] ?? ""}
             >
-              <option value="">Choose a size</option>
+              <option value="">{w("Choose a size")}</option>
               {shirtSizeOptions.map((size) => (
                 <option key={size} value={size}>{size}</option>
               ))}
@@ -164,7 +172,7 @@ export function PublicShirtSizeConfirmation({
           type="submit"
         >
           <CheckCircle2 aria-hidden="true" size={17} />
-          {saveState.kind === "saving" ? "Saving…" : "Confirm all shirt sizes"}
+          {saveState.kind === "saving" ? w("Saving…") : w("Confirm all shirt sizes")}
         </button>
         <p
           aria-live="polite"
@@ -173,10 +181,10 @@ export function PublicShirtSizeConfirmation({
         >
           {saveState.kind === "error" && <AlertCircle aria-hidden="true" size={16} />}
           {saveState.kind === "saved" && <CheckCircle2 aria-hidden="true" size={16} />}
-          {saveState.message || (
+          {saveState.message ? <span lang={lang(saveState.message)}>{w(saveState.message)}</span> : (
             missingCount > 0
-              ? `${missingCount} ${missingCount === 1 ? "attendee needs" : "attendees need"} a shirt size.`
-              : "Every attendee has a selected size. Confirm to save the final choices."
+              ? w(missingCount === 1 ? "{count} attendee needs a shirt size." : "{count} attendees need a shirt size.", { count: missingCount })
+              : w("Every attendee has a selected size. Confirm to save the final choices.")
           )}
         </p>
       </div>

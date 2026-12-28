@@ -7,6 +7,7 @@ import { AccountWorkspaceMenu } from "@/components/account-workspace-menu";
 import { accountShellModel } from "@/components/account-shell-model";
 import { AttendeeSignOutButton } from "@/components/attendee-sign-out-button";
 import { BrandLink } from "@/components/brand-link";
+import { useUi } from "@/components/i18n/shared-words";
 import { NavigationLink as Link } from "@/components/navigation-link";
 import { STAFF_SIGN_IN_HREF } from "@/components/public-header-links";
 import { SharedTopBar } from "@/components/shared-top-bar";
@@ -46,6 +47,7 @@ export function AccountShellBar({
   /** The shared Help button (`PublicBarHelp`: the Forms help popup under the name "Help"). */
   help: ReactNode;
 }) {
+  const { w } = useUi();
   const model = accountShellModel({ pathname: usePathname(), identity, acting, clubRoles, areaRoleLabel, clubCount, areaCoordinator });
   const who = (className: string): ReactNode => {
     if (model.actingLabel) return <span className={className}>{model.actingLabel}</span>;
@@ -63,24 +65,24 @@ export function AccountShellBar({
         <div className={styles.actions}>
           {who(styles.whoPanel)}
           {model.showWorkspaceLinks && staffSignInEnded && (
-            <Link className={styles.action} href={STAFF_SIGN_IN_HREF}><KeyRound aria-hidden="true" size={16} />Staff sign-in</Link>
+            <Link className={styles.action} href={STAFF_SIGN_IN_HREF}><KeyRound aria-hidden="true" size={16} />{w("Staff sign-in")}</Link>
           )}
           {model.showWorkspaceLinks && contexts.map((context) => (
             <Link className={styles.action} href={context.href} key={context.kind}>
               {context.kind === "system_admin" ? <ShieldCheck aria-hidden="true" size={16} /> : <LayoutDashboard aria-hidden="true" size={16} />}
-              {context.label}
+              {w(context.label)}
             </Link>
           ))}
-          {model.showSwitchClub && <Link className={styles.action} href="/account/clubs"><Repeat2 aria-hidden="true" size={16} />Switch club</Link>}
+          {model.showSwitchClub && <Link className={styles.action} href="/account/clubs"><Repeat2 aria-hidden="true" size={16} />{w("Switch club")}</Link>}
           {model.showWorkspaceMenu && <AccountWorkspaceMenu />}
-          {signOut !== "none" && <AttendeeSignOutButton className={styles.action} endStaffSession={signOut === "both"} />}
+          {signOut !== "none" && <AttendeeSignOutButton busyLabel={w("Signing out…")} className={styles.action} label={w("Sign out")} endStaffSession={signOut === "both"} />}
         </div>
       }
       brand={
         <BrandLink
           className="public-registration-brand public-event-brand-link"
           labelSuffix={model.labelSuffix}
-          section={{ text: model.subtitle, productFirst: true, className: styles.section }}
+          section={{ text: w(model.subtitle), productFirst: true, className: styles.section }}
         />
       }
       help={<>{who(styles.whoBar)}{help}</>}

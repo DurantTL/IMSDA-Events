@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronDown, FileText, Home, LayoutGrid, MoreHorizontal, Users } from "lucide-react";
 import { isAccountNavItemActive, type AccountNavItem } from "@/components/account-section-nav";
+import { useUi } from "@/components/i18n/shared-words";
 import { ClubPortalMenuDialog } from "@/components/club-portal-menu-dialog";
 import { isPlainClick } from "@/components/more-launcher-model";
 import { clubNavLinks } from "@/modules/club-rosters/nav-year-links";
@@ -71,6 +72,7 @@ function ClubPortalNavView({
   years,
 }: Props & { years: string[] }) {
   const pathname = usePathname();
+  const { w } = useUi();
   const lineRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -147,7 +149,7 @@ function ClubPortalNavView({
             className={`secondary-button ${styles.menuButton}`}
             aria-haspopup="dialog"
             aria-expanded={open === "all"}
-            aria-label={`${menuLabel}, now on ${current.label}`}
+            aria-label={w("{menu}, now on {page}", { menu: menuLabel, page: current.label })}
             onClick={() => setOpen("all")}
           >
             {menuLabel} <ChevronDown aria-hidden="true" size={16} />

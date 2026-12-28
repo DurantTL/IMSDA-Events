@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { PublicEventLandingView } from "@/components/public-event-landing-view";
+import { LanguageSwitch } from "@/components/i18n/language-switch";
+import { PageLanguage } from "@/components/i18n/page-language";
+import { getPageLanguage } from "@/modules/i18n/server";
 import { publicEventAssetUrl } from "@/components/event-content-blocks";
 import { loadBranding } from "@/modules/system-admin/branding";
 import { brandingContactLink } from "@/modules/system-admin/branding-domain";
@@ -57,9 +60,13 @@ export default async function PublicEventPage({
   const photoTakedownText = await publicPhotoTakedownText(eventSlug);
   // Online sessions (#86): titles and times only; links are given on the attendee's own registration page.
   const onlineSchedule = await loadPublicOnlineSchedule(eventSlug);
+  const { language, offered } = await getPageLanguage();
   const canonicalUrl = eventSiteBaseDomain() ? await eventCanonicalUrl(landing.event.slug) : undefined;
   return (
+    <PageLanguage language={language}>
     <PublicEventLandingView
+      language={language}
+      languageSwitch={<LanguageSwitch offered={offered} />}
       landing={landing}
       hubContent={hubContent}
       autoCards={autoCards}
@@ -69,5 +76,6 @@ export default async function PublicEventPage({
       canonicalUrl={canonicalUrl}
       assetUrl={(assetId) => publicEventAssetUrl(landing.event.slug, assetId)}
     />
+    </PageLanguage>
   );
 }

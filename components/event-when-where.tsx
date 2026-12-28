@@ -1,13 +1,22 @@
 import { CalendarDays, MapPin } from "lucide-react";
+import { UiWord } from "@/components/i18n/shared-words";
 import { EventDirectionsLinks } from "@/components/event-directions-links";
 import { EventShareButton } from "@/components/event-share-button";
+import type { UiWords } from "@/lib/ui-words";
 import type { DirectionsTarget } from "@/modules/events/directions";
+
+/** Text that stays English on a translated page; in English it adds no element. */
+function English({ words, children }: { words: UiWords | null; children: string }) {
+  return words ? <span lang="en">{children}</span> : children;
+}
 
 /**
  * The plain When / Where summary under an event's title (#1205), the same in every header variant. `timeLabel` may be
  * empty; the location falls back to a plain "coming soon" so the row never disappears.
  */
-export function EventWhenWhere({ dateLabel, timeLabel, location, directions, shareUrl, shareTitle }: {
+export function EventWhenWhere({ dateLabel, timeLabel, location, directions, shareUrl, shareTitle, words = null }: {
+  /** Set on a translated page (#2057): the dates and place the server wrote stay English and say so. */
+  words?: UiWords | null;
   dateLabel: string;
   timeLabel?: string | null;
   location?: string | null;
@@ -19,14 +28,14 @@ export function EventWhenWhere({ dateLabel, timeLabel, location, directions, sha
 }) {
   return (
     <>
-    <ul aria-label="When and where" className="public-event-summary">
+    <ul aria-label={words?.["When and where"] ?? "When and where"} className="public-event-summary">
       <li>
         <CalendarDays size={18} aria-hidden="true" />
-        <span><strong>When:</strong> {[dateLabel, timeLabel].filter(Boolean).join(" · ")}</span>
+        <span><strong><UiWord text="When:" /></strong> {<English words={words}>{[dateLabel, timeLabel].filter(Boolean).join(" · ")}</English>}</span>
       </li>
       <li>
         <MapPin size={18} aria-hidden="true" />
-        <span><strong>Where:</strong> {location?.trim() || "Location details coming soon"}</span>
+        <span><strong><UiWord text="Where:" /></strong> {location?.trim() ? <English words={words}>{location.trim()}</English> : <UiWord text="Location details coming soon" />}</span>
       </li>
     </ul>
     {(directions?.length || shareUrl) ? (

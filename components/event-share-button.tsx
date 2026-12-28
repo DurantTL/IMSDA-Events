@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Share2 } from "lucide-react";
+import { useUi } from "@/components/i18n/shared-words";
 
 export type ShareOutcome = "shared" | "cancelled" | "copied" | "failed";
 
@@ -42,6 +43,7 @@ export function EventShareButton({ title, url }: { title: string; url?: string |
   const timer = useRef<number | null>(null);
   const announceTimer = useRef<number | null>(null);
   const field = useRef<HTMLInputElement>(null);
+  const { w } = useUi();
   useEffect(() => () => {
     if (timer.current !== null) window.clearTimeout(timer.current);
     if (announceTimer.current !== null) window.clearTimeout(announceTimer.current);
@@ -67,7 +69,7 @@ export function EventShareButton({ title, url }: { title: string; url?: string |
     // Clear, then set on a later tick, so a repeat of the same result is announced again.
     setStatus("");
     if (announceTimer.current !== null) window.clearTimeout(announceTimer.current);
-    announceTimer.current = window.setTimeout(() => setStatus(shareStatusMessage(outcome)), 50);
+    announceTimer.current = window.setTimeout(() => setStatus(w(shareStatusMessage(outcome))), 50);
     if (timer.current !== null) window.clearTimeout(timer.current);
     // The copied label goes back after a few seconds; the failed field stays so the link can be selected.
     if (outcome === "copied") timer.current = window.setTimeout(() => { setState("idle"); setStatus(""); }, 3000);
@@ -77,11 +79,11 @@ export function EventShareButton({ title, url }: { title: string; url?: string |
     <div className="public-event-share">
       <button className="public-event-share-button" onClick={() => void share()} type="button">
         <Share2 size={16} aria-hidden="true" />{" "}
-        {state === "copied" ? <>Link copied <span aria-hidden="true">✓</span></> : "Share this event"}
+        {state === "copied" ? <>{w("Link copied")} <span aria-hidden="true">✓</span></> : w("Share this event")}
       </button>
       {state === "failed" && (
         <label className="public-event-share-field">
-          <span>Copy this link to share the event</span>
+          <span>{w("Copy this link to share the event")}</span>
           <input onFocus={(event) => event.currentTarget.select()} ref={field} readOnly type="text" value={url} />
         </label>
       )}

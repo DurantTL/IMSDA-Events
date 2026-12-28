@@ -107,7 +107,7 @@ function CardActions({
     {archivedNote}
     <div className="attendee-reg-actions" role="group" aria-label={t("regs.moreFor", { event: registration.event.name })}>
       {actions.continuePayment && (
-        <RegistrationActionDisclosure eventName={registration.event.name} label={t("regs.continuePayment")} hint={<span lang={english}>{`${formatCents(registration.balanceCents)} remaining`}</span>}>
+        <RegistrationActionDisclosure eventName={registration.event.name} label={t("regs.continuePayment")} hint={t("regs.remaining", { amount: formatCents(registration.balanceCents) })}>
           <EnglishContent language={language}><PublicSquarePayment manageEndpoint={`/api/attendee/registrations/${encodeURIComponent(registration.id)}`} nonce={nonce} /></EnglishContent>
         </RegistrationActionDisclosure>
       )}
@@ -247,7 +247,7 @@ export default async function AttendeeRegistrationsPage({
 
   return (
     <PageLanguage language={language}>
-      <AccountPageBanner label={t("home.bannerLabel")} tabsLang={english} title={t("regs.title")}>
+      <AccountPageBanner label={t("home.bannerLabel")} title={t("regs.title")}>
         <p>
           {rich(messageTemplate(language, "regs.registeredWith"), { email: <strong translate="no">{account.verifiedEmail}</strong> })}
         </p>

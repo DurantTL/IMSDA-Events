@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { UiWord } from "@/components/i18n/shared-words";
 import { KeyRound, LayoutDashboard, LogIn, UserRound } from "lucide-react";
 
 // Kept here (not imported from the server-only module) so this stays presentational.
@@ -33,7 +34,7 @@ export function PublicHeaderLinks({
   if (!staffSignedIn && !attendeeSignedIn) {
     return (
       <Link className="text-button" href={PUBLIC_SIGN_IN_HREF}>
-        <LogIn size={16} aria-hidden="true" /> <span>Sign in</span>
+        <LogIn size={16} aria-hidden="true" /> <span><UiWord text="Sign in" /></span>
       </Link>
     );
   }
@@ -41,17 +42,17 @@ export function PublicHeaderLinks({
     <>
       {staffSignedIn && (
         <Link className="text-button" href={STAFF_HOME_HREF}>
-          <LayoutDashboard size={16} aria-hidden="true" /> <span>Staff workspace</span>
+          <LayoutDashboard size={16} aria-hidden="true" /> <span><UiWord text="Staff workspace" /></span>
         </Link>
       )}
       {attendeeSignedIn && (
         <Link className="text-button" href="/account">
-          <UserRound size={16} aria-hidden="true" /> <span>My account</span>
+          <UserRound size={16} aria-hidden="true" /> <span><UiWord text="My account" /></span>
         </Link>
       )}
       {!staffSignedIn && attendeeSignedIn && staffTimedOut && (
         <Link className="text-button" href={STAFF_SIGN_IN_HREF}>
-          <KeyRound size={16} aria-hidden="true" /> <span>Staff sign-in</span>
+          <KeyRound size={16} aria-hidden="true" /> <span><UiWord text="Staff sign-in" /></span>
         </Link>
       )}
     </>

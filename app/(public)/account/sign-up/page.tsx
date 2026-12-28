@@ -15,7 +15,7 @@ import { PublicSiteBar } from "@/components/public-site-bar";
 import Link from "next/link";
 import { youthAccountsEnabled } from "@/modules/youth-accounts/gate";
 import { LanguageSwitch } from "@/components/i18n/language-switch";
-import { EnglishContent, PageLanguage } from "@/components/i18n/page-language";
+import { PageLanguage } from "@/components/i18n/page-language";
 import { getPageLanguage } from "@/modules/i18n/server";
 import { translator } from "@/modules/i18n/translate";
 
@@ -56,7 +56,7 @@ export default async function AttendeeSignUpPage({
 
   return (
     <PageLanguage language={language}>
-      <EnglishContent language={language}><PublicSiteBar hideAccount /></EnglishContent>
+      <PublicSiteBar hideAccount />
       <main className="auth-page">
         <section className="auth-card">
           <BackToEventsLink />
