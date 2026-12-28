@@ -62,11 +62,13 @@ describe("reconcileSessionFees", () => {
 describe("refunds on a cancelled registration", () => {
   type Line = [attendee: string, amountCents: number, reason?: string, day?: number];
   const off = "Session fee taken off after a refund";
-  const cancelled = (lines: Line[], refunded: number, reinstatedDay?: number, status = "CANCELLED") => {
+  /** `refunded` dollars of a registration paid in full (total $100 before refund lines) unless `netPaid` says otherwise. */
+  const cancelled = (lines: Line[], refunded: number, reinstatedDay?: number, status = "CANCELLED", netPaid = 100 - refunded) => {
     const aggregate = vi.fn(async () => ({ _sum: { amount: refunded } }));
     const client = {
       $executeRaw: vi.fn(),
-      registration: { findFirst: vi.fn(async () => ({ status })) },
+      registration: { findFirst: vi.fn(async () => ({ status, totalAmount: 100 + lines.filter(([, , reason]) => reason === off).reduce((sum, [, cents]) => sum + cents, 0) / 100 })) },
+      payment: { aggregate: vi.fn(async () => ({ _sum: { amount: netPaid + refunded } })) },
       registrationAdjustment: {
         count: vi.fn(async () => lines.length),
         findMany: vi.fn(async () => lines.map(([registrationAttendeeId, amountCents, reason = "Session fee", day = 1]) => ({
@@ -91,6 +93,11 @@ describe("refunds on a cancelled registration", () => {
     mocks.post.mockClear();
     await run(cancelled([["a", 500], ["b", 500]], 80).client);
     expect(posted()).toEqual([["a", -500], ["b", -500]]);
+  });
+
+  it("takes nothing off for a refund that only paid back an earlier credit", async () => {
+    await run(cancelled([["a", 500]], 15, undefined, "CANCELLED", 100).client);
+    expect(mocks.post).not.toHaveBeenCalled();
   });
 
   it("posts only the difference on a repeat or a second refund", async () => {

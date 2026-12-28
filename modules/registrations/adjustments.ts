@@ -539,9 +539,16 @@ export async function postMealAdjustment(
  */
 export async function postSessionFeeAdjustment(
   tx: Client,
-  input: { eventId: string; registrationId: string; actorUserId: string | null; amountCents: number; attendeeId: string | null; reason?: string },
+  input: {
+    eventId: string; registrationId: string; actorUserId: string | null; amountCents: number; attendeeId: string | null; reason?: string;
+    /** Who the line and the ledger name when no staff member did it. */
+    systemActorName?: string;
+    /** Only the refund lines of a cancelled registration. */
+    allowCancelled?: boolean;
+  },
 ) {
-  const registration = await loadRegistration(tx, input.eventId, input.registrationId, { allowCancelled: true });
+  const registration = await loadRegistration(tx, input.eventId, input.registrationId, { allowCancelled: input.allowCancelled });
+  const systemActorName = input.systemActorName ?? "Session sign-up";
   const amountCents = Math.max(input.amountCents, -registration.totalCents);
   if (amountCents === 0) return 0;
   const nextTotal = registration.totalCents + amountCents;
@@ -554,13 +561,13 @@ export async function postSessionFeeAdjustment(
       reason: input.reason ?? (amountCents < 0 ? "Session fee taken off" : "Session fee"),
       registrationAttendeeId: input.attendeeId,
       createdByUserId: input.actorUserId,
-      createdByNameSnapshot: input.actorUserId ? await actorName(tx, input.actorUserId) : "Session sign-up",
+      createdByNameSnapshot: input.actorUserId ? await actorName(tx, input.actorUserId) : systemActorName,
     },
   });
   await tx.registration.update({ where: { id: input.registrationId }, data: { totalAmount: nextTotal / 100 } });
   await appendAdjustmentLedgerEntry(tx, {
     eventId: input.eventId, registrationId: input.registrationId, actorUserId: input.actorUserId, adjustmentId: adjustment.id,
-    adjustmentKind: "SESSION_FEE", previousTotalCents: registration.totalCents, finalTotalCents: nextTotal, systemActorName: "Session sign-up",
+    adjustmentKind: "SESSION_FEE", previousTotalCents: registration.totalCents, finalTotalCents: nextTotal, systemActorName,
   });
   await writeAuditLog({
     eventId: input.eventId,

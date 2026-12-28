@@ -13,6 +13,9 @@ import {
   getRegistrantSessionView, loadRoster, registrantRemoveSignup, registrantSignUp, setSignupOpen, staffRemoveSignup, staffSignUp,
 } from "@/modules/event-sessions/signups";
 import { recordRefund } from "@/modules/payments/repository";
+import type { SquareRuntimeConfiguration } from "@/modules/payments/square-config";
+import { parseSquareWebhookEvent, squareWebhookPayloadHash } from "@/modules/payments/square-domain";
+import { processSquareWebhook } from "@/modules/payments/square-repository";
 import { createRegistrationAdjustment, reverseRegistrationAdjustment } from "@/modules/registrations/adjustments";
 import { cancelRegistration, reactivateRegistration } from "@/modules/registrations/lifecycle-repository";
 import { substituteRegistrationAttendee } from "@/modules/registrations/operations-repository";
@@ -298,6 +301,21 @@ async function verifySignups(actorId: string) {
   }
 }
 
+const squareConfiguration: SquareRuntimeConfiguration = {
+  environment: "sandbox",
+  applicationId: "sandbox-sq0idb-synthetic",
+  locationId: "SYNTHETIC_LOCATION",
+  accessToken: "synthetic-access-token",
+  apiUrl: "https://connect.squareupsandbox.com",
+  apiVersion: "2026-07-15",
+  scriptUrl: "https://sandbox.web.squarecdn.com/v1/square.js",
+  webhookSignatureKey: "synthetic-signature-key",
+  webhookNotificationUrl: "https://events.example.test/api/webhooks/square",
+  paymentConfigured: true,
+  webhookConfigured: true,
+  issue: null,
+};
+
 /** Fees (#2428): the charge is always the fees of the live sign-ups, whatever removed or restored them. */
 async function verifyFees(actorId: string) {
   const { event, type } = await makeEvent("fees");
@@ -434,6 +452,48 @@ async function verifyFees(actorId: string) {
     await owes(early.id, 1500, "a refund leaves an active registration alone");
     await cancelRegistration(eventId, early.id, actorId, "Synthetic");
     await owes(early.id, 800, "cancelling takes off what was already refunded");
+
+    // A refund that only pays back a credit takes nothing off the fee that is left.
+    const left = await registration("left", 1);
+    await staffSignUp(eventId, ten, left.ids[0]!, actorId);
+    await staffSignUp(eventId, eleven, left.ids[0]!, actorId);
+    const leftPayment = await pay(left.id, 130);
+    await registrantRemoveSignup(left.access, { attendeeId: left.ids[0]!, occurrenceId: ten });
+    await refund(leftPayment, 1500);
+    await cancelRegistration(eventId, left.id, actorId, "Synthetic");
+    await owes(left.id, 1500, "a refund of a removed session's fee keeps the other fee");
+
+    // The same for a removed person's fee.
+    const gone = await registration("gone", 2);
+    const [stays, leaves] = gone.ids as [string, string];
+    await staffSignUp(eventId, eleven, stays, actorId);
+    await staffSignUp(eventId, eleven, leaves, actorId);
+    const gonePayment = await pay(gone.id, 130);
+    await prisma.$transaction(async (tx) => {
+      await dropSessionSignupsForAttendees(tx, { eventId, attendeeIds: [leaves] });
+      await tx.registrationAttendee.delete({ where: { id: leaves } });
+      await reconcileSessionFees(tx, { eventId, registrationId: gone.id, actorUserId: actorId });
+    });
+    await refund(gonePayment, 1500);
+    await cancelRegistration(eventId, gone.id, actorId, "Synthetic");
+    await owes(gone.id, 1500, "a refund of a removed person's fee keeps the other fee");
+
+    // A Square refund notice takes it off too, once, and the line says it was a card refund.
+    const card = await registration("card", 1);
+    await staffSignUp(eventId, eleven, card.ids[0]!, actorId);
+    const squarePaymentId = `${run}-sq-payment`;
+    await prisma.payment.create({ data: { eventId, registrationId: card.id, amount: 115, status: "SUCCEEDED", method: "CARD_REFERENCE", externalReference: squarePaymentId, receivedAt: new Date() } });
+    await cancelRegistration(eventId, card.id, actorId, "Synthetic");
+    const sentAt = new Date().toISOString();
+    const notice = JSON.stringify({
+      event_id: `${run}-sq-event`, type: "refund.updated", created_at: sentAt,
+      data: { type: "refund", id: `${run}-sq-refund`, object: { refund: { id: `${run}-sq-refund`, status: "COMPLETED", payment_id: squarePaymentId, location_id: squareConfiguration.locationId, amount_money: { amount: 400, currency: "USD" }, created_at: sentAt, updated_at: sentAt } } },
+    });
+    const deliver = () => processSquareWebhook(parseSquareWebhookEvent(JSON.parse(notice)), squareWebhookPayloadHash(notice), { configuration: squareConfiguration, recordedLater: true });
+    await deliver();
+    await deliver();
+    await owes(card.id, 1100, "a Square refund takes that much off, once");
+    assert.equal((await lines(card.id)).at(-1)!.createdByNameSnapshot, "Card refund");
 
     // A credit that can't go below $0 waits, and is posted as soon as the total allows it.
     const four = await registration("four", 1);
