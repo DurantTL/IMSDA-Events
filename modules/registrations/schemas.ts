@@ -44,6 +44,8 @@ export const registrationLifecycleReasonSchema = z.strictObject({
   reason: z.string().trim().max(500).default(""),
   /** Staff saw that reinstating or promoting goes over a meal limit or merchandise stock, and continue on purpose. */
   confirmOverLimits: z.boolean().optional(),
+  /** The cancel dialog told staff the note is emailed. A page opened before it did never sends this, so its note stays internal. */
+  emailNote: z.boolean().optional(),
 });
 
 export type RegistrationLifecycleReasonInput = z.infer<typeof registrationLifecycleReasonSchema>;

@@ -690,7 +690,11 @@ async function enqueueTransactionalMessage(
         : rendered,
       input.leadNote,
     ),
-    input.templateKey === "REGISTRATION_CANCELLED" ? input.staffNote : null,
+    // A waitlist removal template shows the reason itself, unless the event's own wording dropped it.
+    input.templateKey === "REGISTRATION_CANCELLED"
+      || (input.templateKey === "WAITLIST_REMOVED" && !unescapeTokenUnderscores(bodyTemplate).includes("{{waitlist_removal_reason}}"))
+      ? input.staffNote
+      : null,
   );
   const subjectSnapshot = input.updatedCopy ? `Updated: ${rendered.subject}` : rendered.subject;
   const suppressed = settings.deliveryMode === "DISABLED"

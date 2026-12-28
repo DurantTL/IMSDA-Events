@@ -910,6 +910,8 @@ export type CancelRegistrationResult = {
   autoPromotedRegistration: RegistrationRecord | null;
   autoPromotedClassPicksNotRestored: string[];
   pendingMessageIds: string[];
+  /** False when the cancelled registrant gets no email: delivery or the template is off, or there is no address. */
+  emailQueued: boolean;
 };
 
 async function cancelRegistrationInner(
@@ -927,7 +929,7 @@ async function cancelRegistrationInner(
     cancellationNote?: string;
     /**
      * Staff typed `reason` for this cancellation, so the registrant's email carries it too. Off for reasons the app writes
-     * itself. A waitlist removal notice already shows the reason.
+     * itself. A waitlist removal notice that already shows the reason is not given it twice.
      */
     emailReason?: boolean;
   } = {},
@@ -1026,7 +1028,7 @@ async function cancelRegistrationInner(
       ? enqueueWaitlistRemovedMessage
       : enqueueRegistrationCancelledMessage)(tx, {
       ...(options.cancellationNote && !wasWaitlisted ? { cancellationNote: options.cancellationNote } : {}),
-      ...(options.emailReason && reason && !wasWaitlisted ? { staffNote: reason } : {}),
+      ...(options.emailReason && reason ? { staffNote: reason } : {}),
       eventId,
       registrationId: registration.id,
       correlationId,
@@ -1043,6 +1045,7 @@ async function cancelRegistrationInner(
       registrationId: registration.id,
       autoPromotedRegistrationId,
       autoPromotedClassPicksNotRestored: autoPromotion?.classPicksNotRestored ?? [],
+      emailQueued: cancellationMessage.pendingMessageIds.length > 0,
       pendingMessageIds: [
         ...cancellationMessage.pendingMessageIds,
         ...(autoPromotion?.pendingMessageIds ?? []),
@@ -1062,6 +1065,7 @@ async function cancelRegistrationInner(
     /** Class picks the automatically promoted registration could not take back (#880), one line each. */
     autoPromotedClassPicksNotRestored: result.autoPromotedClassPicksNotRestored,
     pendingMessageIds: result.pendingMessageIds,
+    emailQueued: result.emailQueued,
   };
 }
 

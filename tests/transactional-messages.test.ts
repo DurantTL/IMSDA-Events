@@ -275,6 +275,28 @@ describe("transactional lifecycle messages", () => {
     expect(bodyHtmlSnapshot!.indexOf("</h1>")).toBeLessThan(bodyHtmlSnapshot!.indexOf("Note from the event team"));
   });
 
+  it("adds the note to a waitlist removal only when the template does not already show the reason", async () => {
+    const input = {
+      eventId: "event-1",
+      registrationId: "registration-1",
+      correlationId: "correlation-waitlist-note",
+      transitionKey: "waitlist-removal:note",
+      waitlistRemovalReason: "Class closed.",
+      staffNote: "Class closed.",
+    };
+    const standard = transactionFixture();
+    await enqueueWaitlistRemovedMessage(standard.tx as never, input);
+    expect(queuedMessage(standard.upsert).create.bodyTextSnapshot).not.toContain("Note from the event team");
+
+    const custom = transactionFixture();
+    custom.tx.eventMessageTemplate.findUnique.mockResolvedValue({
+      isEnabled: true,
+      versions: [{ id: "version-1", subjectTemplate: "Removed", preheaderTemplate: null, bodyTemplate: "# Removed\n\nHello {{recipient_name}}.", files: [] }],
+    });
+    await enqueueWaitlistRemovedMessage(custom.tx as never, input);
+    expect(queuedMessage(custom.upsert).create.bodyTextSnapshot).toContain("Note from the event team:\nClass closed.");
+  });
+
   it("sends a contact-change confirmation only to the new destination without leaking the old address", async () => {
     const { tx, upsert } = transactionFixture();
 
