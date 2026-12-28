@@ -963,6 +963,8 @@ async function cancelRegistrationInner(
       where: { id: registration.id },
       data: { status: "CANCELLED", cancelledAt: now },
     });
+    // Money already refunded comes off the session fees now that it is cancelled (#2428).
+    await reconcileSessionFees(tx, { eventId, registrationId: registration.id, actorUserId });
     if (wasActive) await settleSharedCoaches(tx, registration, actorUserId);
     // Cancelling a staff, pastor or volunteer registration that is still waiting for approval settles its invitation as
     // declined, so it does not wait in the approval list for ever (#804).

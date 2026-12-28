@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   processQueuedMessageIdsAfterCommit: vi.fn(),
 }));
 
+vi.mock("@/modules/event-sessions/fees", () => ({ applyRefundToSessionFees: vi.fn() }));
 vi.mock("server-only", () => ({}));
 
 vi.mock("@/lib/prisma", () => ({

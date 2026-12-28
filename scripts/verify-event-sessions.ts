@@ -12,6 +12,10 @@ import { dropSessionSignups, keepSessionSignups } from "@/modules/event-sessions
 import {
   getRegistrantSessionView, loadRoster, registrantRemoveSignup, registrantSignUp, setSignupOpen, staffRemoveSignup, staffSignUp,
 } from "@/modules/event-sessions/signups";
+import { recordRefund } from "@/modules/payments/repository";
+import type { SquareRuntimeConfiguration } from "@/modules/payments/square-config";
+import { parseSquareWebhookEvent, squareWebhookPayloadHash } from "@/modules/payments/square-domain";
+import { processSquareWebhook } from "@/modules/payments/square-repository";
 import { createRegistrationAdjustment, reverseRegistrationAdjustment } from "@/modules/registrations/adjustments";
 import { cancelRegistration, reactivateRegistration } from "@/modules/registrations/lifecycle-repository";
 import { substituteRegistrationAttendee } from "@/modules/registrations/operations-repository";
@@ -297,6 +301,21 @@ async function verifySignups(actorId: string) {
   }
 }
 
+const squareConfiguration: SquareRuntimeConfiguration = {
+  environment: "sandbox",
+  applicationId: "sandbox-sq0idb-synthetic",
+  locationId: "SYNTHETIC_LOCATION",
+  accessToken: "synthetic-access-token",
+  apiUrl: "https://connect.squareupsandbox.com",
+  apiVersion: "2026-07-15",
+  scriptUrl: "https://sandbox.web.squarecdn.com/v1/square.js",
+  webhookSignatureKey: "synthetic-signature-key",
+  webhookNotificationUrl: "https://events.example.test/api/webhooks/square",
+  paymentConfigured: true,
+  webhookConfigured: true,
+  issue: null,
+};
+
 /** Fees (#2428): the charge is always the fees of the live sign-ups, whatever removed or restored them. */
 async function verifyFees(actorId: string) {
   const { event, type } = await makeEvent("fees");
@@ -392,6 +411,89 @@ async function verifyFees(actorId: string) {
     await setOccurrenceCancelled(eventId, sessionId, eleven, false, actorId);
     await reactivateRegistration(eventId, two.id, actorId, "Synthetic");
     await owes(two.id, 0, "reinstating credits sign-ups that no longer exist");
+
+    // On a cancelled registration, refunded money comes off the session fees first; with no refund the fee stays.
+    const pay = async (id: string, dollars: number) => (await prisma.payment.create({ data: { eventId, registrationId: id, amount: dollars, status: "SUCCEEDED", method: "CASH", receivedAt: new Date() } })).id;
+    const refund = (paymentId: string, amountCents: number, idempotencyKey: string = randomUUID()) => recordRefund(eventId, paymentId, actorId, { amountCents, reason: "Synthetic", idempotencyKey });
+    const reconcile = (registrationId: string) => prisma.$transaction((tx) => reconcileSessionFees(tx, { eventId, registrationId, actorUserId: actorId }));
+    const paid = await registration("refund", 1);
+    await staffSignUp(eventId, eleven, paid.ids[0]!, actorId);
+    const [p1, p2] = [await pay(paid.id, 60), await pay(paid.id, 55)];
+    await cancelRegistration(eventId, paid.id, actorId, "Synthetic");
+    await owes(paid.id, 1500, "no refund keeps the fee");
+    const key = randomUUID();
+    await refund(p1, 300, key);
+    await owes(paid.id, 1200, "a partial refund takes that much off");
+    await refund(p1, 300, key);
+    await reconcile(paid.id);
+    await owes(paid.id, 1200, "a retry posts nothing");
+    await Promise.all([refund(p1, 400), refund(p2, 200)]);
+    await owes(paid.id, 600, "refunds of two payments at once are both counted once");
+    await refund(p2, 5000);
+    await owes(paid.id, 0, "no more than the fee comes off");
+    await prisma.refund.create({ data: { eventId, paymentId: p2, amount: 1, status: "PENDING" } });
+    await prisma.refund.updateMany({ where: { paymentId: p2, status: "SUCCEEDED" }, data: { status: "FAILED" } });
+    await reconcile(paid.id);
+    await owes(paid.id, 800, "a refund that fails puts its part of the fee back, and a pending one does not count");
+    await reconcile(paid.id);
+    await owes(paid.id, 800, "putting it back happens once");
+    await reactivateRegistration(eventId, paid.id, actorId, "Synthetic");
+    await owes(paid.id, 0, "reinstating matches the sign-ups again");
+    await staffSignUp(eventId, eleven, paid.ids[0]!, actorId);
+    await cancelRegistration(eventId, paid.id, actorId, "Synthetic");
+    await owes(paid.id, 1500, "a refund from before the reinstatement is not counted again");
+    await refund(p1, 200);
+    await owes(paid.id, 1300, "a new refund is");
+
+    // Refunded first and cancelled afterwards: the fee comes off at cancellation, not before.
+    const early = await registration("early", 1);
+    await staffSignUp(eventId, eleven, early.ids[0]!, actorId);
+    await refund(await pay(early.id, 115), 700);
+    await owes(early.id, 1500, "a refund leaves an active registration alone");
+    await cancelRegistration(eventId, early.id, actorId, "Synthetic");
+    await owes(early.id, 800, "cancelling takes off what was already refunded");
+
+    // A refund that only pays back a credit takes nothing off the fee that is left.
+    const left = await registration("left", 1);
+    await staffSignUp(eventId, ten, left.ids[0]!, actorId);
+    await staffSignUp(eventId, eleven, left.ids[0]!, actorId);
+    const leftPayment = await pay(left.id, 130);
+    await registrantRemoveSignup(left.access, { attendeeId: left.ids[0]!, occurrenceId: ten });
+    await refund(leftPayment, 1500);
+    await cancelRegistration(eventId, left.id, actorId, "Synthetic");
+    await owes(left.id, 1500, "a refund of a removed session's fee keeps the other fee");
+
+    // The same for a removed person's fee.
+    const gone = await registration("gone", 2);
+    const [stays, leaves] = gone.ids as [string, string];
+    await staffSignUp(eventId, eleven, stays, actorId);
+    await staffSignUp(eventId, eleven, leaves, actorId);
+    const gonePayment = await pay(gone.id, 130);
+    await prisma.$transaction(async (tx) => {
+      await dropSessionSignupsForAttendees(tx, { eventId, attendeeIds: [leaves] });
+      await tx.registrationAttendee.delete({ where: { id: leaves } });
+      await reconcileSessionFees(tx, { eventId, registrationId: gone.id, actorUserId: actorId });
+    });
+    await refund(gonePayment, 1500);
+    await cancelRegistration(eventId, gone.id, actorId, "Synthetic");
+    await owes(gone.id, 1500, "a refund of a removed person's fee keeps the other fee");
+
+    // A Square refund notice takes it off too, once, and the line says it was a card refund.
+    const card = await registration("card", 1);
+    await staffSignUp(eventId, eleven, card.ids[0]!, actorId);
+    const squarePaymentId = `${run}-sq-payment`;
+    await prisma.payment.create({ data: { eventId, registrationId: card.id, amount: 115, status: "SUCCEEDED", method: "CARD_REFERENCE", externalReference: squarePaymentId, receivedAt: new Date() } });
+    await cancelRegistration(eventId, card.id, actorId, "Synthetic");
+    const sentAt = new Date().toISOString();
+    const notice = JSON.stringify({
+      event_id: `${run}-sq-event`, type: "refund.updated", created_at: sentAt,
+      data: { type: "refund", id: `${run}-sq-refund`, object: { refund: { id: `${run}-sq-refund`, status: "COMPLETED", payment_id: squarePaymentId, location_id: squareConfiguration.locationId, amount_money: { amount: 400, currency: "USD" }, created_at: sentAt, updated_at: sentAt } } },
+    });
+    const deliver = () => processSquareWebhook(parseSquareWebhookEvent(JSON.parse(notice)), squareWebhookPayloadHash(notice), { configuration: squareConfiguration, recordedLater: true });
+    await deliver();
+    await deliver();
+    await owes(card.id, 1100, "a Square refund takes that much off, once");
+    assert.equal((await lines(card.id)).at(-1)!.createdByNameSnapshot, "Card refund");
 
     // A credit that can't go below $0 waits, and is posted as soon as the total allows it.
     const four = await registration("four", 1);

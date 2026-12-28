@@ -5,6 +5,7 @@ const dependencies = vi.hoisted(() => ({
   enqueueRefundNoticeMessage: vi.fn(),
 }));
 
+vi.mock("@/modules/event-sessions/fees", () => ({ applyRefundToSessionFees: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: dependencies.getPrisma }));
 vi.mock("@/modules/public-access/repository", () => ({ authorizeRegistrationAccessToken: vi.fn() }));

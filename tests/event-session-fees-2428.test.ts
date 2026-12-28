@@ -13,7 +13,7 @@ vi.mock("@/modules/registrations/adjustments", () => ({ postSessionFeeAdjustment
 
 import { adjustmentCharges } from "@/modules/cancellation-policy/adjustment-charge";
 import { feeCentsFromText, feeText, sessionInputSchema } from "@/modules/event-sessions/domain";
-import { holdBackSessionCredit, plannedSessionFeeCredit, reconcileSessionFees } from "@/modules/event-sessions/fees";
+import { applyRefundToSessionFees, holdBackSessionCredit, plannedSessionFeeCredit, reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { staffRemoveSignup } from "@/modules/event-sessions/signups";
 
 const tx = (status: string, lines: Array<[string | null, number]>, signups: Array<[string, number]>) => ({
@@ -45,8 +45,8 @@ describe("reconcileSessionFees", () => {
     expect(posted()).toEqual([[null, -500]]);
   });
 
-  it("leaves a cancelled or waitlisted registration as it is", async () => {
-    for (const status of ["CANCELLED", "WAITLISTED", "DRAFT"]) await run(tx(status, [["a", 500]], []));
+  it("leaves a waitlisted or draft registration as it is", async () => {
+    for (const status of ["WAITLISTED", "DRAFT"]) await run(tx(status, [["a", 500]], []));
     expect(mocks.post).not.toHaveBeenCalled();
   });
 
@@ -56,6 +56,74 @@ describe("reconcileSessionFees", () => {
     await expect(quote([["a", 500], ["a", -200]], [])).resolves.toBe(-300);
     await expect(quote([["a", 500]], [["a", 500]])).resolves.toBe(0);
     await expect(quote([["a", 500]], [], "CANCELLED")).resolves.toBe(0);
+  });
+});
+
+describe("refunds on a cancelled registration", () => {
+  type Line = [attendee: string, amountCents: number, reason?: string, day?: number];
+  const off = "Session fee taken off after a refund";
+  /** `refunded` dollars of a registration paid in full (total $100 before refund lines) unless `netPaid` says otherwise. */
+  const cancelled = (lines: Line[], refunded: number, reinstatedDay?: number, status = "CANCELLED", netPaid = 100 - refunded) => {
+    const aggregate = vi.fn(async () => ({ _sum: { amount: refunded } }));
+    const client = {
+      $executeRaw: vi.fn(),
+      registration: { findFirst: vi.fn(async () => ({ status, totalAmount: 100 + lines.filter(([, , reason]) => reason === off).reduce((sum, [, cents]) => sum + cents, 0) / 100 })) },
+      payment: { aggregate: vi.fn(async () => ({ _sum: { amount: netPaid + refunded } })) },
+      registrationAdjustment: {
+        count: vi.fn(async () => lines.length),
+        findMany: vi.fn(async () => lines.map(([registrationAttendeeId, amountCents, reason = "Session fee", day = 1]) => ({
+          registrationAttendeeId, amountCents, reason, createdAt: new Date(Date.UTC(2027, 0, day)),
+        }))),
+      },
+      eventSessionSignup: { findMany: vi.fn(async () => []) },
+      auditLog: { findFirst: vi.fn(async () => reinstatedDay ? { createdAt: new Date(Date.UTC(2027, 0, reinstatedDay)) } : null) },
+      refund: { aggregate },
+    };
+    return { client: client as never, aggregate };
+  };
+
+  it("keeps the fee when nothing was refunded", async () => {
+    await run(cancelled([["a", 500]], 0).client);
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it("takes a partial refund off the fee, and no more than the fees", async () => {
+    await run(cancelled([["a", 500]], 3).client);
+    expect(posted()).toEqual([["a", -300]]);
+    mocks.post.mockClear();
+    await run(cancelled([["a", 500], ["b", 500]], 80).client);
+    expect(posted()).toEqual([["a", -500], ["b", -500]]);
+  });
+
+  it("takes nothing off for a refund that only paid back an earlier credit", async () => {
+    await run(cancelled([["a", 500]], 15, undefined, "CANCELLED", 100).client);
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it("posts only the difference on a repeat or a second refund", async () => {
+    await run(cancelled([["a", 500], ["a", -300, off]], 3).client);
+    expect(mocks.post).not.toHaveBeenCalled();
+    await run(cancelled([["a", 500], ["a", -300, off]], 7).client);
+    expect(posted()).toEqual([["a", -200]]);
+  });
+
+  it("puts the fee back when a refund stops counting", async () => {
+    await run(cancelled([["a", 500], ["a", -500, off]], 0).client);
+    expect(posted()).toEqual([["a", 500]]);
+  });
+
+  it("counts only succeeded refunds of succeeded payments, since the last reinstatement", async () => {
+    const { client, aggregate } = cancelled([["a", 500], ["a", -500, off, 2], ["a", -0, "Session fee taken off", 4], ["a", 500, "Session fee", 5]], 0, 3);
+    await run(client);
+    expect(mocks.post).not.toHaveBeenCalled();
+    expect(aggregate).toHaveBeenCalledWith(expect.objectContaining({
+      where: { eventId: "e", status: "SUCCEEDED", payment: { registrationId: "r", status: "SUCCEEDED" }, createdAt: { gt: new Date(Date.UTC(2027, 0, 3)) } },
+    }));
+  });
+
+  it("leaves an active registration alone when a refund is recorded", async () => {
+    await applyRefundToSessionFees(cancelled([["a", 500]], 5, undefined, "CONFIRMED").client, { eventId: "e", registrationId: "r", actorUserId: null });
+    expect(mocks.post).not.toHaveBeenCalled();
   });
 });
 

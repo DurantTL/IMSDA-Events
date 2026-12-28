@@ -1,5 +1,6 @@
 import "server-only";
 
+import { applyRefundToSessionFees } from "@/modules/event-sessions/fees";
 import { recordDispute, unmatchedDisputeAlert } from "@/modules/payments/dispute-repository";
 import { systemActor } from "@/modules/ledger/domain";
 import { appendTotalChange } from "@/modules/ledger/entries";
@@ -2339,6 +2340,9 @@ async function applyRefundWebhook(
       });
     }
   }
+
+  // On a cancelled registration, refunded money comes off the session fees first.
+  await applyRefundToSessionFees(tx, { eventId: payment.eventId, registrationId: payment.registrationId, actorUserId: null, systemActorName: "Card refund" });
 
   // A refund Square made is never refused. When it is new (or has just settled) and the event is Closed, it is flagged here.
   if ((!existing || existing.status !== effectiveStatus) && effectiveStatus !== "FAILED") {
