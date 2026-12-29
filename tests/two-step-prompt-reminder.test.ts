@@ -50,6 +50,7 @@ describe("two-step reminders", () => {
     expect(data.map((row: { idempotencyKey: string }) => row.idempotencyKey.replace(/:[^:]*$/, ""))).toEqual(["club-two-step-reminder:a", "club-two-step-reminder:b"]);
     expect(data[0].bodyTextSnapshot).toContain("https://events.example.test/account/clubs");
     expect(data[0].bodyTextSnapshot).toContain("help@example.test");
+    expect(data[0].bodyTextSnapshot).toContain("Send a new code");
     expect(data[0].subjectSnapshot).toBe("Finish two-step sign-in to open your clubs");
     expect(data[1].subjectSnapshot).toBe("Finish two-step sign-in to open Alpha");
     expect(result).toEqual({ sent: 1, alreadyReminded: 1, messageIds: ["m1"] });

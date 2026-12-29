@@ -12,6 +12,7 @@ import {
 import { beginAttendeeSignInCode } from "@/modules/attendee-accounts/sign-in-code-service";
 import { accountNeedsSignInStep } from "@/modules/attendee-accounts/sign-in-gate";
 import { bindAttendeeStepUpMessage } from "@/modules/attendee-accounts/step-up-service";
+import { acceptInvitesOnArrival } from "@/modules/club-imports/accept-on-arrival";
 import type { RateLimitOutcome } from "@/modules/rate-limit/domain";
 import { checkAttendeeSignInCodeSendRateLimit } from "@/modules/rate-limit/service";
 
@@ -74,6 +75,8 @@ export async function startSignInCodeIfRequired(input: {
   request: Request;
   accountId: string;
   sessionToken: string;
+  /** False for a staff sign-in: signing in to the staff workspace takes no club role. */
+  acceptInvites?: false;
 }): Promise<{ required: false } | ({ required: true } & Pick<IssuedSignInCode, "sent" | "developmentCode">)> {
   try {
     const session = await getPrisma().attendeeSession.findUnique({
@@ -81,12 +84,18 @@ export async function startSignInCodeIfRequired(input: {
       select: { id: true },
     });
     if (!session) return { required: false };
-    if ((await accountNeedsSignInStep(input.accountId, session.id)) !== "EMAIL_CODE") return { required: false };
     const account = await getPrisma().attendeeAccount.findUnique({
       where: { id: input.accountId },
-      select: { email: true, displayName: true },
+      select: { email: true, displayName: true, status: true, emailVerifiedAt: true },
     });
     if (!account) return { required: false };
+    // An open club invite is accepted here, before the check: otherwise a first sign-in from an invite owes no code yet, the role
+    // arrives on the account page, and the person lands on the code page with nothing sent. Only for a verified, active address;
+    // the acceptance itself refuses a youth account.
+    if (input.acceptInvites !== false && account.status === "ACTIVE" && account.emailVerifiedAt) {
+      await acceptInvitesOnArrival({ id: input.accountId, verifiedEmail: account.email });
+    }
+    if ((await accountNeedsSignInStep(input.accountId, session.id)) !== "EMAIL_CODE") return { required: false };
     try {
       const issued = await issueSignInCode({
         request: input.request,

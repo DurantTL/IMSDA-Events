@@ -142,6 +142,7 @@ async function postHandler(request: Request) {
         request,
         accountId: outcome.attendee.accountId,
         sessionToken: outcome.attendee.session.token,
+        ...(outcome.staff ? { acceptInvites: false as const } : {}),
       })
       : null;
     const redirectTo = signInCode?.required && !outcome.staff

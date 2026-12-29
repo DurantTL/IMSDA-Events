@@ -6,6 +6,7 @@ import { hashPassword, validateChosenPassword } from "@/modules/access/passwords
 import { rejectCrossOriginRequest } from "@/modules/access/request-security";
 import { readJsonWithLimit } from "@/modules/access/request-body-limits";
 import { completeAttendeePasswordReset } from "@/modules/attendee-accounts/account-service";
+import { startSignInCodeIfRequired } from "@/modules/attendee-accounts/sign-in-code-issue";
 import {
   ATTENDEE_PENDING_COOKIE_NAME,
   ATTENDEE_SESSION_LIFETIME_SECONDS,
@@ -81,6 +82,10 @@ async function postHandler(request: Request) {
 
     attendeeSessionCookie.set(cookieStore, result.session.token, { expires: result.session.expiresAt, maxAge: ATTENDEE_SESSION_LIFETIME_SECONDS });
     cookieStore.delete(ATTENDEE_PENDING_COOKIE_NAME);
+
+    // A club role without two-step sign-in owes the emailed code (#1410), here as after any password: it is sent now, and the
+    // account page the form opens next shows the code page.
+    await startSignInCodeIfRequired({ request, accountId: result.accountId, sessionToken: result.session.token });
 
     return applyRateLimitHeaders(Response.json({ ok: true }), rateLimit);
   } catch (error) {

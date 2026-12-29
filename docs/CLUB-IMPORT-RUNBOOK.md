@@ -58,7 +58,8 @@ needed" and shows the age from the form until the director adds one.
 Clubs and churches → **Club invites**. Check the emails, then press **Send**
 for one club or **Send all unsent**. Each person gets an email telling them to
 sign in or create an account at `/account` with that email address, then
-press **Accept**.
+press **Accept**. Signing in with a password or Google also accepts an invite
+to a verified address, so the emailed code is sent with that sign-in.
 
 The email has no link that grants access. Only an account whose verified
 email matches the invite can accept it, and only after you've sent it.
