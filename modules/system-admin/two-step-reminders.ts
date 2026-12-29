@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { getServerEnv } from "@/lib/env";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { isGoogleSignInConfigured } from "@/integrations/oauth/google";
 import { accountIdsWithTwoStepOn } from "@/modules/attendee-accounts/two-step-status";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
@@ -91,6 +92,7 @@ export async function sendTwoStepReminders(selection: TwoStepReminderSelection, 
         portalUrl,
         helpEmail: contacts.helpEmail,
         productName: branding.productName,
+        googleSignIn: isGoogleSignInConfigured(),
       });
       return {
         eventId: null,

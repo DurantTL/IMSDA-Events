@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   sessionFind: vi.fn(),
   accountFind: vi.fn(),
   logError: vi.fn(),
+  accept: vi.fn(),
   getCurrentAttendee: vi.fn(),
   redirect: vi.fn((path: string) => { throw new Error(`REDIRECT:${path}`); }),
   hasPending: vi.fn(),
@@ -43,6 +44,8 @@ vi.mock("@/modules/attendee-accounts/current-attendee", () => ({ getCurrentAtten
 vi.mock("@/components/attendee-sign-out-button", () => ({ AttendeeSignOutButton: () => null }));
 vi.mock("@/components/sign-in-code-form", () => ({ SignInCodeForm: () => null }));
 
+vi.mock("@/modules/club-imports/accept-on-arrival", () => ({ acceptInvitesOnArrival: mocks.accept }));
+
 import SignInCodePage from "@/app/(public)/account/sign-in/code/page";
 import { issueSignInCode, startSignInCodeIfRequired } from "@/modules/attendee-accounts/sign-in-code-issue";
 
@@ -57,7 +60,7 @@ beforeEach(() => {
   mocks.begin.mockResolvedValue({ id: "code-1", expiresAt: new Date() });
   mocks.queue.mockResolvedValue({ configured: true, messageId: "msg-1" });
   mocks.sessionFind.mockResolvedValue({ id: "session-1" });
-  mocks.accountFind.mockResolvedValue({ email: "director@imsda-events.test", displayName: "Test Director" });
+  mocks.accountFind.mockResolvedValue({ email: "director@imsda-events.test", displayName: "Test Director", status: "ACTIVE", emailVerifiedAt: new Date() });
   mocks.needsStep.mockResolvedValue("EMAIL_CODE");
 });
 
@@ -96,6 +99,28 @@ describe("issueSignInCode", () => {
 
 describe("startSignInCodeIfRequired", () => {
   const input = { request, accountId: "account-1", sessionToken: "token-1" };
+
+  it("accepts an open invite before deciding whether a code is owed, so a first sign-in from an invite sends one", async () => {
+    let role = false;
+    mocks.accept.mockImplementation(async () => (role = true));
+    mocks.needsStep.mockImplementation(async () => (role ? "EMAIL_CODE" : "OK"));
+    await expect(startSignInCodeIfRequired(input)).resolves.toMatchObject({ required: true, sent: true });
+    expect(mocks.accept).toHaveBeenCalledWith({ id: "account-1", verifiedEmail: "director@imsda-events.test" });
+  });
+
+  it("accepts no invite for an address that is not verified", async () => {
+    mocks.accountFind.mockResolvedValue({ email: "director@imsda-events.test", displayName: "Test Director", status: "ACTIVE", emailVerifiedAt: null });
+    await startSignInCodeIfRequired(input);
+    expect(mocks.accept).not.toHaveBeenCalled();
+  });
+
+  it("accepts no invite for an account that is not active, or at a staff sign-in", async () => {
+    mocks.accountFind.mockResolvedValue({ email: "director@imsda-events.test", displayName: "Test Director", status: "PENDING", emailVerifiedAt: new Date() });
+    await startSignInCodeIfRequired(input);
+    mocks.accountFind.mockResolvedValue({ email: "director@imsda-events.test", displayName: "Test Director", status: "ACTIVE", emailVerifiedAt: new Date() });
+    await startSignInCodeIfRequired({ ...input, acceptInvites: false });
+    expect(mocks.accept).not.toHaveBeenCalled();
+  });
 
   it("asks only the sessions that owe the code, and says nothing for the rest", async () => {
     mocks.needsStep.mockResolvedValue("OK");

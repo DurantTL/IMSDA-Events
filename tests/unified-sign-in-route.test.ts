@@ -25,10 +25,11 @@ const mocks = vi.hoisted(() => ({
   issueMfaChallenge: vi.fn(),
   resolvePostLoginDestination: vi.fn(),
   cookieSet: vi.fn(),
+  signInCode: vi.fn<(input: object) => Promise<{ required: false }>>(async () => ({ required: false })),
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/modules/attendee-accounts/sign-in-code-issue", () => ({ startSignInCodeIfRequired: async () => ({ required: false }) }));
+vi.mock("@/modules/attendee-accounts/sign-in-code-issue", () => ({ startSignInCodeIfRequired: mocks.signInCode }));
 vi.mock("next/server", async (importOriginal) => ({
   ...await importOriginal<typeof import("next/server")>(),
   after: mocks.after,
@@ -270,6 +271,17 @@ describe("what a correct password grants", () => {
     expect(cookiesSet().sort()).toEqual(["imsda_attendee_session", "imsda_session"]);
     // No second step was claimed for a sign-in that had none.
     expect(JSON.stringify(created.attendeeSession.mock.calls[0])).not.toContain("secondFactorVerifiedAt");
+  });
+
+  it("accepts no club invite at a staff sign-in, and does for an attendee-only one", async () => {
+    database({ staff: { attendeeAccountId: "acct-1" }, attendee: null });
+    passwordMatches({ staff: true });
+    await POST(request());
+    expect(mocks.signInCode.mock.calls.at(-1)![0]).toMatchObject({ acceptInvites: false });
+    database({ staff: null, attendee: {} });
+    passwordMatches({ attendee: true });
+    await POST(request());
+    expect(mocks.signInCode.mock.calls.at(-1)![0]).not.toHaveProperty("acceptInvites");
   });
 
   it("an attendee-only person gets the attendee session only", async () => {
