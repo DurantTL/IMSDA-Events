@@ -104,7 +104,7 @@ async function postHandler(
       findActiveMembership
     );
     const body = await request.text();
-    const { reason, confirmOverLimits } = registrationLifecycleReasonSchema.parse(
+    const { reason, confirmOverLimits, emailNote } = registrationLifecycleReasonSchema.parse(
       body.trim() ? JSON.parse(body) : {}
     );
 
@@ -113,13 +113,16 @@ async function postHandler(
         eventId,
         registrationId,
         access.user.id,
-        reason
+        reason,
+        undefined,
+        { emailReason: emailNote === true },
       );
       await processMessagesAfterCommit(result.pendingMessageIds);
       return Response.json({
         registration: result.registration,
         autoPromotedRegistration: result.autoPromotedRegistration,
         autoPromotedClassPicksNotRestored: result.autoPromotedClassPicksNotRestored,
+        emailQueued: result.emailQueued,
       }, { status: 200, headers: noStoreHeaders });
     }
     if (action.data === "reactivate") {

@@ -252,6 +252,49 @@ describe("transactional lifecycle messages", () => {
     expect(body).toContain("$25.00 in successful refunds");
     expect(body).toContain("did not automatically refund the remaining $75.00");
     expect(body).toContain(REGISTRATION_MANAGE_LINK_SENTINEL);
+    expect(body).not.toContain("Note from the event team");
+  });
+
+  it("puts the note staff typed into the cancellation email, under the heading, as plain text", async () => {
+    const { tx, upsert } = transactionFixture();
+
+    await enqueueRegistrationCancelledMessage(tx as never, {
+      eventId: "event-1",
+      registrationId: "registration-1",
+      correlationId: "correlation-cancelled-note",
+      transitionKey: "registration-cancelled:note",
+      staffNote: "The class is full.\n<b>Call us</b> [here](https://malicious.example)",
+    });
+
+    const { bodyTextSnapshot, bodyHtmlSnapshot } = queuedMessage(upsert).create;
+    expect(bodyTextSnapshot).toContain("Note from the event team:\nThe class is full.\n<b>Call us</b>");
+    expect(bodyTextSnapshot.indexOf("# Registration cancelled")).toBeLessThan(bodyTextSnapshot.indexOf("Note from the event team"));
+    expect(bodyTextSnapshot.indexOf("Note from the event team")).toBeLessThan(bodyTextSnapshot.indexOf("Hello "));
+    expect(bodyHtmlSnapshot).toContain("The class is full.<br />&lt;b&gt;Call us&lt;/b&gt;");
+    expect(bodyHtmlSnapshot).not.toContain('href="https://malicious.example"');
+    expect(bodyHtmlSnapshot!.indexOf("</h1>")).toBeLessThan(bodyHtmlSnapshot!.indexOf("Note from the event team"));
+  });
+
+  it("adds the note to a waitlist removal only when the template does not already show the reason", async () => {
+    const input = {
+      eventId: "event-1",
+      registrationId: "registration-1",
+      correlationId: "correlation-waitlist-note",
+      transitionKey: "waitlist-removal:note",
+      waitlistRemovalReason: "Class closed.",
+      staffNote: "Class closed.",
+    };
+    const standard = transactionFixture();
+    await enqueueWaitlistRemovedMessage(standard.tx as never, input);
+    expect(queuedMessage(standard.upsert).create.bodyTextSnapshot).not.toContain("Note from the event team");
+
+    const custom = transactionFixture();
+    custom.tx.eventMessageTemplate.findUnique.mockResolvedValue({
+      isEnabled: true,
+      versions: [{ id: "version-1", subjectTemplate: "Removed", preheaderTemplate: null, bodyTemplate: "# Removed\n\nHello {{recipient_name}}.", files: [] }],
+    });
+    await enqueueWaitlistRemovedMessage(custom.tx as never, input);
+    expect(queuedMessage(custom.upsert).create.bodyTextSnapshot).toContain("Note from the event team:\nClass closed.");
   });
 
   it("sends a contact-change confirmation only to the new destination without leaking the old address", async () => {

@@ -142,12 +142,20 @@ describe("registration lifecycle action route", () => {
       "Reviewed by event staff.",
       // Reactivation and promotion also say whether staff confirmed going over a limit.
       ...(action === "reactivate" || action === "promote" ? [undefined, { confirmOverLimits: undefined }] : []),
+      // A cancellation says to email what staff typed to the registrant.
+      ...(action === "cancel" ? [undefined, { emailReason: false }] : []),
     );
     if (action !== "reactivate") {
       expect(mocks.processQueuedMessageIdsAfterCommit).toHaveBeenCalledOnce();
     } else {
       expect(mocks.processQueuedMessageIdsAfterCommit).toHaveBeenCalledOnce();
     }
+  });
+
+  it("emails the cancel note only when the dialog that says so sent it", async () => {
+    await POST(request({ reason: "Class is full.", emailNote: true }), context("cancel"));
+
+    expect(mocks.cancelRegistration).toHaveBeenCalledWith("event-1", "registration-1", "user-1", "Class is full.", undefined, { emailReason: true });
   });
 
   it("does not roll back a completed lifecycle response when message processing fails", async () => {

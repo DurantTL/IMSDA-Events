@@ -910,6 +910,8 @@ export type CancelRegistrationResult = {
   autoPromotedRegistration: RegistrationRecord | null;
   autoPromotedClassPicksNotRestored: string[];
   pendingMessageIds: string[];
+  /** False when the cancelled registrant gets no real email: delivery is off or capture-only, the template is off, or there is no address. */
+  emailQueued: boolean;
 };
 
 async function cancelRegistrationInner(
@@ -925,6 +927,11 @@ async function cancelRegistrationInner(
      * is unaffected.
      */
     cancellationNote?: string;
+    /**
+     * Staff typed `reason` for this cancellation, so the registrant's email carries it too. Off for reasons the app writes
+     * itself. A waitlist removal notice that already shows the reason is not given it twice.
+     */
+    emailReason?: boolean;
   } = {},
 ): Promise<CancelRegistrationResult> {
   const result = await runSerializable(async (tx) => {
@@ -1021,6 +1028,7 @@ async function cancelRegistrationInner(
       ? enqueueWaitlistRemovedMessage
       : enqueueRegistrationCancelledMessage)(tx, {
       ...(options.cancellationNote && !wasWaitlisted ? { cancellationNote: options.cancellationNote } : {}),
+      ...(options.emailReason && reason ? { staffNote: reason } : {}),
       eventId,
       registrationId: registration.id,
       correlationId,
@@ -1037,6 +1045,7 @@ async function cancelRegistrationInner(
       registrationId: registration.id,
       autoPromotedRegistrationId,
       autoPromotedClassPicksNotRestored: autoPromotion?.classPicksNotRestored ?? [],
+      emailQueued: cancellationMessage.deliveryMode === "EXTERNAL_EMAIL" && cancellationMessage.pendingMessageIds.length > 0,
       pendingMessageIds: [
         ...cancellationMessage.pendingMessageIds,
         ...(autoPromotion?.pendingMessageIds ?? []),
@@ -1056,6 +1065,7 @@ async function cancelRegistrationInner(
     /** Class picks the automatically promoted registration could not take back (#880), one line each. */
     autoPromotedClassPicksNotRestored: result.autoPromotedClassPicksNotRestored,
     pendingMessageIds: result.pendingMessageIds,
+    emailQueued: result.emailQueued,
   };
 }
 

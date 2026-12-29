@@ -322,6 +322,15 @@ export function PeopleWorkspace({
   useEffect(() => {
     if (limitWarning) limitWarningRef.current?.focus();
   }, [limitWarning]);
+  /** The registration just cancelled whose registrant got no email: the warning stays with it. */
+  const [notEmailedId, setNotEmailedId] = useState<string | null>(null);
+  const notEmailedRef = useRef<HTMLDivElement>(null);
+  // The cancel button is at the bottom of a long panel, so the warning is brought into view.
+  useEffect(() => {
+    if (!notEmailedId) return;
+    notEmailedRef.current?.scrollIntoView({ block: "center" });
+    notEmailedRef.current?.focus({ preventScroll: true });
+  }, [notEmailedId]);
   const edits = useEditedForms();
   const { mark } = edits;
   useEffect(() => { lifecycleReasonRef.current = ""; mark("lifecycleNote", false); }, [lifecycleAction, mark]);
@@ -476,6 +485,7 @@ export function PeopleWorkspace({
     setOperationDraft(null);
     setError("");
     setNotice("");
+    setNotEmailedId(null);
   }
   function closeModal() {
     if (saving) return;
@@ -553,13 +563,14 @@ export function PeopleWorkspace({
     setSaving(true);
     setError("");
     setNotice("");
+    setNotEmailedId(null);
     try {
       const response = await fetch(
         `/api/events/${eventId}/registrations/${selected.id}/lifecycle/${lifecycleAction}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ reason: lifecycleReasonRef.current, ...(overLimits.length > 0 ? { confirmOverLimits: true } : {}) }),
+          body: JSON.stringify({ reason: lifecycleReasonRef.current, ...(lifecycleAction === "cancel" ? { emailNote: true } : {}), ...(overLimits.length > 0 ? { confirmOverLimits: true } : {}) }),
         },
       );
       const result = await response.json();
@@ -597,6 +608,7 @@ export function PeopleWorkspace({
       setNotice((promoted
         ? `${actionNotice} ${promoted.accountHolder.firstName} ${promoted.accountHolder.lastName} was automatically promoted from the waitlist.`
         : actionNotice) + picksNotice);
+      if (lifecycleAction === "cancel" && result.emailQueued === false) setNotEmailedId(updated.id);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to update this registration.");
     } finally {
@@ -979,6 +991,11 @@ export function PeopleWorkspace({
             {modal === "detail" && selected ? (
               <div className="detail-stack">
                 {notice && <div className="inline-notice success" role="status">{notice}</div>}
+                {notEmailedId === selected.id && (
+                  <div className="inline-notice error" ref={notEmailedRef} role="alert" tabIndex={-1}>
+                    No cancellation email was sent, so the registrant has not been told, and any note you typed has not reached them. Check in Communications that this event&apos;s email and its cancellation message are turned on, and that the registration has an email address.
+                  </div>
+                )}
                 {error && <p className="form-error" role="alert">{error}</p>}
                 {amending ? (
                   <RegistrationAmendmentEditor
@@ -1245,7 +1262,8 @@ export function PeopleWorkspace({
                           <ul>{overLimits.map((line) => <li key={line}>{line}</li>)}</ul>
                         </div>
                       )}
-                      <label>Reason or staff note <textarea name="reason" rows={3} maxLength={500} placeholder="Optional — saved in the event audit history" onChange={(event) => { lifecycleReasonRef.current = event.target.value; edits.mark("lifecycleNote", event.target.value.trim() !== ""); }} /></label>
+                      <label>{lifecycleAction === "cancel" ? "Note to the registrant" : "Reason or staff note"} <textarea name="reason" rows={3} maxLength={500} placeholder={lifecycleAction === "cancel" ? "Optional" : "Optional — saved in the event audit history"} aria-describedby={lifecycleAction === "cancel" ? "cancel-note-help" : undefined} onChange={(event) => { lifecycleReasonRef.current = event.target.value; edits.mark("lifecycleNote", event.target.value.trim() !== ""); }} /></label>
+                      {lifecycleAction === "cancel" && <p className="field-help" id="cancel-note-help" style={{ margin: "4px 0 0" }}>Emailed to the registrant with the cancellation notice, and saved in the event’s audit history.</p>}
                     </div>
                   </ConfirmDialog>
                 )}

@@ -458,3 +458,25 @@ export function renderPreheaderHtml(preheader: string | null | undefined) {
 export function renderEmailHtmlDocument(input: EmailHtmlDocumentInput) {
   return renderEmailLayoutDocument(input);
 }
+
+/**
+ * What staff typed when cancelling a registration, shown under the message's first heading (or first, when there is none).
+ * Not part of the template, so a template the event has customized still carries it. Escaped, never parsed as markdown;
+ * line breaks are kept.
+ */
+export function withStaffNote(rendered: { body: string; bodyHtml: string }, rawNote: string | null | undefined) {
+  const lines = rawNote?.split(/\r\n|[\r\n\u2028\u2029]/).map((line) => line.trim()).filter(Boolean) ?? [];
+  if (lines.length === 0) return { body: rendered.body, bodyHtml: rendered.bodyHtml };
+  const label = "Note from the event team:";
+  const text = [label, ...lines].join("\n");
+  const html = `<p style="${PARAGRAPH_STYLE}"><strong>${label}</strong><br />${lines.map(escapeHtml).join("<br />")}</p>`;
+  const heading = /^# .*$/m.exec(rendered.body);
+  const body = heading
+    ? `${rendered.body.slice(0, heading.index + heading[0].length)}\n\n${text}${rendered.body.slice(heading.index + heading[0].length)}`
+    : `${text}\n\n${rendered.body}`;
+  const headingEnd = rendered.bodyHtml.indexOf("</h1>");
+  const bodyHtml = headingEnd >= 0
+    ? `${rendered.bodyHtml.slice(0, headingEnd + 5)}\n${html}${rendered.bodyHtml.slice(headingEnd + 5)}`
+    : `${html}\n${rendered.bodyHtml}`;
+  return { body, bodyHtml };
+}
