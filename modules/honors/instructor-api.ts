@@ -45,6 +45,8 @@ const hasSomethingToTeach = (value: { offeringIds: string[]; tracks?: string[] }
 
 const instructorEmail = z.string().trim().toLowerCase().email("Enter a valid email address.").max(254);
 
+export const instructorInviteAllSchema = z.object({ instructorIds: z.array(z.string().min(1).max(100)).min(1).max(500) }).strict();
+
 export const instructorEmailSchema = z.object({ email: instructorEmail }).strict();
 
 export const instructorInviteSchema = z.object({

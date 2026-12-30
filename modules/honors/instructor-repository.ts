@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { anyClubClassLevelLabels } from "@/modules/club-rosters/domain";
 import { getHonorRequirements } from "@/modules/requirements/repository";
@@ -421,6 +421,79 @@ export async function resendHonorInstructorInvite(eventId: string, instructorId:
   });
 }
 
+/**
+ * The address a first invite would go to: the one they are listed with, else the one on their club record. Null when
+ * there is none that can be used (no address, shared with someone else, or already another listing's on this event),
+ * or when they have nothing to teach. The club record rules are the ones that apply when staff pick someone.
+ */
+async function firstInviteAddress(
+  tx: Prisma.TransactionClient,
+  instructor: { id: string; personId: string; name: string; email: string | null; eventId: string; _count: { classes: number; tracks: number } },
+): Promise<{ email: string; fromRoster: boolean } | null> {
+  if (instructor._count.classes + instructor._count.tracks === 0) return null;
+  if (instructor.email) return { email: instructor.email, fromRoster: false };
+  const members = await tx.clubRosterMember.findMany({ where: { personId: instructor.personId }, orderBy: { id: "asc" }, select: { id: true } });
+  for (const member of members) {
+    const email = (await loadInstructorCandidate(tx, instructor.eventId, member.id))?.emailOnFile;
+    if (!email) continue;
+    const found = await tx.person.findUnique({ where: { normalizedEmail: email }, select: { id: true, firstName: true, lastName: true } });
+    if (found && found.id !== instructor.personId && !namesAgree(instructor.name, found)) continue;
+    if (await tx.honorInstructor.findUnique({ where: { eventId_email: { eventId: instructor.eventId, email } }, select: { id: true } })) continue;
+    return { email, fromRoster: true };
+  }
+  return null;
+}
+
+const firstInviteSelect = {
+  id: true, personId: true, name: true, email: true, eventId: true,
+  _count: { select: { classes: true, tracks: true } },
+} as const;
+
+/** Still listed, never emailed, not accepted. */
+const notYetInvited = { revokedAt: null, acceptedAt: null, sentAt: null } as const;
+
+/**
+ * Staff email a first invite to the listed instructors they confirmed on screen: one email each, however many classes
+ * they teach. Anyone already emailed, accepted, removed or without a usable address is skipped, so pressing twice
+ * sends nothing new. Each instructor is their own transaction: one that can't be sent doesn't hold back the rest.
+ */
+export async function inviteUninvitedHonorInstructors(eventId: string, instructorIds: readonly string[], actorUserId: string, now = new Date()) {
+  if (!isAccountEmailConfigured()) {
+    throw new HonorInstructorError("INVALID_INSTRUCTOR", "Account email isn't set up on this server, so invites can't be sent yet.");
+  }
+  let sent = 0;
+  const personIds: string[] = [];
+  for (const id of new Set(instructorIds)) {
+    try {
+      const personId = await getPrisma().$transaction(async (tx) => {
+        const instructor = await tx.honorInstructor.findFirst({ where: { id, eventId, ...notYetInvited }, select: firstInviteSelect });
+        const address = instructor && await firstInviteAddress(tx, instructor);
+        if (!instructor || !address) return null;
+        // Claimed before anything else is written, so two presses at once can't both send.
+        if (!(await claimInviteSend(tx, instructor.id, now))) return null;
+        if (address.fromRoster) {
+          await tx.honorInstructor.update({ where: { id: instructor.id }, data: { email: address.email, emailFromRoster: true } });
+        }
+        await queueInviteEmail(tx, { ...instructor, email: address.email });
+        await writeAuditLog({
+          eventId, actorUserId, action: "HONOR_INSTRUCTOR_INVITED", entityType: "HonorInstructor", entityId: instructor.id,
+          summary: "Emailed an instructor invite.", metadata: { eventId, emailQueued: true, bulk: true, fromClubRoster: address.fromRoster },
+        }, tx);
+        return instructor.personId;
+      });
+      if (personId) {
+        sent += 1;
+        personIds.push(personId);
+      }
+    } catch (error) {
+      // Someone else was listed under that address a moment ago: skip this one.
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+    }
+  }
+  await refreshBackgroundCheckMatchesSafely(personIds);
+  return { sent, skipped: new Set(instructorIds).size - sent };
+}
+
 /** Takes an instructor's access away. Their past marks and the honors already recorded stay. */
 export async function removeHonorInstructor(eventId: string, instructorId: string, actorUserId: string, now = new Date()) {
   await getPrisma().$transaction(async (tx) => {
@@ -449,6 +522,8 @@ export type StaffInstructorRow = {
   hasEmail: boolean;
   status: ReturnType<typeof instructorStatus>;
   sentAt: string | null;
+  /** Never emailed, and there is an address a first invite can go to (theirs, or the one on their club record). */
+  readyToInvite: boolean;
   sterlingCurrent: boolean;
   /** CURRENT, FLAGGED ("!" counts as not current here), EXPIRED, MISSING or NOT_COMPLIANT. */
   sterlingState: string;
@@ -465,7 +540,7 @@ export async function listHonorInstructors(eventId: string): Promise<{ instructo
     prisma.honorInstructor.findMany({
       where: { eventId, revokedAt: null },
       orderBy: [{ name: "asc" }, { createdAt: "asc" }],
-      select: { id: true, name: true, email: true, emailFromRoster: true, personId: true, sentAt: true, acceptedAt: true, revokedAt: true, classChangeEmails: true, classes: { select: { offeringId: true } }, tracks: { orderBy: { createdAt: "asc" }, select: { choice: true } } },
+      select: { id: true, eventId: true, name: true, email: true, emailFromRoster: true, personId: true, sentAt: true, acceptedAt: true, revokedAt: true, classChangeEmails: true, classes: { select: { offeringId: true } }, tracks: { orderBy: { createdAt: "asc" }, select: { choice: true } } },
     }),
     prisma.honorOffering.findMany({
       where: { eventId },
@@ -474,6 +549,13 @@ export async function listHonorInstructors(eventId: string): Promise<{ instructo
     }),
     listEventTrackChoices(eventId),
   ]);
+  // One at a time: the club record check is several queries per instructor.
+  const ready = new Set<string>();
+  for (const row of rows) {
+    if (row.sentAt || row.acceptedAt) continue;
+    const counts = { classes: row.classes.length, tracks: row.tracks.length };
+    if (await firstInviteAddress(prisma, { ...row, _count: counts })) ready.add(row.id);
+  }
   const instructors = await Promise.all(rows.map(async (row) => {
     const sterlingState = await currentCheckStateForPerson(row.personId);
     return {
@@ -484,6 +566,7 @@ export async function listHonorInstructors(eventId: string): Promise<{ instructo
     hasEmail: Boolean(row.email),
     status: instructorStatus(row),
     sentAt: row.sentAt?.toISOString() ?? null,
+    readyToInvite: ready.has(row.id),
     sterlingCurrent: sterlingIsCurrent(sterlingState),
     sterlingState,
     offeringIds: row.classes.map((entry) => entry.offeringId),

@@ -54,6 +54,15 @@ they teach), `HonorEnrollmentMark` (their attended and completed marks).
 - Nothing on a roster record is changed. Removing a member from a roster drops an address copied from it unless the
   instructor already accepted.
 
+## Inviting everyone at once
+
+Teachers linked from the class editor are listed without an invite. On the Instructors page, **Invite everyone not yet
+invited** emails a first invite to each listed person who has never been emailed. It uses the address they are listed
+with, else the one on their club record (under the rules above, and still not shown to staff). Staff confirm the names
+first, and see who will get nothing (no usable email, or no class). Only the confirmed people are sent to, one email
+each with all their classes. Anyone already emailed, accepted or removed is skipped, so pressing again sends nothing
+twice. Nothing sends on its own, including when the event is published.
+
 ## What an instructor sees
 
 Name and club, nothing else: no contact, health, guardian or birth-date data,

@@ -542,6 +542,29 @@ async function main() {
   assert((await prisma.person.findUniqueOrThrow({ where: { id: withEmail.personId } })).normalizedEmail === null, "their person record is kept by name only");
   console.log("ok  club staff are linked without showing contact details; instructors can be listed without an email");
 
+  // ---------------------------------------------------------------- inviting everyone not yet invited
+  if (isAccountEmailConfigured()) {
+    const bulk = await staffMember("bulk", "STAFF", { contact: `${P}-linked-bulk@example.test` });
+    const quietLink = await repo.inviteHonorInstructor(eventId, { rosterMemberId: bulk.memberId, withoutInvite: true, offeringIds: [o1.id, o2.id] }, staffUserId, now);
+    const listed = (await repo.listHonorInstructors(eventId)).instructors;
+    const row = listed.find((item) => item.id === quietLink.instructorId)!;
+    assert(row.readyToInvite && !row.hasEmail && row.email === null, "a linked teacher with a club record address is ready, and the address isn't shown");
+    assert(!listed.find((item) => item.id === first.instructorId)!.readyToInvite, "someone with no address at all is not");
+    const mail = () => prisma.messageOutbox.count({ where: { recipientEmail: `${P}-linked-bulk@example.test` } });
+    const both = [quietLink.instructorId, first.instructorId];
+    const raced = await Promise.all([
+      repo.inviteUninvitedHonorInstructors(eventId, both, staffUserId),
+      repo.inviteUninvitedHonorInstructors(eventId, both, staffUserId),
+    ]);
+    assert(raced[0]!.sent + raced[1]!.sent === 1 && await mail() === 1, "two presses at once send one email for someone teaching two classes");
+    const after = (await repo.listHonorInstructors(eventId)).instructors.find((item) => item.id === quietLink.instructorId)!;
+    assert(after.hasEmail && after.emailFromClubRecord && after.email === null && Boolean(after.sentAt) && !after.readyToInvite, "they now show as invited, address still hidden");
+    const later = await repo.inviteUninvitedHonorInstructors(eventId, both, staffUserId, new Date(Date.now() + 60 * 60 * 1000));
+    assert(later.sent === 0 && later.skipped === 2 && await mail() === 1, "pressing again later sends nothing new");
+    assert((await repo.inviteUninvitedHonorInstructors(otherEventId, [quietLink.instructorId], staffUserId)).sent === 0, "another event's instructor is never sent to");
+    console.log("ok  invite everyone not yet invited sends once each, only to those with a usable address");
+  }
+
   console.log("Honors Weekend instructor checks passed.");
 }
 

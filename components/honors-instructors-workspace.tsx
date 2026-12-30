@@ -22,18 +22,21 @@ type Instructor = {
   hasEmail: boolean;
   status: "INVITED" | "ACCEPTED" | "REMOVED";
   sentAt: string | null;
+  readyToInvite: boolean;
   sterlingCurrent: boolean;
   sterlingState: string;
   offeringIds: string[];
   tracks: string[];
   classChangeEmails: "DAILY" | "IMMEDIATE" | "OFF";
 };
-type ListResponse = { instructors?: Instructor[]; classes?: ClassOption[]; tracks?: TrackOption[]; emailQueued?: boolean; hasEmail?: boolean; sharedEmail?: boolean; message?: string };
+type ListResponse = { instructors?: Instructor[]; classes?: ClassOption[]; tracks?: TrackOption[]; emailQueued?: boolean; hasEmail?: boolean; sharedEmail?: boolean; sent?: number; skipped?: number; message?: string };
 type Candidate = { memberId: string; name: string; clubName: string; role: string; hasEmail: boolean };
 type SearchResponse = { candidates?: Candidate[]; more?: boolean; message?: string };
 
 const statusLabels = { INVITED: "Invited", ACCEPTED: "Accepted", REMOVED: "Removed" } as const;
 const statusTone = { INVITED: "gold", ACCEPTED: "green", REMOVED: "coral" } as const;
+/** "Invited" means an invite email has actually gone (or they already accepted). */
+const invited = (instructor: Instructor) => instructor.status !== "INVITED" || Boolean(instructor.sentAt);
 
 /**
  * Honors Weekend instructors (#833). Staff choose who teaches which class and
@@ -175,7 +178,40 @@ export function HonorsInstructorsWorkspace({
 
   const current = (instructor: Instructor) => edits[instructor.id] ?? instructor.offeringIds;
 
+  // Everyone never emailed: those with an address are sent one invite each; the rest are named so staff can follow up.
+  const notInvited = instructors.filter((instructor) => instructor.status === "INVITED" && !instructor.sentAt);
+  const ready = notInvited.filter((instructor) => instructor.readyToInvite);
+  const notReady = notInvited.filter((instructor) => !instructor.readyToInvite);
+  const people = (count: number) => (count === 1 ? "1 person" : `${count} people`);
+  const names = (list: Instructor[]) => (
+    <ul>{list.map((instructor) => <li key={instructor.id} translate="no">{instructor.name}</li>)}</ul>
+  );
+
   const { confirm: askConfirm, confirmDialog } = useConfirm();
+
+  async function inviteAll() {
+    const confirmed = await askConfirm({
+      title: `Email invites to ${people(ready.length)}`,
+      body: (
+        <>
+          <p>Each person gets one email listing what they teach.</p>
+          {names(ready)}
+          {notReady.length > 0 && (
+            <>
+              <p>No email will go to these. Add an email, or a class, on their row:</p>
+              {names(notReady)}
+            </>
+          )}
+        </>
+      ),
+      confirmLabel: `Send ${ready.length === 1 ? "1 invite" : `${ready.length} invites`}`,
+    });
+    if (!confirmed) return;
+    await call(`${base}/invite-all`, "POST", { instructorIds: ready.map((instructor) => instructor.id) }, (result) => (
+      `${result.sent === 1 ? "1 invite" : `${result.sent ?? 0} invites`} sent.${result.skipped ? ` ${people(result.skipped)} skipped.` : ""}`
+    ));
+  }
+
   return (
     <section className="page-stack">
       {confirmDialog}
@@ -279,7 +315,15 @@ export function HonorsInstructorsWorkspace({
       </section>
 
       <section className="panel">
-        <div className="section-heading"><div><h2>Instructors ({instructors.length})</h2></div></div>
+        <div className="section-heading">
+          <div><h2>Instructors ({instructors.length})</h2></div>
+          {ready.length > 0 && (
+            <button className="primary-button" disabled={busy || !emailConfigured || instructors.some(classesChanged)} onClick={() => void inviteAll()} type="button">
+              <Send aria-hidden="true" size={15} /> Invite everyone not yet invited ({ready.length})
+            </button>
+          )}
+        </div>
+        {ready.length > 0 && instructors.some(classesChanged) && <p className="field-help">Save your class changes before sending invites.</p>}
         {instructors.length === 0 && <p className="report-empty">No instructors yet.</p>}
         <ul className="club-invite-list">
           {instructors.map((instructor) => {
@@ -291,9 +335,11 @@ export function HonorsInstructorsWorkspace({
               <li key={instructor.id}>
                 <span>
                   <strong><ExactValue>{instructor.name}</ExactValue>{!instructor.sterlingCurrent && <span role="img" aria-label="Sterling Volunteers check not current" title="Sterling Volunteers check not current"> !</span>}</strong>
-                  {instructor.email ? <small translate="no">{instructor.email}</small> : <small>{instructor.hasEmail ? "Email from their club record" : "No email yet"}</small>}
+                  {instructor.email
+                    ? <small translate="no">{instructor.email}</small>
+                    : <small>{instructor.hasEmail ? "Email from their club record" : instructor.readyToInvite ? "Email on their club record" : "No email to use yet"}</small>}
                 </span>
-                <span className={`status-chip ${instructor.hasEmail ? statusTone[instructor.status] : "gold"}`}>{instructor.hasEmail ? statusLabels[instructor.status] : "Listed, not invited"}</span>
+                <span className={`status-chip ${invited(instructor) ? statusTone[instructor.status] : "gold"}`}>{invited(instructor) ? statusLabels[instructor.status] : "Not invited yet"}</span>
                 <span className={`status-chip ${instructor.sterlingCurrent ? "green" : "gold"}`}>
                   {instructor.sterlingCurrent
                     ? "Sterling Volunteers check current"
@@ -338,8 +384,8 @@ export function HonorsInstructorsWorkspace({
                     <Save aria-hidden="true" size={13} /> {trackOnly ? "Save tracks" : "Save classes"}
                   </button>
                   {instructor.status === "INVITED" && instructor.hasEmail && (
-                    <button className="secondary-button" disabled={busy || !emailConfigured} onClick={() => void call(`${base}/${encodeURIComponent(instructor.id)}/resend`, "POST", undefined, () => "Invite resent.")} type="button">
-                      <Send aria-hidden="true" size={13} /> Resend
+                    <button className="secondary-button" disabled={busy || !emailConfigured} onClick={() => void call(`${base}/${encodeURIComponent(instructor.id)}/resend`, "POST", undefined, () => (instructor.sentAt ? "Invite resent." : "Invite sent."))} type="button">
+                      <Send aria-hidden="true" size={13} /> {instructor.sentAt ? "Resend" : "Send invite"}
                     </button>
                   )}
                   <button
