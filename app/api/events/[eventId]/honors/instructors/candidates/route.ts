@@ -16,7 +16,7 @@ async function getHandler(request: Request, context: { params: Promise<{ eventId
       return applyRateLimitHeaders(Response.json({ error: "RATE_LIMITED", message: "Too many searches. Wait a moment and try again." }, { status: 429 }), outcome);
     }
     const query = new URL(request.url).searchParams.get("q") ?? "";
-    return Response.json(await searchInstructorCandidates(eventId, access.user, query), { headers: { "Cache-Control": "private, no-store" } });
+    return Response.json(await searchInstructorCandidates(eventId, query), { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return instructorApiError(error, "Searching club staff");
   }

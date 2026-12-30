@@ -305,6 +305,12 @@ export async function dispatchImmediateClassChangeEmails(now = new Date(), resul
 export async function kickClassChangeEmails(changeIds: readonly string[], now = new Date()) {
   if (changeIds.length === 0) return;
   try {
+    // Loaded here: the requirement email reads the waitlist's contact rule, which itself starts this kick.
+    await (await import("@/modules/honors/class-requirement-emails")).sendClassRequirementEmails(changeIds);
+  } catch (error) {
+    logError("A class requirement email could not be queued after a class change.", error);
+  }
+  try {
     await dispatchImmediateClassChangeEmails(now, emptyResult(), changeIds);
   } catch (error) {
     logError("Right-away instructor class emails could not be sent after a class change; the sweep will.", error);

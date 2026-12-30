@@ -9001,6 +9001,7 @@ button.accent-button:hover:not(:disabled) { border-color: var(--imsda-purple); b
 .auto-info-swatch { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--line); background: var(--card); }
 .auto-info-class-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
 .auto-info-class { display: grid; gap: 2px; align-content: start; border: 1px solid var(--line); border-left-width: 6px; border-radius: 10px; padding: 10px; background: var(--card); }
+.auto-info-class:has(details[open]) { grid-column: 1 / -1; }
 .auto-info-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .auto-info-badge { border-radius: 999px; padding: 2px 8px; font-size: max(var(--type-floor, 0px), 0.72rem); font-weight: 700; background: var(--paper); border: 1px solid var(--line); }
 .auto-info-swatch.is-limited, .auto-info-class.is-limited, .auto-info-badge.is-limited { border-color: var(--imsda-gold); background: var(--imsda-gold-soft); }

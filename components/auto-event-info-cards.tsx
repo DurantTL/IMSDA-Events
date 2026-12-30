@@ -1,3 +1,4 @@
+import { ClassRequirementHelp, isLongRequirement } from "@/components/class-requirement-help";
 import { EventWhenWhere } from "@/components/event-when-where";
 import type { UiWords } from "@/lib/ui-words";
 import type { DirectionsTarget } from "@/modules/events/directions";
@@ -12,6 +13,9 @@ import { formatCardMoney, type EventInfoCards } from "@/modules/event-info-cards
 function Translated({ words, children }: { words: UiWords | null; children: React.ReactNode }) {
   return words ? <div lang="es" style={{ display: "contents" }}>{children}</div> : children;
 }
+
+/** How the class cards word a requirement badge (`modules/event-info-cards/domain.ts`). */
+const REQUIREMENT_PREFIX = "Requirement: ";
 
 export function AutoEventHeader({
   header,
@@ -86,9 +90,13 @@ export function AutoEventInfoCards({ cards }: { cards: EventInfoCards }) {
                         {entry.badges.length > 0 && (
                           <span className="auto-info-badges">
                             {entry.badges.map((badge) => (
-                              <span className={`auto-info-badge is-${badge.kind.toLowerCase()}`} key={badge.kind}>
-                                {badge.text}
-                              </span>
+                              badge.text.startsWith(REQUIREMENT_PREFIX) && isLongRequirement(badge.text) ? (
+                                <ClassRequirementHelp className={entry.honorName} key={badge.text} text={badge.text.slice(REQUIREMENT_PREFIX.length)} />
+                              ) : (
+                                <span className={`auto-info-badge is-${badge.kind.toLowerCase()}`} key={badge.text}>
+                                  {badge.text}
+                                </span>
+                              )
                             ))}
                           </span>
                         )}

@@ -1,0 +1,74 @@
+/* Class list: change several at once, tick boxes, and the edit popup's buttons. */
+.bulk {
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-container);
+  padding: 12px;
+}
+
+.bulk select,
+.bulk input {
+  min-height: 44px;
+}
+
+.bulk input {
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-element);
+  padding: 10px 11px;
+}
+
+.groupHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.tick input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.honorLine {
+  display: block;
+}
+
+/* Save stays in reach however far the form is scrolled. */
+.dialogActions {
+  position: sticky;
+  bottom: -22px;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin: 0 -22px -22px;
+  border-top: 1px solid var(--line);
+  background: var(--card);
+  padding: 12px 22px;
+}
+
+.dialogActions button {
+  white-space: nowrap;
+}
+
+/* A field reached with Tab scrolls clear of the Save bar. */
+.dialog {
+  scroll-padding-bottom: 96px;
+}
+
+.dialogError {
+  flex: 1 0 100%;
+  max-height: 30vh;
+  overflow-y: auto;
+}

@@ -3,7 +3,6 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { formatPersonName } from "@/lib/person-name";
-import { hasActiveClubsAdministratorGrant } from "@/modules/access/club-event-access";
 import { openBirthDateOrLocked } from "@/modules/club-rosters/birth-dates";
 import { rosterAgeOn } from "@/modules/club-teachers/repository";
 import { clubYearFor } from "@/modules/club-rosters/domain";
@@ -12,25 +11,18 @@ import { calendarDateInEventTimeZone } from "@/modules/events/lifecycle";
 import { staffSearchTerms, staffSearchTermsAllowed } from "@/modules/staff-search/domain";
 
 /**
- * Club staff an event administrator can link as an instructor. Adults and staff on this club year's roster only, never
- * youth. A system administrator or Clubs Administrator searches every club; anyone else only the clubs registered for
- * this event. Results carry a name, club and role, never an address or other contact detail.
+ * Club staff an event administrator can link as an instructor, from every club, registered for the event or not (Caleb,
+ * December 30, 2026). Adults and staff on this club year's roster only, never youth. Results carry a name, club and role,
+ * never an address or other contact detail.
  */
 
-export type InstructorViewer = { id: string; globalRole?: string | null };
-export type InstructorCandidateScope = "ALL_CLUBS" | "EVENT_CLUBS";
 export type InstructorCandidate = { memberId: string; name: string; clubName: string; role: string; hasEmail: boolean };
-export type InstructorCandidateResult = { scope: InstructorCandidateScope; candidates: InstructorCandidate[]; more: boolean };
+export type InstructorCandidateResult = { candidates: InstructorCandidate[]; more: boolean };
 
 const RESULT_LIMIT = 20;
 
-export async function instructorCandidateScope(viewer: InstructorViewer): Promise<InstructorCandidateScope> {
-  if (viewer.globalRole === "SYSTEM_ADMIN") return "ALL_CLUBS";
-  return (await hasActiveClubsAdministratorGrant(viewer.id)) ? "ALL_CLUBS" : "EVENT_CLUBS";
-}
-
-/** The roster rows this viewer may link on this event, as one filter used by both the search and the pick itself. */
-function candidateWhere(event: { id: string; startsAt: Date }, scope: InstructorCandidateScope): Prisma.ClubRosterMemberWhereInput {
+/** The roster rows that can be linked on this event, as one filter used by both the search and the pick itself. */
+function candidateWhere(event: { id: string; startsAt: Date }): Prisma.ClubRosterMemberWhereInput {
   const registered: Prisma.OrganizationWhereInput = {
     eventRegistrations: { some: { eventId: event.id, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } } },
   };
@@ -39,8 +31,8 @@ function candidateWhere(event: { id: string; startsAt: Date }, scope: Instructor
     status: "ACTIVE",
     attendeeType: { in: ["ADULT", "STAFF"] },
     personId: { not: null },
-    // "Every club" is the conference's clubs, plus a visiting club only where it registered for this event.
-    organization: scope === "ALL_CLUBS" ? { OR: [conferenceClubWhere(), registered] } : registered,
+    // Every conference club, plus a visiting club only where it registered for this event.
+    organization: { OR: [conferenceClubWhere(), registered] },
   };
 }
 
@@ -98,16 +90,15 @@ async function eventForCandidates(client: Prisma.TransactionClient, eventId: str
   return client.event.findUnique({ where: { id: eventId }, select: { id: true, startsAt: true, timezone: true } });
 }
 
-export async function searchInstructorCandidates(eventId: string, viewer: InstructorViewer, rawQuery: string): Promise<InstructorCandidateResult> {
-  const scope = await instructorCandidateScope(viewer);
+export async function searchInstructorCandidates(eventId: string, rawQuery: string): Promise<InstructorCandidateResult> {
   const terms = staffSearchTerms(rawQuery.slice(0, 100));
   const prisma = getPrisma();
   const event = await eventForCandidates(prisma, eventId);
-  if (!event || !staffSearchTermsAllowed(terms)) return { scope, candidates: [], more: false };
+  if (!event || !staffSearchTermsAllowed(terms)) return { candidates: [], more: false };
   const rows = await prisma.clubRosterMember.findMany({
     where: {
       AND: [
-        candidateWhere(event, scope),
+        candidateWhere(event),
         ...terms.map((term): Prisma.ClubRosterMemberWhereInput => {
           const contains = { contains: term, mode: "insensitive" };
           return { person: { is: { anonymizedAt: null, OR: [{ firstName: contains as Prisma.StringFilter }, { lastName: contains as Prisma.StringFilter }] } } };
@@ -120,7 +111,6 @@ export async function searchInstructorCandidates(eventId: string, viewer: Instru
   });
   const eventDate = calendarDateInEventTimeZone(event.startsAt, event.timezone);
   return {
-    scope,
     more: rows.length > RESULT_LIMIT,
     candidates: rows.slice(0, RESULT_LIMIT).filter((row) => isAdult(row, eventDate)).map((row) => ({
       memberId: row.id,
@@ -132,12 +122,12 @@ export async function searchInstructorCandidates(eventId: string, viewer: Instru
   };
 }
 
-/** The picked roster member, checked again against the same rules as the search. Null: not someone this viewer may link. */
-export async function loadInstructorCandidate(tx: Prisma.TransactionClient, eventId: string, scope: InstructorCandidateScope, memberId: string) {
+/** The picked roster member, checked again against the same rules as the search. Null: not someone who may be linked. */
+export async function loadInstructorCandidate(tx: Prisma.TransactionClient, eventId: string, memberId: string) {
   const event = await eventForCandidates(tx, eventId);
   if (!event) return null;
   const row = await tx.clubRosterMember.findFirst({
-    where: { AND: [{ id: memberId }, candidateWhere(event, scope), { person: { is: { anonymizedAt: null } } }] },
+    where: { AND: [{ id: memberId }, candidateWhere(event), { person: { is: { anonymizedAt: null } } }] },
     select: candidateSelect,
   });
   if (!row?.personId || !row.person || !isAdult(row, calendarDateInEventTimeZone(event.startsAt, event.timezone))) return null;

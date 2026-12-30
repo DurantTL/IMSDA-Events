@@ -46,8 +46,8 @@ they teach), `HonorEnrollmentMark` (their attended and completed marks).
 ## Adding from club staff, and without an email
 
 - **Find club staff** searches this club year's active Staff and Adult roster rows, adults only (staff need a birth
-  date or age on file). A system, Clubs or Union Administrator searches every conference club; other event
-  administrators only clubs registered for the event. Results show name, club and role.
+  date or age on file). Every conference club is searched, whether or not it has registered for the event (Caleb, December 30,
+  2026); a visiting club only at its own event. Results show name, club and role.
 - An email is optional. The address on a club record is used but never shown to event staff, and is not used when it
   is also someone else's. Without one, the person is listed as the teacher (schedule board included) with no invite
   and no sign-in; staff add an email later from their row.
@@ -300,3 +300,10 @@ instructor, account, action and counts: ids and counts only, never names.
 Invites, class changes, accepting and removing are audited too.
 An instructor changing their class list email choice is audited as `HONOR_INSTRUCTOR_CLASS_EMAILS_CHANGED` (ids and the old and new choice).
 Saving honor watches is audited as `HONOR_WATCHES_CHANGED` (ids and counts).
+
+## Class requirements ("What to bring")
+
+A class's special requirement (up to 2000 characters, line breaks kept) shows on the event page's class cards and, for
+chosen classes, on the class picking screen. A long one sits behind a help icon. When someone is signed up for such a
+class, whoever registered them is emailed the text once per class and wording
+(`modules/honors/class-requirement-emails.ts`).

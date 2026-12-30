@@ -135,7 +135,7 @@ describe("merchandise admin workspace responsive layout", () => {
   });
 
   it("gives both editors the shared accessible dialog and a discard confirmation (#1108)", () => {
-    expect(dialogSource).toContain("useAccessibleDialog<HTMLElement>(true, onRequestClose)");
+    expect(dialogSource).toContain("useAccessibleDialog<HTMLElement>(true, onRequestClose, { skipHandled })");
     expect(workspaceSource).toContain('requestCloseEditor("variant")');
     expect(workspaceSource).toContain('requestCloseEditor("product")');
     expect(workspaceSource).toContain("Discard your changes?");

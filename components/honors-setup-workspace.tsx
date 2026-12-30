@@ -1,6 +1,7 @@
 "use client";
 
 import { ClassTeacherField, type PickedTeacher } from "@/components/class-teacher-field";
+import { EditorDialog } from "@/components/editor-dialog";
 import { ExactNames } from "@/components/exact-value";
 import { StaffPageHeader } from "@/components/staff-page-header";
 import { useConfirm } from "@/components/use-confirm";
@@ -21,6 +22,7 @@ import { EmptyState } from "@/components/empty-state";
 import { formHasEdits, type FormEditOptions } from "@/components/form-has-edits";
 import { useEditedForms } from "@/components/use-edited-forms";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
+import styles from "@/components/honors-setup-workspace.module.css";
 
 type Offering = EventHonorSetup["offerings"][number];
 /** Every session's table sorts the same way, from one pair of address params (#1458); rows keep the server's order until a column is chosen. */
@@ -45,6 +47,7 @@ type ApiResult = Partial<EventHonorSetup> & {
   /** After adding or raising a class level or prerequisite: how many enrolled youth don't meet it (#832). */
   requirementImpact?: { offeringId: string; unmet: number };
   issues?: Array<{ message?: string }>;
+  bulk?: { updated: number; unchanged: number; skipped: Array<{ offeringId: string; name: string; message: string }> };
 };
 
 /** The class form: the controlled span select and the honor pickers (their search box and ticks) are compared from state, not read from the form (#1468). */
@@ -52,6 +55,8 @@ const classFormTracking: FormEditOptions = { ignore: ["span"], ignoreWithin: ".h
 /** The add-session form: the site starts on the first active site, so it doesn't count. The order box is re-keyed with its suggested default when the site
  * changes, so an untouched suggestion compares clean while a typed name or order counts (#1468). */
 const addSessionTracking: FormEditOptions = { ignore: ["locationId"] };
+/** "Which classes" only picks who the numbers go to; typing a number is the unsaved work. */
+const bulkTracking: FormEditOptions = { ignore: ["bulkScope"] };
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, index) => id === b[index]);
 
 function optionalNumber(value: FormDataEntryValue | null) {
@@ -98,26 +103,36 @@ export function HonorsSetupWorkspace({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // The message shows next to what was just done: "top", "classes" (above the list) or one class's row (its id).
+  const [feedbackAt, setFeedbackAt] = useState("top");
+  // Changing several classes at once: the ticked rows, and which classes the numbers go to (null: the ticked ones, else all).
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set());
+  const [bulkScope, setBulkScope] = useState<string | null>(null);
   // What the span select held when the add form last started clean: it stays where it was after a class is added (#1468).
   const [newSpanBase, setNewSpanBase] = useState<"SINGLE_SESSION" | "ALL_SESSIONS">("SINGLE_SESSION");
   // Unsaved work on this page: a typed session name, an open session edit that differs from the session, and the class form,
   // whose typed fields are read from the form and whose honor picks and span are compared with what it opened with. Saving,
   // Cancel, or opening another row takes the form off the page and clears it (#1468).
   const edits = useEditedForms();
-  const classForm = useRef<HTMLFormElement>(null);
-  // A club staff member picked in the Teacher box, linked as the class's instructor once the class is saved.
-  const pickedTeacher = useRef<PickedTeacher | null>(null);
-  const [teacherPicked, setTeacherPicked] = useState(false);
+  const addForm = useRef<HTMLFormElement>(null);
+  const editForm = useRef<HTMLFormElement>(null);
+  // A club staff member picked in a Teacher box, linked as the class's instructor once the class is saved: one for the
+  // add form and one for the edit popup, which can be open over it.
+  const addTeacher = useRef<PickedTeacher | null>(null);
+  const editTeacher = useRef<PickedTeacher | null>(null);
+  const [addTeacherPicked, setAddTeacherPicked] = useState(false);
+  const [editTeacherPicked, setEditTeacherPicked] = useState(false);
   const [savedClasses, setSavedClasses] = useState(0);
   const { mark } = edits;
   // The span decides which site and session fields exist, so what is typed is read again after each render that changes it.
   useEffect(() => {
-    mark("class", classForm.current ? formHasEdits(classForm.current, classFormTracking) : false);
+    mark("addClass", addForm.current ? formHasEdits(addForm.current, classFormTracking) : false);
+    mark("editClass", editForm.current ? formHasEdits(editForm.current, classFormTracking) : false);
   }, [mark, span, editSpan, editing]);
-  const classPicksEdited = editing
-    ? !sameIds(editHonorIds, editing.honorIds) || !sameIds(editPrerequisiteIds, editing.prerequisiteHonorIds) || editSpan !== editing.span
-    : newHonorIds.length > 0 || newPrerequisiteIds.length > 0 || span !== newSpanBase;
-  useUnsavedChangesGuard(edits.dirty || classPicksEdited || teacherPicked);
+  const addPicksEdited = newHonorIds.length > 0 || newPrerequisiteIds.length > 0 || span !== newSpanBase;
+  const editPicksEdited = editing !== null
+    && (!sameIds(editHonorIds, editing.honorIds) || !sameIds(editPrerequisiteIds, editing.prerequisiteHonorIds) || editSpan !== editing.span);
+  useUnsavedChangesGuard(edits.dirty || addPicksEdited || editPicksEdited || addTeacherPicked || editTeacherPicked);
   const base = `/api/events/${encodeURIComponent(eventId)}/honors`;
 
   // Sites in the location's sort order, sessions ordered within each site (#589).
@@ -146,6 +161,112 @@ export function HonorsSetupWorkspace({
   const totalSeats = setup.offerings
     .filter((offering) => offering.isActive)
     .reduce((total, offering) => total + offering.capacity, 0);
+
+  // Which classes each choice in "Change several classes at once" covers.
+  const offeringSite = (offering: Offering) => offering.span === "ALL_SESSIONS"
+    ? offering.locationId ?? null
+    : setup.sessions.find((session) => session.id === offering.sessionId)?.locationId ?? null;
+  const tickedIds = setup.offerings.filter((offering) => ticked.has(offering.id)).map((offering) => offering.id);
+  const bulkChoices = [
+    ...(tickedIds.length > 0 ? [{ value: "ticked", label: "Ticked classes", ids: tickedIds }] : []),
+    { value: "all", label: "All classes", ids: setup.offerings.map((offering) => offering.id) },
+    ...(hasSites ? setup.locations.map((location) => ({
+      value: `site:${location.id}`,
+      label: `All classes at ${location.name}`,
+      ids: setup.offerings.filter((offering) => offeringSite(offering) === location.id).map((offering) => offering.id),
+    })) : []),
+    ...groups.map((group) => ({ value: `group:${group.key}`, label: group.title, ids: group.offerings.map((offering) => offering.id) })),
+  ].filter((choice) => choice.ids.length > 0);
+  const bulkChoice = bulkChoices.find((choice) => choice.value === bulkScope) ?? bulkChoices[0];
+
+  function tick(ids: string[], on: boolean) {
+    setTicked((current) => {
+      const next = new Set(current);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+    setBulkScope(null);
+  }
+
+  async function applyBulk(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const capacity = optionalNumber(form.get("bulkCapacity"));
+    const perClubLimit = optionalNumber(form.get("bulkPerClubLimit"));
+    setFeedbackAt("classes");
+    setNotice("");
+    setError("");
+    if (!bulkChoice) return;
+    if (capacity === null && perClubLimit === null) {
+      setError("Enter youth seats or a per-club limit to set.");
+      return;
+    }
+    const count = bulkChoice.ids.length;
+    const classes = `${count} class${count === 1 ? "" : "es"}`;
+    const what = [
+      capacity === null ? "" : `youth seats to ${capacity}`,
+      perClubLimit === null ? "" : `the per-club limit to ${perClubLimit}`,
+    ].filter(Boolean).join(" and ");
+    if (!(await askConfirm({
+      title: <>Set {what} on {classes}</>,
+      body: <p>This changes <strong>{bulkChoice.label}</strong>, including any that are turned off. A class that can&apos;t take the new number is left as it is and listed.</p>,
+      confirmLabel: <>Change {classes}</>,
+    }))) return;
+    const result = await call(`${base}/offerings`, "PATCH", {
+      offeringIds: bulkChoice.ids,
+      ...(capacity === null ? {} : { capacity }),
+      ...(perClubLimit === null ? {} : { perClubLimit }),
+    }, "");
+    if (!result?.bulk) return;
+    const { updated, unchanged, skipped } = result.bulk;
+    setNotice(`Changed ${updated} class${updated === 1 ? "" : "es"}.${unchanged > 0 ? ` ${unchanged} already had ${unchanged === 1 ? "this number" : "these numbers"}.` : ""}`);
+    if (skipped.length > 0) {
+      setError(`Not changed (${skipped.length}): ${skipped.map((skip) => `${skip.name}: ${skip.message}`).join(" ")}`);
+      // Left ticked, so they can be found and fixed.
+      setTicked(new Set(skipped.map((skip) => skip.offeringId)));
+    } else {
+      setTicked(new Set());
+    }
+    setBulkScope(null);
+    formElement.reset();
+    edits.clear("bulk");
+  }
+
+  function openEditor(offering: Offering) {
+    setEditing(offering);
+    setEditHonorIds(offering.honorIds);
+    setEditPrerequisiteIds(offering.prerequisiteHonorIds);
+    setEditSpan(offering.span);
+    setFeedbackAt(offering.id);
+    setNotice("");
+    setError("");
+  }
+
+  function dropEditor() {
+    editTeacher.current = null;
+    setEditTeacherPicked(false);
+    setEditing(null);
+    edits.clear("editClass");
+    setError("");
+  }
+
+  /** Escape, the X and Cancel: nothing typed is thrown away without asking. */
+  async function closeEditor() {
+    if (saving) return;
+    const typed = editForm.current ? formHasEdits(editForm.current, classFormTracking) : false;
+    if ((typed || editPicksEdited || editTeacherPicked) && !(await askConfirm({
+      title: "Discard your changes",
+      body: <p>The class stays as it was.</p>,
+      confirmLabel: "Discard changes",
+      cancelLabel: "Keep editing",
+      destructive: true,
+    }))) return;
+    dropEditor();
+  }
 
   /**
    * `needsConfirmation` sees a failed response first; returning true means the
@@ -190,6 +311,7 @@ export function HonorsSetupWorkspace({
 
   async function addSession(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setFeedbackAt("top");
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const result = await call(`${base}/sessions`, "POST", {
@@ -208,6 +330,7 @@ export function HonorsSetupWorkspace({
   async function saveSession(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editingSession) return;
+    setFeedbackAt("top");
     const form = new FormData(event.currentTarget);
     // Only what changed is sent, so a rename never carries (or clears) the site.
     const patch = sessionEditPatch(editingSession, {
@@ -274,18 +397,20 @@ export function HonorsSetupWorkspace({
   }
 
   async function removeSession(session: SetupSession) {
+    setFeedbackAt("top");
     const classes = session.offeringCount === 0 ? "" : ` and its ${session.offeringCount} class${session.offeringCount === 1 ? "" : "es"}`;
     const result = await confirmedDelete(`${base}/sessions/${encodeURIComponent(session.id)}`, `the session "${session.name}"${classes}`, "Session deleted.");
     if (result && editingSession?.id === session.id) setEditingSession(null);
   }
 
   async function removeOffering(offering: Offering) {
-    const result = await confirmedDelete(`${base}/offerings/${encodeURIComponent(offering.id)}`, `the ${offering.honorName} class`, "Class deleted.", offering.honorName);
-    if (result && editing?.id === offering.id) setEditing(null);
+    setFeedbackAt("classes");
+    await confirmedDelete(`${base}/offerings/${encodeURIComponent(offering.id)}`, `the ${offering.honorName} class`, "Class deleted.", offering.honorName);
   }
 
-  async function saveOffering(event: React.FormEvent<HTMLFormElement>) {
+  async function saveOffering(event: React.FormEvent<HTMLFormElement>, editing: Offering | null) {
     event.preventDefault();
+    setFeedbackAt(editing ? editing.id : "top");
     const formElement = event.currentTarget;
     const form = new FormData(formElement);
     const details = {
@@ -333,9 +458,9 @@ export function HonorsSetupWorkspace({
       }, "Class added.");
     if (result) {
       // Only when the pick is still the name in the box (Cancel or another class drops it).
+      const pickedTeacher = editing ? editTeacher : addTeacher;
       const teacher = pickedTeacher.current?.name === details.teacherName ? pickedTeacher.current : null;
       pickedTeacher.current = null;
-      setSavedClasses((count) => count + 1);
       const offeringId = editing?.id ?? (result as { createdOfferingId?: string }).createdOfferingId;
       if (teacher && offeringId) {
         // Stay busy until the link is done, so another save or edit can't start underneath it.
@@ -343,12 +468,19 @@ export function HonorsSetupWorkspace({
         await linkTeacher(teacher, offeringId);
         setSaving(false);
       }
-      setEditing(null);
-      setNewHonorIds([]);
-      setNewPrerequisiteIds([]);
-      if (!editing) setNewSpanBase(span);
-      formElement.reset();
-      edits.clear("class");
+      if (editing) {
+        setEditTeacherPicked(false);
+        setEditing(null);
+        edits.clear("editClass");
+      } else {
+        setAddTeacherPicked(false);
+        setSavedClasses((count) => count + 1);
+        setNewHonorIds([]);
+        setNewPrerequisiteIds([]);
+        setNewSpanBase(span);
+        formElement.reset();
+        edits.clear("addClass");
+      }
     }
   }
 
@@ -415,6 +547,7 @@ export function HonorsSetupWorkspace({
   ];
 
   async function toggleOffering(offering: Offering) {
+    setFeedbackAt(offering.id);
     await call(
       `${base}/offerings/${encodeURIComponent(offering.id)}`,
       "PATCH",
@@ -424,6 +557,7 @@ export function HonorsSetupWorkspace({
   }
 
   async function previewCopy() {
+    setFeedbackAt("top");
     setPlan(null);
     const result = await call(`${base}/copy`, "POST", { sourceEventId: copySource }, "");
     if (result?.plan) setPlan(result.plan);
@@ -431,6 +565,7 @@ export function HonorsSetupWorkspace({
 
   async function applyCopy() {
     if (!plan) return;
+    setFeedbackAt("top");
     const result = await call(
       `${base}/copy`,
       "POST",
@@ -441,6 +576,7 @@ export function HonorsSetupWorkspace({
   }
 
   async function writeBackCompletions() {
+    setFeedbackAt("top");
     const result = await call(`${base}/completions`, "POST", undefined, "") as (ApiResult & { written?: number; alreadyRecorded?: number; skipped?: number }) | null;
     if (result && typeof result.written === "number") {
       setNotice(`Wrote ${result.written} completion${result.written === 1 ? "" : "s"} into members' honor records. ${result.alreadyRecorded ?? 0} already recorded. ${result.skipped ?? 0} skipped (not checked in, not on the enrolling club's roster, or an instructor marked them not completed).`);
@@ -448,16 +584,186 @@ export function HonorsSetupWorkspace({
   }
 
   const { confirm: askConfirm, confirmDialog } = useConfirm();
+  const feedback = (
+    <>
+      {notice && <div className="inline-notice success" role="status">{notice}</div>}
+      {error && !editing && <div className="inline-notice error" role="alert">{error}</div>}
+    </>
+  );
+  /** The add form on the page (null), and the same fields in the popup that edits one class. */
+  const renderClassForm = (editing: Offering | null) => (
+    <form className={editing ? "form-stack" : "panel form-stack"} key={editing?.id ?? "new"} onChange={edits.track(editing ? "editClass" : "addClass", classFormTracking)} onSubmit={(event) => saveOffering(event, editing)} ref={editing ? editForm : addForm}>
+      {!editing && (
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">Step 2</p>
+            <h2>Add a class</h2>
+          </div>
+        </div>
+      )}
+      {!editing && (
+        <div className="form-grid two-column">
+          <HonorMultiSelect label="Honors taught" onChange={setNewHonorIds} options={catalog} value={newHonorIds} />
+          <label>
+            Taught in
+            <select name="span" onChange={(event) => setSpan(event.target.value as typeof span)} value={span}>
+              <option value="SINGLE_SESSION">{honorOfferingSpanLabels.SINGLE_SESSION}</option>
+              <option value="ALL_SESSIONS">{honorOfferingSpanLabels.ALL_SESSIONS} (fills every session)</option>
+            </select>
+          </label>
+          {span === "ALL_SESSIONS" && hasSites && (
+            <label>
+              Site
+              <select name="locationId" required={hasActiveSites}>
+                <option value="">{hasActiveSites ? "Choose a site" : "No site"}</option>
+                {setup.locations.map((location) => (
+                  <option key={location.id} value={location.id}>{location.name}{location.isActive === false ? " (inactive)" : ""}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {span === "SINGLE_SESSION" && (
+            <label>
+              Session
+              <select name="sessionId" required>
+                <option value="">Choose a session</option>
+                {sessions.map((session) => (
+                  <option key={session.id} value={session.id}>{session.name}{sessionSiteSuffix(session.locationId)}</option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
+      <div className="form-grid two-column">
+        {editing && editSpan === "ALL_SESSIONS" && hasSites && (
+          editing.span === "ALL_SESSIONS" && editing.enrolled > 0 ? (
+            // Clubs have picked this class, so it can't move: show the site, don't ask for one.
+            <p className="field-help" data-testid="class-site-readonly">
+              Site: <strong translate={siteName(editing.locationId) ? "no" : undefined}>{siteName(editing.locationId) ?? "No site"}</strong> (fixed once clubs have picked this class)
+            </p>
+          ) : (
+            <label>
+              Site
+              <select defaultValue={editing.locationId ?? ""} name="locationId" required={hasActiveSites && (editing.span === "SINGLE_SESSION" || editing.locationId !== null)}>
+                <option value="">{hasActiveSites ? "Choose a site" : "No site"}</option>
+                {setup.locations.map((location) => (
+                  <option key={location.id} value={location.id}>{location.name}{location.isActive === false ? " (inactive)" : ""}</option>
+                ))}
+              </select>
+            </label>
+          )
+        )}
+        <label>
+          Youth seats
+          <input defaultValue={editing?.capacity ?? ""} max={10000} min={0} name="capacity" required type="number" />
+        </label>
+        <label>
+          Minimum age (optional)
+          <input defaultValue={editing?.minimumAge ?? ""} max={99} min={0} name="minimumAge" type="number" />
+        </label>
+        <label>
+          Minimum class level (optional)
+          <select defaultValue={pathfinderClassLevel(editing?.minimumClassLevel) ?? ""} name="minimumClassLevel">
+            <option value="">No minimum</option>
+            {clubClassLevels.map((level) => (
+              <option key={level} value={level}>{clubClassLevelLabels[level]} and up</option>
+            ))}
+          </select>
+          <small className="field-help">Checked against the class level the director sets on the club roster. If it is missing, the director confirms.</small>
+        </label>
+        <label>
+          Per-club limit (optional)
+          <input defaultValue={editing?.perClubLimit ?? ""} max={1000} min={1} name="perClubLimit" type="number" />
+        </label>
+        <ClassTeacherField
+          defaultValue={editing?.teacherName ?? ""}
+          eventId={eventId}
+          key={editing?.id ?? `new-${savedClasses}`}
+          onPick={(teacher) => {
+            (editing ? editTeacher : addTeacher).current = teacher;
+            (editing ? setEditTeacherPicked : setAddTeacherPicked)(teacher !== null);
+          }}
+        />
+        <label>
+          Location (optional)
+          <input defaultValue={editing?.location ?? ""} maxLength={120} name="location" readOnly={Boolean(editing?.roomId)} />
+          {editing?.roomId && <span className="field-help">This class is placed in a room on the schedule board. Change its room there.</span>}
+        </label>
+        <label>
+          Additional cost in dollars (optional)
+          <input defaultValue={editing?.additionalCostCents ? (editing.additionalCostCents / 100).toFixed(2) : ""} min={0.01} max={10000} name="additionalCost" step="0.01" type="number" />
+        </label>
+      </div>
+      {editing && (
+        <div className="form-grid two-column">
+          <HonorMultiSelect label="Honors taught" onChange={setEditHonorIds} options={honorOptions(editing)} value={editHonorIds} />
+          {editing.enrolled > 0 && (
+            <p className="field-help">
+              {editing.enrolled === 1 ? "1 person is" : `${editing.enrolled} people are`} enrolled. Adding an honor gives it to them; removing one takes it
+              from them (unless it was already recorded as completed). You will be asked to confirm.
+            </p>
+          )}
+          <label>
+            Taught in
+            <select disabled={editing.enrolled > 0} name="span" onChange={(event) => setEditSpan(event.target.value as typeof editSpan)} value={editSpan}>
+              <option value="SINGLE_SESSION">{honorOfferingSpanLabels.SINGLE_SESSION}</option>
+              <option value="ALL_SESSIONS">{honorOfferingSpanLabels.ALL_SESSIONS} (fills every session)</option>
+            </select>
+          </label>
+          {editSpan === "SINGLE_SESSION" && (
+            <label>
+              Session
+              <select defaultValue={editing.sessionId ?? ""} disabled={editing.enrolled > 0} name="sessionId" required>
+                <option value="">Choose a session</option>
+                {sessions.map((session) => (
+                  <option key={session.id} value={session.id}>{session.name}{sessionSiteSuffix(session.locationId)}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {editing.enrolled > 0 && (
+            <p className="field-help">Clubs have picked this class, so its session and span are fixed. Its seats, teacher and room can still change.</p>
+          )}
+        </div>
+      )}
+      <label>
+        Special requirement (optional)
+        <textarea defaultValue={editing?.requirementNote ?? ""} maxLength={2000} name="requirementNote" placeholder="Things to bring, with sizes and amounts" rows={8} />
+      </label>
+      <div className="form-grid two-column">
+        {editing
+          ? <HonorMultiSelect kind="prerequisite" label="Prerequisite honors (optional)" onChange={setEditPrerequisiteIds} options={[...catalog, ...editing.prerequisiteHonors.filter((honor) => !catalog.some((entry) => entry.id === honor.id))]} value={editPrerequisiteIds} />
+          : <HonorMultiSelect kind="prerequisite" label="Prerequisite honors (optional)" onChange={setNewPrerequisiteIds} options={catalog} value={newPrerequisiteIds} />}
+        <p className="field-help">Youth must have these honors completed on their honor record to take the class. If no record is found, the director confirms.</p>
+      </div>
+      {catalog.length === 0 && !editing && (
+        <p className="field-help">The honor catalog is empty. A system administrator adds honors under System management → Honor catalog.</p>
+      )}
+      <div className={editing ? styles.dialogActions : undefined}>
+        {/* In the bar that is always in view, so a refused save is never off screen. */}
+        {editing && error && <div className={`inline-notice error ${styles.dialogError}`} role="alert">{error}</div>}
+        {editing && (
+          <button className="secondary-button" disabled={saving} onClick={closeEditor} type="button">
+            Cancel
+          </button>
+        )}
+        <button className="primary-button" disabled={saving} type="submit">
+          {editing ? <Save aria-hidden="true" size={16} /> : <Plus aria-hidden="true" size={16} />}
+          {saving ? " Saving…" : editing ? " Save class" : " Add class"}
+        </button>
+      </div>
+    </form>
+  );
+
   return (
     <section className="page-stack">
-      {confirmDialog}
       <StaffPageHeader
         description="Name this site's sessions, then add the classes it teaches. A class can teach one honor or several. Capacity counts youth seats only. Seats and sign-ups appear here once class selection opens."
         extra={<span className="count-badge">{totalSeats} youth seats</span>}
       />
 
-      {notice && <div className="inline-notice success" role="status">{notice}</div>}
-      {error && <div className="inline-notice error" role="alert">{error}</div>}
+      {feedbackAt === "top" && feedback}
 
       <section className="panel">
         <div className="section-heading">
@@ -572,161 +878,7 @@ export function HonorsSetupWorkspace({
         </form>
       </section>
 
-      <form className="panel form-stack" key={editing?.id ?? "new"} onChange={edits.track("class", classFormTracking)} onSubmit={saveOffering} ref={classForm}>
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">Step 2</p>
-            <h2>{editing ? (editing.honors.length > 1 ? `Edit class with ${editing.honors.length} honors` : <>Edit <span translate="no">{editing.honorName}</span></>) : "Add a class"}</h2>
-          </div>
-          {editing && (
-            <button className="secondary-button" onClick={() => setEditing(null)} type="button">
-              <X aria-hidden="true" size={14} /> Cancel
-            </button>
-          )}
-        </div>
-        {editing && (
-          <div className="form-grid two-column">
-            <HonorMultiSelect label="Honors taught" onChange={setEditHonorIds} options={honorOptions(editing)} value={editHonorIds} />
-            {editing.enrolled > 0 && (
-              <p className="field-help">
-                {editing.enrolled === 1 ? "1 person is" : `${editing.enrolled} people are`} enrolled. Adding an honor gives it to them; removing one takes it
-                from them (unless it was already recorded as completed). You will be asked to confirm.
-              </p>
-            )}
-            <label>
-              Taught in
-              <select disabled={editing.enrolled > 0} name="span" onChange={(event) => setEditSpan(event.target.value as typeof editSpan)} value={editSpan}>
-                <option value="SINGLE_SESSION">{honorOfferingSpanLabels.SINGLE_SESSION}</option>
-                <option value="ALL_SESSIONS">{honorOfferingSpanLabels.ALL_SESSIONS} (fills every session)</option>
-              </select>
-            </label>
-            {editSpan === "SINGLE_SESSION" && (
-              <label>
-                Session
-                <select defaultValue={editing.sessionId ?? ""} disabled={editing.enrolled > 0} name="sessionId" required>
-                  <option value="">Choose a session</option>
-                  {sessions.map((session) => (
-                    <option key={session.id} value={session.id}>{session.name}{sessionSiteSuffix(session.locationId)}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {editing.enrolled > 0 && (
-              <p className="field-help">Clubs have picked this class, so its session and span are fixed. Its seats, teacher and room can still change.</p>
-            )}
-          </div>
-        )}
-        {!editing && (
-          <div className="form-grid two-column">
-            <HonorMultiSelect label="Honors taught" onChange={setNewHonorIds} options={catalog} value={newHonorIds} />
-            <label>
-              Taught in
-              <select name="span" onChange={(event) => setSpan(event.target.value as typeof span)} value={span}>
-                <option value="SINGLE_SESSION">{honorOfferingSpanLabels.SINGLE_SESSION}</option>
-                <option value="ALL_SESSIONS">{honorOfferingSpanLabels.ALL_SESSIONS} (fills every session)</option>
-              </select>
-            </label>
-            {span === "ALL_SESSIONS" && hasSites && (
-              <label>
-                Site
-                <select name="locationId" required={hasActiveSites}>
-                  <option value="">{hasActiveSites ? "Choose a site" : "No site"}</option>
-                  {setup.locations.map((location) => (
-                    <option key={location.id} value={location.id}>{location.name}{location.isActive === false ? " (inactive)" : ""}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {span === "SINGLE_SESSION" && (
-              <label>
-                Session
-                <select name="sessionId" required>
-                  <option value="">Choose a session</option>
-                  {sessions.map((session) => (
-                    <option key={session.id} value={session.id}>{session.name}{sessionSiteSuffix(session.locationId)}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-        )}
-        <div className="form-grid two-column">
-          {editing && editSpan === "ALL_SESSIONS" && hasSites && (
-            editing.span === "ALL_SESSIONS" && editing.enrolled > 0 ? (
-              // Clubs have picked this class, so it can't move: show the site, don't ask for one.
-              <p className="field-help" data-testid="class-site-readonly">
-                Site: <strong translate={siteName(editing.locationId) ? "no" : undefined}>{siteName(editing.locationId) ?? "No site"}</strong> (fixed once clubs have picked this class)
-              </p>
-            ) : (
-              <label>
-                Site
-                <select defaultValue={editing.locationId ?? ""} name="locationId" required={hasActiveSites && (editing.span === "SINGLE_SESSION" || editing.locationId !== null)}>
-                  <option value="">{hasActiveSites ? "Choose a site" : "No site"}</option>
-                  {setup.locations.map((location) => (
-                    <option key={location.id} value={location.id}>{location.name}{location.isActive === false ? " (inactive)" : ""}</option>
-                  ))}
-                </select>
-              </label>
-            )
-          )}
-          <label>
-            Youth seats
-            <input defaultValue={editing?.capacity ?? ""} max={10000} min={0} name="capacity" required type="number" />
-          </label>
-          <label>
-            Minimum age (optional)
-            <input defaultValue={editing?.minimumAge ?? ""} max={99} min={0} name="minimumAge" type="number" />
-          </label>
-          <label>
-            Minimum class level (optional)
-            <select defaultValue={pathfinderClassLevel(editing?.minimumClassLevel) ?? ""} name="minimumClassLevel">
-              <option value="">No minimum</option>
-              {clubClassLevels.map((level) => (
-                <option key={level} value={level}>{clubClassLevelLabels[level]} and up</option>
-              ))}
-            </select>
-            <small className="field-help">Checked against the class level the director sets on the club roster. If it is missing, the director confirms.</small>
-          </label>
-          <label>
-            Per-club limit (optional)
-            <input defaultValue={editing?.perClubLimit ?? ""} max={1000} min={1} name="perClubLimit" type="number" />
-          </label>
-          <ClassTeacherField
-            defaultValue={editing?.teacherName ?? ""}
-            eventId={eventId}
-            key={`${editing?.id ?? "new"}-${savedClasses}`}
-            onPick={(teacher) => { pickedTeacher.current = teacher; setTeacherPicked(teacher !== null); }}
-          />
-          <label>
-            Location (optional)
-            <input defaultValue={editing?.location ?? ""} maxLength={120} name="location" readOnly={Boolean(editing?.roomId)} />
-            {editing?.roomId && <span className="field-help">This class is placed in a room on the schedule board. Change its room there.</span>}
-          </label>
-          <label>
-            Additional cost in dollars (optional)
-            <input defaultValue={editing?.additionalCostCents ? (editing.additionalCostCents / 100).toFixed(2) : ""} min={0.01} max={10000} name="additionalCost" step="0.01" type="number" />
-          </label>
-          <label>
-            Special requirement (optional)
-            <input defaultValue={editing?.requirementNote ?? ""} maxLength={200} name="requirementNote" placeholder="Bring a flashlight" />
-          </label>
-        </div>
-        <div className="form-grid two-column">
-          {editing
-            ? <HonorMultiSelect kind="prerequisite" label="Prerequisite honors (optional)" onChange={setEditPrerequisiteIds} options={[...catalog, ...editing.prerequisiteHonors.filter((honor) => !catalog.some((entry) => entry.id === honor.id))]} value={editPrerequisiteIds} />
-            : <HonorMultiSelect kind="prerequisite" label="Prerequisite honors (optional)" onChange={setNewPrerequisiteIds} options={catalog} value={newPrerequisiteIds} />}
-          <p className="field-help">Youth must have these honors completed on their honor record to take the class. If no record is found, the director confirms.</p>
-        </div>
-        {catalog.length === 0 && !editing && (
-          <p className="field-help">The honor catalog is empty. A system administrator adds honors under System management → Honor catalog.</p>
-        )}
-        <div>
-          <button className="primary-button" disabled={saving} type="submit">
-            {editing ? <Save aria-hidden="true" size={16} /> : <Plus aria-hidden="true" size={16} />}
-            {editing ? " Save class" : " Add class"}
-          </button>
-        </div>
-      </form>
+      {renderClassForm(null)}
 
       <section className="panel">
         <div className="section-heading">
@@ -736,11 +888,51 @@ export function HonorsSetupWorkspace({
           </div>
           <span className="count-badge">{setup.offerings.length} classes</span>
         </div>
+        {bulkChoice && (
+          <form className={`honor-inline-form ${styles.bulk}`} onChange={edits.track("bulk", bulkTracking)} onSubmit={applyBulk} ref={edits.gone("bulk")}>
+            <p className="eyebrow">Change several classes at once</p>
+            <label>
+              Which classes
+              <select name="bulkScope" onChange={(event) => setBulkScope(event.target.value)} value={bulkChoice.value}>
+                {bulkChoices.map((choice) => (
+                  <option key={choice.value} value={choice.value}>{choice.label} ({choice.ids.length})</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Set youth seats to
+              <input inputMode="numeric" max={10000} min={0} name="bulkCapacity" placeholder="Leave as is" type="number" />
+            </label>
+            <label>
+              Set per-club limit to
+              <input inputMode="numeric" max={1000} min={1} name="bulkPerClubLimit" placeholder="Leave as is" type="number" />
+            </label>
+            <button className="primary-button" disabled={saving} type="submit">
+              <Save aria-hidden="true" size={14} /> {saving ? "Saving…" : `Change ${bulkChoice.ids.length} class${bulkChoice.ids.length === 1 ? "" : "es"}`}
+            </button>
+            {tickedIds.length > 0 && (
+              <button className="secondary-button" onClick={() => tick(tickedIds, false)} type="button">
+                <X aria-hidden="true" size={14} /> Untick all
+              </button>
+            )}
+          </form>
+        )}
+        {(feedbackAt === "classes" || (feedbackAt !== "top" && !setup.offerings.some((offering) => offering.id === feedbackAt))) && feedback}
         {setup.offerings.length === 0 ? (
           <EmptyState hint="Add sessions and classes above, or copy them from another site below." icon={<Award aria-hidden="true" size={27} />} title="No classes yet">No classes are offered at this site.</EmptyState>
         ) : groups.filter((group) => group.offerings.length > 0).map((group) => (
           <div className="report-table-wrap honor-table-wrap" key={group.key}>
-            <h3 className="honor-group-heading">{group.title}</h3>
+            <div className={styles.groupHead}>
+              <h3 className="honor-group-heading">{group.title}</h3>
+              <label className={styles.tick}>
+                <input
+                  checked={group.offerings.every((offering) => ticked.has(offering.id))}
+                  onChange={(event) => tick(group.offerings.map((offering) => offering.id), event.target.checked)}
+                  type="checkbox"
+                />
+                <span>Tick all<span className="sr-only"> in {group.title}</span></span>
+              </label>
+            </div>
             {classSort.noteText && <SortOrderNote>{classSort.noteText}</SortOrderNote>}
             <table className="report-table table-cards table-cards-xwide" role="table">
               <thead role="rowgroup">
@@ -760,10 +952,15 @@ export function HonorsSetupWorkspace({
                 {classSort.apply(group.offerings).map((offering) => (
                   <tr key={offering.id} role="row">
                     <th className="roster-card-name" role="rowheader" scope="row">
-                      {/* One line per honor the class teaches (#812). */}
-                      {offering.honors.map((honor) => (
-                        <div key={honor.id}><strong translate="no">{honor.name}</strong> <small><code>{honor.code}</code></small></div>
-                      ))}
+                      <label className={styles.tick}>
+                        <input checked={ticked.has(offering.id)} onChange={(event) => tick([offering.id], event.target.checked)} type="checkbox" />
+                        {/* One line per honor the class teaches (#812). */}
+                        <span>
+                          {offering.honors.map((honor) => (
+                            <span className={styles.honorLine} key={honor.id}><strong translate="no">{honor.name}</strong> <small><code>{honor.code}</code></small></span>
+                          ))}
+                        </span>
+                      </label>
                     </th>
                     <td {...cardCell("Youth seats taken")}>
                       {offering.seatsTaken} / {offering.capacity}
@@ -792,7 +989,7 @@ export function HonorsSetupWorkspace({
                           aria-label={`Edit ${offering.honorName}`}
                           className="secondary-button"
                           disabled={saving}
-                          onClick={() => { setEditing(offering); setEditHonorIds(offering.honorIds); setEditPrerequisiteIds(offering.prerequisiteHonorIds); setEditSpan(offering.span); setNotice(""); setError(""); }}
+                          onClick={() => openEditor(offering)}
                           type="button"
                         >
                           <Pencil aria-hidden="true" size={13} />
@@ -816,6 +1013,7 @@ export function HonorsSetupWorkspace({
                           <Trash2 aria-hidden="true" size={13} />
                         </button>
                       </div>
+                      {feedbackAt === offering.id && feedback}
                     </td>
                   </tr>
                 ))}
@@ -912,6 +1110,19 @@ export function HonorsSetupWorkspace({
           )}
         </section>
       )}
+      {editing && (
+        <EditorDialog
+          className={`modal-card-wide ${styles.dialog}`}
+          closeLabel="Close the class editor"
+          eyebrow="Edit class"
+          onRequestClose={closeEditor}
+          skipHandled="escape"
+          title={editing.honors.length > 1 ? `Edit class with ${editing.honors.length} honors` : <>Edit <span translate="no">{editing.honorName}</span></>}
+        >
+          {renderClassForm(editing)}
+        </EditorDialog>
+      )}
+      {confirmDialog}
     </section>
   );
 }

@@ -234,7 +234,7 @@ describe("staff instructor routes (#833)", () => {
     const invite = { firstName: "Ada", lastName: "Sample", email: "Ada@Example.test", offeringIds: ["off-1"] };
     const response = await staffInvite(post(invite), eventContext);
     expect(response.status).toBe(201);
-    expect(mocks.inviteHonorInstructor).toHaveBeenCalledWith("site-b", { ...invite, email: "ada@example.test" }, "staff-1", undefined, undefined);
+    expect(mocks.inviteHonorInstructor).toHaveBeenCalledWith("site-b", { ...invite, email: "ada@example.test" }, "staff-1");
   });
 
   it("refuses an invite with no classes or an unknown field", async () => {
@@ -348,7 +348,7 @@ describe("club staff search and adding an email (staff)", () => {
     mocks.requireHonorPermission.mockReset().mockResolvedValue({ user: { id: "staff-1", globalRole: "USER" } });
     mocks.rejectCrossOriginRequest.mockReset().mockReturnValue(null);
     mocks.checkStaffSearchRateLimit.mockReset().mockResolvedValue({ allowed: true });
-    mocks.searchInstructorCandidates.mockReset().mockResolvedValue({ scope: "EVENT_CLUBS", candidates: [], more: false });
+    mocks.searchInstructorCandidates.mockReset().mockResolvedValue({ candidates: [], more: false });
     mocks.addHonorInstructorEmail.mockReset().mockResolvedValue({ emailQueued: true });
   });
 
@@ -365,7 +365,7 @@ describe("club staff search and adding an email (staff)", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(mocks.requireHonorPermission).toHaveBeenCalledWith("site-b");
-    expect(mocks.searchInstructorCandidates).toHaveBeenCalledWith("site-b", { id: "staff-1", globalRole: "USER" }, "Ada");
+    expect(mocks.searchInstructorCandidates).toHaveBeenCalledWith("site-b", "Ada");
   });
 
   it("adds an email on this event's instructor only, and refuses a bad address or another site", async () => {
