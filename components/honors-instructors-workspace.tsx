@@ -4,7 +4,7 @@ import { ExactValue } from "@/components/exact-value";
 import { useConfirm } from "@/components/use-confirm";
 import { StaffPageHeader } from "@/components/staff-page-header";
 import styles from "./honors-instructors-workspace.module.css";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDebouncedSearch, useSearchTicket } from "@/components/search-as-you-type";
 import { Ban, Save, Send, UserPlus } from "lucide-react";
 import { savedMessage } from "@/components/form-message";
@@ -29,7 +29,7 @@ type Instructor = {
   tracks: string[];
   classChangeEmails: "DAILY" | "IMMEDIATE" | "OFF";
 };
-type ListResponse = { instructors?: Instructor[]; classes?: ClassOption[]; tracks?: TrackOption[]; emailQueued?: boolean; hasEmail?: boolean; sharedEmail?: boolean; sent?: number; skipped?: number; message?: string };
+type ListResponse = { instructors?: Instructor[]; classes?: ClassOption[]; tracks?: TrackOption[]; emailQueued?: boolean; hasEmail?: boolean; sharedEmail?: boolean; sent?: number; skipped?: number; failed?: number; message?: string };
 type Candidate = { memberId: string; name: string; clubName: string; role: string; hasEmail: boolean };
 type SearchResponse = { candidates?: Candidate[]; more?: boolean; message?: string };
 
@@ -64,6 +64,12 @@ export function HonorsInstructorsWorkspace({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // Invite-all sits far down the page, so its result shows beside it (and takes focus: the button is then gone).
+  const [besideList, setBesideList] = useState(false);
+  const messages = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (besideList && (notice || error)) messages.current?.focus();
+  }, [besideList, notice, error]);
   const [draft, setDraft] = useState({ firstName: "", lastName: "", email: "", offeringIds: [] as string[], tracks: [] as string[] });
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState<(SearchResponse & { query: string }) | null>(null);
@@ -127,7 +133,8 @@ export function HonorsInstructorsWorkspace({
     }
   }
 
-  async function call(url: string, method: string, body: unknown, success: (result: ListResponse) => string) {
+  async function call(url: string, method: string, body: unknown, success: (result: ListResponse) => string, showBesideList = false) {
+    setBesideList(showBesideList);
     setBusy(true);
     setError("");
     setNotice("");
@@ -208,8 +215,8 @@ export function HonorsInstructorsWorkspace({
     });
     if (!confirmed) return;
     await call(`${base}/invite-all`, "POST", { instructorIds: ready.map((instructor) => instructor.id) }, (result) => (
-      `${result.sent === 1 ? "1 invite" : `${result.sent ?? 0} invites`} sent.${result.skipped ? ` ${people(result.skipped)} skipped.` : ""}`
-    ));
+      `${result.sent === 1 ? "1 invite" : `${result.sent ?? 0} invites`} sent.${result.skipped ? ` ${people(result.skipped)} skipped.` : ""}${result.failed ? ` ${people(result.failed)} could not be sent. Try again.` : ""}`
+    ), true);
   }
 
   return (
@@ -229,8 +236,8 @@ export function HonorsInstructorsWorkspace({
       />
 
       {!emailConfigured && <div className="inline-notice error" role="status">Account email isn&apos;t set up on this server, so invites can&apos;t be emailed yet.</div>}
-      {notice && <div className="inline-notice success" role="status">{notice}</div>}
-      {error && <div className="inline-notice error" role="alert">{error}</div>}
+      {!besideList && notice && <div className="inline-notice success" role="status">{notice}</div>}
+      {!besideList && error && <div className="inline-notice error" role="alert">{error}</div>}
 
       <section className="panel">
         <div className="section-heading"><div><h2>Add an instructor</h2></div></div>
@@ -323,6 +330,12 @@ export function HonorsInstructorsWorkspace({
             </button>
           )}
         </div>
+        {besideList && (notice || error) && (
+          <div ref={messages} tabIndex={-1}>
+            {notice && <div className="inline-notice success" role="status">{notice}</div>}
+            {error && <div className="inline-notice error" role="alert">{error}</div>}
+          </div>
+        )}
         {ready.length > 0 && instructors.some(classesChanged) && <p className="field-help">Save your class changes before sending invites.</p>}
         {instructors.length === 0 && <p className="report-empty">No instructors yet.</p>}
         <ul className="club-invite-list">
@@ -337,7 +350,7 @@ export function HonorsInstructorsWorkspace({
                   <strong><ExactValue>{instructor.name}</ExactValue>{!instructor.sterlingCurrent && <span role="img" aria-label="Sterling Volunteers check not current" title="Sterling Volunteers check not current"> !</span>}</strong>
                   {instructor.email
                     ? <small translate="no">{instructor.email}</small>
-                    : <small>{instructor.hasEmail ? "Email from their club record" : instructor.readyToInvite ? "Email on their club record" : "No email to use yet"}</small>}
+                    : <small>{instructor.hasEmail ? "Email from their club record" : instructor.readyToInvite ? "Club record has an email" : instructor.offeringIds.length + instructor.tracks.length === 0 ? "No class yet" : "No email to use yet"}</small>}
                 </span>
                 <span className={`status-chip ${invited(instructor) ? statusTone[instructor.status] : "gold"}`}>{invited(instructor) ? statusLabels[instructor.status] : "Not invited yet"}</span>
                 <span className={`status-chip ${instructor.sterlingCurrent ? "green" : "gold"}`}>

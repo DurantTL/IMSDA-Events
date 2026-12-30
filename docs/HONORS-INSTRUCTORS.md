@@ -13,7 +13,7 @@ must never inherit.
 1. Staff open **More, Honors Weekend classes, Instructors** (`CONFIGURE_EVENT`
    on that event), enter the instructor's name and email, and choose their
    class or classes. The invite is emailed right away (one deliberate send to
-   one person, never a bulk send); if account email isn't set up it waits and
+   one person; for several at once see Inviting everyone at once); if account email isn't set up it waits and
    staff press Resend later.
 2. The invited person creates an account or signs in with that email. Their
    account page shows **Accept** next to the instructor invite. The invite

@@ -10,6 +10,7 @@ import { currentCheckStateForPerson, namesAgree } from "@/modules/background-che
 import { refreshBackgroundCheckMatchesSafely } from "@/modules/background-checks/refresh-after-write";
 import { neutralizePlaceholders } from "@/modules/club-applications/email";
 import { getAccountEmailSender, isAccountEmailConfigured } from "@/modules/communications/account-email";
+import { logError } from "@/lib/logger";
 import { loadInviteContacts } from "@/modules/communications/invite-contacts";
 import { CLUB_INVITE_RESEND_COOLDOWN_MINUTES, clubInviteSignUpUrl } from "@/modules/club-imports/invites";
 import { getServerEnv } from "@/lib/env";
@@ -462,6 +463,7 @@ export async function inviteUninvitedHonorInstructors(eventId: string, instructo
     throw new HonorInstructorError("INVALID_INSTRUCTOR", "Account email isn't set up on this server, so invites can't be sent yet.");
   }
   let sent = 0;
+  let failed = 0;
   const personIds: string[] = [];
   for (const id of new Set(instructorIds)) {
     try {
@@ -486,12 +488,16 @@ export async function inviteUninvitedHonorInstructors(eventId: string, instructo
         personIds.push(personId);
       }
     } catch (error) {
-      // Someone else was listed under that address a moment ago: skip this one.
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+      // P2002: someone else was listed under that address a moment ago, so this one is skipped. Anything else is
+      // counted and logged, and the rest still go.
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) {
+        failed += 1;
+        logError("Sending one instructor invite failed", error);
+      }
     }
   }
   await refreshBackgroundCheckMatchesSafely(personIds);
-  return { sent, skipped: new Set(instructorIds).size - sent };
+  return { sent, failed, skipped: new Set(instructorIds).size - sent - failed };
 }
 
 /** Takes an instructor's access away. Their past marks and the honors already recorded stay. */
