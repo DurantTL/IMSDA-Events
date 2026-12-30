@@ -142,7 +142,8 @@ export function HonorsInstructorsWorkspace({
       const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
       const result = await response.json().catch(() => ({})) as ListResponse;
       if (!response.ok) throw new Error(result.message ?? "That could not be saved.");
-      setNotice(success(result));
+      // A send where some failed comes back as a success, but reads as an error.
+      (result.failed ? setError : setNotice)(success(result));
       await refresh();
       return true;
     } catch (caught) {
