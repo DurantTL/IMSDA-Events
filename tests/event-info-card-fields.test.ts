@@ -53,7 +53,7 @@ describe("honor offering cost and requirement fields (#651)", () => {
       .toMatchObject({ additionalCostCents: 500, requirementNote: "Bring a flashlight" });
     expect(honorOfferingInputSchema.safeParse({ ...offering, additionalCostCents: 0 }).success).toBe(false);
     expect(honorOfferingInputSchema.safeParse({ ...offering, additionalCostCents: 5.5 }).success).toBe(false);
-    expect(honorOfferingInputSchema.safeParse({ ...offering, requirementNote: "x".repeat(201) }).success).toBe(false);
+    expect(honorOfferingInputSchema.safeParse({ ...offering, requirementNote: "x".repeat(2001) }).success).toBe(false);
   });
 
   it("a partial update names only what it changes", () => {

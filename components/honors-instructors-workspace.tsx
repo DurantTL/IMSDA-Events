@@ -30,7 +30,7 @@ type Instructor = {
 };
 type ListResponse = { instructors?: Instructor[]; classes?: ClassOption[]; tracks?: TrackOption[]; emailQueued?: boolean; hasEmail?: boolean; sharedEmail?: boolean; message?: string };
 type Candidate = { memberId: string; name: string; clubName: string; role: string; hasEmail: boolean };
-type SearchResponse = { scope?: "ALL_CLUBS" | "EVENT_CLUBS"; candidates?: Candidate[]; more?: boolean; message?: string };
+type SearchResponse = { candidates?: Candidate[]; more?: boolean; message?: string };
 
 const statusLabels = { INVITED: "Invited", ACCEPTED: "Accepted", REMOVED: "Removed" } as const;
 const statusTone = { INVITED: "gold", ACCEPTED: "green", REMOVED: "coral" } as const;
@@ -214,7 +214,6 @@ export function HonorsInstructorsWorkspace({
               <div role="status">
                 {found?.candidates?.length === 0 && <p>No club staff found. Enter their name below.</p>}
                 {found?.more && <p>More people match. Type more of the name.</p>}
-                {found?.scope === "EVENT_CLUBS" && <p className={`field-help ${styles.note}`}>Only staff of clubs registered for this event are searched.</p>}
               </div>
               {found?.candidates && found.candidates.length > 0 && (
                 <ul className={styles.results}>

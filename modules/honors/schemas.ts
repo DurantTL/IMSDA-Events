@@ -62,6 +62,9 @@ const prerequisiteHonorIdsField = z
   .max(12, "A class can require at most 12 honors.")
   .refine((ids) => new Set(ids).size === ids.length, "Each prerequisite honor can be chosen once.");
 
+/** Room for a full list of materials with sizes and instructions (the Lashing list is about 900 characters). */
+export const CLASS_REQUIREMENT_MAX = 2000;
+
 const offeringDetails = {
   capacity: wholeNumber("Capacity", 0, 10_000),
   minimumAge: wholeNumber("Minimum age", 0, 99).nullable().default(null),
@@ -72,8 +75,8 @@ const offeringDetails = {
   location: text(120).default(""),
   /** Extra cost of the class in cents (#651); null means none. Shown on the public class grid. */
   additionalCostCents: wholeNumber("Additional cost", 1, 1_000_000).nullable().default(null),
-  /** A special requirement shown as a badge (#651). Plain text. */
-  requirementNote: text(200).default(""),
+  /** What a class asks for, such as things to bring (#651). Plain text; line breaks are kept. */
+  requirementNote: text(CLASS_REQUIREMENT_MAX).default(""),
   isActive: z.boolean().default(true),
 };
 
@@ -135,7 +138,7 @@ export const honorOfferingUpdateSchema = z.preprocess(acceptSingleHonorId, z.obj
   teacherName: text(120),
   location: text(120),
   additionalCostCents: wholeNumber("Additional cost", 1, 1_000_000).nullable(),
-  requirementNote: text(200),
+  requirementNote: text(CLASS_REQUIREMENT_MAX),
   isActive: z.boolean(),
   /** Only for an all-sessions class (#589). */
   locationId: z.string().min(1).max(64).nullable(),
@@ -145,6 +148,17 @@ export const honorOfferingUpdateSchema = z.preprocess(acceptSingleHonorId, z.obj
    */
   confirmEnrolled: z.int().min(0).max(100_000),
 }).partial().strict());
+
+/** The same seats or per-club limit for several classes at once; what is left out stays as each class has it. */
+export const honorOfferingBulkUpdateSchema = z.object({
+  offeringIds: z
+    .array(z.string().min(1).max(64))
+    .min(1, "Choose at least one class.")
+    .max(500, "Change at most 500 classes at once.")
+    .refine((ids) => new Set(ids).size === ids.length, "Each class can be chosen once."),
+  capacity: offeringDetails.capacity.optional(),
+  perClubLimit: wholeNumber("Per-club limit", 1, 1_000).optional(),
+}).strict().refine((input) => input.capacity !== undefined || input.perClubLimit !== undefined, "Enter youth seats or a per-club limit.");
 
 /** `?confirmPicks=N` on a delete: the number of class picks the person was told would be removed. Absent means none were confirmed. */
 export const honorDeleteConfirmSchema = z.object({
@@ -168,3 +182,4 @@ export type HonorSessionInput = z.infer<typeof honorSessionInputSchema>;
 export type HonorSessionUpdate = z.infer<typeof honorSessionUpdateSchema>;
 export type HonorOfferingInput = z.infer<typeof honorOfferingInputSchema>;
 export type HonorOfferingUpdate = z.infer<typeof honorOfferingUpdateSchema>;
+export type HonorOfferingBulkUpdate = z.infer<typeof honorOfferingBulkUpdateSchema>;

@@ -35,7 +35,7 @@ import {
   type BulkMarkAction,
   type InstructorRosterRow,
 } from "@/modules/honors/instructor-domain";
-import { instructorCandidateScope, loadInstructorCandidate } from "@/modules/honors/instructor-candidates";
+import { loadInstructorCandidate } from "@/modules/honors/instructor-candidates";
 import { TRACK_NOT_YOURS_MESSAGE, TRAINING_TRACK_FIELD_KEY, type TrackChoice } from "@/modules/honors/instructor-track-domain";
 import { listEventTrackChoices, loadTrackRoster } from "@/modules/honors/instructor-tracks";
 import { type ClassChangeEmailChoice } from "@/modules/honors/class-change-domain";
@@ -227,18 +227,17 @@ async function queueInviteEmail(tx: Prisma.TransactionClient, instructor: { id: 
  * the club record) the invite is queued right away when account email is set up; otherwise it waits and staff resend
  * it later. Without one they are only listed as the teacher. Nothing on a roster or person record is changed.
  */
-export async function inviteHonorInstructor(eventId: string, input: InstructorInviteSelection, actorUserId: string, now = new Date(), actorGlobalRole?: string | null) {
+export async function inviteHonorInstructor(eventId: string, input: InstructorInviteSelection, actorUserId: string, now = new Date()) {
   const typedEmail = input.email?.trim().toLowerCase() ?? "";
   const firstName = input.firstName?.trim() ?? "";
   const lastName = input.lastName?.trim() ?? "";
   if (!input.rosterMemberId && (!firstName || !lastName)) throw new HonorInstructorError("INVALID_INSTRUCTOR", "Enter the instructor's first and last name.");
-  const scope = input.rosterMemberId ? await instructorCandidateScope({ id: actorUserId, globalRole: actorGlobalRole }) : null;
   const canSend = isAccountEmailConfigured();
   const result = await getPrisma().$transaction(async (tx) => {
     const offeringIds = await assertOfferingsInEvent(tx, eventId, input.offeringIds);
     const tracks = await assertTracksInEvent(tx, eventId, input.tracks ?? []);
     assertSomethingToTeach(offeringIds, tracks.length);
-    const picked = input.rosterMemberId && scope ? await loadInstructorCandidate(tx, eventId, scope, input.rosterMemberId) : null;
+    const picked = input.rosterMemberId ? await loadInstructorCandidate(tx, eventId, input.rosterMemberId) : null;
     if (input.rosterMemberId && !picked) throw new HonorInstructorError("INSTRUCTOR_NOT_FOUND", "That club staff member could not be found. Search again.");
     const select = { id: true, personId: true, email: true, revokedAt: true, acceptedAt: true } as const;
     const pickedRows = picked ? await tx.honorInstructor.findMany({ where: { eventId, personId: picked.person.id }, orderBy: { createdAt: "asc" }, select }) : [];

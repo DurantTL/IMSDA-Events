@@ -725,6 +725,7 @@ enum MessageTemplateKey {
   VISITING_CLUB_DECLINED
   /// A seat in a full Honors Weekend class was offered to a youth on its waitlist (#831): one email to that club's director. Not an event template.
   HONOR_CLASS_WAITLIST_OFFER
+  HONOR_CLASS_REQUIREMENTS
   /// A reinstated or promoted registration came back without some Honors Weekend class picks because the class was full or the club's limit was reached (#880): one email to that club's director. Not an event template.
   HONOR_CLASS_PICKS_NOT_RESTORED
   /// A team advanced to the next level of a multi-level event (#945): one email to the team's director, queued and sent only when staff press "Send notices". Not an event template.

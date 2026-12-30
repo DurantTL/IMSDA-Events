@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { ClassRequirementHelp } from "@/components/class-requirement-help";
 import { ClassRequirementNotes } from "@/components/class-requirement-notes";
 import { seatsNote, unavailableReason, type PublicSeatView, type SeatOwnerNoun } from "@/modules/honors/class-picker-view";
 import type { PickingAttendee } from "@/modules/honors/registration-picks";
@@ -104,6 +105,9 @@ export function ClassPickFields({
           </label>
         );
       })}
+      {picked.filter((offering) => offering.requirementNote?.trim()).map((offering) => (
+        <ClassRequirementHelp className={offering.honorName} key={offering.id} showName text={offering.requirementNote.trim()} />
+      ))}
       <ClassRequirementNotes
         canConfirm={noun === "club"}
         canOverride={false}

@@ -1,5 +1,6 @@
 "use client";
 
+import { ClassRequirementHelp } from "@/components/class-requirement-help";
 import { ExactNames } from "@/components/exact-value";
 import { HonorCombobox, type HonorComboboxOption } from "@/components/honor-combobox";
 import { ClubSetupHelp } from "@/components/role-setup-help";
@@ -213,6 +214,10 @@ export function ClubClassPicker({
     }
   }
 
+  // What each chosen class asks people to bring or do, once however many chose it.
+  const chosenIds = new Set(Object.values(selections).flat());
+  const requirementNotes = workspace.offerings.filter((offering) => chosenIds.has(offering.id) && offering.requirementNote?.trim());
+
   // The same availability rules as before; a class that can't be picked stays listed, greyed with its reason (#1600).
   const choicesFor = (offerings: readonly Offering[], attendee: Attendee): HonorComboboxOption[] => offerings.map((offering) => {
     const heldHere = held(attendee.id, offering.id);
@@ -251,6 +256,9 @@ export function ClubClassPicker({
       {chooseAgain && <div className="inline-notice error" role="alert"><ExactNames names={workspace.offerings.map((offering) => offering.honorName)} text={`${refusedStale ? "Nothing was saved. " : ""}${chooseAgain}`} /></div>}
       {!workspace.open && <p className="public-manage-empty">Class choices are closed.</p>}
       {!workspace.open && setupBase && <ClubSetupHelp base={setupBase} context="class choices" id="classes-closed" />}
+      {requirementNotes.map((offering) => (
+        <ClassRequirementHelp className={offering.honorName} key={offering.id} showName text={offering.requirementNote.trim()} />
+      ))}
       <div className="club-class-grid">
         {workspace.attendees.map((attendee) => {
           const chosen = selections[attendee.id] ?? [];

@@ -28,6 +28,7 @@ import type {
   CustomHonorInput,
   HonorInput,
   HonorOfferingInput,
+  HonorOfferingBulkUpdate,
   HonorOfferingUpdate,
   HonorSessionInput,
   HonorSessionUpdate,
@@ -854,7 +855,8 @@ export async function createHonorOffering(eventId: string, rawInput: NewHonorOff
   return { ...(await getEventHonorSetup(eventId)), createdOfferingId };
 }
 
-export async function updateHonorOffering(
+/** One class's change, with every rule, in its own transaction. Returns the requirement impact, without re-reading the setup. */
+async function writeHonorOfferingUpdate(
   eventId: string,
   offeringId: string,
   input: HonorOfferingUpdate,
@@ -1070,9 +1072,64 @@ export async function updateHonorOffering(
     }
     throw error;
   }
+  return unmetCount;
+}
+
+export async function updateHonorOffering(
+  eventId: string,
+  offeringId: string,
+  input: HonorOfferingUpdate,
+  actorUserId: string,
+  /** The clock for the seat-limit floor's count of live waitlist offers; callers leave it out, a script that pins time passes it. */
+  now: Date = new Date(),
+) {
+  const unmetCount: number | null = await writeHonorOfferingUpdate(eventId, offeringId, input, actorUserId, now);
   const setup = await getEventHonorSetup(eventId);
   // Only when a requirement was added or raised on a class people hold seats in: how many of them don't meet it (#832).
   return unmetCount === null ? setup : { ...setup, requirementImpact: { offeringId, unmet: unmetCount } };
+}
+
+/** A class a bulk change left as it was, and the same reason a single edit would give. */
+export type HonorBulkSkip = { offeringId: string; name: string; message: string };
+
+/**
+ * The same youth seats or per-club limit on many classes at once. Each class goes through the single-edit rules (seats
+ * already taken or held, room size) and gets its own audit row; one that can't change is reported and left alone, and
+ * the others still change. A class already at the new numbers is not written.
+ */
+export async function bulkUpdateHonorOfferings(
+  eventId: string,
+  input: HonorOfferingBulkUpdate,
+  actorUserId: string,
+  now: Date = new Date(),
+) {
+  const { offeringIds, ...changes } = input;
+  const rows = await getPrisma().honorOffering.findMany({
+    where: { eventId, id: { in: offeringIds } },
+    select: { id: true, capacity: true, perClubLimit: true, honors: offeringHonorsSelect },
+  });
+  if (rows.length !== offeringIds.length) {
+    throw new HonorConfigurationError("OFFERING_NOT_FOUND", "One of those classes is no longer there. Reload the page and try again.");
+  }
+  let updated = 0;
+  let unchanged = 0;
+  const skipped: HonorBulkSkip[] = [];
+  for (const row of rows) {
+    const same = (changes.capacity === undefined || changes.capacity === row.capacity)
+      && (changes.perClubLimit === undefined || changes.perClubLimit === row.perClubLimit);
+    if (same) {
+      unchanged += 1;
+      continue;
+    }
+    try {
+      await writeHonorOfferingUpdate(eventId, row.id, changes, actorUserId, now);
+      updated += 1;
+    } catch (error) {
+      if (!(error instanceof HonorConfigurationError)) throw error;
+      skipped.push({ offeringId: row.id, name: summarizeOfferingHonors(row.honors).honorName, message: error.message });
+    }
+  }
+  return { ...(await getEventHonorSetup(eventId)), bulk: { updated, unchanged, skipped } };
 }
 
 /**

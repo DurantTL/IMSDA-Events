@@ -12,7 +12,7 @@ export function InstructorClassFacts({ info }: { info: InstructorClassInfo }) {
         {info.minimumAge !== null && <li>Ages {info.minimumAge} and up</li>}
         {info.minimumClassLevel && <li>Class level {info.minimumClassLevel} or higher</li>}
         {info.prerequisites.length > 0 && <li>Must have completed: <span translate="no">{info.prerequisites.join(", ")}</span></li>}
-        {info.requirementNote && <li>{info.requirementNote}</li>}
+        {info.requirementNote && <li style={{ whiteSpace: "pre-line" }}>{info.requirementNote}</li>}
       </ul>
     </section>
   );
