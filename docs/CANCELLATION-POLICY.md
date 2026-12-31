@@ -124,7 +124,7 @@ Two event template keys, `CANCELLATION_REQUEST_RECEIVED` and `CANCELLATION_REQUE
 outbox with fixed wording and two tokens (`request_status`, `request_status_detail`). They reveal the status and what
 happens next, never an amount. An approval or decline also carries the reason staff typed, as "Note from the event team"
 (Caleb, December 31, 2026), and drops the line saying the reason is left out. Only a page that says the reason is emailed
-sends it, and reasons saved earlier are never sent. A request for information is still not emailed. No staff alert is sent, so nothing is added to the
+sends it, and reasons saved earlier are never sent. For a request for information, the status email still goes out, without what was asked for. No staff alert is sent, so nothing is added to the
 notification catalog. Every step writes an audit entry with ids and states only (request, registration, calculation,
 policy version, scope, from and to status, actor kind), never the reason, a name or an amount.
 

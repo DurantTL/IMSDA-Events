@@ -2057,11 +2057,11 @@ async function prepareAccountEmailBody(
   if (input.templateKey === "CLUB_MADE_FORM_REPLY") {
     return { bodyText: input.bodyText };
   }
-  // Parent sign-up not approved, and the held sign-ups notice (#485): no sentinel; never rewrite anything in it.
+  // Staff's decision and the reason they typed: no sentinel, never rewrite anything in it.
   if (["CLUB_FORM_DELETION_DECLINED", "CONFERENCE_CLUB_ORDER_CANCELLED", "ADVENTURER_REPORT_RETURNED"].includes(input.templateKey ?? "")) {
     return { bodyText: input.bodyText };
   }
-  // Staff's reason is typed text: no sentinel, never rewrite anything in it.
+  // Parent sign-up not approved, and the held sign-ups notice (#485): no sentinel; never rewrite anything in it.
   if (input.templateKey === "PARENT_SIGNUP_DECLINED" || input.templateKey === "PARENT_SIGNUPS_HELD") {
     return { bodyText: input.bodyText };
   }

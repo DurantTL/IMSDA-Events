@@ -46,7 +46,7 @@ export function AdventurerReportReview({ organizationId, month, version, reviewe
       const response = await fetch("/api/attendee/area-clubs/adventurer-reports/review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ organizationId, month, outcome, version, reviewedAt, ...(check.note ? { note: check.note } : {}) }),
+        body: JSON.stringify({ organizationId, month, outcome, version, reviewedAt, ...(check.note ? { note: check.note, emailReason: true } : {}) }),
       });
       if (!response.ok) {
         const result = await response.json().catch(() => ({})) as { message?: string };

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   requestUpdate: vi.fn(),
   requestUpdateMany: vi.fn(),
   outboxCreate: vi.fn(),
+  grantFindMany: vi.fn(),
 }));
 
 const client = {
@@ -21,6 +22,7 @@ const client = {
   clubFormLink: { delete: mocks.linkDelete },
   messageOutbox: { updateMany: mocks.outboxUpdateMany, create: mocks.outboxCreate },
   platformSettings: { findUnique: async () => null },
+  clubDirectorGrant: { findMany: mocks.grantFindMany },
   attendeeAccount: { findUnique: async () => ({ email: "director@example.test", displayName: "Sam Sample" }) },
   clubFormDeletionRequest: { findFirst: mocks.requestFindFirst, create: mocks.requestCreate, update: mocks.requestUpdate, updateMany: mocks.requestUpdateMany },
   $transaction: (work: (tx: unknown) => unknown) => work(client),
@@ -53,7 +55,10 @@ beforeEach(() => {
   mocks.requestFindFirst.mockResolvedValue(null);
   mocks.requestCreate.mockResolvedValue({ id: "req-1" });
   mocks.outboxCreate.mockResolvedValue({ id: "message-1" });
+  mocks.grantFindMany.mockResolvedValue([grant("director@example.test"), grant("deputy@example.test")]);
 });
+
+const grant = (email: string) => ({ role: "DIRECTOR", effectiveFrom: new Date("2026-01-01T00:00:00Z"), effectiveTo: null, revokedAt: null, attendeeAccount: { displayName: "Sam Sample", email } });
 
 describe("a director asks to delete a form with private answers", () => {
   it("creates the request with the reason and audits without the reason", async () => {
@@ -151,12 +156,20 @@ describe("the Clubs Administrator decides", () => {
   it("declining needs a note, keeps the form and audits", async () => {
     mocks.requestFindFirst.mockResolvedValue(waiting);
     await expect(declineClubFormDeletion(admin, "req-1", { note: "" })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
-    await declineClubFormDeletion(admin, "req-1", { note: "Keep it for the claim period." });
+    await declineClubFormDeletion(admin, "req-1", { note: "Keep it for the claim period.", emailReason: true });
     expect(mocks.requestUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "DECLINED", decisionNote: "Keep it for the claim period." }) }));
     expect(mocks.submissionDelete).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "CLUB_FORM_DELETION_DECLINED" });
     expect(mocks.outboxCreate.mock.calls[0]![0].data).toMatchObject({ templateKey: "CLUB_FORM_DELETION_DECLINED", recipientEmail: "director@example.test" });
     expect(mocks.outboxCreate.mock.calls[0]![0].data.bodyTextSnapshot).toContain("Reason:\nKeep it for the claim period.");
     expect(JSON.stringify(mocks.writeAuditLog.mock.calls)).not.toContain("claim period");
+    expect(mocks.outboxCreate).toHaveBeenCalledTimes(1);
+
+    // Someone who no longer leads the club gets nothing; its current leaders do. An old page's note stays out.
+    mocks.outboxCreate.mockClear();
+    mocks.grantFindMany.mockResolvedValue([grant("new-director@example.test")]);
+    await declineClubFormDeletion(admin, "req-1", { note: "Keep it for the claim period." });
+    expect(mocks.outboxCreate.mock.calls.map((call) => call[0].data.recipientEmail)).toEqual(["new-director@example.test"]);
+    expect(mocks.outboxCreate.mock.calls[0]![0].data.bodyTextSnapshot).not.toContain("claim period");
   });
 });

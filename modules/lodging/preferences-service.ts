@@ -1042,7 +1042,6 @@ export async function decideRoommateRequest(eventId: string, actorUserId: string
 }
 
 
-
 // ---------------------------------------------------------------------------
 // Keep-together, split and keep-apart rules
 // ---------------------------------------------------------------------------

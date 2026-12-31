@@ -288,7 +288,7 @@ export const EMAIL_WHY_LINES: Record<MessageTemplateKey, string> = {
   CONFERENCE_CLUB_ORDER_SUBMITTED: "You got this because you are on the list for conference club orders (patches and pins).",
   CONFERENCE_CLUB_ORDER_CONFIRMATION: "You got this because you are the director of a club that ordered patches and pins from the conference.",
   CONFERENCE_CLUB_ORDER_CANCELLED: "You got this because you are the director or deputy of a club whose patches and pins order was cancelled.",
-  CLUB_FORM_DELETION_DECLINED: "You got this because you asked for a filled club form to be deleted.",
+  CLUB_FORM_DELETION_DECLINED: "You got this because you are the director or deputy of a club that asked for a filled form to be deleted.",
   ADVENTURER_REPORT_RETURNED: "You got this because you are the director or deputy of a club, and your Area Coordinator returned its Adventurer monthly report.",
   PROBLEM_REPORT_COPY: "You got this because this address was given when a question, problem or idea was sent to us.",
   SUPPORT_REQUEST_ASSIGNED: "You got this because you are the youth director or Clubs Administrator and a support request is for you.",
