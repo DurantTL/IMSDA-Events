@@ -722,6 +722,15 @@ describe("audit entries and emails carry ids only (#170)", () => {
   });
 });
 
+describe("emailing the decision reason", () => {
+  it("hands the typed reason to the email when the page said it is emailed, and still never audits it", async () => {
+    const { request } = await submit();
+    await reviewCancellationRequest("event-1", request.id, { userId: "staff-1" }, { action: "DECLINE", reason: "private-decision-reason-text", emailReason: true }, world.now);
+    expect(world.emails.at(-1)).toMatchObject({ status: "DECLINED", staffNote: "private-decision-reason-text" });
+    expect(JSON.stringify(world.audits)).not.toContain("private-decision-reason-text");
+  });
+});
+
 describe("the error type", () => {
   it("is a CancellationRequestError with a code", () => {
     const error = new CancellationRequestError("NOT_AVAILABLE", "No.");

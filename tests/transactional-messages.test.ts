@@ -297,6 +297,20 @@ describe("transactional lifecycle messages", () => {
     expect(queuedMessage(custom.upsert).create.bodyTextSnapshot).toContain("Note from the event team:\nClass closed.");
   });
 
+  it("puts the decision reason in a cancellation request notice and drops the line that says it is left out", async () => {
+    const input = { eventId: "event-1", registrationId: "registration-1", requestId: "request-1", stepId: "step-1", kind: "UPDATED" as const, status: "DECLINED", statusLabel: "Declined", statusDetail: "Not approved." };
+    const bare = transactionFixture();
+    await enqueueCancellationRequestMessage(bare.tx as never, input);
+    expect(queuedMessage(bare.upsert).create.bodyTextSnapshot).toContain("does not include the reason");
+
+    const noted = transactionFixture();
+    await enqueueCancellationRequestMessage(noted.tx as never, { ...input, staffNote: "Past the deadline." });
+    const { bodyTextSnapshot, bodyHtmlSnapshot } = queuedMessage(noted.upsert).create;
+    expect(bodyTextSnapshot).toContain("Note from the event team:\nPast the deadline.");
+    expect(bodyTextSnapshot).not.toContain("does not include the reason");
+    expect(bodyHtmlSnapshot).toContain("Past the deadline.");
+  });
+
   it("sends a contact-change confirmation only to the new destination without leaking the old address", async () => {
     const { tx, upsert } = transactionFixture();
 

@@ -202,6 +202,8 @@ export type Decision = {
   decision: "APPROVE" | "DECLINE";
   revision: number;
   reason: string;
+  /** Staff override only: their page said the reason is emailed to the parent. */
+  emailReason?: boolean;
   linkMemberId?: string;
   teamKey?: string;
   draftKey?: string;
@@ -310,8 +312,8 @@ export async function decideSubmission(
           name: submission.parentName,
           clubName: club.name,
           eventName: event.name,
-          // A director's reason is theirs to share; a conference override's reason is an internal record.
-          reason: override ? "" : decision.reason,
+          // A conference override's reason goes only from a page that said so.
+          reason: override && !decision.emailReason ? "" : decision.reason,
           wasApproved: submission.firstApprovedAt !== null,
           attendance,
         }));

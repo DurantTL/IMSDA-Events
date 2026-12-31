@@ -803,6 +803,11 @@ enum MessageTemplateKey {
   CLUB_AUTOPAY_CONFIRMATION
   CLUB_AUTOPAY_DECLINED
   CLUB_AUTOPAY_DIRECTOR
+  /// Staff turned down, cancelled or returned something, with the reason they typed: one email each, only for a new decision. Not event templates.
+  CLUB_FORM_DELETION_DECLINED
+  CONFERENCE_CLUB_ORDER_CANCELLED
+  ADVENTURER_REPORT_RETURNED
+  LODGING_ROOMMATE_DECISION
 }
 
 enum MessageTemplateStatus {

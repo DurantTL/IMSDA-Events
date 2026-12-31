@@ -100,6 +100,7 @@ function Entry({ item, props }: { item: ReviewItem; props: Props }) {
       decision,
       revision: item.revision,
       reason: reason.trim(),
+      ...(staff ? { emailReason: true } : {}),
       ...(linkMemberId ? { linkMemberId } : {}),
       ...(chosen?.teamKey !== undefined ? { teamKey: chosen.teamKey } : {}),
       ...(chosen?.draftKey !== undefined ? { draftKey: chosen.draftKey } : {}),
@@ -170,7 +171,7 @@ function Entry({ item, props }: { item: ReviewItem; props: Props }) {
             </label>
           )}
           <label className={styles.field}>
-            {staff ? "Reason for the override (recorded)" : "Reason if you decline (optional, sent to the parent)"}
+            {staff ? "Reason for the override (recorded, and emailed to the parent if you decline)" : "Reason if you decline (optional, sent to the parent)"}
             <input maxLength={staff ? 500 : 300} onChange={(event) => setReason(event.target.value)} required={staff} value={reason} />
           </label>
           {canApprove && problems.length > 0 && (

@@ -7,6 +7,7 @@ const db = vi.hoisted(() => ({
   update: vi.fn(),
   updateMany: vi.fn(),
   audit: vi.fn(),
+  queued: vi.fn(),
 }));
 
 const client = {
@@ -21,6 +22,9 @@ const client = {
     updateMany: db.updateMany,
   },
   clubMonthlyReport: { findUnique: async () => null },
+  clubDirectorGrant: { findMany: async () => [{ role: "DIRECTOR", effectiveFrom: new Date("2026-01-01T00:00:00Z"), effectiveTo: null, revokedAt: null, attendeeAccount: { displayName: "Sam Sample", email: "Director@example.test" } }] },
+  platformSettings: { findUnique: async () => null },
+  messageOutbox: { create: db.queued },
   $queryRaw: async () => [],
   $transaction: (work: (tx: unknown) => unknown) => work(client),
 };
@@ -28,6 +32,7 @@ const client = {
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ getPrisma: () => client }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: db.audit }));
+vi.mock("@/modules/communications/account-email", () => ({ isAccountEmailConfigured: () => false, getAccountEmailSender: () => ({ name: "IMAdventist", address: "events@example.test", replyTo: null }) }));
 vi.mock("@/modules/access/request-security", () => ({ rejectCrossOriginRequest: () => null }));
 vi.mock("@/modules/master-guide/access", () => ({ requireAreaCoordinatorApprover: async () => ({ accountId: "account-ac" }) }));
 vi.mock("@/modules/rate-limit/service", () => ({ checkMasterGuideWriteRateLimit: async () => ({ allowed: true }) }));
@@ -47,6 +52,7 @@ beforeEach(() => {
   db.ministries = ["ADVENTURER"];
   db.report = { id: "report-1", status: "SUBMITTED", updatedAt: version, reviewOutcome: null, reviewNote: null, reviewedAt: null };
   db.updateMany.mockResolvedValue({ count: 1 });
+  db.queued.mockResolvedValue({ id: "message-1" });
 });
 
 describe("Area Coordinator review of an Adventurer report", () => {
@@ -54,6 +60,22 @@ describe("Area Coordinator review of an Adventurer report", () => {
     await expect(review()).resolves.toMatchObject({ changed: true });
     expect(db.update.mock.calls[0]![0].data).toMatchObject({ reviewOutcome: "RETURNED", reviewNote: input.note, reviewedByAccountId: "account-ac", updatedAt: version });
     expect(JSON.stringify(db.audit.mock.calls)).not.toContain(input.note);
+  });
+
+  it("emails the director the note on a return, only when the page said it is emailed, and nothing on OK", async () => {
+    await reviewAdventurerReport({ ...input, emailReason: true }, { accountId: "account-ac" });
+    expect(db.queued.mock.calls[0]![0].data).toMatchObject({ templateKey: "ADVENTURER_REPORT_RETURNED", recipientEmail: "director@example.test" });
+    expect(db.queued.mock.calls[0]![0].data.bodyTextSnapshot).toContain("Reason:\nPlease add the total.");
+
+    db.queued.mockClear();
+    db.report = { id: "report-1", status: "SUBMITTED", updatedAt: version, reviewOutcome: null, reviewNote: null, reviewedAt: null };
+    await review();
+    expect(db.queued.mock.calls[0]![0].data.bodyTextSnapshot).not.toContain("Please add the total.");
+
+    db.queued.mockClear();
+    db.report = { id: "report-1", status: "SUBMITTED", updatedAt: version, reviewOutcome: null, reviewNote: null, reviewedAt: null };
+    await review({ outcome: "OK" });
+    expect(db.queued).not.toHaveBeenCalled();
   });
 
   it.each([

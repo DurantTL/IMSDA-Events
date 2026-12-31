@@ -29,4 +29,6 @@ export const conferenceOrderFillSchema = z.object({
 /** Staff cancel a submitted order with a reason (#1688). */
 export const conferenceOrderCancelSchema = z.object({
   reason: z.string().max(1000),
+  /** The dialog said the reason is emailed. A page opened before it did never sends this. */
+  emailReason: z.boolean().optional(),
 }).strict();

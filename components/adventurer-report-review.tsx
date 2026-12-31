@@ -46,7 +46,7 @@ export function AdventurerReportReview({ organizationId, month, version, reviewe
       const response = await fetch("/api/attendee/area-clubs/adventurer-reports/review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ organizationId, month, outcome, version, reviewedAt, ...(check.note ? { note: check.note } : {}) }),
+        body: JSON.stringify({ organizationId, month, outcome, version, reviewedAt, ...(check.note ? { note: check.note, emailReason: true } : {}) }),
       });
       if (!response.ok) {
         const result = await response.json().catch(() => ({})) as { message?: string };
@@ -70,7 +70,7 @@ export function AdventurerReportReview({ organizationId, month, version, reviewe
     <form className="public-manage-card form-stack" noValidate onSubmit={(event) => event.preventDefault()}>
       <h2>Your review</h2>
       {summaryItems.length > 0 && <FormErrorSummary items={summaryItems} ref={summaryRef} />}
-      <label htmlFor={NOTE_ID}>Note for the club (sent only when you return the report)
+      <label htmlFor={NOTE_ID}>Note for the club (emailed to the director and deputy only when you return the report)
         <textarea
           {...fieldErrorProps(NOTE_ERROR_ID, problem)}
           id={NOTE_ID}

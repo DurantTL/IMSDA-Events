@@ -5,6 +5,7 @@ import { getAdventurerReportSetting } from "@/modules/adventurer-reports/coverag
 import { adventurerReviewOn, checkReportDecision, type AdventurerReviewOutcome } from "@/modules/adventurer-reports/domain";
 import { monthlyReportKindFor } from "@/modules/adventurer-reports/repository";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { clubLeaderRecipients, deliverDecisionEmails, queueDecisionEmails } from "@/modules/communications/decision-emails";
 import { formatInConferenceTime } from "@/modules/calendar/conference-format";
 import { AreaReviewError } from "@/modules/club-reports/area-review-domain";
 import { areaClubWhere } from "@/modules/organizations/area-coordinator-ministries-domain";
@@ -54,13 +55,13 @@ export async function returnedAdventurerMonths(organizationId: string, clubYear:
  * review never makes the director's open page stale. The audit entry holds ids and outcomes only, never the note.
  */
 export async function reviewAdventurerReport(
-  input: { organizationId: string; month: string; version: string; reviewedAt: string | null; outcome: string; note?: string | null },
+  input: { organizationId: string; month: string; version: string; reviewedAt: string | null; outcome: string; note?: string | null; emailReason?: boolean },
   actor: { accountId: string },
   now = new Date(),
 ) {
   const decision = checkReportDecision(input);
   const notFound = () => new AreaReviewError("NOT_FOUND", "That report could not be found.");
-  return getPrisma().$transaction(async (tx) => {
+  const { messageIds, ...result } = await getPrisma().$transaction(async (tx) => {
     const ministries = await coordinatorMinistriesForAccount(actor.accountId, now, tx);
     if (!ministries.includes("ADVENTURER")) throw notFound();
     const report = await tx.adventurerMonthlyReport.findFirst({
@@ -79,7 +80,7 @@ export async function reviewAdventurerReport(
     if ((locked.reviewedAt?.toISOString() ?? null) !== input.reviewedAt) throw new AreaReviewError("CONFLICT", "Someone else just reviewed this report. Reload to see the latest.");
     if (!decision.ok) throw new AreaReviewError("INVALID_DECISION", decision.message);
     if (locked.reviewOutcome === decision.outcome && (locked.reviewNote ?? "") === decision.note) {
-      return { changed: false, reportId: report.id, outcome: decision.outcome };
+      return { changed: false, reportId: report.id, outcome: decision.outcome, messageIds: [] as string[] };
     }
     await tx.adventurerMonthlyReport.update({
       where: { id: report.id },
@@ -99,8 +100,21 @@ export async function reviewAdventurerReport(
         actorAttendeeAccountId: actor.accountId,
       },
     }, tx);
-    return { changed: true, reportId: report.id, outcome: decision.outcome };
+    const messageIds = decision.outcome === "RETURNED"
+      ? await queueDecisionEmails(tx, {
+          templateKey: "ADVENTURER_REPORT_RETURNED",
+          recipients: await clubLeaderRecipients(tx, report.organizationId, now),
+          subject: "Your Adventurer monthly report was returned",
+          paragraphs: [`Your Area Coordinator returned your club's Adventurer monthly report for ${report.reportMonth}. Sign in to make the changes and submit it again.`],
+          reason: input.emailReason ? decision.note : "",
+          decisionKey: `adventurer-report-returned:${report.id}:${now.getTime()}`,
+          metadata: { reportId: report.id, reportMonth: report.reportMonth },
+        })
+      : [];
+    return { changed: true, reportId: report.id, outcome: decision.outcome, messageIds };
   });
+  await deliverDecisionEmails(messageIds);
+  return result;
 }
 
 export type AdventurerReviewQueueRow = { organizationId: string; clubName: string; reportMonth: string };

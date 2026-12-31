@@ -75,13 +75,13 @@ export function ConferenceClubOrdersWorkspace({ orders, bills, clubKind = null }
   async function cancel(order: StaffConferenceOrderRecord) {
     const reason = await ask({
       title: `Cancel the order from ${order.clubName}`,
-      body: <p>The club is not billed. Say why, so the club can see it.</p>,
+      body: <p>The club is not billed. The reason is emailed to the club&apos;s director and deputy, and shown with the order.</p>,
       confirmLabel: "Cancel order",
       destructive: true,
       input: { label: "Reason", required: true, maxLength: 500, multiline: true },
     });
     if (!reason) return;
-    void send(order.id, "cancel", { reason }, () => "The order was cancelled.");
+    void send(order.id, "cancel", { reason, emailReason: true }, () => "The order was cancelled.");
   }
 
   const waiting = orders.filter((order) => order.status === "SUBMITTED");

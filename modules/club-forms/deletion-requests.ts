@@ -1,12 +1,13 @@
 import "server-only";
 
 import { getPrisma } from "@/lib/prisma";
+import { clubLeaderRecipients, deliverDecisionEmails, queueDecisionEmails } from "@/modules/communications/decision-emails";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { clubMayDeleteSubmission, isTltFormTemplateKey, viewerAuditFields, type ClubFormsViewer } from "@/modules/club-forms/domain";
 import { ClubFormError } from "@/modules/club-forms/errors";
 import { purgeOrphanedClubFormFiles } from "@/modules/club-forms/files";
 import { leaderOnly, lockSubmissionForDelete, removeSubmissionAndLink } from "@/modules/club-forms/links";
-import { deletionDecisionSchema, deletionRequestSchema } from "@/modules/club-forms/schemas";
+import { deletionDecisionSchema, deletionDeclineSchema, deletionRequestSchema } from "@/modules/club-forms/schemas";
 
 /**
  * Deleting a filled form that holds health or other private answers (Caleb, Dec 8, 2026): the club's director or deputy
@@ -169,11 +170,11 @@ export async function approveClubFormDeletion(admin: Admin, requestId: string, r
 
 /** Declines, with a note the director sees, and leaves the form as it is. */
 export async function declineClubFormDeletion(admin: Admin, requestId: string, rawInput: unknown) {
-  const { note } = deletionDecisionSchema.parse(rawInput);
+  const { note, emailReason } = deletionDeclineSchema.parse(rawInput);
   if (note.length < 3) throw new ClubFormError("VALIDATION_FAILED", "Say why it was declined, so the director knows.");
-  return getPrisma().$transaction(async (tx) => {
+  const messageIds = await getPrisma().$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "ClubFormDeletionRequest" WHERE "id" = ${requestId} FOR UPDATE`;
-    const request = await tx.clubFormDeletionRequest.findFirst({ where: { id: requestId }, select: { id: true, status: true, organizationId: true, templateKey: true } });
+    const request = await tx.clubFormDeletionRequest.findFirst({ where: { id: requestId }, select: { id: true, status: true, organizationId: true, templateKey: true, requestedByAccountId: true, requestedByUserId: true } });
     if (!request) throw new ClubFormError("DELETION_REQUEST_NOT_FOUND", "That request could not be found.");
     if (request.status !== "REQUESTED") throw new ClubFormError("DELETION_REQUEST_CLOSED", "That request was already decided or cancelled.");
     await tx.clubFormDeletionRequest.update({ where: { id: request.id }, data: { status: "DECLINED", decidedByUserId: admin.id, decidedAt: new Date(), decisionNote: note }, select: { id: true } });
@@ -185,5 +186,21 @@ export async function declineClubFormDeletion(admin: Admin, requestId: string, r
       summary: "Declined a request to delete a filled club form.",
       metadata: { viewerKind: "STAFF", organizationId: request.organizationId, templateKey: request.templateKey },
     }, tx);
+    // Whoever asked, only while they still lead this club; otherwise the club's current director and deputy.
+    const leaders = await clubLeaderRecipients(tx, request.organizationId);
+    const asker = request.requestedByAccountId
+      ? await tx.attendeeAccount.findUnique({ where: { id: request.requestedByAccountId }, select: { email: true } })
+      : null;
+    const askers = leaders.filter((leader) => leader.email.trim().toLowerCase() === asker?.email.trim().toLowerCase());
+    return queueDecisionEmails(tx, {
+      templateKey: "CLUB_FORM_DELETION_DECLINED",
+      recipients: askers.length > 0 ? askers : leaders,
+      subject: "A request to delete a club form was declined",
+      paragraphs: ["The conference office declined a request to delete a filled club form. The form stays as it is."],
+      reason: emailReason ? note : "",
+      decisionKey: `club-form-deletion-declined:${request.id}`,
+      metadata: { requestId: request.id },
+    });
   });
+  await deliverDecisionEmails(messageIds);
 }

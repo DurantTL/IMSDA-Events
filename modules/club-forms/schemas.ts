@@ -71,3 +71,5 @@ export const deletionRequestSchema = z.object({
 
 /** The Clubs Administrator's note when approving (optional) or declining (needed, so the director is told why). */
 export const deletionDecisionSchema = z.object({ note: z.string().trim().max(DELETION_REASON_MAX, `Keep the note under ${DELETION_REASON_MAX} characters.`).default("") }).strict();
+/** Declining also says whether the dialog said the note is emailed. A page opened before it did never sends this. */
+export const deletionDeclineSchema = deletionDecisionSchema.extend({ emailReason: z.boolean().optional() }).strict();

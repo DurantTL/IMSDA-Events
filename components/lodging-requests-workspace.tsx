@@ -154,12 +154,12 @@ export function LodgingRequestsWorkspace({ initialView, canConfigure, canExport 
           const formElement = event.currentTarget;
           const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
           const reason = String(new FormData(formElement).get("reason") ?? "");
-          void run(() => call(`${base}/roommates`, "POST", { action: submitter?.value ?? "decline", requestId: item.roommateRequestId, reason }), "Roommate request updated.").then((ok) => {
+          void run(() => call(`${base}/roommates`, "POST", { action: submitter?.value ?? "decline", requestId: item.roommateRequestId, reason, ...(submitter?.value === "approve" ? {} : { emailReason: true }) }), "Roommate request updated.").then((ok) => {
             if (ok) { formElement.reset(); edits.clear(`roommate:${item.key}`); }
           });
         }}>
           <label>Reason <input name="reason" required maxLength={300} /></label>
-          <span className="field-hint">No medical details.</span>
+          <span className="field-hint">If you decline, this is emailed to the person who asked. No medical details.</span>
           <button type="submit" className="secondary-button" value="approve" disabled={busy || item.kind !== "ONE_SIDED_ROOMMATE"}>Approve as mutual</button>
           <button type="submit" className="secondary-button" value="decline" disabled={busy}>Decline</button>
         </form> : null}
@@ -273,12 +273,12 @@ function RequestRow({ request, view, base, busy, run }: { request: StaffLodgingR
             event.preventDefault();
             const formElement = event.currentTarget;
             const reason = String(new FormData(formElement).get("reason") ?? "");
-            void run(() => call(`${base}/roommates`, "POST", { action: "withdraw", requestId: row.id, reason }), "Roommate request withdrawn.").then((ok) => {
+            void run(() => call(`${base}/roommates`, "POST", { action: "withdraw", requestId: row.id, reason, emailReason: true }), "Roommate request withdrawn.").then((ok) => {
               if (ok) { formElement.reset(); edits.clear(`withdraw:${row.id}`); }
             });
           }}>
             <label>Reason <input name="reason" required maxLength={300} /></label>
-            <span className="field-hint">No medical details.</span>
+            <span className="field-hint">Emailed to the person who asked. No medical details.</span>
             <button type="submit" className="secondary-button" disabled={busy}>Withdraw</button>
           </form> : null}
         </li>)}</ul>

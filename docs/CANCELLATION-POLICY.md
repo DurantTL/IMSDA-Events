@@ -121,8 +121,10 @@ acknowledge it (declining does not); the decision records that it was made with 
 ## Email and audit
 
 Two event template keys, `CANCELLATION_REQUEST_RECEIVED` and `CANCELLATION_REQUEST_UPDATED`, go through the versioned
-outbox with fixed wording and two tokens (`request_status`, `request_status_detail`). They reveal only the status and what
-happens next: never the reason, an amount, the outcome or a staff note. No staff alert is sent, so nothing is added to the
+outbox with fixed wording and two tokens (`request_status`, `request_status_detail`). They reveal the status and what
+happens next, never an amount. An approval or decline also carries the reason staff typed, as "Note from the event team"
+(Caleb, December 31, 2026), and drops the line saying the reason is left out. Only a page that says the reason is emailed
+sends it, and reasons saved earlier are never sent. For a request for information, the status email still goes out, without what was asked for. No staff alert is sent, so nothing is added to the
 notification catalog. Every step writes an audit entry with ids and states only (request, registration, calculation,
 policy version, scope, from and to status, actor kind), never the reason, a name or an amount.
 

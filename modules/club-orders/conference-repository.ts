@@ -24,6 +24,7 @@ import {
   quantityOverCap,
   type OrderableItem,
 } from "@/modules/club-orders/conference-orders";
+import { clubLeaderRecipients, deliverDecisionEmails, queueDecisionEmails } from "@/modules/communications/decision-emails";
 import { deliverConferenceOrderEmails, queueConferenceOrderEmails, resolveConferenceOrdersEmail } from "@/modules/club-orders/conference-email";
 import { prepareClubOrdersInvoiceDraftInTx, type ClubOrdersDraftOutcome } from "@/modules/club-orders/conference-invoice-repository";
 import { getPlatformSettings } from "@/modules/system-admin/platform-settings";
@@ -443,14 +444,21 @@ export async function fillConferenceOrder(
 }
 
 /** Staff cancel a Submitted order with a reason (#1688). A filled order is never cancelled here: it is already on the church's bill. */
-export async function cancelConferenceOrderAsStaff(orderId: string, reason: unknown, actorUserId: string, now = new Date()) {
+export async function cancelConferenceOrderAsStaff(
+  orderId: string,
+  reason: unknown,
+  actorUserId: string,
+  now = new Date(),
+  /** `emailReason`: the dialog said the reason is emailed. A page opened before it did never sends this. */
+  options: { emailReason?: boolean } = {},
+) {
   const text = typeof reason === "string" ? reason.replace(/\s+/g, " ").trim() : "";
   if (!text) throw new ClubOrderError("REASON_REQUIRED", "Give a reason for cancelling the order.");
   if (text.length > CONFERENCE_ORDER_REASON_MAX) throw new ClubOrderError("REASON_REQUIRED", `Keep the reason to ${CONFERENCE_ORDER_REASON_MAX} characters or fewer.`);
   const prisma = getPrisma();
   const found = await prisma.conferenceClubOrder.findUnique({ where: { id: orderId }, select: { organizationId: true } });
   if (!found) throw new ClubOrderError("ORDER_NOT_FOUND", "That order could not be found.");
-  return prisma.$transaction(async (tx) => {
+  const messageIds = await prisma.$transaction(async (tx) => {
     await lockClubOrders(tx, found.organizationId);
     const order = await tx.conferenceClubOrder.findUnique({ where: { id: orderId }, select: { id: true, status: true, organizationId: true, eventId: true } });
     if (!order) throw new ClubOrderError("ORDER_NOT_FOUND", "That order could not be found.");
@@ -469,6 +477,16 @@ export async function cancelConferenceOrderAsStaff(orderId: string, reason: unkn
       summary: "Youth department staff cancelled a conference club order.",
       metadata: { orderId, organizationId: order.organizationId, by: "STAFF", reasonLength: text.length },
     }, tx);
-    return { orderId };
+    return queueDecisionEmails(tx, {
+      templateKey: "CONFERENCE_CLUB_ORDER_CANCELLED",
+      recipients: await clubLeaderRecipients(tx, order.organizationId, now),
+      subject: "Your patches and pins order was cancelled",
+      paragraphs: ["The youth department cancelled your club's order for patches and pins. Your club is not billed for it."],
+      reason: options.emailReason ? text : "",
+      decisionKey: `conference-club-order:${orderId}:cancelled`,
+      metadata: { orderId },
+    });
   });
+  await deliverDecisionEmails(messageIds);
+  return { orderId };
 }

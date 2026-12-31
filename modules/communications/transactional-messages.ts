@@ -551,11 +551,15 @@ async function enqueueTransactionalMessage(
   const announcementBody = showsPerAttendeeQrs(input.templateKey)
     ? withPerAttendeeQrImages(publishedBody, registration.attendees.length)
     : publishedBody;
+  // A request notice that carries the reason must not also say the reason is left out.
+  const noticeBody = input.templateKey === "CANCELLATION_REQUEST_UPDATED" && input.staffNote?.trim()
+    ? announcementBody.replace("For your privacy, this message does not include the reason or any amounts.", "")
+    : announcementBody;
   const bodyTemplate = input.changeCategory === "SEMINAR_PREFERENCES"
     && input.seminarPreferences
-    && !announcementBody.includes("{{seminar_preferences}}")
-    ? `${announcementBody.trimEnd()}\n\n### Seminar preferences\n\n{{seminar_preferences}}`
-    : announcementBody;
+    && !noticeBody.includes("{{seminar_preferences}}")
+    ? `${noticeBody.trimEnd()}\n\n### Seminar preferences\n\n{{seminar_preferences}}`
+    : noticeBody;
   // A change notice carries the labels that were just saved; every other message
   // reads the registration's own answers and any seminar assignment.
   // Loaded only when the message actually uses the token.
@@ -691,7 +695,7 @@ async function enqueueTransactionalMessage(
       input.leadNote,
     ),
     // A waitlist removal template shows the reason itself, unless the event's own wording dropped it.
-    input.templateKey === "REGISTRATION_CANCELLED"
+    input.templateKey === "REGISTRATION_CANCELLED" || input.templateKey === "CANCELLATION_REQUEST_UPDATED"
       || (input.templateKey === "WAITLIST_REMOVED" && !/\{\{\s*waitlist_removal_reason\s*\}\}/.test(unescapeTokenUnderscores(bodyTemplate)))
       ? input.staffNote
       : null,
@@ -991,6 +995,8 @@ export function enqueueCancellationRequestMessage(
     status: string;
     statusLabel: string;
     statusDetail: string;
+    /** The reason staff typed when approving or declining the request. */
+    staffNote?: string;
     correlationId?: string;
   },
 ) {
@@ -1000,6 +1006,7 @@ export function enqueueCancellationRequestMessage(
     templateKey: input.kind === "RECEIVED" ? "CANCELLATION_REQUEST_RECEIVED" : "CANCELLATION_REQUEST_UPDATED",
     correlationId: input.correlationId ?? randomUUID(),
     transitionKey: `cancellation-request:${input.requestId}:${input.stepId}`,
+    ...(input.staffNote ? { staffNote: input.staffNote } : {}),
     requestStatus: { label: input.statusLabel, detail: input.statusDetail },
     metadata: { requestId: input.requestId, stepId: input.stepId, status: input.status },
   });

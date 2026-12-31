@@ -368,10 +368,14 @@ export const staffActionSchema = z.discriminatedUnion("action", [
     reason: z.string().trim().min(3, "Give the reason for approving.").max(1000),
     /** Required when the registration changed since the request. */
     acknowledgeChanges: z.boolean().optional(),
+    /** The page said the reason is emailed. A page opened before it did never sends this. */
+    emailReason: z.boolean().optional(),
   }).strict(),
   z.object({
     action: z.literal("DECLINE"),
     reason: z.string().trim().min(3, "Give the reason for declining.").max(1000),
+    /** The page said the reason is emailed. A page opened before it did never sends this. */
+    emailReason: z.boolean().optional(),
   }).strict(),
 ]);
 export type StaffAction = z.infer<typeof staffActionSchema>;

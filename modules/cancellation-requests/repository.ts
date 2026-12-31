@@ -343,6 +343,8 @@ type TransitionInput = {
   extraAudit?: Record<string, string | number | boolean | null>;
   /** The registrant is told of every step except the first submit, which has its own message. */
   email: "RECEIVED" | "UPDATED" | null;
+  /** The reason staff typed, for the registrant's email only. Never audited. */
+  staffNote?: string;
 };
 
 /** Appends the timeline step, the audit entry (ids only) and the status email for one change. */
@@ -392,6 +394,7 @@ async function recordStep(input: TransitionInput) {
     status: input.to,
     statusLabel: requestStatusLabels[input.to],
     statusDetail: requestStatusDetails[input.to],
+    ...(input.staffNote ? { staffNote: input.staffNote } : {}),
   });
   return queued.pendingMessageIds;
 }
@@ -828,6 +831,7 @@ export async function reviewCancellationRequest(eventId: string, requestId: stri
         : action.action === "DECLINE" ? "Staff declined a cancellation request. Nothing was changed on the registration."
           : "Staff changed a cancellation request's status.",
       extraAudit: isDecision ? { decidedWithChanges: changed } : undefined,
+      ...((action.action === "APPROVE" || action.action === "DECLINE") && action.emailReason ? { staffNote: action.reason } : {}),
       email: "UPDATED",
     });
   }, { timeout: 20_000 });
