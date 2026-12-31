@@ -30,4 +30,6 @@ export const adventurerReviewInputSchema = z.object({
   /** The earlier decision the coordinator saw; null for none. A decision made since is refused. */
   reviewedAt: z.string().max(40).nullable(),
   note: z.string().max(2000).optional(),
+  /** The page said the note is emailed. A page opened before it did never sends this. */
+  emailReason: z.boolean().optional(),
 }).strict();

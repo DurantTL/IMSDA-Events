@@ -27,7 +27,7 @@ import { loadBranding } from "@/modules/system-admin/branding";
  * key so a repeated click cannot queue the same message twice. Nothing here prices, charges or refunds anything.
  */
 
-export type LodgingMessageKey = "LODGING_WAITLIST_OFFER" | "LODGING_ASSIGNMENT_NOTICE";
+export type LodgingMessageKey = "LODGING_WAITLIST_OFFER" | "LODGING_ASSIGNMENT_NOTICE" | "LODGING_ROOMMATE_DECISION";
 
 export type LodgingMessageContent = {
   heading: string;

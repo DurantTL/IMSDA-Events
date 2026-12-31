@@ -12,13 +12,16 @@ const mocks = vi.hoisted(() => ({
   requestCreate: vi.fn(),
   requestUpdate: vi.fn(),
   requestUpdateMany: vi.fn(),
+  outboxCreate: vi.fn(),
 }));
 
 const client = {
   $queryRaw: mocks.queryRaw,
   clubFormSubmission: { findFirst: mocks.submissionFindFirst, delete: mocks.submissionDelete },
   clubFormLink: { delete: mocks.linkDelete },
-  messageOutbox: { updateMany: mocks.outboxUpdateMany },
+  messageOutbox: { updateMany: mocks.outboxUpdateMany, create: mocks.outboxCreate },
+  platformSettings: { findUnique: async () => null },
+  attendeeAccount: { findUnique: async () => ({ email: "director@example.test", displayName: "Sam Sample" }) },
   clubFormDeletionRequest: { findFirst: mocks.requestFindFirst, create: mocks.requestCreate, update: mocks.requestUpdate, updateMany: mocks.requestUpdateMany },
   $transaction: (work: (tx: unknown) => unknown) => work(client),
 };
@@ -28,7 +31,7 @@ vi.mock("@/lib/prisma", () => ({ getPrisma: () => client }));
 vi.mock("@/lib/env", () => ({ getServerEnv: () => ({ SECRET_ENCRYPTION_KEY: "a-synthetic-encryption-key-for-club-form-tests", APP_BASE_URL: "https://events.imsda.test" }) }));
 vi.mock("@/modules/legal-holds/answers-under-hold", () => ({ clubFormAnswersUnderHold: async () => false }));
 vi.mock("@/modules/audit/audit-service", () => ({ writeAuditLog: mocks.writeAuditLog }));
-vi.mock("@/modules/communications/account-email", () => ({ isAccountEmailConfigured: () => true, getAccountEmailSender: () => ({ name: "IMAdventist", address: "events@example.test", replyTo: null }) }));
+vi.mock("@/modules/communications/account-email", () => ({ isAccountEmailConfigured: () => false, getAccountEmailSender: () => ({ name: "IMAdventist", address: "events@example.test", replyTo: null }) }));
 
 import type { ClubFormsViewer } from "@/modules/club-forms/domain";
 import { approveClubFormDeletion, cancelClubFormDeletionRequest, declineClubFormDeletion, requestClubFormDeletion } from "@/modules/club-forms/deletion-requests";
@@ -49,6 +52,7 @@ beforeEach(() => {
   mocks.submissionFindFirst.mockResolvedValue(health);
   mocks.requestFindFirst.mockResolvedValue(null);
   mocks.requestCreate.mockResolvedValue({ id: "req-1" });
+  mocks.outboxCreate.mockResolvedValue({ id: "message-1" });
 });
 
 describe("a director asks to delete a form with private answers", () => {
@@ -114,7 +118,7 @@ describe("cancelling a request", () => {
 });
 
 describe("the Clubs Administrator decides", () => {
-  const waiting = { id: "req-1", status: "REQUESTED", organizationId: "club-a", submissionId: "sub-1", templateKey: "annual_health_form" };
+  const waiting = { id: "req-1", status: "REQUESTED", requestedByAccountId: "acct-1", organizationId: "club-a", submissionId: "sub-1", templateKey: "annual_health_form" };
   const row = { id: "sub-1", templateId: "t-1", linkId: "link-1", status: "SUBMITTED", enteredVia: "LINK", hasSensitiveAnswers: true, rosterAction: null, link: { messageId: null } };
 
   it("approving deletes the form and its link and audits with the request id", async () => {
@@ -151,5 +155,8 @@ describe("the Clubs Administrator decides", () => {
     expect(mocks.requestUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "DECLINED", decisionNote: "Keep it for the claim period." }) }));
     expect(mocks.submissionDelete).not.toHaveBeenCalled();
     expect(mocks.writeAuditLog.mock.calls[0]![0]).toMatchObject({ action: "CLUB_FORM_DELETION_DECLINED" });
+    expect(mocks.outboxCreate.mock.calls[0]![0].data).toMatchObject({ templateKey: "CLUB_FORM_DELETION_DECLINED", recipientEmail: "director@example.test" });
+    expect(mocks.outboxCreate.mock.calls[0]![0].data.bodyTextSnapshot).toContain("Reason:\nKeep it for the claim period.");
+    expect(JSON.stringify(mocks.writeAuditLog.mock.calls)).not.toContain("claim period");
   });
 });

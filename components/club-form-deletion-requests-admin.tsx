@@ -27,7 +27,7 @@ export function ClubFormDeletionRequestsAdmin({ requests }: { requests: OpenDele
     } else {
       const entered = await ask({
         title: `Decline the request from ${request.clubName}`,
-        body: <p>The form stays as it is. Your note is shown to the club&apos;s director.</p>,
+        body: <p>The form stays as it is. Your note is emailed to whoever asked and shown on the club&apos;s form page.</p>,
         confirmLabel: "Decline request",
         input: { label: "Why is it declined?", required: true, minLength: 3, maxLength: 500, multiline: true, hint: "At least 3 characters." },
       });

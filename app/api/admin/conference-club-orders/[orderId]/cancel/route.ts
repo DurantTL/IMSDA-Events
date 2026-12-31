@@ -13,7 +13,7 @@ async function postHandler(request: Request, context: { params: Promise<{ orderI
     const actor = await requireClubsAdministration();
     const { orderId } = await context.params;
     const body = conferenceOrderCancelSchema.parse(await request.json());
-    return Response.json(await cancelConferenceOrderAsStaff(orderId, body.reason, actor.id));
+    return Response.json(await cancelConferenceOrderAsStaff(orderId, body.reason, actor.id, undefined, { emailReason: body.emailReason === true }));
   } catch (error) {
     return clubOrderApiError(error, "Cancelling the conference club order");
   }

@@ -266,7 +266,7 @@ export const DEFAULT_MESSAGE_TEMPLATE_DESCRIPTIONS: Readonly<
   CANCELLATION_REQUEST_RECEIVED:
     "Sent when a registrant asks to cancel. Says only that the request was received and that nothing has changed: never the reason, the amount or the outcome.",
   CANCELLATION_REQUEST_UPDATED:
-    "Sent when a cancellation request changes status (under review, information needed, approved, declined, withdrawn, replaced). Says only the status and what happens next: never the reason, the amount or a staff note.",
+    "Sent when a cancellation request changes status (under review, information needed, approved, declined, withdrawn, replaced). Says the status and what happens next, never the amount. An approval or decline also carries the reason staff typed.",
   CUSTOM_MESSAGE:
     "Your own message, written from a blank page. Sent only when staff choose registrations under Email selected and publish this template first; no workflow sends it on its own.",
 };
@@ -983,7 +983,7 @@ export const MESSAGE_TEMPLATE_TOKEN_OPTIONS: readonly {
   {
     key: "request_status",
     label: "Cancellation request status",
-    description: "The status of a cancellation request, such as Under review or Approved. Never the reason, an amount or a staff note.",
+    description: "The status of a cancellation request, such as Under review or Approved. Never the reason or an amount; the reason staff typed is added under the heading.",
   },
   {
     key: "request_status_detail",

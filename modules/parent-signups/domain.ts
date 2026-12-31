@@ -259,6 +259,8 @@ export function classesToSkip(skipped: readonly string[], problems: ReadonlyArra
 
 export const staffOverrideSchema = directorDecisionSchema.extend({
   reason: z.string().trim().min(1, "Give a reason for the override.").max(500),
+  /** The page said the reason is emailed to the parent on a decline. A page opened before it did never sends this. */
+  emailReason: z.boolean().optional(),
 }).strict();
 
 export const intakeActionSchema = z.object({ action: z.enum(["ENABLE", "DISABLE", "NEW_LINK"]) }).strict();

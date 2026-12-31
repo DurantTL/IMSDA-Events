@@ -130,8 +130,8 @@ function RequestDetail({ detail, eventId, timezone, carryOut }: { detail: StaffR
     setMessage(null);
     const body = action === "START_REVIEW" ? { action }
       : action === "REQUEST_INFORMATION" ? { action, registrantNote: text }
-        : action === "APPROVE" ? { action, reason: text, acknowledgeChanges: acknowledge }
-          : { action, reason: text };
+        : action === "APPROVE" ? { action, reason: text, acknowledgeChanges: acknowledge, emailReason: true }
+          : { action, reason: text, emailReason: true };
     const response = await postJson(`/api/events/${encodeURIComponent(eventId)}/cancellation-requests/${encodeURIComponent(detail.id)}`, body, "The request could not be updated.");
     setBusy(null);
     if (!response.ok) {
@@ -233,8 +233,9 @@ function RequestDetail({ detail, eventId, timezone, carryOut }: { detail: StaffR
           <h4>Your decision</h4>
           <label htmlFor={`${id}-text`}>
             Reason or note (required to ask for information, approve or decline)
-            <textarea id={`${id}-text`} maxLength={1000} onChange={(event) => setText(event.target.value)} rows={3} value={text} />
+            <textarea aria-describedby={`${id}-sent`} id={`${id}-text`} maxLength={1000} onChange={(event) => setText(event.target.value)} rows={3} value={text} />
           </label>
+          <p className="field-help" id={`${id}-sent`}>If you approve or decline, this is emailed to the registrant. A request for information shows on their request page.</p>
           {detail.actions.includes("APPROVE") && changes.length > 0 && (
             <label className="cancel-request-choice">
               <input checked={acknowledge} onChange={(event) => setAcknowledge(event.target.checked)} type="checkbox" />

@@ -126,8 +126,8 @@ export const registrantRoommateSchema = z.discriminatedUnion("action", [
 
 export const staffRoommateSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("approve"), requestId: idSchema, reason: reasonSchema }).strict(),
-  z.object({ action: z.literal("decline"), requestId: idSchema, reason: reasonSchema }).strict(),
-  z.object({ action: z.literal("withdraw"), requestId: idSchema, reason: reasonSchema }).strict(),
+  z.object({ action: z.literal("decline"), requestId: idSchema, reason: reasonSchema, emailReason: z.boolean().optional() }).strict(),
+  z.object({ action: z.literal("withdraw"), requestId: idSchema, reason: reasonSchema, emailReason: z.boolean().optional() }).strict(),
 ]);
 
 export const ruleCreateSchema = z.object({

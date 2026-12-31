@@ -17,6 +17,7 @@ import {
 } from "@/modules/lodging/domain";
 import { isOfferLapsed } from "@/modules/lodging/assignment-domain";
 import { LodgingError } from "@/modules/lodging/errors";
+import { deliverAfterCommit, enqueueLodgingMessage, lodgingRecipient } from "@/modules/lodging/notices";
 import {
   buildReviewItems,
   categoryFits,
@@ -985,7 +986,7 @@ async function changeRegistrantRoommatesInTransaction(input: RoommateChangeInput
 /** Staff approve (treat as mutual), decline, or withdraw a roommate request, with a reason. */
 export async function decideRoommateRequest(eventId: string, actorUserId: string, rawInput: unknown, client: PrismaClient = getPrisma()) {
   const input = staffRoommateSchema.parse(rawInput);
-  return client.$transaction(async (tx) => {
+  const { messageIds, ...result } = await client.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`lodging-roommates:${eventId}`}))`;
     const row = await tx.eventLodgingRoommateRequest.findFirst({ where: { id: input.requestId, eventId } });
     if (!row) throw new LodgingError("ROOMMATE_NOT_FOUND", "That roommate request was not found for this event.");
@@ -1011,9 +1012,36 @@ export async function decideRoommateRequest(eventId: string, actorUserId: string
       summary: `Staff ${input.action === "approve" ? "approved" : input.action === "decline" ? "declined" : "withdrew"} a roommate request.`,
       metadata: { fromRegistrationId: row.fromRegistrationId, targetRegistrationId: row.targetRegistrationId, reason: input.reason },
     }, tx);
-    return { id: row.id, action: input.action };
+    const messageIds: string[] = [];
+    // The registration that asked is told when staff turn its request down or take it back, with the reason when the page said so.
+    if (input.action !== "approve") {
+      const recipient = await lodgingRecipient(tx, eventId, row.fromRegistrationId);
+      const heading = `Your roommate request for ${recipient?.eventName ?? "the event"}`;
+      const message = await enqueueLodgingMessage(tx, {
+        eventId,
+        registrationId: row.fromRegistrationId,
+        templateKey: "LODGING_ROOMMATE_DECISION",
+        subject: heading,
+        content: {
+          heading,
+          paragraphs: [
+            input.action === "decline" ? "The event team did not approve your roommate request." : "The event team withdrew your roommate request.",
+            ...(input.emailReason ? [`Reason: ${input.reason}`] : []),
+          ],
+          linkLabel: "Open your private registration page",
+        },
+        idempotencyKey: `lodging-roommate:${row.id}:${input.action}`,
+        metadata: { roommateRequestId: row.id },
+      });
+      if (message.pending && message.messageId) messageIds.push(message.messageId);
+    }
+    return { id: row.id, action: input.action, messageIds };
   }, { timeout: lodgingTransactionTimeoutMs });
+  await deliverAfterCommit(messageIds);
+  return result;
 }
+
+
 
 // ---------------------------------------------------------------------------
 // Keep-together, split and keep-apart rules

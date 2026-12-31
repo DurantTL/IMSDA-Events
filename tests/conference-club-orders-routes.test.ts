@@ -170,7 +170,7 @@ describe("staff side: youth department staff fill and cancel (Clubs Administrati
     expect(filled.status).toBe(200);
     expect(mocks.fillConferenceOrder).toHaveBeenCalledWith("order-1", { postage: "4.50", addToStock: true }, "staff-1");
     expect((await POST_STAFF_CANCEL(post({ reason: "Duplicate order" }), staffCtx())).status).toBe(200);
-    expect(mocks.cancelConferenceOrderAsStaff).toHaveBeenCalledWith("order-1", "Duplicate order", "staff-1");
+    expect(mocks.cancelConferenceOrderAsStaff).toHaveBeenCalledWith("order-1", "Duplicate order", "staff-1", undefined, { emailReason: false });
   });
 
   it("anyone without Clubs Administration is refused on every staff route and nothing runs", async () => {
