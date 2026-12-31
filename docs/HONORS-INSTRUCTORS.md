@@ -13,7 +13,7 @@ must never inherit.
 1. Staff open **More, Honors Weekend classes, Instructors** (`CONFIGURE_EVENT`
    on that event), enter the instructor's name and email, and choose their
    class or classes. The invite is emailed right away (one deliberate send to
-   one person, never a bulk send); if account email isn't set up it waits and
+   one person; for several at once see Inviting everyone at once); if account email isn't set up it waits and
    staff press Resend later.
 2. The invited person creates an account or signs in with that email. Their
    account page shows **Accept** next to the instructor invite. The invite
@@ -53,6 +53,15 @@ they teach), `HonorEnrollmentMark` (their attended and completed marks).
   and no sign-in; staff add an email later from their row.
 - Nothing on a roster record is changed. Removing a member from a roster drops an address copied from it unless the
   instructor already accepted.
+
+## Inviting everyone at once
+
+Teachers linked from the class editor are listed without an invite. On the Instructors page, **Invite everyone not yet
+invited** emails a first invite to each listed person who has never been emailed. It uses the address they are listed
+with, else the one on their club record (under the rules above, and still not shown to staff). Staff confirm the names
+first, and see who will get nothing (no usable email, or no class). Only the confirmed people are sent to, one email
+each with all their classes. Anyone already emailed, accepted or removed is skipped, so pressing again sends nothing
+twice. Nothing sends on its own, including when the event is published.
 
 ## What an instructor sees
 

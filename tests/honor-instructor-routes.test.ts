@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   addHonorInstructorEmail: vi.fn(),
   searchInstructorCandidates: vi.fn(),
   checkStaffSearchRateLimit: vi.fn(),
+  inviteUninvitedHonorInstructors: vi.fn(),
 }));
 
 vi.mock("@/modules/honors/instructor-candidates", () => ({ searchInstructorCandidates: mocks.searchInstructorCandidates }));
@@ -43,6 +44,7 @@ vi.mock("@/modules/honors/instructor-repository", async () => {
     resendHonorInstructorInvite: mocks.resendHonorInstructorInvite,
     setInstructorClassChangeEmails: mocks.setInstructorClassChangeEmails,
     addHonorInstructorEmail: mocks.addHonorInstructorEmail,
+    inviteUninvitedHonorInstructors: mocks.inviteUninvitedHonorInstructors,
   };
 });
 
@@ -54,6 +56,7 @@ import { PATCH as staffClasses, DELETE as staffRemove } from "@/app/api/events/[
 import { PUT as classEmails } from "@/app/api/attendee/honor-instructor/preferences/[instructorId]/route";
 import { GET as staffCandidates } from "@/app/api/events/[eventId]/honors/instructors/candidates/route";
 import { POST as staffAddEmail } from "@/app/api/events/[eventId]/honors/instructors/[instructorId]/email/route";
+import { POST as staffInviteAll } from "@/app/api/events/[eventId]/honors/instructors/invite-all/route";
 import { POST as staffResend } from "@/app/api/events/[eventId]/honors/instructors/[instructorId]/resend/route";
 import { AccessDeniedError } from "@/modules/access/authorization";
 import { HonorInstructorError } from "@/modules/honors/instructor-repository";
@@ -338,6 +341,29 @@ describe("how an instructor hears about class list changes (#1098)", () => {
       .map((file) => readFileSync(path.join(__dirname, "..", file), "utf8")).join("\n");
     expect(staffSources).not.toContain("setInstructorClassChangeEmails");
     expect(staffSources).not.toContain("classChangeEmails");
+  });
+});
+
+describe("inviting everyone not yet invited (staff)", () => {
+  beforeEach(() => {
+    mocks.requireHonorPermission.mockReset().mockResolvedValue({ user: { id: "staff-1", globalRole: "USER" } });
+    mocks.rejectCrossOriginRequest.mockReset().mockReturnValue(null);
+    mocks.inviteUninvitedHonorInstructors.mockReset().mockResolvedValue({ sent: 1, skipped: 0 });
+  });
+
+  it("refuses without the event permission or from another site", async () => {
+    mocks.requireHonorPermission.mockRejectedValue(new AccessDeniedError("No.", 403, "PERMISSION_DENIED"));
+    expect((await staffInviteAll(post({ instructorIds: ["i1"] }), eventContext)).status).toBe(403);
+    mocks.rejectCrossOriginRequest.mockReturnValue(new Response(null, { status: 403 }));
+    expect((await staffInviteAll(post({ instructorIds: ["i1"] }), eventContext)).status).toBe(403);
+    expect(mocks.inviteUninvitedHonorInstructors).not.toHaveBeenCalled();
+  });
+
+  it("sends only to the listed ids, on this event, as the signed-in user", async () => {
+    expect((await staffInviteAll(post({ instructorIds: [] }), eventContext)).status).toBe(400);
+    expect((await staffInviteAll(post({}), eventContext)).status).toBe(400);
+    expect((await staffInviteAll(post({ instructorIds: ["i1"] }), eventContext)).status).toBe(200);
+    expect(mocks.inviteUninvitedHonorInstructors).toHaveBeenCalledExactlyOnceWith("site-b", ["i1"], "staff-1");
   });
 });
 
