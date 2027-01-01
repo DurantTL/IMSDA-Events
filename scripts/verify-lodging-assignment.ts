@@ -627,7 +627,12 @@ async function main() {
   await expectLodgingError(staffActor({ action: "remove", entryId: offeredEntry.id, reason: "Too late" }), "WAITLIST_TRANSITION_INVALID", "removing a placed entry");
   await staffActor({ action: "join", registrationId: wc.id, category: "TENT", partySize: 1 });
   const withdrawing = await prisma.eventLodgingWaitlistEntry.findFirstOrThrow({ where: { registrationId: wc.id } });
-  const removed = await staffActor({ action: "remove", entryId: withdrawing.id, reason: "Guest withdrew" });
+  const removalEmails = () => prisma.messageOutbox.findMany({ where: { eventId, templateKey: "LODGING_WAITLIST_REMOVED" } });
+  assert((await removalEmails()).length === 0, "no removal email before a flagged removal");
+  const removed = await staffActor({ action: "remove", entryId: withdrawing.id, reason: "Guest withdrew", emailReason: true });
+  await staffActor({ action: "remove", entryId: withdrawing.id, reason: "Guest withdrew", emailReason: true });
+  const removals = await removalEmails();
+  assert(removals.length === 1 && removals[0]!.registrationId === wc.id && removals[0]!.bodyTextSnapshot.includes("Guest withdrew"), "a removal emails the registrant the reason, once");
   assert(removed.action === "remove" && removed.status === "REMOVED", "staff can remove an entry");
   const lapsedSweep = await staffActor({ action: "expire_lapsed" });
   assert(lapsedSweep.action === "expire_lapsed", "staff can record lapsed offers");

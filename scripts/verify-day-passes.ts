@@ -225,8 +225,15 @@ async function main() {
   const clearable = await order(main.slug, await makeRaceType(main.eventId, "Clear pass", 5), 1, "clear");
   const clearableId = await orderId(main.eventId, clearable.confirmationCode);
   assert(isCode(await caught(act(main.eventId, clearableId, { action: "CLEAR_BUYER" })), "CANNOT_CLEAR"), "buyer details can't be cleared while the order still holds passes");
-  await act(main.eventId, clearableId, { action: "CANCEL", reason: "Test" });
+  const cancelEmails = () => prisma.messageOutbox.findMany({ where: { eventId: main.eventId, templateKey: "DAY_PASS_ORDER_CANCELLED" } });
+  assert((await cancelEmails()).length === 0, "a cancellation without the page's flag emails nothing");
+  const cancelKey = randomUUID();
+  await act(main.eventId, clearableId, { action: "CANCEL", reason: "Duplicate order", emailReason: true, clientRequestId: cancelKey });
+  await act(main.eventId, clearableId, { action: "CANCEL", reason: "Duplicate order", emailReason: true, clientRequestId: cancelKey });
+  const queued = await cancelEmails();
+  assert(queued.length === 1 && queued[0]!.bodyTextSnapshot.includes("Duplicate order"), "cancelling with the flag queues one email with the reason, once");
   await act(main.eventId, clearableId, { action: "CLEAR_BUYER" });
+  assert((await cancelEmails()).length === 0, "clearing the buyer also deletes the cancellation email holding their details");
   const cleared = await prisma.dayPassOrder.findUniqueOrThrow({ where: { id: clearableId } });
   assert(cleared.buyerName === null && cleared.buyerEmail === null && cleared.buyerClearedAt !== null && cleared.status === "CANCELLED" && cleared.totalCents > 0, "a cancelled order loses the buyer's name and email and keeps everything else");
   assert(cleared.requestFingerprint.startsWith("cleared:") && !cleared.requestFingerprint.includes(P), "and the stored fingerprint no longer derives from the buyer's details");
@@ -326,7 +333,7 @@ async function main() {
     const placed = await order(retained.slug, retainedType, 1, tag);
     const id = await orderId(retained.eventId, placed.confirmationCode);
     if (paid) await act(retained.eventId, id, { action: "MARK_PAID", method: "CHECK", reference: "1001" });
-    if (cancel) await act(retained.eventId, id, { action: "CANCEL", reason: `Typed reason ${tag}` });
+    if (cancel) await act(retained.eventId, id, { action: "CANCEL", reason: `Typed reason ${tag}`, emailReason: true });
     return id;
   };
   const retainedPaid = await keep("ret-paid", true);
@@ -353,6 +360,7 @@ async function main() {
   await prisma.dayPassOrderLine.update({ where: { id: lateLine.id }, data: { validOnSnapshot: lateLine.validOnSnapshot } });
   const swept = await deleteExpiredDayPassBuyerDetails(outside);
   assert(swept.deleted >= 1 && swept.events >= 1, "91 days after, orders are deleted");
+  assert((await prisma.messageOutbox.count({ where: { eventId: retained.eventId, templateKey: "DAY_PASS_ORDER_CANCELLED" } })) === 0, "and so is the cancellation email holding those details");
   const rowsAfter = await prisma.dayPassOrder.findMany({ where: { eventId: retained.eventId }, orderBy: { id: "asc" } });
   for (const [index, row] of rowsAfter.entries()) {
     const was = rowsBefore[index]!;

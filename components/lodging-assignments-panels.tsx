@@ -13,6 +13,7 @@ import { lodgingCategoryLabels } from "@/modules/lodging/domain";
 import type { PlanPreview } from "@/modules/lodging/assignment-service";
 import type { AssignmentWorkspaceView, RoomingReports } from "@/modules/lodging/assignment-view";
 import type { OfferPreviewRow } from "@/modules/lodging/waitlist-service";
+import { useConfirm } from "@/components/use-confirm";
 import { savedMessage } from "@/components/form-message";
 import { useTableSort, type ColumnSpec } from "@/components/use-table-sort";
 import { useEditedForms } from "@/components/use-edited-forms";
@@ -114,8 +115,10 @@ export function WaitlistPanel({ view, base, run, busy, canConfigure }: { view: A
   // offer is not typed work (nothing is sent until the offer is confirmed). A save, or a form leaving the page, clears it (#1468).
   const edits = useEditedForms();
   useUnsavedChangesGuard(edits.dirty);
+  const { confirm, confirmDialog } = useConfirm();
 
   return <div className="lodging-assign-panels">
+    {confirmDialog}
     <section className="panel" aria-labelledby="la-waitlist">
       <h3 id="la-waitlist">Lodging waitlist ({view.waitlist.length})</h3>
       <p className="field-hint">Offers are sent one email per entry, only when you confirm here. Nothing offers or promotes on its own. An offer reserves its places until it expires; placing the party in a room is a separate step after they accept. Nothing here changes a registration&apos;s charge.</p>
@@ -141,17 +144,19 @@ export function WaitlistPanel({ view, base, run, busy, canConfigure }: { view: A
                 ? <><br /><strong role="alert">The offer email did not reach the guest, but the offer clock is running. Offer again to send it, or contact them.</strong></> : null}</td>
             <td>
               {open ? <details><summary>Answer, remove or place</summary>
-                <form ref={edits.gone(`answer:${entry.id}`)} onChange={edits.track(`answer:${entry.id}`)} onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                <form ref={edits.gone(`answer:${entry.id}`)} onChange={edits.track(`answer:${entry.id}`)} onSubmit={async (event: FormEvent<HTMLFormElement>) => {
                   event.preventDefault();
                   const formElement = event.currentTarget;
                   const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
                   const reason = String(new FormData(formElement).get("reason") ?? "");
                   const action = submitter?.value ?? "remove";
+                  if (action === "remove" && !await confirm({ title: "Remove from the waitlist?", body: <p>{entry.registrationCode} loses its place, and the reason you typed is emailed to the registrant.</p>, confirmLabel: "Remove", destructive: true })) return;
                   void act({ action, entryId: entry.id, reason, ...(action === "remove" ? { emailReason: true } : {}) }, "Waitlist updated.").then((ok) => {
                     if (ok) { formElement.reset(); edits.clear(`answer:${entry.id}`); }
                   });
                 }}>
-                  <label>Reason <small>Emailed to the registrant if you remove them</small> <input name="reason" required maxLength={300} /></label>
+                  <label>Reason <input name="reason" required maxLength={300} /></label>
+                  <p className="field-hint">If you remove them, the reason is emailed to the registrant.</p>
                   <button type="submit" value="accept" disabled={busy || entry.status !== "OFFERED"}>Record: accepted</button>
                   <button type="submit" value="decline" disabled={busy || entry.status !== "OFFERED"}>Record: declined</button>
                   <button type="submit" value="remove" disabled={busy}>Remove from the waitlist</button>

@@ -63,7 +63,7 @@ refuse it too), and the module stays on while the event has orders.
   order for the order total, a webhook that marks the order paid, and a hold that waits for the payment. That is a human
   decision (money and processor) and is not built.
 - **Refunds** and cancelling a paid order (a finance step), and waiving a charge.
-- **Emailing the buyer** a confirmation or receipt, per-person names or QR tickets, check-in of passes, and a tile on the
+- **Emailing the buyer** a confirmation or receipt (they are emailed only when staff cancel an order, with the typed reason), per-person names or QR tickets, check-in of passes, and a tile on the
   Club tools tab (#2104).
 - **Prices.** None ship. A price is a human decision.
 
@@ -77,13 +77,13 @@ amounts and status changes, never the buyer's details or the typed reason.
 Buyer name and email are deleted from every day pass order, paid ones included, **90 days after the event ends** (owner decision,
 December 22). The days are calendar days in the event's time zone, and an order with a pass dated within the last 90 days is
 left until that date is past too. The scheduled outbox sweep runs `deleteExpiredDayPassBuyerDetails` on every pass (job `day-pass-buyer-retention`,
-shown with the other sweep jobs). It removes the name, the email, a typed cancel reason and the stored retry fingerprint, and
-stamps the order as cleared. It is idempotent (only orders still holding details are touched, so two runs never double count)
+shown with the other sweep jobs). It removes the name, the email, a typed cancel reason and the stored retry fingerprint,
+deletes the cancellation email that held them, and stamps the order as cleared. It is idempotent (only orders still holding details are touched, so two runs never double count)
 and works in batches of 500. Each batch writes one audit entry per event in it, with a count only, never a name, email or order id.
 
 What stays: the order, its pass lines, amounts, payment method and reference, status and confirmation code. Money reporting reads
 only those, so the money report, the closeout note and the day pass totals do not change. Status is not touched either: an unpaid
 order whose hold ended stays as it was, and a cleared order can no longer be changed by staff (the list shows no actions for it).
 
-The same removal is what **Clear buyer details** does for a never-paid order before the 90 days are up (it also closes a lapsed
+The same removal, including the cancellation email (sent or still waiting), is what **Clear buyer details** does for a never-paid order before the 90 days are up (it also closes a lapsed
 hold). The public order form states the 90-day rule next to the email field.

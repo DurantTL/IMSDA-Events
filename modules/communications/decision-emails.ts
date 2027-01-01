@@ -122,7 +122,7 @@ export async function queueEventDecisionEmail(tx: Prisma.TransactionClient, inpu
   metadata: Record<string, string>;
 }): Promise<string | null> {
   const registrant = input.registrationId ? await lodgingRecipient(tx, input.eventId, input.registrationId) : null;
-  const recipient = registrant ?? input.buyer ?? null;
+  const recipient = registrant?.email ? registrant : input.buyer ?? null;
   const email = recipient?.email.trim().toLowerCase();
   if (!recipient || !email) return null;
   const eventName = registrant?.eventName ?? (await tx.event.findUnique({ where: { id: input.eventId }, select: { name: true } }))?.name ?? "the event";
@@ -157,6 +157,23 @@ export async function queueEventDecisionEmail(tx: Prisma.TransactionClient, inpu
     select: { id: true, status: true },
   });
   return message.status === "PENDING" ? message.id : null;
+}
+
+/**
+ * A day pass buyer's details can be deleted (cleared by staff, or 90 days after the event). The cancellation email is a
+ * second copy of the name, address and typed reason, so it goes in the same transaction, sent or not.
+ */
+export async function removeDayPassCancelEmails(tx: Prisma.TransactionClient, eventId: string, orderIds: readonly string[]) {
+  if (orderIds.length === 0) return;
+  const rows = await tx.messageOutbox.findMany({
+    where: { eventId, templateKey: "DAY_PASS_ORDER_CANCELLED", OR: orderIds.map((id) => ({ metadata: { path: ["dayPassOrderId"], equals: id } })) },
+    select: { id: true },
+  });
+  const ids = rows.map((row) => row.id);
+  if (ids.length === 0) return;
+  await tx.messageProviderEvent.deleteMany({ where: { messageOutboxId: { in: ids } } });
+  await tx.messageDeliveryAttempt.deleteMany({ where: { messageOutboxId: { in: ids } } });
+  await tx.messageOutbox.deleteMany({ where: { id: { in: ids } } });
 }
 
 /** Best-effort delivery of event messages after the transaction commits. Never throws. */

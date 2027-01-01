@@ -3,7 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
-import { deliverEventDecisionEmail, queueEventDecisionEmail } from "@/modules/communications/decision-emails";
+import { deliverEventDecisionEmail, queueEventDecisionEmail, removeDayPassCancelEmails } from "@/modules/communications/decision-emails";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { generateConfirmationCode, orderFingerprint } from "@/modules/day-passes/codes";
 import { assertEventOpenForMoney } from "@/modules/events/money-lock";
@@ -462,6 +462,7 @@ export async function applyDayPassOrderAction(eventId: string, orderId: string, 
         where: { id: orderId },
         data: { buyerName: null, buyerEmail: null, requestFingerprint: `cleared:${randomUUID()}`, buyerClearedAt: now, buyerClearedByUserId: actorUserId, actionRequestId: input.clientRequestId, cancelReason: null, ...(closing ? { status: "CANCELLED", cancelledAt: now, cancelledByUserId: actorUserId, cancelReason: "Hold ended; buyer details cleared." } : {}) },
       });
+      await removeDayPassCancelEmails(tx, eventId, [orderId]);
       await writeAuditLog({
         eventId, actorUserId, action: "DAY_PASS_BUYER_CLEARED", entityType: "DayPassOrder", entityId: orderId,
         summary: "Cleared the buyer's details from a day pass order that was never paid.", metadata: { fromStatus: order.status, closedHold: closing },

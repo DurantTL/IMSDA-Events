@@ -168,10 +168,11 @@ export async function applyMerchandiseOrderAction(
       await queueReceipt(tx, { eventId, order, updated, receiptNumber, action: input.action, now });
     }
     if (input.action === "CANCEL" && input.emailReason) {
+      const lines = await tx.merchandiseOrderLine.findMany({ where: { orderId, eventId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { productNameSnapshot: true, variantLabelSnapshot: true, quantity: true } });
       messageId = await queueEventDecisionEmail(tx, {
         eventId, registrationId: order.registrationId, buyer: purchaser((await tx.merchandiseOrder.findFirst({ where: { id: orderId, eventId }, select: { purchaserSnapshot: true } }))?.purchaserSnapshot),
         templateKey: "MERCHANDISE_ORDER_CANCELLED", heading: "Your merchandise order was cancelled",
-        paragraphs: ["The event team cancelled your merchandise order."], reason: input.reason,
+        paragraphs: ["The event team cancelled your merchandise order.", lines.map((line) => `${line.quantity} x ${line.productNameSnapshot}${line.variantLabelSnapshot ? ` (${line.variantLabelSnapshot})` : ""}`).join("\n")], reason: input.reason,
         decisionKey: `merchandise-order-cancelled:${orderId}`, metadata: { merchandiseOrderId: orderId },
       });
     }
