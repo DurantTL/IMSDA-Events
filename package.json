@@ -218,7 +218,7 @@
     "email:migration-preview": "tsx scripts/central-email-migration-preview.ts",
     "background-checks:migration-dry-run": "tsx scripts/background-check-migration-dry-run.ts",
     "db:studio": "prisma studio",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate && node scripts/postinstall/patch-prisma-runtime.mjs"
   },
   "engines": {
     "node": ">=20.9.0"
