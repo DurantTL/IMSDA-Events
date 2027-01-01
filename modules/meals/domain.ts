@@ -141,7 +141,8 @@ export const mealOrderInputSchema = z.object({
 export type MealOrderInput = z.infer<typeof mealOrderInputSchema>;
 
 export const mealChangeQuantityInputSchema = z.object({ quantity: z.number().int().min(1).max(MAX_MEAL_QUANTITY), reason: reasonText }).strict();
-export const mealCancelInputSchema = z.object({ reason: reasonText }).strict();
+// `emailReason`: sent by a page that says the reason is emailed. Without it nothing is emailed.
+export const mealCancelInputSchema = z.object({ reason: reasonText, emailReason: z.boolean().optional() }).strict();
 export const mealChangePlanInputSchema = z.object({ planId: z.string().trim().min(1).max(64), reason: reasonText }).strict();
 export const mealSubstituteInputSchema = z.object({
   mealType: z.enum(mealTypes),

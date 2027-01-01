@@ -146,11 +146,12 @@ export function WaitlistPanel({ view, base, run, busy, canConfigure }: { view: A
                   const formElement = event.currentTarget;
                   const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
                   const reason = String(new FormData(formElement).get("reason") ?? "");
-                  void act({ action: submitter?.value ?? "remove", entryId: entry.id, reason }, "Waitlist updated.").then((ok) => {
+                  const action = submitter?.value ?? "remove";
+                  void act({ action, entryId: entry.id, reason, ...(action === "remove" ? { emailReason: true } : {}) }, "Waitlist updated.").then((ok) => {
                     if (ok) { formElement.reset(); edits.clear(`answer:${entry.id}`); }
                   });
                 }}>
-                  <label>Reason <input name="reason" required maxLength={300} /></label>
+                  <label>Reason <small>Emailed to the registrant if you remove them</small> <input name="reason" required maxLength={300} /></label>
                   <button type="submit" value="accept" disabled={busy || entry.status !== "OFFERED"}>Record: accepted</button>
                   <button type="submit" value="decline" disabled={busy || entry.status !== "OFFERED"}>Record: declined</button>
                   <button type="submit" value="remove" disabled={busy}>Remove from the waitlist</button>

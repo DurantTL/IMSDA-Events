@@ -297,7 +297,7 @@ export function DayPassOrderActions({ eventId, orderId, code, status, totalCents
     clearSummary();
     const body = open === "MARK_PAID"
       ? { action: open, clientRequestId: requestId.current, method, reference: text("reference") || undefined }
-      : open === "CANCEL" ? { action: open, clientRequestId: requestId.current, reason: text("reason") } : { action: open, clientRequestId: requestId.current };
+      : open === "CANCEL" ? { action: open, clientRequestId: requestId.current, reason: text("reason"), emailReason: true } : { action: open, clientRequestId: requestId.current };
     setSubmitting(true);
     try {
       await send(`/api/events/${encodeURIComponent(eventId)}/day-passes/orders/${encodeURIComponent(orderId)}/actions`, "POST", body);
@@ -344,7 +344,7 @@ export function DayPassOrderActions({ eventId, orderId, code, status, totalCents
             {open === "CANCEL" && (
               <>
                 <p className={styles.note}>This frees the passes. A paid order can&apos;t be cancelled here, because that would be a refund.</p>
-                <label>Reason
+                <label>Reason <small>Emailed to the buyer</small>
                   <textarea maxLength={300} name="reason" required rows={3} {...fp("reason")} />
                   <FieldError id={`${ids}-reason-error`}>{errors.reason}</FieldError>
                 </label>

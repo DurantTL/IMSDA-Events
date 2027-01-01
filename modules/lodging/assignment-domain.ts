@@ -1262,7 +1262,8 @@ export const waitlistStaffActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("expire_lapsed") }).strict(),
   z.object({ action: z.literal("accept"), entryId: idSchema, reason: reasonSchema }).strict(),
   z.object({ action: z.literal("decline"), entryId: idSchema, reason: reasonSchema }).strict(),
-  z.object({ action: z.literal("remove"), entryId: idSchema, reason: reasonSchema }).strict(),
+  // `emailReason`: sent by a page that says the reason is emailed. Without it nothing is emailed.
+  z.object({ action: z.literal("remove"), entryId: idSchema, reason: reasonSchema, emailReason: z.boolean().optional() }).strict(),
   z.object({
     action: z.literal("promote"),
     entryId: idSchema,

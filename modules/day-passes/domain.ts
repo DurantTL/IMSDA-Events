@@ -95,7 +95,8 @@ export const dayPassOrderActionSchema = z.discriminatedUnion("action", [
     /** The check number, or the Square receipt or transaction reference. */
     reference: z.string().trim().max(60, "Keep the reference under 60 characters.").optional(),
   }).strict(),
-  z.object({ action: z.literal("CANCEL"), clientRequestId, reason: cancelReason }).strict(),
+  // `emailReason`: sent by a page that says the reason is emailed. Without it nothing is emailed.
+  z.object({ action: z.literal("CANCEL"), clientRequestId, reason: cancelReason, emailReason: z.boolean().optional() }).strict(),
   /** Removes the buyer's name and email from an order that was never paid (cancelled, or its hold ended). */
   z.object({ action: z.literal("CLEAR_BUYER"), clientRequestId }).strict(),
 ]).superRefine((value, ctx) => {

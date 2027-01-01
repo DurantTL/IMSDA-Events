@@ -30,7 +30,8 @@ export const merchandiseOrderActionSchema = z.discriminatedUnion("action", [
     note: z.string().trim().max(300, "Keep the note under 300 characters.").optional(),
   }),
   z.object({ action: z.literal("COMP"), clientRequestId, reason }),
-  z.object({ action: z.literal("CANCEL"), clientRequestId, reason }),
+  // `emailReason`: sent by a page that says the reason is emailed. Without it nothing is emailed.
+  z.object({ action: z.literal("CANCEL"), clientRequestId, reason, emailReason: z.boolean().optional() }),
 ]).superRefine((value, ctx) => {
   if (value.action === "MARK_PAID" && value.method === "CHECK" && !value.reference) ctx.addIssue({ code: "custom", path: ["reference"], message: "Enter the check number." });
   if (value.action === "MARK_PAID" && value.method === "CARD_REFERENCE" && !value.reference) ctx.addIssue({ code: "custom", path: ["reference"], message: "Enter the Square receipt or transaction reference." });

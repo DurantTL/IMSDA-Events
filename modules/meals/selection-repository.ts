@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma, type MealChangeType, type MealSettlement } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { deliverEventDecisionEmail, queueEventDecisionEmail } from "@/modules/communications/decision-emails";
 import { holdBackSessionCredit, reconcileSessionFees } from "@/modules/event-sessions/fees";
 import { AdjustmentError, postMealAdjustment } from "@/modules/registrations/adjustments";
 import {
@@ -408,7 +409,8 @@ async function cancelCore(tx: Tx, eventId: string, actor: Actor, selection: Sele
 
 export async function cancelMealSelection(eventId: string, selectionId: string, actorUserId: string, rawInput: unknown) {
   const input = mealCancelInputSchema.parse(rawInput);
-  return mealTransaction(async (tx) => {
+  let messageId: string | null = null;
+  await mealTransaction(async (tx) => {
     const actor = await actorFor(tx, actorUserId);
     const selection = await loadSelection(tx, eventId, selectionId);
     assertManual(selection);
@@ -418,7 +420,16 @@ export async function cancelMealSelection(eventId: string, selectionId: string, 
       eventId, actorUserId, action: "MEAL_SELECTION_CANCELLED", entityType: "EventMealSelection", entityId: selectionId,
       summary: "Cancelled a meal selection.", metadata: { quantity: selection.quantity, unitPriceCents: selection.unitPriceCents },
     }, tx);
+    // A walk-up order has no registration, so there is nobody to email.
+    messageId = input.emailReason && selection.registrationId
+      ? await queueEventDecisionEmail(tx, {
+        eventId, registrationId: selection.registrationId, templateKey: "MEAL_ORDER_CANCELLED", heading: "Your meal order was cancelled",
+        paragraphs: ["The event team cancelled a meal order on your registration."], reason: input.reason,
+        decisionKey: `meal-order-cancelled:${selectionId}`, metadata: { mealSelectionId: selectionId },
+      })
+      : null;
   });
+  await deliverEventDecisionEmail(messageId);
 }
 
 /**
