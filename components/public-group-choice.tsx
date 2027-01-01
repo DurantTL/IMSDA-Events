@@ -51,7 +51,8 @@ export function PublicGroupChoice({ token, initialView }: { token: string; initi
       });
       const body = await response.json().catch(() => ({})) as { view?: SelfChoiceView[]; error?: string };
       if (!response.ok || !body.view) {
-        if (body.view) {
+        // Only while this row is still there, so the message under it stays on the page.
+        if (body.view?.some((next) => next.choosers.some((row) => keyOf(next, row) === key))) {
           setViews(body.view);
           setPicked((current) => { const next = { ...current }; delete next[key]; return next; });
         }
