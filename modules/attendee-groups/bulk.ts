@@ -233,14 +233,21 @@ export type PlaceRegistrationOptions = {
 };
 
 /**
- * Puts everyone on a registration in one group, all or none. Eligibility and a hard capacity refuse; a keep-together or
- * keep-apart rule needs a reason as for one person (keep-apart also `canOverrideKeepApart`).
+ * Puts everyone on these registrations in one group, all or none. Eligibility and a hard capacity refuse; a keep-together
+ * or keep-apart rule needs a reason as for one person (keep-apart also `canOverrideKeepApart`).
  */
-export async function placeRegistration(eventId: string, groupId: string, registrationId: string, actorUserId: string, options: PlaceRegistrationOptions = {}) {
+async function placeRegistrations(
+  eventId: string,
+  groupId: string,
+  registrationsOf: (tx: Tx) => Promise<readonly string[]>,
+  actorUserId: string,
+  options: PlaceRegistrationOptions,
+) {
   return getPrisma().$transaction(async (tx) => {
     const group = await lockGroup(tx, eventId, groupId);
     const loaded = await loadContext(tx, eventId, group.groupTypeId);
-    const household = loaded.views.filter((view) => view.registrationId === registrationId);
+    const registrationIds = new Set(await registrationsOf(tx));
+    const household = loaded.views.filter((view) => registrationIds.has(view.registrationId));
     if (household.length === 0) throw new AttendeeGroupError("NOT_ELIGIBLE", "Only attendees on a submitted or confirmed registration for this event can be put in a group.");
     const people = new Set<string>();
     const moves: Move[] = [];
@@ -254,6 +261,7 @@ export async function placeRegistration(eventId: string, groupId: string, regist
       moves.push({ ...loaded.seat(view), groupId });
     }
     if (moves.length === 0) return { added: 0 };
+    if (moves.length > MAX_GROUP_MOVES) throw new AttendeeGroupError("GROUP_FULL", `Nobody was added. Add ${MAX_GROUP_MOVES} people or fewer at a time.`);
     // Without an age limit, a missing age changes nothing; the same as adding one person.
     const context = hasAgeLimit(loaded.context.type) ? loaded.context : { ...loaded.context, facts: new Map([...loaded.context.facts].map(([id, facts]) => [id, { ...facts, age: null }])) };
     const issues = checkMoves(context, moves, { enforceCapacity: false, skipBlocked: false });
@@ -264,8 +272,9 @@ export async function placeRegistration(eventId: string, groupId: string, regist
       throw new AttendeeGroupError("GROUP_FULL", `Nobody was added. That group does not have room for ${moves.length} more (${inGroup} of ${group.capacity}).`);
     }
 
+    const splitKey = (index: number) => `registration:${moves[index]!.registrationId}`;
     const kindsOf = (index: number) => [...new Set<RuleKind>([...issues[index]!.conflicts.map((conflict) => conflict.kind), ...(issues[index]!.split.length > 0 ? ["KEEP_TOGETHER" as const] : [])])];
-    const keysOf = (index: number) => [...new Set([...issues[index]!.conflicts.map((conflict) => conflict.ruleId), ...(issues[index]!.split.length > 0 ? [`registration:${registrationId}`] : [])])];
+    const keysOf = (index: number) => [...new Set([...issues[index]!.conflicts.map((conflict) => conflict.ruleId), ...(issues[index]!.split.length > 0 ? [splitKey(index)] : [])])];
     const ruleKeys = [...new Set(moves.flatMap((_, index) => keysOf(index)))];
     if (ruleKeys.length > 0) {
       const sentences = moves.flatMap((move, index) => issueSentences(context, move, issues[index]!).map((sentence) => `${move.name}: ${sentence}`)).join(" ");
@@ -274,9 +283,9 @@ export async function placeRegistration(eventId: string, groupId: string, regist
       }
       if (!options.overrideReason || ruleKeys.some((key) => !options.overrideRuleKeys?.includes(key))) throw new AttendeeGroupError("RULE_CONFLICT", sentences, { ruleKeys });
     }
-    // One reason covers the whole registration, so it is about one set of people: everyone on the registration (also
-    // those not counted now) and the other half of every broken rule. Removing any of them clears it from every row.
-    const onRegistration = ruleKeys.length > 0 ? await tx.registrationAttendee.findMany({ where: { eventId, registrationId }, select: { personId: true } }) : [];
+    // One reason covers everyone placed, so it is about one set of people: everyone on those registrations (also those
+    // not counted now) and the other half of every broken rule. Removing any of them clears it from every row.
+    const onRegistration = ruleKeys.length > 0 ? await tx.registrationAttendee.findMany({ where: { eventId, registrationId: { in: [...registrationIds] } }, select: { personId: true } }) : [];
     const about = [...new Set([
       ...onRegistration.map((row) => row.personId),
       ...issues.flatMap((row) => row.conflicts.map((conflict) => conflict.partner.personId)),
@@ -292,3 +301,14 @@ export async function placeRegistration(eventId: string, groupId: string, regist
     return { added: moves.length };
   }, BATCH_TRANSACTION);
 }
+
+/** A whole registration at once. */
+export const placeRegistration = (eventId: string, groupId: string, registrationId: string, actorUserId: string, options: PlaceRegistrationOptions = {}) =>
+  placeRegistrations(eventId, groupId, async () => [registrationId], actorUserId, options);
+
+/** A whole club at once: every team it registered for this event. */
+export const placeClub = (eventId: string, groupId: string, organizationId: string, actorUserId: string, options: PlaceRegistrationOptions = {}) =>
+  placeRegistrations(eventId, groupId, async (tx) => (await tx.clubEventRegistration.findMany({
+    where: { eventId, organizationId },
+    select: { registrationId: true },
+  })).map((row) => row.registrationId), actorUserId, options);

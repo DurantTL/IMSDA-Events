@@ -1706,6 +1706,8 @@ async function seedAttendeeGroups(prisma: PrismaClient): Promise<void> {
     data: [{ id: "mobile_attendee_group_attendee", eventId: clubEventId, registrationId: "mobile_attendee_group_registration", personId: "mobile_attendee_group_person", attendeeType: "ADULT", profileSnapshot: {} }],
     skipDuplicates: true,
   });
+  // A club with someone registered, so "Add a whole club" (#2444) is on the page.
+  await prisma.clubEventRegistration.createMany({ data: [{ eventId: clubEventId, organizationId: `${P}_club_a`, registrationId: "mobile_attendee_group_registration" }], skipDuplicates: true });
   const member = await prisma.registrationAttendee.findFirst({ where: { eventId: clubEventId, id: { not: "mobile_attendee_group_attendee" }, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } }, orderBy: { id: "asc" }, select: { id: true, personId: true } });
   if (member) {
     await prisma.attendeeGroupMembership.createMany({
@@ -1752,9 +1754,16 @@ async function seedEventSessions(prisma: PrismaClient): Promise<PageSpec[]> {
   });
   const attendee = await prisma.registrationAttendee.findFirst({ where: { registrationId: `${P}_reg_cancel` }, orderBy: { position: "asc" }, select: { id: true } });
   if (attendee) await prisma.eventSessionSignup.createMany({ data: [{ eventId: cancelEventId, occurrenceId: "mobile_signup_time_9", registrationId: `${P}_reg_cancel`, attendeeId: attendee.id }], skipDuplicates: true });
+  // Choosing a group (#2444) on the same private page: two groups with a long name and details.
+  await prisma.eventModule.createMany({ data: [{ eventId: cancelEventId, moduleKey: "attendee-groups" }], skipDuplicates: true });
+  await prisma.attendeeGroupType.createMany({ data: [{ id: "mobile_choice_type", eventId: cancelEventId, name: "Team", nameKey: "team", isPrivate: false, selfChoice: true }], skipDuplicates: true });
+  await prisma.attendeeGroup.createMany({
+    data: ["Synthetic team with a much longer name than most", "Blue"].map((name, index) => ({ id: `mobile_choice_group_${index}`, eventId: cancelEventId, groupTypeId: "mobile_choice_type", name, nameKey: name.toLowerCase(), capacity: 8, locationText: "North field by the pavilion", leaderName: "Synthetic Leader" })),
+    skipDuplicates: true,
+  });
   const { createRegistrationAccessToken } = await import("../modules/public-access/repository");
   const issued = await createRegistrationAccessToken({ registrationId: `${P}_reg_cancel` });
-  return [{ name: "session-sign-up-manage-link", path: issued.managePath, role: "visitor", expectText: /Session sign-up/ }];
+  return [{ name: "session-sign-up-manage-link", path: issued.managePath, role: "visitor", expectText: /Session sign-up[\s\S]*Choose your group|Choose your group[\s\S]*Session sign-up/ }];
 }
 
 async function seedCampStore(prisma: PrismaClient): Promise<void> {

@@ -42,7 +42,8 @@ import {
   removeGroup,
 } from "@/modules/attendee-groups/repository";
 import { groupTypeInputSchema, type GroupTypeInput } from "@/modules/attendee-groups/domain";
-import { applyMoves, placeRegistration, previewFill, previewImport } from "@/modules/attendee-groups/bulk";
+import { applyMoves, placeClub, placeRegistration, previewFill, previewImport } from "@/modules/attendee-groups/bulk";
+import { chooseGroup, getSelfChoiceView } from "@/modules/attendee-groups/self-choice";
 import { loadRosterExtras } from "@/modules/attendee-groups/roster-extras";
 import { endMembershipsForRemovedAttendees } from "@/modules/attendee-groups/attendee-removal";
 import { carryRulesToReplacedPerson, clearOverrideReasonsForPerson } from "@/modules/attendee-groups/person-records";
@@ -490,6 +491,87 @@ async function shownElsewhere() {
   assert(!(await loadCurrentGroups(eventId, { includePrivate: true })).has(one.attendeeId), "a cancelled registration shows nothing");
 }
 
+/** Choosing from the private page: only open types, only own people, capacity and waiting lists kept, staff places and rules untouched. */
+async function selfChoice() {
+  const [me, other, third, paired, partner] = [await makeAttendee(eventId, 200), await makeAttendee(eventId, 201), await makeAttendee(eventId, 202), await makeAttendee(eventId, 203), await makeAttendee(eventId, 204)];
+  await prisma.event.update({ where: { id: eventId }, data: { isPublished: true } });
+  await prisma.eventModule.upsert({ where: { eventId_moduleKey: { eventId, moduleKey: "attendee-groups" } }, create: { eventId, moduleKey: "attendee-groups" }, update: {} });
+  const access = (person: { registrationId: string }) => ({ eventId, registrationId: person.registrationId });
+  assert((await outcome(createGroupType(eventId, typeInput("Choose", { isPrivate: false, selfChoice: true }), actor))) === "FORBIDDEN", "only an administrator lets people choose");
+  assert(!groupTypeInputSchema.safeParse({ name: "Both", selfChoice: true }).success, "a private type cannot offer a choice");
+  // An advisory capacity still limits a registrant.
+  const type = await createGroupType(eventId, typeInput("Choose", { isPrivate: false, selfChoice: true, capacityHardLimit: false }), actor, true);
+  assert((await outcome(updateGroupType(eventId, type.id, typeInput("Choose", { isPrivate: false, selfChoice: true }), actor))) === "OK", "staff may keep it on");
+  await updateGroupType(eventId, type.id, typeInput("Choose", { isPrivate: false, selfChoice: true, capacityHardLimit: false }), actor, true);
+  const one = await createGroup(eventId, type.id, input("Choose one", 1), actor);
+  const two = await createGroup(eventId, type.id, input("Choose two", 5), actor);
+  const mine = async () => (await getSelfChoiceView(access(me))).find((view) => view.groupTypeId === type.id)!;
+  const pick = (person: typeof me, groupId: string | null) => chooseGroup(access(person), { groupTypeId: type.id, attendeeIds: [person.attendeeId], groupId });
+
+  assert((await mine()).choosers.map((row) => row.attendeeIds.join()).join() === me.attendeeId, "only this registration's people are offered");
+  const rush = await Promise.allSettled([pick(me, one.id), pick(other, one.id)]);
+  assert(codes(rush).sort().join() === "GROUP_FULL,OK", `one place goes to one person: ${codes(rush).join()}`);
+  const winner = codes(rush)[0] === "OK" ? me : other;
+  const loser = winner === me ? other : me;
+  await pick(winner, two.id);
+  await pick(loser, one.id);
+  await pick(loser, null);
+  const history = (await loadRoster(eventId, one.id)).history;
+  assert(history.every((row) => row.startedBy === "The registrant" && row.endedBy === "The registrant"), "history says the registrant did it");
+
+  assert((await outcome(chooseGroup(access(me), { groupTypeId: type.id, attendeeIds: [third.attendeeId], groupId: two.id }))) === "CHANGED", "another registration's person is refused");
+  assert((await outcome(chooseGroup({ eventId: otherEventId, registrationId: me.registrationId }, { groupTypeId: type.id, attendeeIds: [me.attendeeId], groupId: two.id }))) === "NOT_FOUND", "another event is refused");
+
+  // A waiting list keeps its places.
+  await pick(third, one.id);
+  await addToWaitlist(eventId, one.id, paired.attendeeId, actor);
+  await pick(third, null);
+  assert((await outcome(pick(loser, one.id))) === "GROUP_FULL", "a free place is kept for the waiting list");
+
+  // A staff place stays, and so does everyone named in a rule, with nothing about the groups sent.
+  await pick(me, null);
+  await assignAttendee(eventId, two.id, me.attendeeId, actor);
+  assert((await mine()).choosers[0]!.locked && (await mine()).choosers[0]!.groups.length === 0, "a staff place is locked");
+  for (const target of [one.id, two.id, null]) assert((await outcome(pick(me, target))) === "FORBIDDEN", "a staff place is not changed");
+  for (const kind of ["KEEP_APART", "KEEP_TOGETHER"] as const) {
+    const rule = await createRule(eventId, { kind, groupTypeId: type.id, attendeeId: third.attendeeId, otherAttendeeId: partner.attendeeId }, actor);
+    for (const person of [third, partner]) assert((await outcome(pick(person, two.id))) === "FORBIDDEN", `${kind}: staff place them`);
+    await removeRule(eventId, rule.id, actor, true);
+  }
+  await pick(third, two.id);
+
+  // Closed once the event starts, once Private is on again, and for a cancelled registration.
+  const { startsAt } = await prisma.event.findUniqueOrThrow({ where: { id: eventId } });
+  await prisma.event.update({ where: { id: eventId }, data: { startsAt: new Date(Date.now() - 60_000) } });
+  assert((await getSelfChoiceView(access(third))).length === 0 && (await outcome(pick(third, null))) === "NOT_FOUND", "closed once the event starts");
+  await prisma.event.update({ where: { id: eventId }, data: { startsAt } });
+  await updateGroupType(eventId, type.id, typeInput("Choose"), actor, true);
+  assert((await outcome(pick(third, null))) === "NOT_FOUND", "a private type offers no choice");
+  await removeGroupType(eventId, type.id, actor);
+}
+
+/** Every team a club registered goes into one group together, or nobody does. */
+async function wholeClub() {
+  const organization = await prisma.organization.create({ data: { id: `ag_club_${run}`, type: "CLUB", name: "Synthetic Club", normalizedName: `synthetic club ${run}` } });
+  const teams = [];
+  for (const [index, teamKey] of [[210, "red"], [211, "blue"]] as const) {
+    const person = await makeAttendee(eventId, index);
+    await prisma.clubEventRegistration.create({ data: { eventId, organizationId: organization.id, registrationId: person.registrationId, teamName: teamKey, teamKey } });
+    teams.push(person);
+  }
+  const type = await createGroupType(eventId, typeInput("Campsite"), actor);
+  const tiny = await createGroup(eventId, type.id, input("Tiny", 1), actor);
+  const field = await createGroup(eventId, type.id, input("Field", 10), actor);
+  const club = (await loadGroupsState(eventId)).clubs.find((row) => row.id === organization.id)!;
+  assert(club.registrationIds.length === 2, "one club, both teams");
+  assert((await outcome(placeClub(eventId, tiny.id, organization.id, actor))) === "GROUP_FULL" && (await members(tiny.id)) === 0, "all or none");
+  assert((await outcome(placeClub(eventId, field.id, "missing", actor))) === "NOT_ELIGIBLE", "a club with nobody registered adds nothing");
+  assert((await outcome(placeClub(otherEventId, field.id, organization.id, actor))) === "NOT_FOUND", "another event's group is refused");
+  assert((await placeClub(eventId, field.id, organization.id, actor)).added === 2 && (await members(field.id)) === 2, "everyone is added");
+  assert((await placeClub(eventId, field.id, organization.id, actor)).added === 0, "adding again changes nothing");
+  await removeGroupType(eventId, type.id, actor);
+}
+
 async function main() {
   await prisma.user.create({ data: { id: actor, email: `${actor}@example.invalid`, displayName: "Synthetic Staff" } });
   for (const id of [eventId, otherEventId]) {
@@ -591,6 +673,8 @@ async function main() {
   await bulk();
   await shownElsewhere();
   await waitingLists();
+  await selfChoice();
+  await wholeClub();
 
   await prisma.event.delete({ where: { id: eventId } });
   for (const count of [
@@ -609,6 +693,7 @@ async function cleanup() {
   await prisma.lodgingProperty.deleteMany({ where: { id: `ag_property_${run}` } });
   await prisma.personMerge.deleteMany({ where: { primaryPersonId: { in: personIds } } });
   await prisma.person.deleteMany({ where: { id: { in: personIds } } });
+  await prisma.organization.deleteMany({ where: { id: `ag_club_${run}` } });
   await prisma.user.deleteMany({ where: { id: actor } }).catch(() => undefined);
 }
 

@@ -21,7 +21,7 @@ export default async function AttendeeGroupsPage({ searchParams }: { searchParam
   const state = await loadGroupsState(event.id);
   return (
     <>
-      <PageHeader description="Put registered attendees into teams, buses, crews and other groups. Only staff see them." title={staffPageTitles.attendeeGroups} />
+      <PageHeader description="Put registered attendees into teams, buses, crews and other groups. Private group types are seen only by staff." title={staffPageTitles.attendeeGroups} />
       <AttendeeGroupsWorkspace canConfigure={permissions.includes("CONFIGURE_EVENT")} eventId={event.id} initial={state} initialQuery={typeof q === "string" ? q : ""} initialType={typeof type === "string" ? type : ""} key={event.id} />
     </>
   );

@@ -652,6 +652,8 @@ export const publicManageBudgets = {
   // Session sign-ups (#207): one request per person per session time, so a large party choosing several each makes
   // well over a hundred in one sitting.
   sessions: { client: 600, token: 300, clientToken: 250 },
+  // Choosing attendee groups (#2444): one request per person per group type, so the same room as sessions.
+  groups: { client: 600, token: 300, clientToken: 250 },
 } as const;
 
 export async function checkPublicManageRateLimit(
