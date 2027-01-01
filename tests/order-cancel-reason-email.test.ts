@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ recipient: vi.fn(), settings: vi.fn() }));
 vi.mock("server-only", () => ({}));
+vi.mock("@/modules/communications/message-retention", () => ({ keptByHolds: vi.fn() }));
+vi.mock("@/modules/legal-holds/held-records", () => ({ lockHeldRecords: vi.fn() }));
 vi.mock("@/modules/lodging/notices", () => ({ lodgingRecipient: mocks.recipient }));
 vi.mock("@/modules/communications/effective-delivery", () => ({ loadEventEmailSettings: mocks.settings }));
 vi.mock("@/modules/communications/email-delivery", () => ({ processAccountEmailQueue: vi.fn() }));

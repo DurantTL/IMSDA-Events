@@ -232,7 +232,15 @@ async function main() {
   await act(main.eventId, clearableId, { action: "CANCEL", reason: "Duplicate order", emailReason: true, clientRequestId: cancelKey });
   const queued = await cancelEmails();
   assert(queued.length === 1 && queued[0]!.bodyTextSnapshot.includes("Duplicate order"), "cancelling with the flag queues one email with the reason, once");
+  // A staff retry of a failed email is a second row linked to the first; it holds the same details.
+  const sentOnce = queued[0]!;
+  await prisma.messageOutbox.create({ data: {
+    eventId: sentOnce.eventId, templateKey: sentOnce.templateKey, recipientKind: sentOnce.recipientKind, recipientEmail: sentOnce.recipientEmail, recipientName: sentOnce.recipientName,
+    senderNameSnapshot: sentOnce.senderNameSnapshot, subjectSnapshot: sentOnce.subjectSnapshot, bodyTextSnapshot: sentOnce.bodyTextSnapshot,
+    idempotencyKey: `retry-${cancelKey}`, correlationId: randomUUID(), retryOfMessageId: sentOnce.id,
+  } });
   await act(main.eventId, clearableId, { action: "CLEAR_BUYER" });
+  assert((await prisma.messageOutbox.count({ where: { eventId: main.eventId, recipientEmail: queued[0]!.recipientEmail } })) === 0, "a retried copy is deleted too");
   assert((await cancelEmails()).length === 0, "clearing the buyer also deletes the cancellation email holding their details");
   const cleared = await prisma.dayPassOrder.findUniqueOrThrow({ where: { id: clearableId } });
   assert(cleared.buyerName === null && cleared.buyerEmail === null && cleared.buyerClearedAt !== null && cleared.status === "CANCELLED" && cleared.totalCents > 0, "a cancelled order loses the buyer's name and email and keeps everything else");

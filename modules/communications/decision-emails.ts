@@ -8,6 +8,8 @@ import { suppressionNote } from "@/modules/communications/delivery-hold";
 import { loadEventEmailSettings } from "@/modules/communications/effective-delivery";
 import { processAccountEmailQueue } from "@/modules/communications/email-delivery";
 import { processQueuedMessageIdsAfterCommit } from "@/modules/communications/messaging-repository";
+import { keptByHolds } from "@/modules/communications/message-retention";
+import { lockHeldRecords } from "@/modules/legal-holds/held-records";
 import { lodgingRecipient } from "@/modules/lodging/notices";
 import { directorGrantIsActive } from "@/modules/organizations/director-grants-domain";
 import { loadBranding } from "@/modules/system-admin/branding";
@@ -161,15 +163,28 @@ export async function queueEventDecisionEmail(tx: Prisma.TransactionClient, inpu
 
 /**
  * A day pass buyer's details can be deleted (cleared by staff, or 90 days after the event). The cancellation email is a
- * second copy of the name, address and typed reason, so it goes in the same transaction, sent or not.
+ * second copy of the name, address and typed reason, so it and any retried copy of it go in the same transaction, sent or
+ * not. As for all message history (site rule A17), a message under a legal hold is kept.
  */
 export async function removeDayPassCancelEmails(tx: Prisma.TransactionClient, eventId: string, orderIds: readonly string[]) {
   if (orderIds.length === 0) return;
-  const rows = await tx.messageOutbox.findMany({
+  const select = { id: true, recipientEmail: true, recipientName: true } as const;
+  let found = await tx.messageOutbox.findMany({
     where: { eventId, templateKey: "DAY_PASS_ORDER_CANCELLED", OR: orderIds.map((id) => ({ metadata: { path: ["dayPassOrderId"], equals: id } })) },
-    select: { id: true },
+    select,
   });
-  const ids = rows.map((row) => row.id);
+  const rows = [...found];
+  // A retry is a new row with its own metadata, linked only to the one it copied; a retry can be retried again.
+  while (found.length > 0) {
+    found = await tx.messageOutbox.findMany({ where: { retryOfMessageId: { in: found.map((row) => row.id) }, id: { notIn: rows.map((row) => row.id) } }, select });
+    rows.push(...found);
+  }
+  if (rows.length === 0) return;
+  const kept = await keptByHolds(tx, await lockHeldRecords(tx));
+  if (kept.eventIds.includes(eventId)) return;
+  const ids = rows
+    .filter((row) => !kept.emails.includes(row.recipientEmail.trim().toLowerCase()) && !kept.names.includes((row.recipientName ?? "").replace(/\s+/g, " ").toLowerCase()))
+    .map((row) => row.id);
   if (ids.length === 0) return;
   await tx.messageProviderEvent.deleteMany({ where: { messageOutboxId: { in: ids } } });
   await tx.messageDeliveryAttempt.deleteMany({ where: { messageOutboxId: { in: ids } } });
