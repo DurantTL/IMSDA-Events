@@ -3,10 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useUi } from "@/components/i18n/shared-words";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import type { SelfChoiceView } from "@/modules/attendee-groups/domain";
 import styles from "@/components/public-group-choice.module.css";
 
 type Chooser = SelfChoiceView["choosers"][number];
+/** The list's value for people who are in different groups now. */
+const SPLIT = "split";
+const currentOf = (chooser: Chooser) => (chooser.split ? SPLIT : chooser.groupId ?? "");
 const keyOf = (view: SelfChoiceView, chooser: Chooser) => `group-choice-${view.groupTypeId}-${chooser.attendeeIds[0]}`;
 
 /** Choosing a group on a registrant's private link (#2444). The server decides what is allowed; this only shows it. */
@@ -22,6 +26,10 @@ export function PublicGroupChoice({ token, initialView }: { token: string; initi
     if (focusKey) document.getElementById(`${focusKey}-status`)?.focus();
   }, [focusKey, message]);
   const router = useRouter();
+  useUnsavedChangesGuard(views.some((view) => view.choosers.some((chooser) => {
+    const choice = picked[keyOf(view, chooser)];
+    return !chooser.locked && choice !== undefined && choice !== currentOf(chooser);
+  })));
 
   const failure = (code: string | undefined) => {
     if (code === "GROUP_FULL") return w("That group is full now. Choose another one.");
@@ -43,6 +51,10 @@ export function PublicGroupChoice({ token, initialView }: { token: string; initi
       });
       const body = await response.json().catch(() => ({})) as { view?: SelfChoiceView[]; error?: string };
       if (!response.ok || !body.view) {
+        if (body.view) {
+          setViews(body.view);
+          setPicked((current) => { const next = { ...current }; delete next[key]; return next; });
+        }
         setMessage({ key, text: failure(body.error), failed: true });
         return;
       }
@@ -72,10 +84,10 @@ export function PublicGroupChoice({ token, initialView }: { token: string; initi
         {views.flatMap((view) => view.choosers.map((chooser) => {
           const key = keyOf(view, chooser);
           const names = chooser.names.join(", ");
-          const current = chooser.groupId ?? "";
-          const chosen = chooser.groups.find((group) => group.id === picked[key] && group.open);
-          const value = picked[key] === "" ? "" : chosen?.id ?? current;
-          const shown = chooser.groups.find((group) => group.id === value);
+          const current = currentOf(chooser);
+          const open = new Set(chooser.openGroupIds);
+          const value = picked[key] === "" || (picked[key] !== undefined && open.has(picked[key]!)) ? picked[key]! : current;
+          const shown = view.groups.find((group) => group.id === value);
           const result = message?.key === key ? message : null;
           return (
             <li className={styles.row} key={key}>
@@ -87,14 +99,15 @@ export function PublicGroupChoice({ token, initialView }: { token: string; initi
                   className={styles.form}
                   onSubmit={(event) => {
                     event.preventDefault();
-                    if (value !== current) void save(view, chooser, value || null);
+                    if (value !== current && value !== SPLIT) void save(view, chooser, value || null);
                   }}
                 >
                   <label className="sr-only" htmlFor={key}>{w("{type} for {names}", { type: view.typeName, names })}</label>
                   <select id={key} onChange={(event) => { setMessage(null); setPicked((all) => ({ ...all, [key]: event.target.value })); }} value={value}>
+                    {chooser.split && <option disabled value={SPLIT}>{w("In different groups")}</option>}
                     <option value="">{w("No group yet")}</option>
-                    {chooser.groups.map((group) => (
-                      <option disabled={!group.open} key={group.id} translate="no" value={group.id}>
+                    {view.groups.map((group) => (
+                      <option disabled={!open.has(group.id)} key={group.id} translate="no" value={group.id}>
                         {group.name} · {group.id === current ? w("Your group") : places(group.placesLeft)}
                       </option>
                     ))}

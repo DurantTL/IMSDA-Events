@@ -538,6 +538,7 @@ export const es: Record<MessageKey, string> = {
   "ui.manage.groupChoiceTaken": "Ese grupo ya está lleno. Elija otro.",
   "ui.manage.groupChoiceClosed": "Ya no se puede elegir grupo. Vuelva a cargar la página.",
   "ui.manage.groupChoiceBusy": "Demasiados cambios a la vez. Inténtelo más tarde.",
+  "ui.manage.groupChoiceSplit": "En grupos distintos",
   "ui.manage.sessions": "Sesiones",
   "ui.manage.sessionSignup": "Inscripción a sesiones",
   "ui.manage.sessionsReadOnly": "Estas son las sesiones en las que se inscribieron.",

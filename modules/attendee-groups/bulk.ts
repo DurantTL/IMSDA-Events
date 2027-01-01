@@ -66,7 +66,7 @@ function plannedMove(loaded: Loaded, move: Move): PlannedMove {
   const from = loaded.current.find((row) => row.personId === move.personId)?.groupId ?? null;
   return {
     attendeeId: move.attendeeId, groupId: move.groupId, fromGroupId: from, name: view.name, confirmationCode: view.confirmationCode,
-    groupName: groupName.get(move.groupId)!, fromGroupName: from ? groupName.get(from) ?? null : null,
+    groupName: groupName.get(move.groupId)!, fromGroupName: from && from !== move.groupId ? groupName.get(from) ?? null : null,
   };
 }
 
@@ -189,7 +189,7 @@ export async function previewImport(eventId: string, groupTypeId: string, csv: s
     const seat = loaded.seat(matches[0]!);
     if (seen.has(seat.personId)) { refuse("This person is already on an earlier row."); continue; }
     seen.add(seat.personId);
-    if (loaded.current.some((row) => row.personId === seat.personId && row.attendeeId === seat.attendeeId && row.groupId === group.id)) { unchanged += 1; continue; }
+    if (loaded.current.some((row) => row.personId === seat.personId && row.attendeeId === seat.attendeeId && row.groupId === group.id && row.startedByUserId !== null)) { unchanged += 1; continue; }
     moves.push({ ...seat, groupId: group.id, row: line.row });
   }
   const { accepted, refused } = settleMoves(loaded.context, moves);
@@ -253,7 +253,8 @@ async function placeRegistrations(
     const moves: Move[] = [];
     for (const view of household) {
       const there = loaded.current.find((row) => row.personId === view.personId);
-      if (people.has(view.personId) || (there?.groupId === groupId && there.attendeeId === view.id)) continue;
+      // Someone who chose this group themselves is added again, so the place becomes a staff one.
+      if (people.has(view.personId) || (there?.groupId === groupId && there.attendeeId === view.id && there.startedByUserId !== null)) continue;
       people.add(view.personId);
       if (there && there.groupId !== groupId && !options.expectedMoveIds?.includes(view.id)) {
         throw new AttendeeGroupError("CHANGED", `${view.name} is now in another group. Reload the page.`);

@@ -25,7 +25,8 @@ import { isModuleEnabled } from "@/modules/event-modules/service";
  *
  * A registrant never overrides anything. Only a place they chose themselves can be changed: staff placements stay. Anyone
  * named in a keep-together or keep-apart rule is placed by staff, whichever group they ask for, so a refusal never says
- * anything about where another person is. Capacity is always enforced here, also where it is advisory for staff, and
+ * anything about where another person is. A place made from another registration (the same person can be on two) is
+ * neither shown nor changed here. Capacity is always enforced here, also where it is advisory for staff, and
  * places wanted by a waiting list are kept for it. Nothing about other attendees is returned beyond free places.
  */
 
@@ -56,8 +57,11 @@ async function loadType(client: Tx, access: SelfChoiceAccess, groupTypeId: strin
   // Every open row of these people, counted now or not: one that staff made keeps the choice with staff.
   const open = await client.attendeeGroupMembership.findMany({
     where: { eventId, groupTypeId, endedAt: null, OR: [{ personId: { in: people.map((view) => view.personId) } }, { attendeeId: { in: people.map((view) => view.id) } }] },
-    select: { id: true, groupId: true, personId: true, attendeeId: true, startedByUserId: true },
+    select: { id: true, groupId: true, personId: true, attendeeId: true, startedByUserId: true, attendee: { select: { registrationId: true, personId: true, countsForEvent: true, registration: { select: { status: true } } } } },
   });
+  // A place this person holds through another live registration is that registration's to change.
+  const elsewhere = new Set(open.flatMap((row) => (row.attendee && row.attendee.personId === row.personId && row.attendee.registrationId !== registrationId
+    && row.attendee.countsForEvent && (row.attendee.registration.status === "SUBMITTED" || row.attendee.registration.status === "CONFIRMED") ? [row.personId] : [])));
   const waits = await client.attendeeGroupWaitlistEntry.findMany({
     where: { eventId, groupTypeId, endedAt: null, attendee: { is: liveAttendee } },
     select: { groupId: true, personId: true, attendee: { select: { personId: true } } },
@@ -72,6 +76,7 @@ async function loadType(client: Tx, access: SelfChoiceAccess, groupTypeId: strin
     return Boolean(known) && !eligibilityProblem(type, hasAgeLimit(type) ? known! : { ...known!, age: null });
   };
 
+  const ownAttendees = new Set(rows.map((row) => row.id));
   // A type that keeps registrations together is one choice for everyone who can be in it.
   const can = people.filter((view) => eligible(view.id));
   const units = type.keepRegistrationsTogether ? (can.length > 0 ? [can] : []) : can.map((view) => [view]);
@@ -80,17 +85,22 @@ async function loadType(client: Tx, access: SelfChoiceAccess, groupTypeId: strin
     const attendeeIds = new Set(unit.map((view) => view.id));
     // Also a row left on the attendee row by someone it belonged to before, which a new choice has to end.
     const places = open.filter((row) => ids.has(row.personId) || (row.attendeeId !== null && attendeeIds.has(row.attendeeId)));
-    const groupIds = unit.map((view) => members.find((row) => row.personId === view.personId)?.groupId ?? null);
-    const staffPlaced = places.some((row) => ids.has(row.personId) && row.startedByUserId !== null);
+    const other = unit.some((view) => elsewhere.has(view.personId));
+    const groupIds = unit.map((view) => members.find((row) => row.personId === view.personId && ownAttendees.has(row.attendeeId as string))?.groupId ?? null);
+    // Where registrations stay together, a staff place for anyone on it counts, also someone no longer eligible.
+    const together = type.keepRegistrationsTogether ? new Set(people.map((view) => view.personId)) : ids;
+    const staffPlaced = open.some((row) => together.has(row.personId) && row.startedByUserId !== null);
+    const strandedElsewhere = type.keepRegistrationsTogether && open.some((row) => together.has(row.personId) && !ids.has(row.personId));
     const named = unit.some((view) => ruled.has(rules.idOf(view.personId)));
     return {
       attendeeIds: unit.map((view) => view.id),
       personIds: [...ids],
       names: unit.map((view) => view.name),
       // Null when they are in none, or not all in the same one.
-      groupId: groupIds.every((id) => id === groupIds[0]) ? groupIds[0] ?? null : null,
-      inAny: groupIds.some((id) => id !== null),
-      locked: staffPlaced || named,
+      groupId: !other && groupIds.every((id) => id === groupIds[0]) ? groupIds[0] ?? null : null,
+      split: !other && groupIds.some((id) => id !== groupIds[0]),
+      // One message for every reason, so the page does not say which it is.
+      locked: staffPlaced || named || other || strandedElsewhere,
       open: places,
     };
   });
@@ -113,25 +123,27 @@ export async function getSelfChoiceView(access: SelfChoiceAccess): Promise<SelfC
   for (const { id } of types) {
     const loaded = await loadType(prisma, access, id);
     if (!loaded || loaded.groups.length === 0 || loaded.choosers.length === 0) continue;
+    const offered = loaded.choosers.some((chooser) => !chooser.locked);
     views.push({
       groupTypeId: id,
       typeName: loaded.type.name,
+      // Sent once for the type, and not at all when every row is locked.
+      groups: offered ? loaded.groups.map((group) => ({
+        id: group.id,
+        name: group.name,
+        locationText: group.locationText,
+        leaderName: group.leaderName,
+        placesLeft: Math.max(0, loaded.freeIn(group, new Set())),
+      })) : [],
       choosers: loaded.choosers.map((chooser) => {
         const movers = new Set(chooser.personIds);
         return {
           attendeeIds: chooser.attendeeIds,
           names: chooser.names,
           groupId: chooser.groupId,
+          split: chooser.split,
           locked: chooser.locked,
-          // A locked row offers nothing, so it says nothing about the groups.
-          groups: chooser.locked ? [] : loaded.groups.map((group) => ({
-            id: group.id,
-            name: group.name,
-            locationText: group.locationText,
-            leaderName: group.leaderName,
-            placesLeft: Math.max(0, loaded.freeIn(group, movers)),
-            open: group.id === chooser.groupId || loaded.freeIn(group, movers) >= chooser.attendeeIds.length,
-          })),
+          openGroupIds: chooser.locked ? [] : loaded.groups.filter((group) => group.id === chooser.groupId || loaded.freeIn(group, movers) >= chooser.attendeeIds.length).map((group) => group.id),
         };
       }),
     });

@@ -94,13 +94,16 @@ export type MembershipView = { id: string; groupTypeId: string; groupId: string;
 export type SelfChoiceView = {
   groupTypeId: string;
   typeName: string;
+  groups: Array<{ id: string; name: string; locationText: string; leaderName: string; placesLeft: number }>;
   choosers: Array<{
     attendeeIds: string[];
     names: string[];
     groupId: string | null;
+    /** They are not all in the same one. */
+    split: boolean;
     /** The event team chooses for these people. */
     locked: boolean;
-    groups: Array<{ id: string; name: string; locationText: string; leaderName: string; placesLeft: number; open: boolean }>;
+    openGroupIds: string[];
   }>;
 };
 export type ClubChoice = { id: string; name: string; registrationIds: string[] };

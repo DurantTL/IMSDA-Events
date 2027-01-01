@@ -531,7 +531,7 @@ async function selfChoice() {
   // A staff place stays, and so does everyone named in a rule, with nothing about the groups sent.
   await pick(me, null);
   await assignAttendee(eventId, two.id, me.attendeeId, actor);
-  assert((await mine()).choosers[0]!.locked && (await mine()).choosers[0]!.groups.length === 0, "a staff place is locked");
+  assert((await mine()).choosers[0]!.locked && (await mine()).groups.length === 0, "a staff place is locked");
   for (const target of [one.id, two.id, null]) assert((await outcome(pick(me, target))) === "FORBIDDEN", "a staff place is not changed");
   for (const kind of ["KEEP_APART", "KEEP_TOGETHER"] as const) {
     const rule = await createRule(eventId, { kind, groupTypeId: type.id, attendeeId: third.attendeeId, otherAttendeeId: partner.attendeeId }, actor);
@@ -539,6 +539,39 @@ async function selfChoice() {
     await removeRule(eventId, rule.id, actor, true);
   }
   await pick(third, two.id);
+
+  // Staff adding someone to the group they chose makes it a staff place.
+  assert((await placeRegistration(eventId, two.id, third.registrationId, actor)).added === 1, "staff take over a chosen place");
+  assert((await outcome(pick(third, null))) === "FORBIDDEN", "and it stays");
+  for (const row of await prisma.attendeeGroupMembership.findMany({ where: { groupTypeId: type.id, personId: third.personId, endedAt: null } })) {
+    await removeMember(eventId, row.groupId, row.id, actor);
+  }
+
+  // The same person on a second registration: that link neither sees nor changes the first one's choice.
+  await pick(third, two.id);
+  const extra = await makeAttendee(eventId, 205);
+  await prisma.registrationAttendee.update({ where: { id: extra.attendeeId }, data: { personId: third.personId } });
+  const seen = (await getSelfChoiceView(access(extra))).find((view) => view.groupTypeId === type.id)!;
+  assert(seen.choosers[0]!.locked && seen.choosers[0]!.groupId === null && seen.groups.length === 0, "the other registration learns nothing");
+  assert((await outcome(chooseGroup(access(extra), { groupTypeId: type.id, attendeeIds: [extra.attendeeId], groupId: null }))) === "FORBIDDEN", "and changes nothing");
+  await prisma.registration.update({ where: { id: extra.registrationId }, data: { status: "CANCELLED" } });
+
+  // A household that stays together: split across groups it can still leave, and a staff place for anyone keeps it with staff.
+  const [parent, child] = [await makeAttendee(eventId, 206), await makeAttendee(eventId, 207)];
+  await prisma.registrationAttendee.update({ where: { id: child.attendeeId }, data: { registrationId: parent.registrationId } });
+  const household = () => getSelfChoiceView(access(parent)).then((views) => views.find((view) => view.groupTypeId === type.id)!.choosers);
+  await pick(parent, two.id);
+  await chooseGroup(access(parent), { groupTypeId: type.id, attendeeIds: [child.attendeeId], groupId: (await createGroup(eventId, type.id, input("Choose three", 5), actor)).id });
+  await updateGroupType(eventId, type.id, typeInput("Choose", { isPrivate: false, selfChoice: true, capacityHardLimit: false, keepRegistrationsTogether: true }), actor, true);
+  assert((await household())[0]!.split && !(await household())[0]!.locked, "a split household is shown as split");
+  await chooseGroup(access(parent), { groupTypeId: type.id, attendeeIds: [parent.attendeeId, child.attendeeId], groupId: null });
+  assert(!(await household())[0]!.split && (await household())[0]!.groupId === null, "and can leave");
+  await prisma.registrationAttendee.update({ where: { id: parent.attendeeId }, data: { profileSnapshot: { ageOnEventDate: 40 } } });
+  await prisma.registrationAttendee.update({ where: { id: child.attendeeId }, data: { profileSnapshot: { ageOnEventDate: 8 } } });
+  await assignAttendee(eventId, two.id, child.attendeeId, actor);
+  await updateGroupType(eventId, type.id, typeInput("Choose", { isPrivate: false, selfChoice: true, capacityHardLimit: false, keepRegistrationsTogether: true, minimumAge: 18 }), actor, true);
+  assert((await household())[0]!.locked, "a staff place for someone no longer eligible keeps the household with staff");
+  await updateGroupType(eventId, type.id, typeInput("Choose", { isPrivate: false, selfChoice: true, capacityHardLimit: false }), actor, true);
 
   // Closed once the event starts, once Private is on again, and for a cancelled registration.
   const { startsAt } = await prisma.event.findUniqueOrThrow({ where: { id: eventId } });

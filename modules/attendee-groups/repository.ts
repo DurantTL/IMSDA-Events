@@ -116,7 +116,7 @@ export async function currentMemberships(client: Tx, where: Prisma.AttendeeGroup
   const rows = await client.attendeeGroupMembership.findMany({
     where: currentLive(where),
     orderBy: [{ startedAt: "asc" }, { id: "asc" }],
-    select: { id: true, groupTypeId: true, groupId: true, attendeeId: true, personId: true, startedAt: true, overrideReason: true, overriddenRuleKeys: true, attendee: { select: attendeeSelect } },
+    select: { id: true, groupTypeId: true, groupId: true, attendeeId: true, personId: true, startedAt: true, startedByUserId: true, overrideReason: true, overriddenRuleKeys: true, attendee: { select: attendeeSelect } },
   });
   return rows.filter(samePerson);
 }
@@ -677,7 +677,8 @@ export async function assignAttendee(eventId: string, groupId: string, attendeeI
     const open = await tx.attendeeGroupMembership.findMany({
       where: { eventId, groupTypeId: group.groupTypeId, endedAt: null, OR: [{ personId: attendee.personId }, { attendeeId }] },
     });
-    if (open.length === 1 && open[0]!.groupId === groupId && open[0]!.attendeeId === attendeeId && open[0]!.personId === attendee.personId) return { changed: false };
+    // A place the registrant chose becomes a staff place when staff add them to the same group, so it stays.
+    if (open.length === 1 && open[0]!.groupId === groupId && open[0]!.attendeeId === attendeeId && open[0]!.personId === attendee.personId && open[0]!.startedByUserId !== null) return { changed: false };
     const type = await tx.attendeeGroupType.findUniqueOrThrow({ where: { id: group.groupTypeId } });
     if (hasEligibility(type)) {
       const facts = (await attendeeFacts(tx, eventId, { id: attendeeId })).get(attendeeId)!;

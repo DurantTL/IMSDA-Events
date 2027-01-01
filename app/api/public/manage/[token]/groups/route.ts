@@ -28,18 +28,23 @@ async function postHandler(request: Request, context: Context) {
     const response = Response.json(body, { status, headers: privateHeaders });
     return rateLimit ? applyRateLimitHeaders(response, rateLimit) : response;
   };
+  let registration: { registrationId: string; eventId: string } | undefined;
   try {
     const { token } = await context.params;
     rateLimit = await checkPublicManageRateLimit(request, token, "groups");
     if (!rateLimit.allowed) return reply({ error: "RATE_LIMITED" }, 429);
     const access = await authorizeRegistrationAccessToken(token);
     if (!access) return reply({ error: "REGISTRATION_ACCESS_UNAVAILABLE" }, 404);
-    const registration = { registrationId: access.registrationId, eventId: access.eventId };
+    registration = { registrationId: access.registrationId, eventId: access.eventId };
     await chooseGroup(registration, selfChoiceInputSchema.parse(await readJsonWithLimit(request, DEFAULT_JSON_BODY_MAX_BYTES)));
     return reply({ view: await getSelfChoiceView(registration) });
   } catch (error) {
     if (error instanceof z.ZodError || error instanceof SyntaxError) return reply({ error: "INVALID_REQUEST" }, 400);
-    if (error instanceof AttendeeGroupError) return reply({ error: error.code }, error.code === "NOT_FOUND" ? 404 : 409);
+    // A refusal comes with the choices as they are now, so the page does not keep offering what is gone.
+    if (error instanceof AttendeeGroupError) {
+      const view = registration ? await getSelfChoiceView(registration).catch(() => undefined) : undefined;
+      return reply({ error: error.code, view }, error.code === "NOT_FOUND" ? 404 : 409);
+    }
     logError("A registrant's group choice failed.", error);
     return reply({ error: "GROUP_CHOICE_FAILED" }, 500);
   }

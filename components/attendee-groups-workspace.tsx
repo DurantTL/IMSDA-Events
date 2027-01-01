@@ -268,7 +268,7 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
       {type && state.clubs.length > 0 && groups.length > 0 && (
         <section aria-labelledby="attendee-group-club-heading" className="panel page-stack">
           <h2 id="attendee-group-club-heading">Add a whole club</h2>
-          <p className={styles.muted}>Everyone the club registered, on all its teams, goes into one group. If they don&rsquo;t all fit, nobody is added.</p>
+          <p className={styles.muted}>Everyone the club registered, on all its teams, goes into one group. If the group has a hard limit and they don&rsquo;t all fit, nobody is added.</p>
           <form className={styles.toolbar} onSubmit={(event) => void assignClub(event)}>
             <label className={styles.field}>Club
               <select onChange={(event) => { setClubChoice((current) => ({ ...current, clubId: event.target.value })); setMessage(null); }} value={clubChoice.clubId}>

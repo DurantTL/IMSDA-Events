@@ -16,7 +16,7 @@ import { registrationStatusWords } from "@/modules/registrations/status-words";
  */
 const files = [
   "components/public-shirt-size-confirmation.tsx", "components/public-registration-files.tsx", "components/public-attendee-passes.tsx",
-  "components/online-sessions-card.tsx", "components/public-session-signup.tsx", "components/registration-account-prompt.tsx",
+  "components/online-sessions-card.tsx", "components/public-session-signup.tsx", "components/public-group-choice.tsx", "components/registration-account-prompt.tsx",
   "components/public-header-links.tsx", "components/shared-top-bar.tsx", "components/account-shell-bar.tsx",
   "components/account-workspace-menu.tsx", "components/club-portal-nav.tsx", "components/club-portal-menu-dialog.tsx",
   "components/error-boundary-view.tsx", "components/event-when-where.tsx", "components/event-share-button.tsx",

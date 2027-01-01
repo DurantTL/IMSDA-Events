@@ -536,6 +536,7 @@ export const en = {
   "ui.manage.groupChoiceTaken": "That group is full now. Choose another one.",
   "ui.manage.groupChoiceClosed": "Choosing a group is no longer open. Reload the page.",
   "ui.manage.groupChoiceBusy": "Too many changes at once. Try again later.",
+  "ui.manage.groupChoiceSplit": "In different groups",
   "ui.manage.sessions": "Sessions",
   "ui.manage.sessionSignup": "Session sign-up",
   "ui.manage.sessionsReadOnly": "These are the sessions signed up for.",
