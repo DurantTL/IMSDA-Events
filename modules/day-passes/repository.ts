@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
+import { deliverEventDecisionEmail, queueEventDecisionEmail, removeDayPassCancelEmails } from "@/modules/communications/decision-emails";
 import { writeAuditLog } from "@/modules/audit/audit-service";
 import { generateConfirmationCode, orderFingerprint } from "@/modules/day-passes/codes";
 import { assertEventOpenForMoney } from "@/modules/events/money-lock";
@@ -443,7 +444,8 @@ export type DayPassOrderActionResult = { replayed: boolean; order: { id: string;
  * recounts what others hold, then reads the time, so a payment can never push a type over its limit however the hold stands.
  */
 export async function applyDayPassOrderAction(eventId: string, orderId: string, actorUserId: string, input: DayPassOrderActionInput, fixedNow?: Date): Promise<DayPassOrderActionResult> {
-  return getPrisma().$transaction(async (tx) => {
+  let messageId: string | null = null;
+  const outcome = await getPrisma().$transaction(async (tx) => {
     await requireModuleOn(tx, eventId);
     const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "DayPassOrder" WHERE "id" = ${orderId} AND "eventId" = ${eventId} FOR UPDATE`;
     if (locked.length === 0) throw new DayPassError("ORDER_NOT_FOUND", "That day pass order was not found.", 404);
@@ -460,6 +462,7 @@ export async function applyDayPassOrderAction(eventId: string, orderId: string, 
         where: { id: orderId },
         data: { buyerName: null, buyerEmail: null, requestFingerprint: `cleared:${randomUUID()}`, buyerClearedAt: now, buyerClearedByUserId: actorUserId, actionRequestId: input.clientRequestId, cancelReason: null, ...(closing ? { status: "CANCELLED", cancelledAt: now, cancelledByUserId: actorUserId, cancelReason: "Hold ended; buyer details cleared." } : {}) },
       });
+      await removeDayPassCancelEmails(tx, eventId, [orderId]);
       await writeAuditLog({
         eventId, actorUserId, action: "DAY_PASS_BUYER_CLEARED", entityType: "DayPassOrder", entityId: orderId,
         summary: "Cleared the buyer's details from a day pass order that was never paid.", metadata: { fromStatus: order.status, closedHold: closing },
@@ -506,6 +509,16 @@ export async function applyDayPassOrderAction(eventId: string, orderId: string, 
       summary: input.action === "MARK_PAID" ? `Recorded a ${method === "CARD_REFERENCE" ? "card (Square)" : (method ?? "").toLowerCase()} payment on a day pass order.` : "Cancelled an unpaid day pass order.",
       metadata: { fromStatus: order.status, toStatus: plan.to, method, amountCents: input.action === "MARK_PAID" ? order.totalCents : null, holdHadLapsed: order.holdExpiresAt.getTime() <= now.getTime() },
     }, tx);
+    if (input.action === "CANCEL" && input.emailReason && order.buyerEmail) {
+      messageId = await queueEventDecisionEmail(tx, {
+        eventId, registrationId: null, buyer: { email: order.buyerEmail, name: order.buyerName ?? "" },
+        templateKey: "DAY_PASS_ORDER_CANCELLED", heading: "Your day pass order was cancelled",
+        paragraphs: [`The event team cancelled your day pass order ${order.confirmationCode}.`], reason: input.reason,
+        decisionKey: `day-pass-order-cancelled:${orderId}`, metadata: { dayPassOrderId: orderId },
+      });
+    }
     return { replayed: false, order: { id: orderId, status: plan.to, paymentLine: dayPassPaymentLine({ status: plan.to, method, reference }) } };
   });
+  await deliverEventDecisionEmail(messageId);
+  return outcome;
 }

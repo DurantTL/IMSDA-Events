@@ -214,7 +214,14 @@ async function main() {
   const compedOrder = await staffOrder(main.eventId, "d", main.variants.cap);
   await act(main.eventId, compedOrder.id, { action: "COMP", reason: "Speaker gift" });
   assert((await listMerchandiseOrders(main.eventId)).totals.some((row) => row.variantLabel === "One size" && row.quantity >= 1), "a comped order counts for pickup");
-  await act(main.eventId, compedOrder.id, { action: "CANCEL", reason: "Gift withdrawn" });
+  const orderEmails = () => prisma.messageOutbox.findMany({ where: { eventId: main.eventId, templateKey: "MERCHANDISE_ORDER_CANCELLED" } });
+  assert((await orderEmails()).length === 0, "no cancellation email before a flagged cancel");
+  await prisma.merchandiseOrder.update({ where: { id: compedOrder.id }, data: { purchaserSnapshot: { name: "Staff d", email: "buyer-d@example.test" } } });
+  const giftKey = randomUUID();
+  await act(main.eventId, compedOrder.id, { action: "CANCEL", reason: "Gift withdrawn", emailReason: true, clientRequestId: giftKey });
+  await act(main.eventId, compedOrder.id, { action: "CANCEL", reason: "Gift withdrawn", emailReason: true, clientRequestId: giftKey });
+  const cancelled = await orderEmails();
+  assert(cancelled.length === 1 && cancelled[0]!.bodyTextSnapshot.includes("Gift withdrawn") && cancelled[0]!.bodyTextSnapshot.includes("1 x "), "cancelling emails what was cancelled and why, once");
   assert(await prisma.merchandiseOrder.findUniqueOrThrow({ where: { id: compedOrder.id } }).then((row) => row.status) === "CANCELLED", "a comped order can be cancelled");
   assert(await prisma.merchandiseOrderStatusChange.findFirst({ where: { orderId: compedOrder.id, action: "CANCEL" } }).then((row) => row?.fromStatus === "COMPED" && row.reason === "Gift withdrawn"), "undoing a comp keeps its reason");
 

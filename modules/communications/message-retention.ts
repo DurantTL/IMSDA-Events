@@ -57,7 +57,7 @@ type Kept = {
   anyPerson: boolean;
 };
 
-async function keptByHolds(db: Db, held: HeldRecords): Promise<Kept> {
+export async function keptByHolds(db: Db, held: HeldRecords): Promise<Kept> {
   const eventIds = [...held.eventIds];
   const personIds = [...held.personIds];
   const kept: Kept = { eventIds, registrationIds: [], accountIds: [], userIds: [], emails: [], names: [], anyPerson: held.people.length > 0 };

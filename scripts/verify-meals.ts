@@ -294,7 +294,9 @@ async function main() {
   assert((firstChange.after as { unitPriceCents: number }).unitPriceCents === 800, "the history still shows the price it was made at");
 
   // Cancelling a selection credits it.
-  await cancelMealSelection(eventId, adultLunch, userId, { reason: "No longer needed" });
+  await cancelMealSelection(eventId, adultLunch, userId, { reason: "No longer needed", emailReason: true });
+  const mealEmails = await prisma.messageOutbox.findMany({ where: { eventId, templateKey: "MEAL_ORDER_CANCELLED" } });
+  assert(mealEmails.length === 1 && mealEmails[0]!.registrationId === paying.id && mealEmails[0]!.bodyTextSnapshot.includes("No longer needed") && mealEmails[0]!.bodyTextSnapshot.includes("Lunch (Adult)"), "the registrant is emailed which meal was cancelled and why");
   assert(await totalOf(paying.id) === 5000 + 2100 && (await prisma.eventMealSelection.count({ where: { registrationId: paying.id, status: "ACTIVE" } })) === 1, "a cancellation credits the price charged");
   await expectMealError(cancelMealSelection(eventId, adultLunch, userId, { reason: "Again" }), "ALREADY_CANCELLED", "cancelling twice");
 
@@ -385,6 +387,7 @@ async function main() {
   const ghostTotal = await totalOf(ghost.id);
   await changeMealQuantity(eventId, ghostOrder, userId, { quantity: 1, reason: "Fewer meals" });
   await cancelMealSelection(eventId, ghostOrder, userId, { reason: "Cancelled registration" });
+  assert((await prisma.messageOutbox.count({ where: { eventId, templateKey: "MEAL_ORDER_CANCELLED" } })) === 1, "a cancellation without the page's flag emails nothing");
   assert(await totalOf(ghost.id) === ghostTotal, "nothing is posted to a cancelled registration");
   assert((await prisma.eventMealLedgerEntry.count({ where: { selectionId: ghostOrder, kind: "CREDIT", settlement: "REGISTRATION_NOT_LIVE" } })) === 2, "both credits are on the ledger, marked not live");
 

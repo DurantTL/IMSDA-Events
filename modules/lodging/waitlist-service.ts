@@ -371,6 +371,20 @@ export async function applyWaitlistAction(eventId: string, actorUserId: string, 
       await tx.eventLodgingWaitlistEntry.update({ where: { id: entry.id }, data: { status: "REMOVED" } });
       await record(tx, entry, "REMOVED", actor, { reason: input.reason, offerNumber: entry.offerNumber }, now);
       await writeAuditLog({ eventId, actorUserId, action: "LODGING_WAITLIST_REMOVED", entityType: "EventLodgingWaitlistEntry", entityId: entry.id, summary: "Removed a registration from the lodging waitlist.", metadata: { from: entry.status } }, tx);
+      if (input.emailReason) {
+        const message = await enqueueLodgingMessage(tx, {
+          eventId, registrationId: entry.registrationId, templateKey: "LODGING_WAITLIST_REMOVED",
+          subject: "Your lodging waitlist place was removed",
+          content: {
+            heading: "Your lodging waitlist place was removed",
+            paragraphs: ["The event team removed your registration from the lodging waitlist.", ...(input.reason ? [`Reason: ${input.reason}`] : [])],
+            linkLabel: "Open your private registration page",
+          },
+          idempotencyKey: `lodging-waitlist-removed:${entry.id}`,
+          metadata: { waitlistEntryId: entry.id },
+        });
+        if (message.pending && message.messageId) deliver.push(message.messageId);
+      }
       return { action: "remove", entryId: entry.id, status: "REMOVED", replay: false };
     }
     // promote: place the party in a unit, as a staff decision after the guest accepted.

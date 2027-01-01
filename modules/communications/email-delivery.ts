@@ -2058,7 +2058,7 @@ async function prepareAccountEmailBody(
     return { bodyText: input.bodyText };
   }
   // Staff's decision and the reason they typed: no sentinel, never rewrite anything in it.
-  if (["CLUB_FORM_DELETION_DECLINED", "CONFERENCE_CLUB_ORDER_CANCELLED", "ADVENTURER_REPORT_RETURNED"].includes(input.templateKey ?? "")) {
+  if (["CLUB_FORM_DELETION_DECLINED", "CONFERENCE_CLUB_ORDER_CANCELLED", "ADVENTURER_REPORT_RETURNED", "MERCHANDISE_ORDER_CANCELLED", "DAY_PASS_ORDER_CANCELLED", "MEAL_ORDER_CANCELLED"].includes(input.templateKey ?? "")) {
     return { bodyText: input.bodyText };
   }
   // Parent sign-up not approved, and the held sign-ups notice (#485): no sentinel; never rewrite anything in it.

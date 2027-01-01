@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { deliverEventDecisionEmail, queueEventDecisionEmail } from "@/modules/communications/decision-emails";
 import { buildMerchandiseReceiptBlock } from "@/modules/communications/message-blocks";
 import { enqueueMerchandiseReceiptMessage } from "@/modules/communications/transactional-messages";
 import { assertEventOpenForMoney } from "@/modules/events/money-lock";
@@ -106,7 +107,8 @@ export async function applyMerchandiseOrderAction(
   input: MerchandiseOrderActionInput,
   now: Date = new Date(),
 ): Promise<MerchandiseOrderActionResult> {
-  return getPrisma().$transaction(async (tx) => {
+  let messageId: string | null = null;
+  const result = await getPrisma().$transaction(async (tx) => {
     // Scoped to the event: an order id from another event is the same as no order.
     const order = await tx.merchandiseOrder.findFirst({ where: { id: orderId, eventId }, select: orderSelect });
     if (!order) throw new MerchandiseOrderActionError("ORDER_NOT_FOUND", "That merchandise order was not found.", 404);
@@ -165,8 +167,24 @@ export async function applyMerchandiseOrderAction(
     if (input.action !== "CANCEL" && order.registrationId && receiptNumber) {
       await queueReceipt(tx, { eventId, order, updated, receiptNumber, action: input.action, now });
     }
+    if (input.action === "CANCEL" && input.emailReason) {
+      const lines = await tx.merchandiseOrderLine.findMany({ where: { orderId, eventId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { productNameSnapshot: true, variantLabelSnapshot: true, quantity: true } });
+      messageId = await queueEventDecisionEmail(tx, {
+        eventId, registrationId: order.registrationId, buyer: purchaser((await tx.merchandiseOrder.findFirst({ where: { id: orderId, eventId }, select: { purchaserSnapshot: true } }))?.purchaserSnapshot),
+        templateKey: "MERCHANDISE_ORDER_CANCELLED", heading: "Your merchandise order was cancelled",
+        paragraphs: ["The event team cancelled your merchandise order.", lines.map((line) => `${line.quantity} x ${line.productNameSnapshot}${line.variantLabelSnapshot ? ` (${line.variantLabelSnapshot})` : ""}`).join("\n")], reason: input.reason,
+        decisionKey: `merchandise-order-cancelled:${orderId}`, metadata: { merchandiseOrderId: orderId },
+      });
+    }
     return toResult(updated, false);
   });
+  await deliverEventDecisionEmail(messageId);
+  return result;
+}
+
+function purchaser(snapshot: Prisma.JsonValue | undefined) {
+  const value = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) ? snapshot as Prisma.JsonObject : {};
+  return typeof value.email === "string" ? { email: value.email, name: typeof value.name === "string" ? value.name : "" } : null;
 }
 
 /**

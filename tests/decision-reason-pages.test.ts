@@ -11,7 +11,11 @@ describe("pages that say a reason is emailed send the flag", () => {
     "components/cancellation-requests-workspace.tsx",
     "components/club-form-deletion-requests-admin.tsx",
     "components/conference-club-orders-workspace.tsx",
+    "components/day-passes-staff.tsx",
+    "components/lodging-assignments-panels.tsx",
     "components/lodging-requests-workspace.tsx",
+    "components/meals-workspace.tsx",
+    "components/merchandise-order-actions.tsx",
     "components/parent-signup-queue.tsx",
   ])("%s", (file) => {
     expect(readFileSync(file, "utf8")).toContain("emailReason: true");

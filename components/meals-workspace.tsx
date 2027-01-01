@@ -170,9 +170,9 @@ export function MealsWorkspace({ eventId, initialView, presets = [], canConfigur
               body: <p>The order is cancelled and credited.</p>,
               confirmLabel: "Cancel order",
               destructive: true,
-              input: { label: "Why is this order being cancelled?", required: true, minLength: 3, maxLength: 500, hint: `At least 3 characters. ${reasonHint}` },
+              input: { label: "Why is this order being cancelled?", required: true, minLength: 3, maxLength: 500, hint: `At least 3 characters. ${order.confirmationCode ? "This is emailed to the registrant. " : ""}${reasonHint}` },
             });
-            if (reason) void run(() => call(`${base}/selections/${order.id}`, "POST", { action: "cancel", reason }), "Order cancelled and credited.");
+            if (reason) void run(() => call(`${base}/selections/${order.id}`, "POST", { action: "cancel", reason, emailReason: true }), "Order cancelled and credited.");
           }}>Cancel</button> : null}</td>
         </tr>)}</tbody>
       </table></div> : null}

@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { writeAuditLog } from "@/modules/audit/audit-service";
+import { removeDayPassCancelEmails } from "@/modules/communications/decision-emails";
 import { dayPassRetentionCutoff, dayPassRetentionCutoffDay, todayInZone } from "@/modules/day-passes/domain";
 
 const BATCH = 500;
@@ -10,7 +11,8 @@ const BATCH = 500;
 /**
  * Deletes buyer details from day pass orders once the event ended more than `DAY_PASS_BUYER_RETENTION_DAYS` days ago
  * (owner decision, December 22). Every order is covered, paid ones too. Name and email are removed, a typed cancel reason
- * is removed, and the stored retry fingerprint (which is derived from the buyer's details) is overwritten.
+ * is removed, the stored retry fingerprint (which is derived from the buyer's details) is overwritten, and a cancellation
+ * email holding those details is deleted.
  *
  * What stays: the order, its lines, amounts, payment method and reference, status and confirmation code, so money
  * reporting is unchanged. Status is not touched.
@@ -65,6 +67,8 @@ export async function deleteExpiredDayPassBuyerDetails(now = new Date()): Promis
           AND NOT EXISTS (SELECT 1 FROM "DayPassOrderLine" AS l WHERE l."orderId" = o."id" AND l."validOnSnapshot" >= ${cutoffDay}::date)
       `);
       if (count === 0) continue;
+      const cleared = await tx.dayPassOrder.findMany({ where: { eventId, id: { in: ids }, buyerClearedAt: { not: null } }, select: { id: true } });
+      await removeDayPassCancelEmails(tx, eventId, cleared.map((order) => order.id));
       deleted += count;
       touched += 1;
       await writeAuditLog({

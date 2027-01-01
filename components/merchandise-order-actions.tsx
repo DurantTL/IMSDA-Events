@@ -63,7 +63,7 @@ export function MerchandiseOrderActions({ eventId, orderId, purchaserName, statu
     const text = (name: string) => String(form.get(name) ?? "").trim();
     const body = open === "MARK_PAID"
       ? { action: open, clientRequestId: requestId.current, method, reference: text("reference") || undefined, note: text("note") || undefined }
-      : { action: open, clientRequestId: requestId.current, reason: text("reason") };
+      : { action: open, clientRequestId: requestId.current, reason: text("reason"), ...(open === "CANCEL" ? { emailReason: true } : {}) };
     setSubmitting(true);
     setError("");
     try {
@@ -108,7 +108,7 @@ export function MerchandiseOrderActions({ eventId, orderId, purchaserName, statu
             )}
             {open === "COMP" && <p className={styles.note}>No charge for this order. The items still count for pickup, and the registrant gets a receipt that says so.</p>}
             {open === "CANCEL" && <p className={styles.note}>This frees the items. A paid order can&apos;t be cancelled here, because that would be a refund.</p>}
-            {open !== "MARK_PAID" && <label>Reason<textarea name="reason" required minLength={3} maxLength={300} rows={3} /></label>}
+            {open !== "MARK_PAID" && <label>Reason{open === "CANCEL" && <small>Emailed to the buyer</small>}<textarea name="reason" required minLength={3} maxLength={300} rows={3} /></label>}
             <div className="form-actions">
               <button className="secondary-button" type="button" disabled={submitting} onClick={() => setOpen(null)}>Back</button>
               <SubmitButton label={buttonLabels[open]} submitting={submitting} submittingLabel="Saving…" />
