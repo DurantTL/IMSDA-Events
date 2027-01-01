@@ -168,7 +168,7 @@ export async function queueEventDecisionEmail(tx: Prisma.TransactionClient, inpu
  */
 export async function removeDayPassCancelEmails(tx: Prisma.TransactionClient, eventId: string, orderIds: readonly string[]) {
   if (orderIds.length === 0) return;
-  const select = { id: true, recipientEmail: true, recipientName: true } as const;
+  const select = { id: true, recipientEmail: true, recipientName: true, subjectSnapshot: true, bodyTextSnapshot: true } as const;
   let found = await tx.messageOutbox.findMany({
     where: { eventId, templateKey: "DAY_PASS_ORDER_CANCELLED", OR: orderIds.map((id) => ({ metadata: { path: ["dayPassOrderId"], equals: id } })) },
     select,
@@ -183,7 +183,11 @@ export async function removeDayPassCancelEmails(tx: Prisma.TransactionClient, ev
   const kept = await keptByHolds(tx, await lockHeldRecords(tx));
   if (kept.eventIds.includes(eventId)) return;
   const ids = rows
-    .filter((row) => !kept.emails.includes(row.recipientEmail.trim().toLowerCase()) && !kept.names.includes((row.recipientName ?? "").replace(/\s+/g, " ").toLowerCase()))
+    // The same tests message retention uses: the held person's address, or their name anywhere in what was written.
+    .filter((row) => {
+      const written = `${row.recipientName ?? ""} ${row.subjectSnapshot} ${row.bodyTextSnapshot}`.replace(/\s+/g, " ").toLowerCase();
+      return !kept.emails.includes(row.recipientEmail.trim().toLowerCase()) && !kept.names.some((name) => written.includes(name));
+    })
     .map((row) => row.id);
   if (ids.length === 0) return;
   await tx.messageProviderEvent.deleteMany({ where: { messageOutboxId: { in: ids } } });

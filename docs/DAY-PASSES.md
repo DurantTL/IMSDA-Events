@@ -85,5 +85,8 @@ What stays: the order, its pass lines, amounts, payment method and reference, st
 only those, so the money report, the closeout note and the day pass totals do not change. Status is not touched either: an unpaid
 order whose hold ended stays as it was, and a cleared order can no longer be changed by staff (the list shows no actions for it).
 
+A cancellation email under a legal hold (the event or a person) is kept, as all message history is; the order itself is still
+cleared.
+
 The same removal, including the cancellation email (sent or still waiting), is what **Clear buyer details** does for a never-paid order before the 90 days are up (it also closes a lapsed
 hold). The public order form states the 90-day rule next to the email field.
