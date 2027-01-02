@@ -6,10 +6,13 @@
 
 import { requirementGaps, type RequirementGap } from "@/modules/honors/enrollment-domain";
 import type { AnyClubClassLevel, ClubClassLevel } from "@/modules/club-rosters/domain";
+import { formatCents } from "@/modules/payments/format-cents";
 
 type ViewOffering = {
   honorName?: string;
   perClubLimit: number | null;
+  /** An extra charge for the class, paid separately from the event fee. */
+  additionalCostCents?: number | null;
   minimumAge: number | null;
   minimumClassLevel?: AnyClubClassLevel | null;
   prerequisiteHonors?: ReadonlyArray<{ id: string; name: string }>;
@@ -72,16 +75,22 @@ export function attendeeTypeLabel(attendee: Pick<ViewAttendee, "attendeeType">) 
 /** Who the per-club limit counts: a club, or a "Group" registration that is its own club for the limit (#650). */
 export type SeatOwnerNoun = "club" | "group";
 
+/** A class's own charge as every place that offers the class words it, or "" when it has none. */
+export function extraCostNote(offering: { additionalCostCents?: number | null }) {
+  return offering.additionalCostCents ? `${formatCents(offering.additionalCostCents)} extra, paid separately` : "";
+}
+
 export function seatsNote(offering: ViewOffering, heldHere: boolean, attendee: ViewAttendee, noun: SeatOwnerNoun = "club") {
-  if (!attendee.consumesSeat) return "no seat needed";
-  if (heldHere) return "seat held";
+  const cost = extraCostNote(offering) ? [extraCostNote(offering)] : [];
+  if (!attendee.consumesSeat) return ["no seat needed", ...cost].join(", ");
+  if (heldHere) return ["seat held", ...cost].join(", ");
   const left = seatsLeftOf(offering);
   const clubLeft = offering.perClubLimit === null ? null : offering.perClubLimit - clubSeatsTakenOf(offering);
   const parts = ["availability" in offering
     ? offering.availability === "FULL" ? "Full" : offering.availability === "FEW_LEFT" ? "Few seats left" : "Seats available"
     : `${Math.max(left, 0)} of ${offering.capacity} seats left`];
   if (clubLeft !== null) parts.push(`${Math.max(clubLeft, 0)} left for your ${noun}`);
-  return parts.join(", ");
+  return [...parts, ...cost].join(", ");
 }
 
 /**

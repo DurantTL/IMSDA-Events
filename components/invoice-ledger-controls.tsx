@@ -242,6 +242,8 @@ export function SendInvoiceForm(props: SendFormProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
+  // As it was when the page opened: the refresh after a first send already counts that send.
+  const [wasResend] = useState(props.isResend);
   const confirmId = useId();
   const none = ticked.length === 0;
   const recipientsChanged = ticked.length !== props.recipients.length || props.recipients.some((recipient) => !ticked.includes(recipient.key));
@@ -273,7 +275,7 @@ export function SendInvoiceForm(props: SendFormProps) {
     return (
       <div className="invoice-confirm" role="status">
         <p>
-          <strong>{props.isResend ? "Resent" : "Sent"}.</strong> Invoice {String(result.number ?? props.versionLabel)} went to {String(result.recipientCount)} recipient{result.recipientCount === 1 ? "" : "s"}.
+          <strong>{wasResend ? "Resent" : "Sent"}.</strong> Invoice {String(result.number ?? props.versionLabel)} went to {String(result.recipientCount)} recipient{result.recipientCount === 1 ? "" : "s"}.
           {" "}
           {outcome.suppressed ? `${outcome.suppressed} recorded as suppressed (email is turned off for this event, nothing was emailed). ` : ""}
           {outcome.captured ? `${outcome.captured} captured locally (this event is in test mode, nothing was emailed). ` : ""}

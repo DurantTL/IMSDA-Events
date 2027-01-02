@@ -4,7 +4,7 @@ import { ExactNames } from "@/components/exact-value";
 import { useMemo, useState } from "react";
 import { useConfirm } from "@/components/use-confirm";
 import { ListPlus } from "lucide-react";
-import { classRequirementGaps, unavailableReason } from "@/modules/honors/class-picker-view";
+import { classRequirementGaps, extraCostNote, unavailableReason } from "@/modules/honors/class-picker-view";
 import type { ClassSelectionWorkspace } from "@/modules/honors/enrollment-repository";
 import { formatInTimeZone } from "@/modules/calendar/conference-format";
 import { formatPersonName } from "@/lib/person-name";
@@ -216,7 +216,7 @@ export function ClassWaitlistPanel({
             <select disabled={!attendee} onChange={(event) => { setOffering(event.target.value); setConfirmed(false); setReason(""); }} value={offeringId}>
               <option value="">{attendee && choices.length === 0 ? "No full class to wait for" : "Choose a class"}</option>
               {choices.map((offering) => (
-                <option key={offering.id} translate="no" value={offering.id}>{offering.honorName}{offering.sessionName ? ` (${offering.sessionName})` : ""}</option>
+                <option key={offering.id} translate="no" value={offering.id}>{offering.honorName}{offering.sessionName ? ` (${offering.sessionName})` : ""}{extraCostNote(offering) ? `, ${extraCostNote(offering)}` : ""}</option>
               ))}
             </select>
           </label>

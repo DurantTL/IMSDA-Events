@@ -668,9 +668,33 @@ export async function acceptOpenInvitesForAccount(account: { id: string; verifie
     } catch (error) {
       // A refused invite (including one the sender may no longer give a role with) stays listed.
       if (!(error instanceof ClubInviteError) && !(error instanceof AccessDeniedError)) throw error;
+      // Two loads of the same page can accept at once. The one that lost still has a new role to act on, so it
+      // counts the invite too and doesn't draw the page as if the person had no club.
+      if (error instanceof ClubInviteError && error.code === "INVITE_NOT_OPEN" && (await inviteAcceptedBy(invite.id, account.id))) {
+        accepted.push(invite.id);
+      }
     }
   }
   return accepted;
+}
+
+const JUST_ACCEPTED_MS = 15_000;
+
+/** Whether this account accepted an invite moments ago, such as in another load of the page now being drawn. */
+export async function inviteJustAccepted(accountId: string, now = new Date()) {
+  const found = await getPrisma().clubInvite.findFirst({
+    where: { acceptedAccountId: accountId, status: "ACCEPTED", acceptedAt: { gte: new Date(now.getTime() - JUST_ACCEPTED_MS) } },
+    select: { id: true },
+  });
+  return found !== null;
+}
+
+async function inviteAcceptedBy(inviteId: string, accountId: string) {
+  const found = await getPrisma().clubInvite.findFirst({
+    where: { id: inviteId, status: "ACCEPTED", acceptedAccountId: accountId },
+    select: { id: true },
+  });
+  return found !== null;
 }
 
 const teamManagerRoles = (["DIRECTOR", "DEPUTY", "REGISTRAR", "REPORTER"] as const satisfies readonly ClubRole[])

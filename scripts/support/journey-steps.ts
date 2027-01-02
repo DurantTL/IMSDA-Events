@@ -105,7 +105,7 @@ export async function finishAuthenticatorSetup(page: Page) {
     await page.getByRole("button", { name: exactly("Continue") }).click();
   }
   await page.getByRole("button", { name: /Set up an authenticator/ }).click();
-  const secretField = page.locator("input.copy-field");
+  const secretField = page.getByLabel("Setup key");
   await secretField.waitFor({ state: "visible", timeout: SLOW });
   const secret = (await secretField.inputValue()).trim();
   if (!/^[A-Z2-7]{16,}$/.test(secret)) throw new Error(`The authenticator secret on the page looks wrong ("${secret.slice(0, 6)}...")`);

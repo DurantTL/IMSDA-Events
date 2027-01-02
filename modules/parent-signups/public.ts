@@ -32,6 +32,7 @@ import {
   parentSubmissionSchema,
   sameChoices,
 } from "@/modules/parent-signups/domain";
+import { extraCostNote } from "@/modules/honors/class-picker-view";
 import { deliverParentEmails, queueParentReceivedEmail, type ChildAttendance } from "@/modules/parent-signups/email";
 import { ParentSignupError } from "@/modules/parent-signups/errors";
 
@@ -70,7 +71,7 @@ async function eventContext(organizationId: string, eventId: string, now: Date, 
     const catalog = await getRegistrationHonorsCatalog(null, eventId);
     classes = catalog.offerings.map((offering) => ({
       id: offering.id,
-      label: [offering.honorName, offering.sessionName, offering.siteName].filter(Boolean).join(" · "),
+      label: [offering.honorName, offering.sessionName, offering.siteName, extraCostNote(offering)].filter(Boolean).join(" · "),
       sessionKey: classSessionKey(offering),
       full: offering.seatsTaken >= offering.capacity,
       rule: classRuleText({

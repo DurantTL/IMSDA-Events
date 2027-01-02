@@ -199,9 +199,12 @@ export function MfaManager({
             Add this key to an authenticator app, then enter the code it shows. Nothing changes
             until a code is confirmed.
           </p>
-          <input
+          {/* Wraps, so the whole key shows on a phone. */}
+          <textarea
+            aria-label="Setup key"
             className="copy-field"
             readOnly
+            rows={2}
             value={offer.secret}
             onFocus={(event) => event.currentTarget.select()}
           />
