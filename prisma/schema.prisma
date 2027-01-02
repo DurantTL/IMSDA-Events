@@ -16351,6 +16351,9 @@ model AttendeeGroupType {
   keepRegistrationsTogether Boolean @default(false)
   /// Sensitive by default: a private type is never shown outside staff pages.
   isPrivate       Boolean   @default(true)
+  /// When true, registrants may choose a group for their own people on their private registration page, until the event
+  /// starts. Never true for a private type.
+  selfChoice      Boolean   @default(false)
   removedAt       DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -16397,9 +16400,12 @@ model AttendeeGroupMembership {
   personId        String
   attendeeId      String?
   startedAt       DateTime  @default(now())
-  startedByUserId String
+  /// Null when the registrant chose the group from their private registration page. Only such a place may they change.
+  startedByUserId String?
   endedAt         DateTime?
   endedByUserId   String?
+  /// True when the registrant changed or left a group they had chosen (no staff user ended it).
+  endedByRegistrantChoice Boolean @default(false)
   /// Why staff added this person against a keep-together or keep-apart rule, and which kinds they overrode.
   overrideReason  String?
   overriddenKinds String[]  @default([])

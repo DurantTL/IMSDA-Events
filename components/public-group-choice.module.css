@@ -1,0 +1,66 @@
+/* Choosing a group on a registrant's private link (#2444). */
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 20px;
+}
+
+.row {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.row h3 {
+  margin: 0;
+  font-size: var(--type-public-label);
+}
+
+.form {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.form select {
+  min-height: 44px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-element);
+  background: var(--field-bg);
+  color: var(--ink);
+  padding: 8px;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+}
+
+.form button {
+  justify-self: start;
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.note,
+.status,
+.error {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--type-public-label);
+}
+
+.note {
+  display: grid;
+  gap: 4px;
+}
+
+.error {
+  color: var(--coral);
+  font-weight: 700;
+}
+
+.status:empty {
+  display: none;
+}

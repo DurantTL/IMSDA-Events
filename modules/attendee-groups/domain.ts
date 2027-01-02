@@ -30,7 +30,10 @@ export const groupTypeInputSchema = z.object({
   maximumAge: age.nullable().default(null),
   keepRegistrationsTogether: z.boolean().default(false),
   isPrivate: z.boolean().default(true),
-}).strict().refine((value) => value.minimumAge === null || value.maximumAge === null || value.minimumAge <= value.maximumAge, {
+  selfChoice: z.boolean().default(false),
+}).strict().refine((value) => !(value.isPrivate && value.selfChoice), {
+  path: ["selfChoice"], message: "Turn Private off before letting people choose.",
+}).refine((value) => value.minimumAge === null || value.maximumAge === null || value.minimumAge <= value.maximumAge, {
   path: ["maximumAge"], message: "Enter an oldest age that is not below the youngest age.",
 });
 export const groupInputSchema = z.object({ name, capacity, locationText: text, leaderName: text }).strict();
@@ -52,6 +55,10 @@ export const registrationPlacementSchema = z.object({
   overrideReason: assignInputSchema.shape.overrideReason,
   overrideRuleKeys: assignInputSchema.shape.overrideRuleKeys,
 }).strict();
+/** Every team of one club at once. */
+export const clubPlacementSchema = registrationPlacementSchema.omit({ registrationId: true }).extend({ organizationId: id }).strict();
+/** A registrant's own choice. `attendeeIds` are the people of one row on their page; a null group leaves it. */
+export const selfChoiceInputSchema = z.object({ groupTypeId: id, attendeeIds: z.array(id).min(1).max(MAX_GROUP_MOVES), groupId: id.nullable() }).strict();
 export const importPreviewSchema = z.object({ csv: z.string().min(1, "Choose a CSV file.").max(MAX_GROUP_CSV_CHARS, "That file is too large. Split it into smaller files.") }).strict();
 export const applyMovesSchema = z.object({
   moves: z.array(z.object({ attendeeId: id, groupId: id, fromGroupId: id.nullable() }).strict()).min(1, "There is nothing to apply.").max(MAX_GROUP_MOVES),
@@ -83,12 +90,31 @@ export const ruleKindText = (kind: RuleKind) => ({ KEEP_TOGETHER: "Keep together
 export type GroupView = { id: string; groupTypeId: string; name: string; capacity: number; locationText: string; leaderName: string; memberCount: number };
 export type AttendeeView = { id: string; personId: string; firstName: string; lastName: string; name: string; confirmationCode: string; attendeeType: string; registrationId: string; contactName: string };
 export type MembershipView = { id: string; groupTypeId: string; groupId: string; attendeeId: string; personId: string };
+/** What the private registration page offers a registrant (#2444). Only free places are told about other people. */
+export type SelfChoiceView = {
+  groupTypeId: string;
+  typeName: string;
+  groups: Array<{ id: string; name: string; locationText: string; leaderName: string; placesLeft: number }>;
+  choosers: Array<{
+    attendeeIds: string[];
+    names: string[];
+    groupId: string | null;
+    /** They are not all in the same one. */
+    split: boolean;
+    /** The event team chooses for these people. */
+    locked: boolean;
+    openGroupIds: string[];
+  }>;
+};
+export type ClubChoice = { id: string; name: string; registrationIds: string[] };
 export type GroupsState = {
   types: GroupTypeView[];
   groups: GroupView[];
   attendees: AttendeeView[];
   memberships: MembershipView[];
   attendeeTypes: AttendeeTypeChoice[];
+  /** Clubs with people registered for this event. */
+  clubs: ClubChoice[];
   rules: RuleView[];
   violations: ViolationView[];
   /** "Would like to be with" preferences not met now. Never a broken rule. */

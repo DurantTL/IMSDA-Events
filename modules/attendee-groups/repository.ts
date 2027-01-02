@@ -65,6 +65,9 @@ export async function requireAttendeeGroupsOn(eventId: string) {
 
 export type Tx = Prisma.TransactionClient;
 
+/** How the history names a change made from the private registration page. */
+const REGISTRANT = "The registrant";
+
 /** Who counts: on a submitted or confirmed registration, and holding a seat of their own (#2080). */
 export const liveAttendee = { countsForEvent: true, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } } satisfies Prisma.RegistrationAttendeeWhereInput;
 export const attendeeSelect = {
@@ -113,7 +116,7 @@ export async function currentMemberships(client: Tx, where: Prisma.AttendeeGroup
   const rows = await client.attendeeGroupMembership.findMany({
     where: currentLive(where),
     orderBy: [{ startedAt: "asc" }, { id: "asc" }],
-    select: { id: true, groupTypeId: true, groupId: true, attendeeId: true, personId: true, startedAt: true, overrideReason: true, overriddenRuleKeys: true, attendee: { select: attendeeSelect } },
+    select: { id: true, groupTypeId: true, groupId: true, attendeeId: true, personId: true, startedAt: true, startedByUserId: true, overrideReason: true, overriddenRuleKeys: true, attendee: { select: attendeeSelect } },
   });
   return rows.filter(samePerson);
 }
@@ -134,7 +137,7 @@ type TypeRow = Prisma.AttendeeGroupTypeGetPayload<object>;
 const typeView = (type: TypeRow) => ({
   id: type.id, name: type.name, defaultCapacity: type.defaultCapacity, capacityHardLimit: type.capacityHardLimit,
   eligibleAttendeeTypeIds: type.eligibleAttendeeTypeIds, minimumAge: type.minimumAge, maximumAge: type.maximumAge,
-  keepRegistrationsTogether: type.keepRegistrationsTogether, isPrivate: type.isPrivate,
+  keepRegistrationsTogether: type.keepRegistrationsTogether, isPrivate: type.isPrivate, selfChoice: type.selfChoice,
 });
 
 /**
@@ -256,9 +259,22 @@ function unmatchedKeepApart(types: TypeRow[], rules: Awaited<ReturnType<typeof l
     })));
 }
 
+/** Each club with anyone registered, once, with the registrations of all its teams. */
+function clubsWithPeople(rows: Array<{ organizationId: string; registrationId: string; organization: { name: string } }>, attendees: AttendeeView[]) {
+  const live = new Set(attendees.map((attendee) => attendee.registrationId));
+  const clubs = new Map<string, { id: string; name: string; registrationIds: string[] }>();
+  for (const row of rows) {
+    if (!live.has(row.registrationId)) continue;
+    const club = clubs.get(row.organizationId) ?? { id: row.organizationId, name: row.organization.name, registrationIds: [] };
+    club.registrationIds.push(row.registrationId);
+    clubs.set(row.organizationId, club);
+  }
+  return [...clubs.values()];
+}
+
 export async function loadGroupsState(eventId: string): Promise<GroupsState> {
   const prisma = getPrisma();
-  const [types, groups, memberships, attendees, attendeeTypes] = await Promise.all([
+  const [types, groups, memberships, attendees, attendeeTypes, clubRows] = await Promise.all([
     prisma.attendeeGroupType.findMany({ where: { eventId, removedAt: null }, orderBy: [{ nameKey: "asc" }, { id: "asc" }] }),
     prisma.attendeeGroup.findMany({ where: { eventId, removedAt: null }, orderBy: [{ nameKey: "asc" }, { id: "asc" }] }),
     currentMemberships(prisma, { eventId }),
@@ -268,6 +284,11 @@ export async function loadGroupsState(eventId: string): Promise<GroupsState> {
       select: attendeeSelect,
     }),
     prisma.eventAttendeeType.findMany({ where: { eventId }, orderBy: [{ sortOrder: "asc" }, { label: "asc" }, { id: "asc" }], select: { id: true, label: true } }),
+    prisma.clubEventRegistration.findMany({
+      where: { eventId, registration: { status: { in: ["SUBMITTED", "CONFIRMED"] } } },
+      orderBy: [{ organization: { name: "asc" } }, { organizationId: "asc" }, { id: "asc" }],
+      select: { organizationId: true, registrationId: true, organization: { select: { name: true } } },
+    }),
   ]);
   const facts = types.some(hasEligibility) ? await attendeeFacts(prisma, eventId) : new Map<string, AttendeeFacts>();
   const rules = await liveRules(prisma, eventId, attendees.map((row) => row.personId));
@@ -299,6 +320,7 @@ export async function loadGroupsState(eventId: string): Promise<GroupsState> {
     attendees: views,
     memberships: memberships.map((row) => ({ id: row.id, groupTypeId: row.groupTypeId, groupId: row.groupId, attendeeId: row.attendeeId as string, personId: row.personId })),
     attendeeTypes,
+    clubs: clubsWithPeople(clubRows, views),
     rules: ruleViews,
     violations: [...findViolations({ types, groups, memberships, facts, rules }), ...unmatchedKeepApart(types, rules, views, nameOf)],
     preferences: findUnmetPreferences({ types, groups, memberships, attendees: views, rules }),
@@ -399,9 +421,9 @@ export async function loadRoster(eventId: string, groupId: string, extras?: (att
       name: row.attendee && samePerson(row) ? attendeeView(row.attendee).name : personName.get(row.personId) ?? "Attendee",
       counted: currentIds.has(row.id),
       startedAt: row.startedAt.toISOString(),
-      startedBy: userName.get(row.startedByUserId) ?? "Staff",
+      startedBy: row.startedByUserId ? userName.get(row.startedByUserId) ?? "Staff" : REGISTRANT,
       endedAt: row.endedAt?.toISOString() ?? null,
-      endedBy: row.endedByUserId ? userName.get(row.endedByUserId) ?? "Staff" : null,
+      endedBy: row.endedByUserId ? userName.get(row.endedByUserId) ?? "Staff" : row.endedByRegistrantChoice ? REGISTRANT : null,
       overrode: row.overriddenKinds as RuleKind[],
       overrideReason: row.overrideReason,
     })),
@@ -499,10 +521,11 @@ function nameTaken(error: unknown, what: string): never {
   throw error;
 }
 
-export const audit = (tx: Tx, eventId: string, actorUserId: string, action: string, entityType: string, entityId: string, summary: string, metadata: Record<string, string | number> = {}) =>
-  writeAuditLog({ eventId, actorUserId, action, entityType, entityId, summary, metadata }, tx);
+export const audit = (tx: Tx, eventId: string, actorUserId: string | null, action: string, entityType: string, entityId: string, summary: string, metadata: Record<string, string | number> = {}) =>
+  writeAuditLog({ eventId, actorUserId: actorUserId ?? undefined, action, entityType, entityId, summary, metadata }, tx);
 
 const FORBIDDEN_PUBLISH = "Only an event administrator can mark a group type as not private.";
+const FORBIDDEN_SELF_CHOICE = "Only an event administrator can let people choose their own group.";
 
 /** Attendee type ids must be this event's own. Stored once each. */
 async function typeData(tx: Tx, eventId: string, input: GroupTypeInput) {
@@ -517,10 +540,11 @@ async function typeData(tx: Tx, eventId: string, input: GroupTypeInput) {
 /** `canConfigure` (CONFIGURE_EVENT) is needed to take a group type out of private. */
 export async function createGroupType(eventId: string, input: GroupTypeInput, actorUserId: string, canConfigure = false) {
   if (!input.isPrivate && !canConfigure) throw new AttendeeGroupError("FORBIDDEN", FORBIDDEN_PUBLISH);
+  if (input.selfChoice && !canConfigure) throw new AttendeeGroupError("FORBIDDEN", FORBIDDEN_SELF_CHOICE);
   try {
     return await getPrisma().$transaction(async (tx) => {
       const row = await tx.attendeeGroupType.create({ data: { eventId, ...await typeData(tx, eventId, input) } });
-      await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_TYPE_CREATED", "AttendeeGroupType", row.id, "Added an attendee group type.", { isPrivate: String(input.isPrivate) });
+      await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_TYPE_CREATED", "AttendeeGroupType", row.id, "Added an attendee group type.", { isPrivate: String(input.isPrivate), selfChoice: String(input.selfChoice) });
       return { id: row.id };
     });
   } catch (error) {
@@ -532,10 +556,11 @@ export async function updateGroupType(eventId: string, groupTypeId: string, inpu
   try {
     await getPrisma().$transaction(async (tx) => {
       await lockType(tx, eventId, groupTypeId);
-      const before = await tx.attendeeGroupType.findUniqueOrThrow({ where: { id: groupTypeId }, select: { isPrivate: true } });
+      const before = await tx.attendeeGroupType.findUniqueOrThrow({ where: { id: groupTypeId }, select: { isPrivate: true, selfChoice: true } });
       if (before.isPrivate && !input.isPrivate && !canConfigure) throw new AttendeeGroupError("FORBIDDEN", FORBIDDEN_PUBLISH);
+      if (!before.selfChoice && input.selfChoice && !canConfigure) throw new AttendeeGroupError("FORBIDDEN", FORBIDDEN_SELF_CHOICE);
       await tx.attendeeGroupType.update({ where: { id: groupTypeId }, data: await typeData(tx, eventId, input) });
-      await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_TYPE_UPDATED", "AttendeeGroupType", groupTypeId, "Changed an attendee group type.", { isPrivate: String(input.isPrivate) });
+      await audit(tx, eventId, actorUserId, "ATTENDEE_GROUP_TYPE_UPDATED", "AttendeeGroupType", groupTypeId, "Changed an attendee group type.", { isPrivate: String(input.isPrivate), selfChoice: String(input.selfChoice) });
     });
   } catch (error) {
     nameTaken(error, "group type");
@@ -612,13 +637,15 @@ export type AssignOptions = {
 
 /** Ends the open rows being replaced, adds the new membership and records it. The caller has checked everything. */
 export async function writeMembership(tx: Tx, input: {
-  eventId: string; groupTypeId: string; groupId: string; attendeeId: string; personId: string; actorUserId: string;
+  eventId: string; groupTypeId: string; groupId: string; attendeeId: string; personId: string;
+  /** Null when the registrant chose it themselves. */
+  actorUserId: string | null;
   open: ReadonlyArray<{ id: string; groupId: string; personId: string }>;
   override: { reason: string; kinds: RuleKind[]; ruleKeys: string[]; about: string[] } | null;
 }) {
   const { eventId, groupTypeId, groupId, attendeeId, personId, actorUserId, open, override } = input;
   const now = new Date();
-  if (open.length > 0) await tx.attendeeGroupMembership.updateMany({ where: { id: { in: open.map((row) => row.id) } }, data: { endedAt: now, endedByUserId: actorUserId } });
+  if (open.length > 0) await tx.attendeeGroupMembership.updateMany({ where: { id: { in: open.map((row) => row.id) } }, data: { endedAt: now, endedByUserId: actorUserId, endedByRegistrantChoice: actorUserId === null } });
   const row = await tx.attendeeGroupMembership.create({
     data: {
       eventId, groupTypeId, groupId, personId, attendeeId, startedAt: now, startedByUserId: actorUserId,
@@ -650,7 +677,8 @@ export async function assignAttendee(eventId: string, groupId: string, attendeeI
     const open = await tx.attendeeGroupMembership.findMany({
       where: { eventId, groupTypeId: group.groupTypeId, endedAt: null, OR: [{ personId: attendee.personId }, { attendeeId }] },
     });
-    if (open.length === 1 && open[0]!.groupId === groupId && open[0]!.attendeeId === attendeeId && open[0]!.personId === attendee.personId) return { changed: false };
+    // A place the registrant chose becomes a staff place when staff add them to the same group, so it stays.
+    if (open.length === 1 && open[0]!.groupId === groupId && open[0]!.attendeeId === attendeeId && open[0]!.personId === attendee.personId && open[0]!.startedByUserId !== null) return { changed: false };
     const type = await tx.attendeeGroupType.findUniqueOrThrow({ where: { id: group.groupTypeId } });
     if (hasEligibility(type)) {
       const facts = (await attendeeFacts(tx, eventId, { id: attendeeId })).get(attendeeId)!;

@@ -366,7 +366,7 @@ export const eventModuleCatalog: readonly EventModuleDefinition[] = [
     key: "attendee-groups",
     cardKey: "attendee-groups",
     title: "Attendee groups",
-    description: "Make your own kinds of groups, such as teams, buses or crews, put registered attendees into them by hand, and print or download each group's list. Staff only. Off until a system administrator turns it on.",
+    description: "Make your own kinds of groups, such as teams, buses or crews, put registered attendees into them by hand, and print or download each group's list. People see their own groups only for types marked not private. Off until a system administrator turns it on.",
     appliesTo: "any",
     launcherGroup: "people-access",
     alwaysOn: false,

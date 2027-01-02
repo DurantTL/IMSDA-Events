@@ -36,7 +36,7 @@ import {
 import styles from "@/components/attendee-groups.module.css";
 
 /** Where on the page a result is said: by the section whose button caused it, so nothing above it moves (rules B9 and B17). */
-type Section = "types" | "groups" | "people";
+type Section = "types" | "groups" | "clubs" | "people";
 type Dialog = { kind: "type"; type: GroupTypeView | null } | { kind: "group"; group: GroupView | null; type: GroupTypeView } | null;
 
 const GROUP_COLUMNS = ["name", "location", "leader", "members"] as const;
@@ -71,6 +71,7 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState<{ at: Section; tone: "success" | "error"; text: string } | null>(null);
   const [choice, setChoice] = useState<Record<string, string>>({});
+  const [clubChoice, setClubChoice] = useState({ clubId: "", groupId: "" });
   const [groupPage, setGroupPage] = useState(1);
   const [page, setPage] = useState(1);
   const search = useClientSearch(initialQuery, undefined, "q");
@@ -155,6 +156,31 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
     if ("error" in result) restoreFocus();
   }
 
+  async function assignClub(event: React.FormEvent) {
+    event.preventDefault();
+    const club = state.clubs.find((row) => row.id === clubChoice.clubId);
+    const group = groups.find((row) => row.id === clubChoice.groupId);
+    if (!club || !group) { setMessage({ at: "clubs", tone: "error", text: notSavedMessage("Choose a club and a group first.") }); return; }
+    const registrations = new Set(club.registrationIds);
+    const members = state.attendees.filter((row) => registrations.has(row.registrationId));
+    const moving = members.filter((row) => state.memberships.some((membership) => membership.groupTypeId === group.groupTypeId && membership.personId === row.personId && membership.groupId !== group.id));
+    const restoreFocus = rememberFocus();
+    if (moving.length > 0 && !(await confirm({ title: `Move the whole club to ${group.name}?`, body: `${moving.map((row) => row.name).join(", ")} will leave another group.`, confirmLabel: "Move them" }))) return;
+    setBusy("club");
+    setMessage(null);
+    const result = await sendWithReason(`${base}/groups/${encodeURIComponent(group.id)}/clubs`, { organizationId: club.id, expectedMoveIds: moving.map((row) => row.id) }, `Add ${club.name} anyway?`, ask);
+    if (!result) { setBusy(""); restoreFocus(); return; }
+    if ("error" in result) {
+      setMessage({ at: "clubs", tone: "error", text: result.error });
+    } else {
+      const { added } = result.data as { added: number };
+      setMessage({ at: "clubs", tone: "success", text: savedMessage(added === 0 ? `Everyone in ${club.name} is already in ${group.name}.` : `${added} ${added === 1 ? "person" : "people"} from ${club.name} ${added === 1 ? "was" : "were"} added to ${group.name}.`) });
+    }
+    await reload("clubs");
+    setBusy("");
+    restoreFocus();
+  }
+
   async function remove(kind: "type" | "group", id: string, name: string, members: number) {
     const where = kind === "type" ? "its groups" : "it";
     const who = members === 0 ? `Nobody is in ${where} now.` : members === 1 ? `1 person in ${where} becomes unassigned.` : `${members} people in ${where} become unassigned.`;
@@ -236,6 +262,32 @@ export function AttendeeGroupsWorkspace({ eventId, initial, initialType, initial
             </div>
           )}
           <ListPager label="Group pages" noun="groups" nounOne="group" onPage={setGroupPage} slice={groupSlice} />
+        </section>
+      )}
+
+      {type && state.clubs.length > 0 && groups.length > 0 && (
+        <section aria-labelledby="attendee-group-club-heading" className="panel page-stack">
+          <h2 id="attendee-group-club-heading">Add a whole club</h2>
+          <p className={styles.muted}>Everyone the club registered, on all its teams, goes into one group. If the group has a hard limit and they don&rsquo;t all fit, nobody is added.</p>
+          <form className={styles.toolbar} onSubmit={(event) => void assignClub(event)}>
+            <label className={styles.field}>Club
+              <select onChange={(event) => { setClubChoice((current) => ({ ...current, clubId: event.target.value })); setMessage(null); }} value={clubChoice.clubId}>
+                <option value="">Choose a club</option>
+                {state.clubs.map((club) => {
+                  const count = state.attendees.filter((row) => club.registrationIds.includes(row.registrationId)).length;
+                  return <option key={club.id} translate="no" value={club.id}>{club.name}: {count} {count === 1 ? "person" : "people"}</option>;
+                })}
+              </select>
+            </label>
+            <label className={styles.field}>Group
+              <select onChange={(event) => { setClubChoice((current) => ({ ...current, groupId: event.target.value })); setMessage(null); }} value={groups.some((group) => group.id === clubChoice.groupId) ? clubChoice.groupId : ""}>
+                <option value="">Choose a group</option>
+                {groups.map((group) => <option key={group.id} translate="no" value={group.id}>{group.name}: {spacesText(group)}</option>)}
+              </select>
+            </label>
+            <button className="secondary-button" disabled={busy === "club"} type="submit">{busy === "club" ? "Saving…" : "Add club"}</button>
+          </form>
+          {messageFor("clubs")}
         </section>
       )}
 
@@ -345,6 +397,7 @@ function TypeForm({ base, type, attendeeTypes, canConfigure, onCancel, onDirty, 
   const [oldest, setOldest] = useState(type?.maximumAge?.toString() ?? "");
   const [together, setTogether] = useState(type?.keepRegistrationsTogether ?? false);
   const [isPrivate, setPrivate] = useState(type?.isPrivate ?? true);
+  const [selfChoice, setSelfChoice] = useState(type?.selfChoice ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { summaryRef, summaryItems, ...fields } = useFieldErrors<TypeField>("attendee-group-type", { name: "Name", defaultCapacity: "Usual capacity", minimumAge: "Youngest age", maximumAge: "Oldest age" });
@@ -355,7 +408,7 @@ function TypeForm({ base, type, attendeeTypes, canConfigure, onCancel, onDirty, 
     const optional = (value: string) => (value.trim() === "" ? null : wholeNumber(value));
     const input = {
       name, defaultCapacity: optional(capacity), capacityHardLimit: hardLimit, eligibleAttendeeTypeIds: allowed,
-      minimumAge: optional(youngest), maximumAge: optional(oldest), keepRegistrationsTogether: together, isPrivate,
+      minimumAge: optional(youngest), maximumAge: optional(oldest), keepRegistrationsTogether: together, isPrivate, selfChoice: !isPrivate && selfChoice,
     };
     const parsed = groupTypeInputSchema.safeParse(input);
     const issues = fieldMessages<TypeField>(parsed.success ? [] : parsed.error.issues);
@@ -398,6 +451,9 @@ function TypeForm({ base, type, attendeeTypes, canConfigure, onCancel, onDirty, 
       <p className={styles.muted}>While Private is on, these groups show only to staff who manage registrations, on staff pages and at check-in.</p>
       <p className={styles.muted}>Turning Private off shows each person&rsquo;s group name, location and leader name on their private registration page, to anyone who has that registration&rsquo;s link. Check-in staff also see the group type, group name and location. Other members are never shown. Keep Private on for medical, room or safeguarding groups.</p>
       {!canConfigure && <p className={styles.muted}>Only an event administrator can turn Private off.</p>}
+      <label className={styles.check}><input checked={!isPrivate && selfChoice} disabled={isPrivate || (!selfChoice && !canConfigure)} onChange={(event) => { setSelfChoice(event.target.checked); onDirty(); }} type="checkbox" />Let people choose their own group</label>
+      <p className={styles.muted}>Needs Private off. Until the event starts, each private registration page lists these groups with their location, leader name and free places. A group you put someone in, and anyone named in a keep-together or keep-apart rule, stays with your team.</p>
+      {!canConfigure && !selfChoice && <p className={styles.muted}>Only an event administrator can turn this on.</p>}
       <div className={styles.actions}>
         <button className="primary-button" disabled={busy} type="submit">{busy ? "Saving…" : "Save group type"}</button>
         <button className="secondary-button" disabled={busy} onClick={onCancel} type="button">Cancel</button>

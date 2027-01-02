@@ -26,6 +26,8 @@ import { EventRefundPolicy } from "@/components/event-refund-policy";
 import { PublicAttendeePasses } from "@/components/public-attendee-passes";
 import { PublicAttendeeGroups } from "@/components/public-attendee-groups";
 import { loadCurrentGroups } from "@/modules/attendee-groups/repository";
+import { getSelfChoiceView } from "@/modules/attendee-groups/self-choice";
+import { PublicGroupChoice } from "@/components/public-group-choice";
 import { OnlineSessionsCard } from "@/components/online-sessions-card";
 import { loadAttendeeOnlineViewSafely } from "@/modules/online-sessions/attendee-view";
 import { PublicRegistrationContactForm } from "@/components/public-registration-contact-form";
@@ -171,6 +173,9 @@ export default async function PublicManagePage({
   const attendeeGroups = groupAccess
     ? [...await loadCurrentGroups(groupAccess.eventId, { registrationId: groupAccess.registrationId }).catch(() => new Map())]
     : [];
+  const groupChoices = groupAccess
+    ? await getSelfChoiceView({ eventId: groupAccess.eventId, registrationId: groupAccess.registrationId }).catch(() => [])
+    : [];
   const attendeePassesAvailable = (
     view.registration.status === "SUBMITTED"
     || view.registration.status === "CONFIRMED"
@@ -311,6 +316,8 @@ export default async function PublicManagePage({
           </section>
 
           {attendeeGroups.length > 0 && <PublicAttendeeGroups language={language} people={attendeeGroups} />}
+
+          {groupChoices.length > 0 && <PublicGroupChoice initialView={groupChoices} token={token} />}
 
           {group && (
             <section className="public-manage-card" aria-labelledby="group-registration-title">
