@@ -71,6 +71,7 @@ import {
   signUpInviteKind,
   createClubTeamInvite,
   createPeopleClubInvite,
+  inviteJustAccepted,
   listInvitesForAccount,
   listPendingClubTeamInvites,
   resendClubTeamInvite,
@@ -262,17 +263,14 @@ describe("accepting a club invite", () => {
     expect(mocks.grantCreate).not.toHaveBeenCalled();
   });
 
-  it("counts an invite another load accepted just before this one listed them, only when asked", async () => {
-    mocks.inviteFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "invite-1" }]);
-    await expect(acceptOpenInvitesForAccount(account, now, { includeJustAccepted: true })).resolves.toEqual(["invite-1"]);
-    expect(mocks.inviteFindMany).toHaveBeenLastCalledWith({
+  it("tells whether this account accepted an invite moments ago", async () => {
+    mocks.inviteFindFirst.mockResolvedValueOnce({ id: "invite-1" });
+    await expect(inviteJustAccepted(account.id, now)).resolves.toBe(true);
+    expect(mocks.inviteFindFirst).toHaveBeenLastCalledWith({
       where: { acceptedAccountId: account.id, status: "ACCEPTED", acceptedAt: { gte: new Date(now.getTime() - 15_000) } },
       select: { id: true },
     });
-    mocks.inviteFindMany.mockReset();
-    mocks.inviteFindMany.mockResolvedValue([]);
-    await expect(acceptOpenInvitesForAccount(account, now)).resolves.toEqual([]);
-    expect(mocks.inviteFindMany).toHaveBeenCalledTimes(1);
+    await expect(inviteJustAccepted(account.id, now)).resolves.toBe(false);
   });
 
   it("stops when the old role was ended at the same moment", async () => {

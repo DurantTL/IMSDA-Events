@@ -19,7 +19,7 @@ import { accountHasTwoStepOn } from "@/modules/attendee-accounts/two-step-status
 import { accountAmountDue, upcomingRegistrations } from "@/modules/attendee-accounts/account-overview";
 import { overviewPrimaryCardId } from "@/modules/attendee-accounts/registration-card";
 import { listRegistrationsForVerifiedEmail } from "@/modules/attendee-accounts/registrations-repository";
-import { acceptOpenInvitesForAccount, listInvitesForAccount } from "@/modules/club-imports/invites";
+import { acceptOpenInvitesForAccount, inviteJustAccepted, listInvitesForAccount } from "@/modules/club-imports/invites";
 import { accountIsInstructor, listInstructorInvitesForAccount } from "@/modules/honors/instructor-repository";
 import { listOwnAssignments } from "@/modules/event-staffing/own-assignments";
 import { currentAreaCoordinator } from "@/modules/organizations/area-coordinators";
@@ -76,18 +76,24 @@ export default async function AttendeeAccountOverviewPage() {
   // A youth account under 18 takes no role, so invites are neither accepted nor offered.
   const mayHoldRoles = via === "attendee" && !account.minorYouth;
   if (mayHoldRoles) {
-    const accepted = await acceptOpenInvitesForAccount({ id: account.id, verifiedEmail: account.verifiedEmail }, new Date(), { includeJustAccepted: true }).catch((error: unknown) => {
+    const secondStep = () => accountNeedsSecondStep(account.id, sessionId);
+    // What the sign-in checks said before this load accepted anything.
+    const before = await secondStep();
+    const accepted = await acceptOpenInvitesForAccount({ id: account.id, verifiedEmail: account.verifiedEmail }).catch((error: unknown) => {
       logError("Automatic club invite acceptance failed", error, { accountId: account.id });
       return [];
     });
+    // Two loads can draw this page at once: one may have accepted after this load had already read "no role".
+    const roleAdded = accepted.length > 0 || (before === "OK" && await inviteJustAccepted(account.id).catch(() => false));
     // The role just added changes what the sign-in checks and the club list found earlier in this render.
-    if (accepted.length > 0) {
+    if (roleAdded) {
       forgetWithinRender("gate-facts:");
       forgetWithinRender("directed-clubs:");
     }
     // A new club role needs two-step sign-in: take them straight to setting it up (the gate sends a signed-in
-    // account that still owes the emailed code to that step first, and returns here once done).
-    if (accepted.length > 0 && (await accountNeedsSecondStep(account.id, sessionId)) !== "OK") redirect(twoStepPathFor("/account"));
+    // account that still owes the emailed code to that step first, and returns here once done). Someone who chose
+    // "Not now" and came back already owed it before this load, so they are left alone.
+    if (roleAdded && (await secondStep()) !== "OK") redirect(twoStepPathFor("/account"));
   }
 
   const [registrationsResult, mfaStatus, clubs, invites, areaInvites, areaCoordinator, instructorInvites, isInstructor, ownStaffing, staffEndedMarker] = await Promise.all([
