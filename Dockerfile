@@ -35,10 +35,11 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
-# Install dependencies first. `postinstall` runs `prisma generate`, so the schema
-# must be present before `npm ci`.
+# Install dependencies first. `postinstall` runs `prisma generate` and a small patch to
+# Prisma's client, so the schema and that script must be present before `npm ci`.
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
+COPY scripts/postinstall ./scripts/postinstall
 RUN npm ci
 
 # Build the app. The placeholder DATABASE_URL only satisfies env-shape validation

@@ -117,3 +117,23 @@ What this means:
 
   Saves at 100 directors stayed near 2.3 to 2.5 s with either setup (the database is the limit there).
 - **A warm-up after deploy was measured and not built.** One signed-in page load before the burst moved a freshly started app from about 3.7 s to about 3.35 s. Requests that are not signed in load none of the club page's code, so a deploy script cannot warm it without a real session.
+
+## Results, January 1, 2027 (database library fix)
+
+A CPU profile at 100 directors showed about a third of the app's busy time inside Prisma's client, rebuilding a
+name-to-field map of the queried model on every single-record query (`Event` has about 290 fields). `postinstall` now
+patches that step (`scripts/postinstall/patch-prisma-runtime.mjs`).
+
+Same kind of 4-core test machine, running the app, database and rehearsal together. 95% within, in seconds (page /
+save), each configuration run twice on a freshly started production build. No "save again" answers, no class over a
+limit and no app errors in any run. "Together" is `LOAD_THINK_MS=0`; "paced" is `LOAD_THINK_MS=1500`.
+
+| Run | Before | With the fix | With the fix and `APP_PROCESSES=2` |
+|---|---|---|---|
+| 50 directors, together | 2.9 to 3.2 / 1.8 to 1.9 | 1.4 to 2.0 / 1.3 | not run |
+| 100 directors, together | 5.9 to 6.1 / 3.5 to 3.6 | 2.9 to 4.5 / 2.6 | 2.4 to 3.4 / 2.2 to 2.3 |
+| 100 directors, paced | 5.1 to 6.8 / 3.0 to 3.1 | 4.1 to 4.5 / 2.3 | 2.6 to 3.6 / 1.8 to 2.0 |
+
+- **The agreed marks are now met at 50 directors** saving together, with one app process.
+- **At 100 directors one process does not meet them:** saves take 2.3 to 2.6 s, against a 2 s mark. With
+  `APP_PROCESSES=2` (docs/DEPLOY-DOCKER.md), only the paced run on a warmed-up app passes both marks.
