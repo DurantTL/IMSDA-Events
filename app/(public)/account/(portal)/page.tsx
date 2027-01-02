@@ -76,7 +76,7 @@ export default async function AttendeeAccountOverviewPage() {
   // A youth account under 18 takes no role, so invites are neither accepted nor offered.
   const mayHoldRoles = via === "attendee" && !account.minorYouth;
   if (mayHoldRoles) {
-    const accepted = await acceptOpenInvitesForAccount({ id: account.id, verifiedEmail: account.verifiedEmail }).catch((error: unknown) => {
+    const accepted = await acceptOpenInvitesForAccount({ id: account.id, verifiedEmail: account.verifiedEmail }, new Date(), { includeJustAccepted: true }).catch((error: unknown) => {
       logError("Automatic club invite acceptance failed", error, { accountId: account.id });
       return [];
     });

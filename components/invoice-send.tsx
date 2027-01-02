@@ -15,7 +15,7 @@ export function InvoiceSendView({ preview, viewerName, settlement = null }: { pr
       <div className="page-intro">
         <div>
           <p className="eyebrow">Invoice</p>
-          <h2>{preview.isResend ? "Resend" : "Send"} {version.number}</h2>
+          <h2>Send {version.number}</h2>
           <p>
             <StatusBadge status={version.status} />{settlement && version.status === "FINALIZED" && <> <span className="count-badge billing-readiness">{settlement === "UNAVAILABLE" ? "Payment status unavailable" : settlementLabel(settlement)}</span></>} · {invoiceMoney(version.amountDueCents)} · finalized {invoiceWhen(version.finalizedAt)}
           </p>

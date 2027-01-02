@@ -658,7 +658,12 @@ export async function listInvitesForAccount(verifiedEmail: string, now = new Dat
  * own verified address is the invite's address), and each invite goes through `acceptClubInvite`, so every rule there
  * still applies. An invite that can't be accepted stays listed for the person to see; nothing here throws.
  */
-export async function acceptOpenInvitesForAccount(account: { id: string; verifiedEmail: string }, now = new Date()) {
+export async function acceptOpenInvitesForAccount(
+  account: { id: string; verifiedEmail: string },
+  now = new Date(),
+  /** For a page that acts on a new role: also count one accepted moments ago by another load of the same page. */
+  options: { includeJustAccepted?: boolean } = {},
+) {
   const accepted: string[] = [];
   const open = await listInvitesForAccount(account.verifiedEmail, now);
   for (const invite of open) {
@@ -675,8 +680,17 @@ export async function acceptOpenInvitesForAccount(account: { id: string; verifie
       }
     }
   }
+  if (options.includeJustAccepted && accepted.length === 0) {
+    const recent = await getPrisma().clubInvite.findMany({
+      where: { acceptedAccountId: account.id, status: "ACCEPTED", acceptedAt: { gte: new Date(now.getTime() - JUST_ACCEPTED_MS) } },
+      select: { id: true },
+    });
+    accepted.push(...recent.map((invite) => invite.id));
+  }
   return accepted;
 }
+
+const JUST_ACCEPTED_MS = 15_000;
 
 async function inviteAcceptedBy(inviteId: string, accountId: string) {
   const found = await getPrisma().clubInvite.findFirst({

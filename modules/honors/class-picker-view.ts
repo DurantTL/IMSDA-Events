@@ -75,8 +75,13 @@ export function attendeeTypeLabel(attendee: Pick<ViewAttendee, "attendeeType">) 
 /** Who the per-club limit counts: a club, or a "Group" registration that is its own club for the limit (#650). */
 export type SeatOwnerNoun = "club" | "group";
 
+/** A class's own charge as every place that offers the class words it, or "" when it has none. */
+export function extraCostNote(offering: { additionalCostCents?: number | null }) {
+  return offering.additionalCostCents ? `${formatCents(offering.additionalCostCents)} extra, paid separately` : "";
+}
+
 export function seatsNote(offering: ViewOffering, heldHere: boolean, attendee: ViewAttendee, noun: SeatOwnerNoun = "club") {
-  const cost = offering.additionalCostCents ? [`${formatCents(offering.additionalCostCents)} extra, paid separately`] : [];
+  const cost = extraCostNote(offering) ? [extraCostNote(offering)] : [];
   if (!attendee.consumesSeat) return ["no seat needed", ...cost].join(", ");
   if (heldHere) return ["seat held", ...cost].join(", ");
   const left = seatsLeftOf(offering);
