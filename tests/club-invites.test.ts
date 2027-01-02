@@ -253,6 +253,15 @@ describe("accepting a club invite", () => {
     expect(mocks.grantUpdate).toHaveBeenCalled();
   });
 
+  it("counts an invite another load of the same page accepted at the same moment", async () => {
+    mocks.inviteFindMany.mockResolvedValue([{ ...sentInvite, organization: { id: "club-1", name: "Sample Club" } }]);
+    mocks.inviteUpdateMany.mockResolvedValue({ count: 0 });
+    mocks.inviteFindFirst.mockResolvedValue({ id: "invite-1" });
+    await expect(acceptOpenInvitesForAccount(account, now)).resolves.toEqual(["invite-1"]);
+    expect(mocks.inviteFindFirst).toHaveBeenCalledWith({ where: { id: "invite-1", status: "ACCEPTED", acceptedAccountId: account.id }, select: { id: true } });
+    expect(mocks.grantCreate).not.toHaveBeenCalled();
+  });
+
   it("stops when the old role was ended at the same moment", async () => {
     holding("REPORTER");
     mocks.inviteFindUnique.mockResolvedValue({ ...sentInvite, role: "REGISTRAR", source: "IMPORT" });

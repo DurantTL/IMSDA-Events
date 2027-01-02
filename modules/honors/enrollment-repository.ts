@@ -209,6 +209,7 @@ export async function loadOfferings(client: Prisma.TransactionClient, eventId: s
       teacherName: true,
       location: true,
       requirementNote: true,
+      additionalCostCents: true,
       isActive: true,
       honors: offeringHonorsSelect,
       session: { select: { name: true, sortOrder: true, locationId: true, location: { select: { name: true } } } },
@@ -238,6 +239,7 @@ export async function loadOfferings(client: Prisma.TransactionClient, eventId: s
     teacherName: offering.teacherName,
     location: offering.location,
     requirementNote: offering.requirementNote,
+    additionalCostCents: offering.additionalCostCents,
     isActive: offering.isActive,
     };
   });

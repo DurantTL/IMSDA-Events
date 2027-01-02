@@ -118,6 +118,11 @@ describe("the honors step of a club registration (#618)", () => {
     const youth = { attendeeType: "YOUTH", consumesSeat: true, ageOnEventDate: 12 };
     expect(unavailableReason(knots, false, youth)).toBe("full");
     expect(seatsNote(knots, false, { ...youth, consumesSeat: false })).toBe("no seat needed");
+    // A class with its own charge says so wherever the class is picked.
+    const charged = { ...knots, additionalCostCents: 500 };
+    expect(seatsNote(charged, false, { ...youth, consumesSeat: false })).toBe("no seat needed, $5.00 extra, paid separately");
+    expect(seatsNote(charged, true, youth)).toBe("seat held, $5.00 extra, paid separately");
+    expect(seatsNote(charged, false, youth)).toMatch(/seats left, \$5\.00 extra, paid separately$/);
   });
 
   it("shows only the registered location's classes, plus classes with no site (#589)", async () => {
